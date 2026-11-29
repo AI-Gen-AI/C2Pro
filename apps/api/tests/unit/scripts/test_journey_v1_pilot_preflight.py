@@ -7,6 +7,7 @@ from scripts import journey_v1_pilot_preflight as preflight
 
 @pytest.fixture
 def pilot_env(monkeypatch):
+    monkeypatch.delenv("C2PRO_JV1_PROFILE", raising=False)
     values = {
         "RAILWAY_PROJECT_NAME": "c2pro-projectgraph-pilot",
         "RAILWAY_ENVIRONMENT_NAME": "pilot",
@@ -108,3 +109,29 @@ def test_schema_requires_exact_nonempty_head_set():
     for current in ((), ("a",), ("a", "c")):
         with pytest.raises(preflight.PreflightError, match="ALEMBIC"):
             preflight.check_schema(("a", "b"), current)
+
+
+@pytest.mark.parametrize(
+    ("profile", "run", "window", "ok"),
+    [
+        (None, "5", "0.30", True),
+        (None, "0.10", "0.08", True),
+        ("smoke", "0.10", "0.10", True),
+        ("smoke", "0.10", "0.06", True),
+        ("smoke", "0.100001", "0.06", False),
+        ("smoke", "0.10", "0.100001", False),
+        ("smoke", "0.10", "0", False),
+        (None, "5", "0.400001", False),
+        ("smkoe", "0.10", "0.06", False),
+    ],
+)
+def test_smoke_profile_and_window_upper_bound(pilot_env, monkeypatch, profile, run, window, ok):
+    if profile is not None:
+        monkeypatch.setenv("C2PRO_JV1_PROFILE", profile)
+    monkeypatch.setenv("C2PRO_N4_GRAPH_RUN_USD", run)
+    monkeypatch.setenv("C2PRO_N4_GRAPH_WINDOW_USD", window)
+    if ok:
+        assert preflight.check_config()[:2] == (D(run), D(window))
+    else:
+        with pytest.raises(preflight.PreflightError):
+            preflight.check_config()
