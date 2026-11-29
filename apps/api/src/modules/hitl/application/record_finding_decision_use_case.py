@@ -130,6 +130,7 @@ class RecordFindingDecisionUseCase:
             expected_ledger_revision=submission.expected_ledger_revision,
             reason=submission.reason,
             proposed_text=submission.proposed_text,
+            classification=submission.classification,
         )
         return await FindingDecisionLedgerWriter(self._session).record(
             tenant_id=actor.tenant_id,

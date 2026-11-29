@@ -880,3 +880,42 @@ async def test_the_ledger_rejects_direct_sql_that_the_application_would_refuse_a
     await db.rollback()
 
     assert [(r.ledger_revision, r.action) for r in await _ledger(db, w)] == [(1, "CONFIRMED")]
+
+
+async def test_classified_decision_roundtrips_without_altering_evidence(
+    db: AsyncSession, test_user: Any, world: Any
+) -> None:
+    from src.modules.hitl.application.review_findings_view import ReviewFindingsViewService
+
+    w = world
+    before = await _status(db, w)
+    submission = _submission(
+        w, reason="Reassessed severity and dimension",
+        classification={"severity": "CRITICAL", "dimension": "LEGAL"},
+    )
+    receipt = await _decide(w, test_user, submission)
+    replay = await _decide(w, test_user, submission)
+    assert replay.replayed and replay.event_id == receipt.event_id
+    changed = submission.model_dump(mode="json")
+    changed["classification"]["severity"] = "LOW"
+    with pytest.raises(FindingDecisionIdempotencyConflict):
+        await _decide(w, test_user, FindingDecisionSubmission.model_validate(changed))
+
+    async with w.sessions(w.tenant_id) as session:
+        view = await ReviewFindingsViewService(session).execute(
+            tenant_id=w.tenant_id, user=test_user, review_row_id=w.review_row_id,
+        )
+        decision = view.findings[0].current
+        assert decision is not None and decision.event_id == receipt.event_id
+        assert decision.classification is not None
+        assert decision.classification.model_dump(mode="json") == submission.classification.model_dump(mode="json")
+        assert decision.reviewer_id == str(test_user.id) and decision.recorded_at is not None
+        evidence = (await session.execute(
+            text("SELECT evidence_refs FROM public.hitl_finding_decisions WHERE event_id = :event"),
+            {"event": receipt.event_id},
+        )).scalar_one()
+        assert evidence == []
+    after = await _status(db, w)
+    assert after["artifacts"] == before["artifacts"]
+    assert after["review"] == before["review"]
+    assert len(await _ledger(db, w)) == 1

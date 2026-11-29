@@ -260,3 +260,47 @@ async def test_the_list_route_maps_denial_and_absence_and_serializes_the_view(mo
     with pytest.raises(HTTPException) as denied:
         await listed(as_user=viewer)
     assert denied.value.status_code == 403
+
+
+def test_classification_contract_rejects_forged_evidence_and_untyped_values():
+    from pydantic import ValidationError
+
+    base = _submission().model_dump(mode="json")
+    valid = FindingDecisionSubmission.model_validate({
+        **base, "classification": {"severity": "HIGH", "dimension": "TIME"}, "reason": "Human assessment",
+    })
+    assert valid.classification.severity.value == "HIGH"
+    assert valid.classification.dimension.value == "TIME"
+    for extra in (
+        {"classification": {"severity": "IMPOSSIBLE"}},
+        {"classification": {"dimension": "GENERAL"}},
+        {"classification": {}},
+        {"classification": {"severity": "HIGH", "evidence_refs": []}},
+        {"evidence_refs": []},
+        {"classification": {"severity": "HIGH"}, "reason": None},
+    ):
+        with pytest.raises(ValidationError):
+            FindingDecisionSubmission.model_validate({**base, "reason": "Human assessment", **extra})
+
+
+@pytest.mark.asyncio
+async def test_human_classification_read_is_distinct_from_candidate_severity():
+    tenant, user, row_id, review, candidate, identity = _world()
+    event = {
+        "event_id": uuid4(), "ledger_revision": 1, "finding_id": _finding_id(identity, 0),
+        "action": "CONFIRMED", "reason": "Reviewer classification", "proposed_text": None,
+        "reviewer_id": str(user.id), "recorded_at": datetime.now(UTC),
+        "classification": {"severity": "CRITICAL", "dimension": "LEGAL"},
+    }
+    from unittest.mock import AsyncMock
+
+    authorizer = SimpleNamespace(require=AsyncMock(), capabilities=AsyncMock(return_value=None))
+    view = await ReviewFindingsViewService(
+        _Session([review], [candidate], [event]), authorizer=authorizer,
+    ).execute(tenant_id=tenant, user=user, review_row_id=row_id)
+    finding = view.findings[0]
+    assert finding.risk["severity"] == "high" and finding.risk["category"] == "TIME"
+    entry = router._entry(finding.current)
+    assert entry.classification.model_dump(mode="json") == {"severity": "CRITICAL", "dimension": "LEGAL"}
+    assert entry.reviewer_id == str(user.id) and entry.recorded_at == event["recorded_at"]
+    assert entry.action == "CONFIRMED" and entry.reason == event["reason"]

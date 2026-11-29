@@ -42,3 +42,25 @@ async def test_find_active_review_skips_tenant_filter_when_tenant_id_is_none() -
 
     assert result is None
     session.execute.assert_awaited_once()
+
+
+async def test_update_preserves_persisted_finding_classification_not_stale_input():
+    from types import SimpleNamespace
+
+    from src.modules.hitl.domain.finding_decision import FINDING_CLASSIFICATION_KEY
+
+    row_id = uuid4()
+    classification = {str(uuid4()): {"severity": "HIGH", "dimension": "TIME"}}
+    row = SimpleNamespace(review_metadata={FINDING_CLASSIFICATION_KEY: classification})
+    item = SimpleNamespace(
+        item_id=str(uuid4()), metadata={"row_id": str(row_id), FINDING_CLASSIFICATION_KEY: {},
+                                      "evidence_refs": [{"page": 2}]},
+        current_status="APPROVED", confidence=0.9, impact_level="HIGH",
+        approved_by=None, approved_at=None, item_data={},
+    )
+    session = _session_returning(row)
+    await SqlAlchemyReviewQueueRepository(session, tenant_id=uuid4()).update_review_item(item)
+    assert row.review_metadata[FINDING_CLASSIFICATION_KEY] == classification
+    assert row.review_metadata["evidence_refs"] == [{"page": 2}]
+    assert "FOR UPDATE" in str(session.execute.await_args.args[0])
+    session.flush.assert_awaited_once()
