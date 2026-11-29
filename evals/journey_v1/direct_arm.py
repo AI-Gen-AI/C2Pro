@@ -37,7 +37,7 @@ import re
 import sys
 import time
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -155,6 +155,10 @@ def call_key(contract_alias: str, provider: str) -> str:
 
 class DirectArmOutputError(RuntimeError):
     """The billed reply cannot be used as a result (truncated or malformed)."""
+
+
+class UsageUncertain(RuntimeError):
+    """A reply arrived but its usage or observed-model tariff is not billable evidence."""
 
 
 # --- taxonomy ---------------------------------------------------------------
@@ -282,6 +286,7 @@ class ArmConfig:
     provider: Provider
     model: str
     price: ModelPrice
+    observed_model_prices: Mapping[str, ModelPrice] | None = None
     max_output_tokens: int = 16_000
     max_usd_per_call: Decimal = Decimal("2")
     temperature: float | None = 0.0
@@ -295,6 +300,21 @@ class ArmConfig:
             raise ValueError("max_output_tokens out of range")
         if not self.max_usd_per_call.is_finite() or self.max_usd_per_call <= 0:
             raise ValueError("a positive per-call cap is required")
+
+    def price_for_observed_model(self, observed_model: object) -> ModelPrice | None:
+        """Return the explicit tariff for the model the provider says it used.
+
+        The configured price applies only when the observed model is exactly
+        the requested pin.  A different observed model needs its own explicit
+        tariff; callers must retain the reservation otherwise.
+        """
+        if not isinstance(observed_model, str) or not observed_model.strip():
+            return None
+        if observed_model == self.model:
+            return self.price
+        prices = self.observed_model_prices
+        price = prices.get(observed_model) if prices is not None else None
+        return price if isinstance(price, ModelPrice) else None
 
 
 # --- prompt and request -----------------------------------------------------
@@ -526,11 +546,15 @@ class JsonlSpendRegister:
                           "est_usd": str(money(est_usd)), "pid": os.getpid(), **trace})
         return call_id
 
-    def settle(self, call_id: str, *, provider: str, model: str, input_tokens: int,
+    def settle(self, call_id: str, *, provider: str, requested_model: str,
+               observed_model: str, input_tokens: int,
                output_tokens: int, usd: Decimal, message_id: str | None,
                stop_reason: str | None) -> None:
         with self._locked():
-            self._append({"ev": "done", "id": call_id, "model": model, "provider": provider,
+            self._append({"ev": "done", "id": call_id,
+                          # Legacy reducers read ``model`` as the requested pin.
+                          "model": requested_model, "model_requested": requested_model,
+                          "model_observed": observed_model, "provider": provider,
                           "in": input_tokens, "out": output_tokens, "usd": str(money(usd)),
                           "message_id": message_id, "stop_reason": stop_reason})
 
@@ -749,16 +773,32 @@ def run_direct_arm(
         register.unknown(call_id, provider=config.provider, error=exc)
         raise
     reply = _parse_reply(config.provider, raw)
-    usage_known = reply.billable_input_tokens is not None and reply.output_tokens is not None
-    cost = (
-        config.price.usd(reply.billable_input_tokens or Decimal(0), reply.output_tokens or 0)
-        if usage_known else estimate  # unknown usage is charged at the worst case
-    ).quantize(_MICRO)
-    register.settle(
-        call_id, provider=config.provider, model=reply.model or config.model,
-        input_tokens=reply.input_tokens or 0, output_tokens=reply.output_tokens or 0,
-        usd=cost, message_id=reply.message_id, stop_reason=reply.stop_reason,
+    observed_price = config.price_for_observed_model(reply.model)
+    usage_known = (
+        reply.billable_input_tokens is not None
+        and reply.output_tokens is not None
+        and observed_price is not None
     )
+    cost: Decimal | None
+    if usage_known:
+        cost = observed_price.usd(
+            reply.billable_input_tokens, reply.output_tokens,
+        ).quantize(_MICRO)
+        register.settle(
+            call_id, provider=config.provider, requested_model=config.model,
+            observed_model=reply.model, input_tokens=reply.input_tokens or 0,
+            output_tokens=reply.output_tokens or 0, usd=cost,
+            message_id=reply.message_id, stop_reason=reply.stop_reason,
+        )
+    else:
+        # A response without complete metering or a pinned observed-model
+        # tariff is billable-but-unreconciled.  Never convert the reservation
+        # estimate into a fabricated settlement.
+        register.unknown(
+            call_id, provider=config.provider,
+            error=UsageUncertain("provider usage or observed-model tariff unavailable"),
+        )
+        cost = None
     if reply.truncated:
         raise DirectArmOutputError("provider output truncated at max tokens; not a result")
     if reply.tool_input is None:
@@ -776,6 +816,8 @@ def run_direct_arm(
         "provider": config.provider,
         "model": config.model,
         "model_reported": reply.model,
+        "model_requested": config.model,
+        "model_observed": reply.model,
         "request_id": reply.message_id,
         "source": {"kind": source.kind, "sha256": source.sha256, "pages": source.page_count},
         "findings": findings,
@@ -783,7 +825,8 @@ def run_direct_arm(
         "controls_not_found": sorted({n for n in not_found if type(n) is int and n in numbers}),
         "usage": {"input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens},
         "usage_known": usage_known,
-        "cost_usd": str(cost),
+        "billing_status": "SETTLED" if usage_known else "UNCERTAIN",
+        "cost_usd": str(cost) if cost is not None else None,
         "started_at": started,
         "finished_at": datetime.now(UTC).isoformat(),
     }

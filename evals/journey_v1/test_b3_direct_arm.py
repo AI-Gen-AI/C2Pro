@@ -78,7 +78,7 @@ RESULT_KEYS = {
     "schema", "prompt_version", "prompt_sha256", "contract_alias", "provider",
     "model", "model_reported", "request_id", "source", "findings", "rejected",
     "controls_not_found", "usage", "usage_known", "cost_usd", "started_at",
-    "finished_at",
+    "finished_at", "model_requested", "model_observed", "billing_status",
 }
 
 
