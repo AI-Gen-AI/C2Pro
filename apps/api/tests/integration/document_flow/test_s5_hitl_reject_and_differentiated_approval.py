@@ -97,13 +97,21 @@ RISKS = [
         "title": "Late completion penalty",
         "description": "Penalty applies after 30/06/2027",
         "category": "TIME",
+        "source_quote": "Penalty applies after 30/06/2027",
+        "source_quote_status": "VERIFIED",
     },
     {
         "title": "Price revision clause",
         "description": "Price may be revised after approval",
         "category": "BUDGET",
+        "source_quote": "Price may be revised after approval",
+        "source_quote_status": "VERIFIED",
     },
 ]
+
+
+# Authored synthetic source paragraphs for the positive review fixtures.
+EXTRA_CLAUSES = ("Penalty applies after 30/06/2027", "Price may be revised after approval")
 
 
 # ── the world: a document whose analysis is waiting for a human ─────────────
@@ -185,7 +193,7 @@ async def world(
         test_user,
         project_id,
         filename="contract.docx",
-        content=_docx([PRICE_CLAUSE, COMPLETION_CLAUSE]),
+        content=_docx([PRICE_CLAUSE, COMPLETION_CLAUSE, *EXTRA_CLAUSES]),
         document_type=DocumentType.CONTRACT,
     )
     graph = _RealGraphWorker("A", saver, register)

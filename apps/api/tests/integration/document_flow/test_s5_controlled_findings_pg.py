@@ -24,6 +24,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from scripts import seed_controlled_s5_findings as controlled_seed
 from scripts.seed_controlled_s5_findings import (
     CONTROLLED_RISKS,
     ControlledSeedError,
@@ -63,6 +64,12 @@ pytestmark = pytest.mark.asyncio
 def no_risks(monkeypatch: pytest.MonkeyPatch) -> None:
     """The deterministic provider extracts none: the shared world builds its candidate without findings."""
     monkeypatch.setattr(s5, "RISKS", [])
+    # Exercise the governed seed with actual authored literals in this test DOCX only.
+    monkeypatch.setattr(s5, "EXTRA_CLAUSES", tuple(r["description"] for r in CONTROLLED_RISKS))
+    monkeypatch.setattr(controlled_seed, "CONTROLLED_RISKS", tuple(
+        {**r, "source_quote": r["description"], "source_quote_status": "VERIFIED"}
+        for r in CONTROLLED_RISKS
+    ))
 
 
 @pytest.fixture

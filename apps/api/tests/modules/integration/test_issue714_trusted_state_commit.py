@@ -60,6 +60,7 @@ from tests.modules.integration.test_issue649_hitl_audit_idempotency import (
     request_sessions,  # noqa: F401 - pytest fixture
 )
 from tests.modules.integration.test_p0b_crash_safe_resume_recovery import (
+    _FIXTURE_CLAUSE,
     _arrange,
     _reload,
     independent_sessions,  # noqa: F401 - pytest fixture
@@ -121,6 +122,8 @@ def _risks(title: str, level: str = "HIGH") -> list[dict[str, str]]:
             "category": category,
             "impact": level,
             "likelihood": level,
+            "source_quote": _FIXTURE_CLAUSE,
+            "source_quote_status": "VERIFIED",
         }
         for i, category in enumerate(_CATEGORIES)
     ]
@@ -142,6 +145,7 @@ def _final_state(arranged: Any, tenant_id: UUID, *, gated: bool, title: str) -> 
         "document_id": str(arranged.document_id),
         "thread_id": f"document:{arranged.document_id}:analysis",
         "doc_type": "contract",
+        "document_text": _FIXTURE_CLAUSE,
         "human_approval_required": gated,
         "extracted_risks": _risks(title),
         "extracted_wbs": [],
@@ -508,7 +512,10 @@ async def test_e_corrected_proposal_commits_only_corrected_version(
             DocumentArtifact(
                 document_id=str(arranged.document_id),
                 doc_type="contract",
-                extracted_risks=[RiskItem(title="Human corrected risk", description="d")],
+                extracted_risks=[RiskItem(
+                    title="Human corrected risk", description="d",
+                    source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED",
+                )],
             ),
             tenant_id=tenant.id,
             review_row_id=arranged.review_row_id,
@@ -559,8 +566,10 @@ async def test_corrected_v2_risks_replace_stale_v1_resume_state_in_analysis_and_
 
     v1_risks = _risks("V1 dismissed risk")[:3]
     v2_risks = [
-        RiskItem(title="V2 retained risk A", description="approved A"),
-        RiskItem(title="V2 retained risk B", description="approved B"),
+        RiskItem(title="V2 retained risk A", description="approved A",
+                 source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED"),
+        RiskItem(title="V2 retained risk B", description="approved B",
+                 source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED"),
     ]
     initial_state = p0b._initial_state
     monkeypatch.setattr(
@@ -1089,7 +1098,7 @@ async def test_dashboard_trusted_ignores_pending_and_projection_uses_it(
     expected = await _expected_projection(
         arranged.project_id, tenant.id, [candidates[0].artifact]
     )
-    # This fixture has no source_quote, revision-bound clause or physical
+    # The fixture has a literal but no revision-bound clause or physical
     # binding. It is not eligible for canonical risk scoring; a stored
     # candidate score must NOT resurrect an unverified projection.
     assert expected is None

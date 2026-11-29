@@ -40,6 +40,8 @@ pytestmark = pytest.mark.asyncio
 def source_variant(request, monkeypatch):
     variant = request.param
     risk = dict(subject.RISKS[0])
+    risk.pop("source_quote", None)
+    risk.pop("source_quote_status", None)
     if variant != "absent":
         risk.update(
             source_quote=subject.COMPLETION_CLAUSE if variant == "verified" else (
@@ -101,7 +103,7 @@ async def test_persisted_source_gate_over_http(db, test_user, world, request_ses
             async def physical_row():
                 await db.commit()
                 return (await db.execute(
-                    text("SELECT to_jsonb(r) - 'current_status' FROM review_items r WHERE id = :r"),
+                    text("SELECT to_jsonb(r) - 'current_status' - 'updated_at' FROM review_items r WHERE id = :r"),
                     {"r": w.review_row_id},
                 )).scalar_one()
 
