@@ -117,7 +117,7 @@ async def evaluate(db: AsyncSession, project: UUID, tenant: UUID, approval: Appr
 
     try:
         result = await _evaluate_project_coherence(
-            CoherenceEvaluateRequest(project_id=project, low_budget_mode=True, include_rag_similarity=False),
+            CoherenceEvaluateRequest(project_id=project, analysis_id=None, clauses=None, low_budget_mode=True, include_rag_similarity=False),
             include_diagnostics=True, db=db, current_user=SimpleNamespace(tenant_id=tenant, id=None),
             flags_service=None, approval_metadata=approval.metadata(),
         )
