@@ -15,6 +15,8 @@
 # ===========================================
 # Stage 1: Builder
 # ===========================================
+# Railway passes this explicit build ARG; the default remains production.
+ARG C2PRO_DOCKER_TARGET=production
 FROM python:3.11-slim AS builder
 
 # Install build dependencies
@@ -117,3 +119,6 @@ RUN rm -f /app/scripts/admin_ops_bootstrap.py \
           /app/scripts/checkpoint_bootstrap.py \
           /app/scripts/run_uat_api.sh
 USER appuser
+
+# Select the existing UAT stage only for explicitly configured pilot builds.
+FROM ${C2PRO_DOCKER_TARGET} AS selected-runtime
