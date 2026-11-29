@@ -1,0 +1,93 @@
+# ADR-018 amendment proposal: Journey v1 project Score
+
+**Status:** PROPOSED — pending product approval and L0 integration; does not supersede the accepted ADR-018.
+**Date:** 2026-11-29
+**Source:** docs/architecture/development/c2pro-journey-v1-replan-20261129.md (v3, R7/R8).
+**Scope:** A17, A26 phase 2 + A18; consumer contract for G4/A22.
+
+## Decision proposed
+
+The Score describes project state, not the quality of an extraction or the fraction of findings clicked.
+Exposure and relational Coherence are distinct: coherent documents can describe a critically
+exposed project. Do not silently substitute one for the other or change the legacy Score contract.
+
+- Validated: exposure from evidence-backed findings whose effective human decisions have
+  been finalized against the current approved source revision. A per-finding click alone is
+  not a final project approval. An approved revision is not proof of mitigation.
+- Projected: exposure if pending evidence-backed findings and their proposed classifications
+  were incorporated, in addition to the validated set. Do not count the same finding twice.
+- Confirmed means a human accepted the finding; mitigated means a demonstrated change in the
+  project state supported by evidence. Confirmation cannot improve exposure by itself.
+- Missing evidence is UNKNOWN, not zero, not 100 and not a clean finding count. If open
+  required coverage gaps remain, the validated headline is PENDING even if some findings
+  are already confirmed. Preserve supported dimensional observations.
+- Use the existing six dimensions and canonical severities. No new taxonomy or score weights
+  are approved by this amendment. Numeric exposure remains withheld until its methodology
+  and calibration are approved; synthetic test values are not production calibration.
+- Keep source evidence immutable. Effective severity/dimension corrections are read from the
+  existing HITL decision event and its typed classification metadata (R7), not evidence_refs.
+  Do not treat rejected, stale or superseded decisions as current.
+
+## Consumer contract proposed for G4 (A22)
+
+Additive optional dashboard member, enabled only when C2PRO_SCORE_EXPOSURE=1.
+When the flag is off, preserve the current response shape (member absent).
+When on, the exposure member always exists; an unavailable number is JSON null.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| exposure.validated | number [0,100] or null | Approved-revision exposure, higher means more exposure |
+| exposure.projected | number [0,100] or null | Exposure including eligible pending findings |
+| exposure.sub_scores | array of exactly six objects | Stable order SCOPE, BUDGET, TIME, TECHNICAL, LEGAL, QUALITY |
+| sub_scores[].dimension | enum of six dimensions | Stable UI key |
+| sub_scores[].validated | number [0,100] or null | Validated dimensional exposure |
+| sub_scores[].projected | number [0,100] or null | Projected dimensional exposure |
+| sub_scores[].pending_reason | string or null | Dimension-specific reason; null only when no withholding reason applies |
+| exposure.pending_reason | string or null | Headline withholding reason |
+| evaluation_is_stale | boolean | Persisted evaluation does not cover the current approved revision |
+
+Reason codes proposed: PENDING_APPROVAL, COVERAGE_GAPS, INSUFFICIENT_EVIDENCE,
+EVALUATION_PENDING, CALIBRATION_PENDING. UNKNOWN is the UI state for insufficient evidence;
+PENDING is the UI state for approval, coverage gaps, stale evaluation or calibration.
+Use a neutral/unknown fallback for an unrecognized reason; never manufacture a number.
+A reason explains withholding and may coexist with a numeric projected value.
+A stale approved-revision evaluation cannot be displayed as current validated exposure.
+
+Example, flag on and coverage incomplete (illustrative, not computed):
+
+```json
+{
+  "evaluation_is_stale": true,
+  "exposure": {
+    "validated": null,
+    "projected": null,
+    "sub_scores": [
+      {"dimension":"SCOPE","validated":null,"projected":null,"pending_reason":"COVERAGE_GAPS"},
+      {"dimension":"BUDGET","validated":null,"projected":null,"pending_reason":"INSUFFICIENT_EVIDENCE"},
+      {"dimension":"TIME","validated":null,"projected":null,"pending_reason":"EVALUATION_PENDING"},
+      {"dimension":"TECHNICAL","validated":null,"projected":null,"pending_reason":"INSUFFICIENT_EVIDENCE"},
+      {"dimension":"LEGAL","validated":null,"projected":null,"pending_reason":"COVERAGE_GAPS"},
+      {"dimension":"QUALITY","validated":null,"projected":null,"pending_reason":"INSUFFICIENT_EVIDENCE"}
+    ],
+    "pending_reason":"COVERAGE_GAPS"
+  }
+}
+```
+
+## Execution and acceptance
+
+A17 uses the existing Celery worker. Publish only after a successful committed final
+APPROVE/resume. The dashboard compares the approved revision with persisted evaluation
+identity; if stale it enqueues the same idempotent evaluation, never evaluates inline.
+Serialize or fence completion so a late old revision cannot publish a current score.
+A lost publication is recoverable from the committed approval itself.
+No new migration, trigger, Beat, worker or custody layer is proposed.
+
+A26 phase 2 + A18 is one separate PR: persist/read an existing evaluation's exposure and
+use effective human classifications; add the feature-flagged response. Unknown values
+remain null, including uncalibrated numeric outcomes. Preserve legacy clients.
+
+Acceptance: independent LV and integrated ci-status GREEN. Test lost publication,
+duplicate approval and late result; flag off/on, exactly six dimensions, unknowns,
+coverage gaps, pending-only findings, corrections without evidence mutation,
+and confirmation without mitigation. Do not expose private contract content in tests.
