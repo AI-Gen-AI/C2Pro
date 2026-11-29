@@ -6,6 +6,7 @@ Transaction lifetime belongs to caller; no endpoint or workflow resume.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.domain.trust import artifact_digest
 from src.modules.hitl.domain.finding_decision import (
+    FINDING_CLASSIFICATION_KEY,
     FindingDecisionDraft,
     FindingDecisionKind,
     stable_finding_id,
@@ -103,6 +105,20 @@ INSERT INTO public.hitl_finding_decisions (
   :finding_kind, :action, :reviewer_id, :created_by, :reason, :proposed_text,
   :expected_ledger_revision, :ledger_revision, :idempotency_key
 ) RETURNING event_id, ledger_revision
+""")
+
+
+# The existing append-only event owns action/author/time/reason. Its optional
+# classification lives in the same review's JSONB, keyed by that exact event.
+# Both writes share the review-row lock and caller-owned transaction.
+_APPEND_CLASSIFICATION = text("""
+UPDATE public.review_items
+SET review_metadata = review_metadata || jsonb_build_object(
+    cast(:metadata_key as text), coalesce(review_metadata -> cast(:metadata_key as text), '{}'::jsonb)
+        || jsonb_build_object(cast(:event_id as text), cast(:classification as jsonb)))
+WHERE id = cast(:review_row_id as uuid) AND tenant_id = cast(:tenant_id as uuid)
+  AND (review_metadata -> cast(:metadata_key as text) -> cast(:event_id as text)) IS NULL
+RETURNING id
 """)
 
 
@@ -232,9 +248,16 @@ class FindingDecisionLedgerWriter:
             "source_item_id": source_item_id,
             "source_ordinal": ordinal,
         }
+        classifications = metadata.get(FINDING_CLASSIFICATION_KEY, {})
+        if not isinstance(classifications, dict):
+            raise FindingDecisionIdentityError("invalid review decision classification")
+        classification = draft.classification.model_dump(mode="json") if draft.classification else None
         existing = (await self._session.execute(_REPLAY, keys)).mappings().first()
         if existing is not None:
-            if any(existing.get(name) != value for name, value in binding.items()):
+            if (
+                any(existing.get(name) != value for name, value in binding.items())
+                or classifications.get(str(existing["event_id"])) != classification
+            ):
                 raise FindingDecisionIdempotencyConflict("replay key has different contents")
             return FindingDecisionWriteReceipt(
                 event_id=existing["event_id"],
@@ -262,6 +285,16 @@ class FindingDecisionLedgerWriter:
         result = (await self._session.execute(_APPEND, record)).mappings().first()
         if result is None:
             raise FindingDecisionRevisionConflict("ledger event not returned")
+        if classification is not None:
+            saved = (await self._session.execute(_APPEND_CLASSIFICATION, {
+                "metadata_key": FINDING_CLASSIFICATION_KEY,
+                "tenant_id": tenant_id,
+                "review_row_id": c.review_row_id,
+                "event_id": str(result["event_id"]),
+                "classification": json.dumps(classification),
+            })).mappings().first()
+            if saved is None or saved["id"] != c.review_row_id:
+                raise FindingDecisionRevisionConflict("classification not recorded with event")
         return FindingDecisionWriteReceipt(
             event_id=result["event_id"],
             ledger_revision=int(result["ledger_revision"]),

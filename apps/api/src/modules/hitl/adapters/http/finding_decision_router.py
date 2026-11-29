@@ -47,6 +47,7 @@ from src.modules.hitl.application.review_findings_view import (
     ReviewFindingsUnavailable,
     ReviewFindingsViewService,
 )
+from src.modules.hitl.domain.finding_decision import FindingClassification
 
 router = APIRouter(prefix="/hitl", tags=["HITL findings"])
 
@@ -61,6 +62,7 @@ class FindingDecisionEntry(BaseModel):
     proposed_text: str | None = None
     reviewer_id: str
     recorded_at: datetime | None = None
+    classification: FindingClassification | None = None
 
 
 class ReviewFindingResponse(BaseModel):
@@ -167,6 +169,7 @@ def _entry(record: FindingDecisionRecord) -> FindingDecisionEntry:
         proposed_text=record.proposed_text,
         reviewer_id=record.reviewer_id,
         recorded_at=record.recorded_at,
+        classification=record.classification,
     )
 
 

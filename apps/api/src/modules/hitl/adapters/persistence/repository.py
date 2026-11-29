@@ -20,6 +20,7 @@ from src.modules.hitl.domain.entities import (
     ReviewItem,
     ReviewStatus,
 )
+from src.modules.hitl.domain.finding_decision import FINDING_CLASSIFICATION_KEY
 
 
 class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
@@ -294,7 +295,7 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             )
         if self.tenant_id is not None:
             stmt = stmt.where(ReviewItemORM.tenant_id == self.tenant_id)
-        result = await self.session.execute(stmt)
+        result = await self.session.execute(stmt.with_for_update().execution_options(populate_existing=True))
         orm = result.scalars().first()
         if orm is None:
             raise ValueError(f"Review item {item.item_id} not found.")
@@ -327,6 +328,11 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
         approved_at_value = self._normalize_naive_utc(item.approved_at)
         orm.approved_at = approved_at_value
         orm.item_data = item.item_data
+        # Only the finding decision writer owns this event-keyed entry.
+        # Preserve its current persisted value, not a stale domain snapshot.
+        metadata.pop(FINDING_CLASSIFICATION_KEY, None)
+        if FINDING_CLASSIFICATION_KEY in (orm.review_metadata or {}):
+            metadata[FINDING_CLASSIFICATION_KEY] = orm.review_metadata[FINDING_CLASSIFICATION_KEY]
         orm.review_metadata = metadata  # Store remaining metadata
         # TASK-BCK-024: Update checkpoint tracking fields
         if checkpoint_id is not None:
