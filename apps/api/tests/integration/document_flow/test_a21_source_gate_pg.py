@@ -8,25 +8,30 @@ from sqlalchemy import text
 
 from src.core.auth.dependencies import get_current_user
 from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
+from src.modules.hitl.adapters.checkpoint_service import CheckpointService
 from src.modules.hitl.adapters.http import router as hitl
-from src.modules.hitl.adapters.http.dependencies import get_hitl_service, get_resume_workflow_use_case
+from src.modules.hitl.adapters.http.dependencies import (
+    get_hitl_service,
+    get_resume_workflow_use_case,
+)
 from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
 from src.modules.hitl.application.human_in_the_loop_service import HumanInTheLoopService
 from src.modules.hitl.application.resume_workflow_use_case import ResumeWorkflowUseCase
-from tests.integration.document_flow import test_s5_hitl_reject_and_differentiated_approval as subject
-from tests.integration.document_flow.test_s5_hitl_reject_and_differentiated_approval import (
-    world,  # noqa: F401
-    worker,  # noqa: F401
-    real_saver,  # noqa: F401
-    independent_sessions,  # noqa: F401
-    request_sessions,  # noqa: F401
-    _clean_recovery_discovery_rows,  # noqa: F401
-    _status,
-    _submission,
-    _ledger,
+from tests.integration.document_flow import (
+    test_s5_hitl_reject_and_differentiated_approval as subject,
 )
 from tests.integration.document_flow.test_s5_granular_finding_routes_pg import _post
-from src.modules.hitl.adapters.checkpoint_service import CheckpointService
+from tests.integration.document_flow.test_s5_hitl_reject_and_differentiated_approval import (
+    _clean_recovery_discovery_rows,  # noqa: F401
+    _ledger,
+    _status,
+    _submission,
+    independent_sessions,  # noqa: F401
+    real_saver,  # noqa: F401
+    request_sessions,  # noqa: F401
+    worker,  # noqa: F401
+    world,  # noqa: F401
+)
 
 pytestmark = pytest.mark.asyncio
 
