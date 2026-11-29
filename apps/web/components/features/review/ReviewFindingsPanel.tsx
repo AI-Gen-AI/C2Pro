@@ -191,6 +191,7 @@ function ContractTrace({ ordinal, risk }: { ordinal: number; risk: Record<string
       <p data-testid={`finding-clause-${ordinal}`}>
         <span className="font-medium">Contract reference:</span> {clause ? `Clause ${clause}` : "none given by the analysis"}
       </p>
+      <p className="mt-1 font-medium">{verified ? "VERIFIED_N2_ONLY" : "UNVERIFIED"}</p>
       {verified ? (
         <figure className="mt-1">
           <blockquote className="border-l-2 pl-2 italic" data-testid={`finding-quote-${ordinal}`}>

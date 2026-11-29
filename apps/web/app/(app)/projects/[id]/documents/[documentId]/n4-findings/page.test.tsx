@@ -137,4 +137,24 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     await screen.findByTestId("n4-coverage");
     await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
   });
+
+  it("identifies each missing section and its unavailable retry by an accessible name", async () => {
+    const result = response();
+    result.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    expect(await screen.findByRole("button", { name: /section 1 of 2 not analyzed.*retry/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /section 2 of 2 not analyzed.*retry/i })).toBeDisabled();
+    expect(apiGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("explicitly labels N2-only citations, never upgrading a proposed page to verified PDF", async () => {
+    apiGet.mockResolvedValue({ data: response() });
+    render(<N4FindingsPage />);
+    const cards = await screen.findAllByTestId("n4-proposed-finding");
+    const card = cards.find(c => c.textContent?.includes("Risk 0"))!;
+    expect(card).toHaveTextContent("VERIFIED_N2_ONLY");
+    expect(card).not.toHaveTextContent("VERIFIED_PDF");
+  });
+
 });

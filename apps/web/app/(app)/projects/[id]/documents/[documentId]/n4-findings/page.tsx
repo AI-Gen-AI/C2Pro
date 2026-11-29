@@ -116,7 +116,7 @@ export default function N4FindingsPage() {
 
   const blocked = data?.coverage?.blocked ?? 0;
   const gaps = data?.coverage?.windows.filter((window) =>
-    window.status === "BLOCKED" || !window.has_result ||
+    window.status !== "EXAMINED" || !window.has_result ||
     Boolean(window.blocked_reason || window.unresolved_refs.length > 0),
   ) ?? [];
 
@@ -155,11 +155,16 @@ export default function N4FindingsPage() {
               <div className="space-y-2" role="status">
                 <h2 className="font-medium">Sections requiring attention</h2>
                 {gaps.map((window) => (
-                  <p key={window.ordinal} className="text-sm" data-testid="n4-unresolved">
-                    Section {window.ordinal + 1}: {window.status === "BLOCKED" || window.blocked_reason
-                      ? "Analysis blocked" : !window.has_result ? "Result missing" : "Reference pending"}.
-                    {" "}{window.unresolved_refs.join("; ") || "Details not available"}.
-                  </p>
+                  <div key={window.ordinal} className="space-y-1">
+                    <p className="text-sm" data-testid="n4-unresolved">
+                      Section {window.ordinal + 1}: {window.status === "BLOCKED" || window.blocked_reason
+                        ? "Analysis blocked" : !window.has_result ? "Result missing" : "Reference pending"}.
+                      {" "}{window.unresolved_refs.join("; ") || "Details not available"}.
+                    </p>
+                    <Button type="button" variant="outline" disabled>
+                      Section {window.ordinal + 1} of {data.coverage?.total} not analyzed — Retry
+                    </Button>
+                  </div>
                 ))}
               </div>
             ) : null}
@@ -197,6 +202,7 @@ export default function N4FindingsPage() {
                           <div className="flex flex-wrap gap-2">
                             <Badge variant="outline">Proposed, not approved</Badge>
                             <Badge variant="outline">Severity not evaluated</Badge>
+                            <Badge variant="outline">{exact ? "VERIFIED_N2_ONLY" : "UNVERIFIED"}</Badge>
                           </div>
                           <h4 className="font-semibold">{finding.title}</h4>
                           <p className="text-sm" data-testid="n4-risk-interpretation">
