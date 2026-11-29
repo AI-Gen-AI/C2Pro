@@ -428,13 +428,38 @@ def test_anthropic_cache_tokens_are_billed_pessimistically(n2_source, taxonomy, 
     assert result["usage"]["input_tokens"] == 1300
 
 
-def test_unknown_usage_is_charged_at_the_worst_case(n2_source, taxonomy, register):
+def test_unknown_usage_is_uncertain_and_keeps_the_reservation_held(n2_source, taxonomy, register):
     reply = _anthropic_reply([_finding()])
     reply["usage"] = {}
     result = _run(_config("anthropic"), n2_source, taxonomy, register, RecordingTransport(reply))
     reserve = next(e for e in register.events() if e["ev"] == "reserve")
     assert result["usage_known"] is False
-    assert Decimal(result["cost_usd"]) == Decimal(str(reserve["est_usd"]))
+    assert result["billing_status"] == "UNCERTAIN"
+    assert result["cost_usd"] is None
+    assert [event["ev"] for event in register.events()] == ["reserve", "unknown"]
+    assert register.committed_usd() == Decimal(str(reserve["est_usd"]))
+
+
+def test_observed_model_has_its_own_tariff_and_ledger_identity(n2_source, taxonomy, register):
+    reply = _anthropic_reply([_finding()])
+    reply["model"] = "claude-observed-model"
+    observed_price = arm.ModelPrice(Decimal("10"), Decimal("20"))
+    result = _run(
+        _config(
+            "anthropic",
+            observed_model_prices={"claude-observed-model": observed_price},
+        ),
+        n2_source,
+        taxonomy,
+        register,
+        RecordingTransport(reply),
+    )
+    done = next(event for event in register.events() if event["ev"] == "done")
+    assert result["model_requested"] == "claude-test-model"
+    assert result["model_observed"] == "claude-observed-model"
+    assert Decimal(result["cost_usd"]) == Decimal("0.014")
+    assert done["model_requested"] == "claude-test-model"
+    assert done["model_observed"] == "claude-observed-model"
 
 
 def test_94_page_pdf_fits_the_default_per_call_cap(tmp_path, taxonomy):
