@@ -158,7 +158,7 @@ class DirectArmOutputError(RuntimeError):
 
 
 class UsageUncertain(RuntimeError):
-    """A reply arrived but its usage or observed-model tariff is not billable evidence."""
+    """A reply arrived without billable usage or an observed-model tariff."""
 
 
 # --- taxonomy ---------------------------------------------------------------
@@ -555,7 +555,8 @@ class JsonlSpendRegister:
                           # Legacy reducers read ``model`` as the requested pin.
                           "model": requested_model, "model_requested": requested_model,
                           "model_observed": observed_model, "provider": provider,
-                          "in": input_tokens, "out": output_tokens, "usd": str(money(usd)),
+                          "in": input_tokens, "out": output_tokens,
+                          "usd": str(money(usd)),
                           "message_id": message_id, "stop_reason": stop_reason})
 
     def fail(self, call_id: str, *, provider: str, error: RequestNotSent) -> None:
