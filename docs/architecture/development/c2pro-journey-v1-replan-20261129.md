@@ -97,12 +97,13 @@ Al terminar: nº de PR, SHA, tests ejecutados y resultado, en 5 líneas.
 ### → G1 · Motor N4
 ```
 G1 — lunes 30/11. Orden estricto:
-1) A5: el PR válido es #1316 (contiene #1301, #1314, #1315). No añadas más capas: solo corrige lo que pida el LV. L0 cierra los otros tres.
+1) A5: el PR válido es #1316 (contiene #1301, #1314, #1315 y la cadena N4 reciente). Antes del LV, corrige e incorpora el P0 de atribución económica ya detectado. No añadas más capas. L0 cierra los otros tres.
 2) A12 (09:00–13:00, ~40 líneas, solo core/tasks/ingestion_tasks.py): en el camino de éxito/pausa HITL de _run_analysis_graph_best_effort (≈1349) devuelve n4_incremental_run_id, n4_incremental_source_sha256 (de result["n4_coverage"]["source_sha256"]) y n4_coverage; en _analyze_owned fija analysis_n4_run_id/revision_id/source_sha256 y analysis_n4_coverage siempre que el grafo no termine en error y run+SHA coincidan (si no coinciden, no fijes nada). Un run sin resultados no pisa el pin anterior.
    Aceptación: documento en waiting_for_review con COMPLETE_WITH_GAPS → 4 campos en metadata, sin AnalysisIncompleteRetryableError; GET n4-findings → 200 con run_id; identidad distinta → sin pin.
    Verificación: pytest tests/unit/core/tasks/test_ingestion_analysis_retry_flag.py tests/core/test_ingestion_task_contract.py -q y C2PRO_N4_SCRATCH_DSN=$DSN pytest tests/unit/analysis/test_vs1_n4_http_pg.py -q. Pide LV.
 3) A6 (13:00–17:00): C2PRO_N4_MODEL (override solo para N4, sin caída silenciosa a claude-sonnet-4-20250514 ni a FLASH) y C2PRO_N4_MAX_ATTEMPTS pasado del bridge al runner (default 3). Modelo en reservations.model_name y en n4-findings.
 4) Martes: A16 (reintentar huecos + cierre manual). El cierre manual escribe A LA VEZ review_metadata.analysis_n4_coverage, item_data.n4_coverage y la metadata del documento con el mismo (run_id, sha); el reintento adopta el mismo run y no abre una segunda revisión. Partir en 2 subllamadas (A16b) y el motor directo (A8) SOLO si V1 lo pide.
+5) Martes–miércoles: A27 What Changed: previous_snapshot_id deja de ser None en core/tasks/project_graph_tasks.py (cargar el snapshot de la revisión anterior); test con 2 revisiones del mismo contrato.
 ```
 
 ### → G2 · Plataforma y piloto
@@ -116,6 +117,8 @@ G2 — lunes 30/11.
    - Nuevo apps/api/scripts/journey_v1_pilot_preflight.py (~80 líneas): variables y límites (_limits del bridge), N12 off, AI_MOCK ausente, tesseract presente, cabecera Alembic = BD.
    - Runbook docs/runbooks/journey-v1-pilot.md con la vuelta atrás a 799ce53 (deploy f3716377 / 484e6996) y el smoke.
    - Sin gobernador real_ai_governor (es de CI).
+   - Antes de CADA despliegue: pg_dump de la BD del piloto guardado fuera de Railway (no hay backups nativos). Sin contratar Pro.
+   - Nunca reintentar con un cargo incierto (UNKNOWN): verificarlo en el preflight.
 2) Despliegue 0 (13:00): 74ce0aff tal cual, solo para probar la infraestructura; health + preflight. Si falla, vuelta atrás a 799ce53 y aviso.
 3) Despliegue 1 (~20:30), cuando L0 avise de que A5+A12+A6+A17 están fusionados y el CI está en verde. Envía SHA y resultado del smoke a L0 y al fundador.
 4) Martes 08:00: subir SolarMax por el journey en el piloto y pasar el run (coste, ventanas, cobertura) a G5. Informe diario de gasto (B5).
@@ -129,7 +132,7 @@ G3 — lunes 30/11.
    - coherence/application/project_evaluation.py: evaluate_project_after_approval(tenant_id, project_id, actor_user_id) con sesión propia get_session_with_tenant, llama a coherence.router.evaluate_project_coherence (import perezoso), captura todo (incluido 404 sin cláusulas) y registra el fallo; espera mínima de 5 min por proyecto. Más evaluation_is_stale(...) (último APPROVED vs última evaluación, en UTC).
    - modules/hitl/adapters/http/router.py: BackgroundTasks en approve_item (tras _approve_and_resume_workflow y en la rama legacy) y en resume_workflow (solo APPROVE con estado resumed/approved).
    - Respaldo: get_coherence_dashboard programa la evaluación si está desactualizada y devuelve evaluation_refresh_scheduled.
-   Aceptación: APPROVE final → CoherenceResult o evento withheld sin pulsar Evaluate; POST /coherence/evaluate sin cambios; reject, decisiones por hallazgo, 409 n4_coverage_gaps y 502 no programan nada.
+   Aceptación: APPROVE final → CoherenceResult o evento withheld sin pulsar Evaluate; POST /coherence/evaluate sin cambios; reject, decisiones por hallazgo, 409 n4_coverage_gaps y 502 no programan nada; además (1) una aprobación posterior nunca queda ignorada aunque el API se reinicie (el respaldo del dashboard la detecta); (2) nunca hay dos evaluaciones simultáneas del mismo proyecto; (3) el Score corresponde a la revisión vigente.
    Pide LV.
 3) Borrador de la enmienda ADR-018: un único Score visible = estado del proyecto (exposición vigente; validado + proyectado). Lo aprueba el fundador el miércoles.
 4) Martes: A26 fase 2 + A18 en UN PR.
@@ -145,7 +148,8 @@ G4 — lunes 30/11.
 1) A21 (#1297): cierra el NO-GO de UX (nombres accesibles en botones, ventanas bloqueadas visibles con "Section k of N not analyzed — Retry", test de navegación). Mismo PR. Objetivo: fusión el martes a las 13:00.
 2) A23 (#1294): monta el entorno desechable (docker-compose.test.yml, usuario Clerk de prueba, proveedor sintético del P0b) para que el ROJO sea funcional. Solo sintéticos. Verde el jueves a las 16:00.
 3) A20: PDF con PyMuPDF Story desde el mismo JourneyExportData que A19 (sin dependencias nuevas; la licencia no bloquea). PR el martes.
-4) A22: espera el contrato de campos de G3 (martes 12:00). Muestra Score validado y proyectado, pendientes y cobertura, y vuelve a pedir el dashboard una vez si evaluation_refresh_scheduled=true. Decide con G3 si convive con ProjectedCoherencePanel o lo sustituye. PR el miércoles.
+4) Martes: A28 con G5. Inventario funcional en el piloto con SolarMax + sintéticos: WBS, stakeholders/RACI, alertas por vencimientos, especificaciones técnicas, coherencia contrato-presupuesto-cronograma, Current State. Tabla funciona/falla/falta para L0. Miércoles–jueves: A29, solo los bloqueos.
+5) A22: espera el contrato de campos de G3 (martes 12:00). Muestra Score validado y proyectado, pendientes y cobertura, y vuelve a pedir el dashboard una vez si evaluation_refresh_scheduled=true. Decide con G3 si convive con ProjectedCoherencePanel o lo sustituye. PR el miércoles.
 ```
 
 ### → G5 · Verificación y medición
