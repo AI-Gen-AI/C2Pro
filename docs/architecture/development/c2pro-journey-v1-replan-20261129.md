@@ -1,204 +1,195 @@
-# C2Pro Journey V1: replanificación y despacho (dom 29/11/2026)
+# C2Pro Journey V1: plan de ejecución final (v3, dom 29/11/2026, 21:30)
 
-**Dirección:** Claude (integrador L0; suplente ChatGPT GPT-6). **Base:** `integration/journey-v1` @ 74ce0aff. Sustituye las fechas y el despacho del plan del 21/11. Las decisiones D1–D13 se mantienen, salvo las fechas.
+**Estado:** APROBADO por la Presidencia, con las revisiones de ChatGPT y Gemini conciliadas. **Integrador único L0:** Claude. ChatGPT GPT-6 solo releva mediante traspaso escrito. **Base:** `integration/journey-v1` @ 74ce0aff. Este documento sustituye las fechas, los grupos y el despacho del plan del 21/11. Las decisiones D1–D13 se mantienen salvo donde aquí se indique.
 
 ---
 
-## 1. Situación del journey completo
+## 1. Situación del Complete Journey (29/11)
 
 | Paso del usuario | Estado | Qué falta |
 |---|---|---|
-| Subir contrato (+ cronograma y presupuesto) | 🟡 Código listo: A10 cláusulas sin pérdida, A11 páginas y OCR | Despliegue; sintéticos de cronograma/presupuesto (B6) sin acreditar |
-| Análisis N4 sin pérdidas silenciosas | 🟡 A2 + A3 + A7 fusionados | **A5** (#1316: salida estructurada, 8k/16k, citas con cifras); **A12** (sin él, `n4-findings` sale vacío tras la pausa HITL); A6 (modelo único + interruptor de reintentos) |
-| Hallazgos con cita literal y página | 🟡 A9 localizador fusionado | A5 + A12; A16 (reintentar huecos) |
-| Revisión individual | 🟡 A15 (bloqueo con huecos) fusionado | A21 (#1297, NO-GO de UX pendiente) |
-| Score validado + proyectado, 6 subscores | 🔴 | A17 mínimo, A26 fase 2 + A18, enmienda ADR-018, A22 |
+| Subir contrato, presupuesto, cronograma y especificación | 🟡 Código listo: A10 cláusulas sin pérdida, A11 páginas y OCR | Despliegue; B6 cruzado (BoQ y cronograma sintéticos) |
+| Análisis N4 sin pérdidas silenciosas | 🟡 A2, A3 y A7 fusionados | **A5** (#1316 + correctivos), **A12**, A6 |
+| Hallazgos con cita literal y página | 🟡 A9 fusionado | A5, A12, A16 |
+| Revisión individual | 🟡 A15 fusionado | A21 (#1297) |
+| Score validado/proyectado con 6 subscores | 🔴 | A17 recuperable, A26 fase 2 + A18, ADR-018, A22 |
 | Excel / PDF | 🟡 A19 Excel fusionado | A20 PDF |
-| Persistencia tras volver a entrar | 🟡 Lecturas en BD existentes | Comprobación E2E (A23) |
-| Medición contra oráculo (D4) | 🔴 0 oráculos validados | B2, B3 (#1295), B4, B0 (#1298) |
-| **Piloto desplegado** | 🔴 **Sigue en 799ce53 (18/11)** | A13 + despliegue |
-
-**Diagnóstico:** el núcleo N4 está bien construido, pero desde el 24/11 23:39 no se ha fusionado nada. Hay dos razones:
-- **A5 se fragmentó en 4 PR.** #1316 contiene a #1301, #1314 y #1315.
-- **A17 creció a 2.719 líneas**, con migración, trigger y Celery Beat, y quedó bloqueado por infraestructura (`createdb`).
-
-Además, las auditorías y evidencias de cada SHA ocupan más ciclos que el producto.
-
-**Hallazgos nuevos del planner (verificados por Claude en Railway):**
-1. **El arranque del API del piloto se rompe con el Dockerfile actual.** El servicio API arranca con `bash scripts/run_uat_api.sh`, y la etapa final por defecto del Dockerfile (`production`) borra ese script. El piloto hay que construirlo con el target `uat`.
-2. **Las variables N4 (`C2PRO_N4_GRAPH_*`) solo existen en el worker.** El API reanuda el grafo tras HITL y también las necesita.
-3. **API y worker tienen `C2PRO_AI_MOCK` y `C2PRO_SKIP_HITL` definidos.** Hay que comprobar su valor en el preflight.
-4. **Los interruptores `C2PRO_N4_MAX_ATTEMPTS`, `C2PRO_N4_MODEL`, `C2PRO_N4_ENGINE` y `C2PRO_SCORE_MATERIALITY_GATE` no existen en el código.** A6 crea los dos primeros.
-5. **No hay migraciones desde 799ce53.** Volver atrás sigue siendo inmediato, siempre que no se fusione #1302.
-
-## 2. Reglas a partir de mañana (para todos)
-
-1. **Un paquete = un PR.** Los paquetes S tienen menos de 400 líneas. No se abren "candidatos" paralelos del mismo paquete.
-2. **Sin tu OK no entran migraciones, triggers, workers nuevos ni capas de escrow o custodia.**
-3. **La evidencia es CI `ci-status` en verde + LV solo en riesgo alto:** A5, A12, A16, A17, A26/A18 y cualquier PR que cambie aserciones de tests. No se exigen hashes JUnit, re-auditorías de cada SHA ni estados "global NO_GO" en los PR.
-4. **El integrador fusiona a las 13:00 y a las 20:00.** El auditor (LV) responde en ≤ 3 h. **En riesgo alto, sin LV no se fusiona** (el silencio no aprueba). Un único integrador activo: Claude; GPT-6 solo releva con traspaso explícito por escrito.
-5. **Los despliegues al piloto son automáticos con CI verde** (preautorizado), con el target `uat`, el preflight en verde y un **`pg_dump` previo** de la BD del piloto guardado fuera de Railway (no hay backups nativos).
-
-## 3. Grupos y asignación
-
-| Grupo | Ámbito | Paquetes |
-|---|---|---|
-| **G1 · Motor N4** | runner, proveedor, ingesta del run | A5 (#1316), A12, A6, A16 (A16b y A8 solo si V1 los pide) |
-| **G2 · Plataforma y piloto** | Railway, Docker, variables, gasto | A13, despliegues 0/1/2, B5, ejecución de runs en el piloto |
-| **G3 · Revisión y Score** | HITL, coherencia, ADR-018 | A17 mínimo, A26 fase 2 + A18 (un PR), borrador de la enmienda ADR-018 |
-| **G4 · Interfaz, exportación y E2E** | apps/web, reporting, e2e | A21 (#1297), A20, A22, A23 (#1294) |
-| **G5 · Verificación y medición** | LV de solo lectura + banco de evaluación | LV de riesgo alto; B0 (#1298), B2, B3 (#1295), B4, B6 |
-| **L0 · Integrador** | fusiones, contrato entre grupos | Claude; suplente GPT-6 |
-
-Privacidad (sin cambios): contratos privados solo con Anthropic u OpenAI. Gemini, DeepSeek, OpenCode, OpenClaw y Hermes trabajan solo con código y datos sintéticos.
-
-## 4. Calendario (umbral D4 sin cambios)
-
-| Día | G1 | G2 | G3 | G4 | G5 | L0 / Fundador |
-|---|---|---|---|---|---|---|
-| **Lun 30** | A5 (LV y fusión); A12 09–13; A6 13–17 | A13 09–12; **Despliegue 0 (74ce0aff, solo infraestructura) 13:00**; **Despliegue 1 (A5+A12+A6+A17) ~20:30** | A17 mínimo 09–15; borrador ADR-018 | Cierre de A21; triage de A23; empieza A20 | LV de A5, A12, A6 y A17; prerrelleno del oráculo C1 09–12; B4 sintético; SQL de B5 | L0 fusiona #1298, #1303 y #1295, y #1316 tras LV; cierra #1301, #1314 y #1315; aparca #1302. **Fundador: topes de consola 09:00; decisión `evidence_refs`; oráculo C1 17–18** |
-| **Mar 1** | A16 | Run SolarMax 08:00; control de gasto | Contrato de campos del Score 12:00; A26p2+A18 | Fusión de A21; A20; maqueta de A22 | Brazo directo C1; **B4 11:00**; prerrelleno C2–C3; B6 | **V1 12:00** (modelo/proveedor; ¿A8?). Si falla: cambio de variable y nuevo run a las 15:00. **Fundador: oráculo C2** |
-| **Mié 2** | PR A16 18:00 | Runs C2–C3 | PR A26p2+A18 18:00 | Fusión de A20; A22 contra el API real | B3/B4 sobre C2–C3; LV | **Fundador: oráculo C3 y aprobación ADR-018** |
-| **Jue 3** | Correcciones | **Despliegue 2 18:00** | Correcciones | **A23 en verde 16:00** | LV final V2 | Congelación de fusiones 12:00 |
-| **Vie 4** | Solo defectos | Smoke | — | — | Prerrelleno C4–C6 (quien no ajusta prompts) | **V2 12:00**; calibración de bandas y materialidad; **congelación de prompts 18:00** |
-| **Sáb 5 – Dom 6** | — | — | — | — | — | **Fundador: oráculos C4–C6 a ciegas, hash antes del dom 20:00** |
-| **Lun 7** | — | Runs de aceptación C4–C6 | — | — | B3 + B4 | — |
-| **Mar 8** | Defectos | Margen | — | — | Métricas D4 | Revisión del fundador en la interfaz |
-| **Mié 9** | — | — | — | — | Auditoría | **Aceptación 17:00** |
-
-**Ruta crítica:** A5 + A12 → A13 → Despliegue 1 (lun 20:30) → SolarMax + oráculo C1 + B3 + B4 → **V1 (mar 1)** → A26p2/A18 + ADR-018 → A22 → A23 en verde → Despliegue 2 (jue 3) → **V2 (vie 4)** → oráculos C4–C6 con hash → **Aceptación (mié 9)**.
-
-**Interruptores:**
-
-| Riesgo | Interruptor |
-|---|---|
-| El despliegue rompe el piloto | Redesplegar 799ce53 |
-| N4 no llega al umbral | `C2PRO_N4_GRAPH_PRIMARY_PROVIDER=openai` o `C2PRO_N4_MODEL`; después, A8 |
-| Gasto | `RUN_USD=5` (límite UAT vigente); `C2PRO_N4_MAX_ATTEMPTS=1` (A6); nunca reintentar con un cargo previo incierto (UNKNOWN) |
-| Score por exposición sin calibrar | `C2PRO_SCORE_EXPOSURE=0` (V2 parcial, decide el fundador) |
-| Oráculos C4–C6 sin hash el domingo | La aceptación pasa al margen; no se reduce el corpus |
+| Persistencia y re-login | 🟡 | A23 |
+| Versiones / What Changed, WBS, RACI, stakeholders, alertas por vencimiento, especificaciones, coherencia entre documentos | ⚪ Sin inventariar | A27, A28, A29 |
+| Medición D4 | 🔴 0/6 oráculos | B0, B2, B3, B4, B5, B6 |
+| Piloto | 🔴 sigue en 799ce53 (18/11) | A13 + despliegue |
 
 ---
 
-## 5. Instrucciones para enviar
+## 2. Decisiones conciliadas (Claude × ChatGPT × Gemini → Presidencia)
 
-Mándalas el **lunes a las 08:30**, una por grupo, en la sesión que ya tiene cada uno. Si abres una sesión nueva, pon delante la **cabecera común**.
+| # | Tema | Decisión final |
+|---|---|---|
+| R1 | Mando | **L0 = Claude, integrador único.** Una sola orden por grupo. GPT-6 solo releva con traspaso escrito. |
+| R2 | Revisión independiente (LV) | Obligatoria en riesgo alto: A5, A6, A12, A16, A17, A26+A18, A27 y todo PR que cambie aserciones de tests existentes. Plazo del LV: 2,5 h; si vence, revisa un **suplente independiente** (ni el autor ni L0). **El silencio nunca aprueba.** |
+| R3 | Evidencia | Para aceptar hace falta CI `ci-status` verde **sobre la composición integrada** (PR contra la rama de integración). Las pruebas locales valen como diagnóstico y se conservan, pero no aceptan. Solo se repite lo afectado por un cambio. Sin hashes JUnit ni re-auditorías por SHA. |
+| R4 | A5 | #1316 más **todos** los correctivos que viven en `a008455e`: 57852590, 5c2f864, transporte 429 (f5212b69), `read_projection`, `reserved_model` ≠ `observed_model`, UNKNOWN ≠ 0 USD, `UNCERTAIN_HOLD` sin reintento automático. **Lo que no esté empujado a #1316 el lun 30 a las 11:00 no existe a efectos de integración.** Después se cierran #1301, #1314 y #1315 (tras comprobar que ningún delta se pierde). |
+| R5 | Gasto | Se mantiene el **límite vigente de 5 USD**. Regla antes de cada llamada: liquidado + reservas activas + exposición incierta + nueva reserva ≤ límite, sin contar dos veces una misma obligación. Nunca se reintenta una llamada con coste incierto. Los tramos 10/35/75 USD de Gemini son una **propuesta** que decide la Presidencia más adelante, con el coste real medido. Proveedor de la primera corrida: **OpenAI directo**. Anthropic solo si cabe y aporta una decisión. Sin OpenRouter. |
+| R6 | Smoke 0 USD | Con el **proveedor sintético del P0b** (sin llamadas facturables), declarado como tal. La corrida con IA real es otro resultado, con GO de la Presidencia. |
+| R7 | Decisión humana | **Separada de la evidencia.** `evidence_refs` es inmutable (cita, documento, revisión, página, localización). Severidad, dimensión, aceptación/rechazo, autor, fecha y motivo van en el registro de decisión HITL existente (`review_metadata` / decisión por hallazgo, si el contrato lo permite). Sin rediseñar el modelo. |
+| R8 | A17 | Fuera de la primera prueba de extracción: el Score aparece como "pendiente". Implementación mínima reutilizando lo existente: tarea Celery en el worker ya desplegado, idempotente por `(project_id, approved_revision_id)`. Tiene que resolver dos fallos: (a) **aprobación guardada pero tarea no publicada** → la lectura del dashboard expone `evaluation_is_stale` y encola, sin calcular dentro del GET; (b) **evaluación antigua que llega tarde** → no sobrescribe un resultado de una revisión más reciente. Sin migración ni Celery Beat nuevo. #1302 queda aparcado. |
+| R9 | Backups | C1 (público) y sintéticos: no bloquean. Antes de **cada despliegue**, `pg_dump` del piloto guardado fuera de Railway. Antes de subir **C2–C6 privados** (mié 2/12): prefijo R2 propio, `pg_dump` cifrado y **restauración comprobada**. Sin contratar Railway Pro. |
+| R10 | PDF (A20) | ReportLab (BSD, sin dependencias de sistema) desde `JourneyExportData`. La licencia de PyMuPDF (AGPL o comercial) queda como revisión aparte (X7). No bloquea ninguna prueba. |
+| R11 | Contingencias N4 | Timeout o 429 con coste incierto: `UNCERTAIN_HOLD`, sin repetir. Reducir la ventana (12.000 → 9.000) **es un plan nuevo** (nuevo `config_sha`), no un reintento. Si falla la calidad: comparar OpenAI y Anthropic en C1 con A6 antes de tocar el motor (A8). |
+| R12 | Alcance EPC | Nada se aplaza en bloque. A28 clasifica cada capacidad en cuatro estados: **funciona** → entra en la aceptación · **implementada pero desconectada** → integración mínima · **defecto bloqueante** → A29 · **falta desarrollo** → incremento con responsable, estimación y fecha. A27 se acepta solo si una revisión nueva produce una comparación correcta y una alerta que cambia o se reabre. La reevaluación considera relaciones: una cláusula idéntica puede verse afectada por un presupuesto o cronograma nuevos. |
+| R13 | Aceptación 9/12 | D4 por contrato (C4–C6 a ciegas) **más** las capacidades EPC demostradas. Si queda pendiente alguna esencial, la aceptación se declara **parcial, con su alcance explícito**. D4 no se rebaja. Un defecto nuevo que impida el recorrido sí bloquea. |
+| R14 | Reglas de trabajo | Un paquete, un PR (S < 400 líneas). Sin migraciones, triggers, workers ni capas de custodia sin OK de la Presidencia. Fusiones de L0 a las 13:00 y a las 20:00. |
+
+---
+
+## 3. Grupos
+
+| Grupo | Paquetes |
+|---|---|
+| **G1 · Motor N4** | A5 (#1316 + correctivos), A12, A6, A16, A27 |
+| **G2 · Plataforma y piloto** | A13, despliegues, `pg_dump`, R2 aislado, smoke, corridas en el piloto, B5 (con G5) |
+| **G3 · Revisión y Score** | Decisión humana separada (R7), A17, A26 fase 2 + A18, borrador ADR-018 |
+| **G4 · Interfaz, exportación y E2E** | A21 (#1297), A20, A22, A23 (#1294), A28 (con G5), A29 de interfaz |
+| **G5 · Verificación y medición** | LV de riesgo alto, B0 (#1298), B2, B3 (#1295), B4, B5, B6 cruzado, A28 |
+| **L0 · Claude** | Integración, fusiones, contratos entre grupos, despliegues a petición de G2, informes a la Presidencia |
+
+---
+
+## 4. Calendario
+
+| Día | Hitos | GO / NO-GO |
+|---|---|---|
+| **Lun 30** | 11:00 #1316 con todos los correctivos · 13:00 **Despliegue 0** (A13, infraestructura) · fusiones de #1298, #1295 y #1303 · A12 y A6 · A21 en verde · **16:30 smoke 0 USD** con proveedor sintético · 18:00 oráculo C1 con hash · 20:30 **Despliegue 1** (A5+A12+A6+A21) | GO al despliegue 1: smoke completo (documento en `waiting_for_review` con 4 pins, `GET /n4-findings` 200, huecos visibles, aprobación final bloqueada) y CI + LV de A5, A12 y A6 |
+| **Mar 1** | 08:30 **primera corrida con IA real** de C1 (OpenAI directo, ≤ 5 USD, GO de la Presidencia) · 11:00 B3/B4/B5 · **12:00 V1** · A28 inventario · A17, decisión humana separada · contrato de campos del Score 12:00 | **V1:** el usuario sube C1, ve hallazgos con cita y página y huecos explícitos, revisa y los recupera tras volver a entrar sin volver a pagar. Si el recall es < 90 %: un ajuste a las 15:00 |
+| **Mié 2** | 10:00 restore comprobado + R2 aislado → **GO a datos privados** · C2–C3 · A16, A26p2+A18, A20, A27 · ADR-018 aprobado · oráculos C2–C3 | Prohibido subir C2–C6 sin restore verificado |
+| **Jue 3** | A22, A23 en verde, A29 · 16:00 congelación de funcionalidades · 18:30 **Despliegue 2** | E2E verde, Score validado/proyectado visible, Excel/PDF, 0 P0/P1 abiertos |
+| **Vie 4** | **12:00 V2** (C1–C3 + B6 cruzado) · calibración de bandas y materialidad · 18:00 congelación de prompts/ventana/modelo (`v2-eval-freeze`) | Cualquier cambio posterior invalida la calibración |
+| **Sáb 5 – Dom 6** | Oráculos C4–C6 a ciegas con hash antes del dom 20:00 | Sin hash no hay corridas ciegas |
+| **Lun 7 – Mar 8** | Corridas ciegas C4–C6, B3/B4/B5 por contrato · triaje de defectos (sin ajustar prompts) | — |
+| **Mié 9** | **17:00 aceptación:** D4 por contrato + capacidades EPC demostradas (o aceptación parcial explícita) y plan de las brechas de A28 | — |
+
+---
+
+## 5. Órdenes para enviar (lunes 30/11, 08:30)
+
+Envía cada bloque a su grupo, en la sesión que ya tiene. En una sesión nueva, pon antes la cabecera.
 
 ### Cabecera común (solo en sesiones nuevas)
 ```
 Repo AI-Gen-AI/C2Pro, base integration/journey-v1 (git pull antes de crear rama).
-Plan vigente: docs/architecture/development/c2pro-journey-v1-plan-20261121.md + c2pro-journey-v1-replan-20261129.md (la replanificación manda en fechas, grupos y reglas).
-Reglas: un paquete = un PR (<400 líneas en tamaño S); no migraciones/triggers/workers/escrow sin OK del fundador;
-evidencia = CI ci-status verde + LV solo en riesgo alto; sin hashes JUnit ni re-auditorías por SHA; TDD; sin trailers de atribución;
-nunca datos de contratos reales salvo G5 con Anthropic/OpenAI; no tocar main; no desplegar salvo G2; no fusionar (fusiona L0).
-Al terminar: nº de PR, SHA, tests ejecutados y resultado, en 5 líneas.
+Plan vigente: docs/architecture/development/c2pro-journey-v1-replan-20261129.md (v3; manda sobre el plan del 21/11).
+Integrador único: Claude (L0). Solo L0 fusiona. Tú abres el PR contra integration/journey-v1 y avisas.
+Reglas: un paquete = un PR (S < 400 líneas); sin migraciones, triggers, workers ni capas de custodia sin OK de la Presidencia;
+para aceptar, CI ci-status verde sobre la composición integrada; las pruebas locales sirven de diagnóstico, no de aceptación;
+sin hashes JUnit ni re-auditorías por SHA; TDD; sin trailers de atribución; no tocar main; no desplegar (salvo G2 con L0);
+datos de contratos reales solo con Anthropic u OpenAI (G5/G2) y nunca en el repo.
+Al terminar: nº de PR, SHA, tests y resultado en 5 líneas.
 ```
 
 ### → G1 · Motor N4
 ```
-G1 — lunes 30/11. Orden estricto:
-1) A5: el PR válido es #1316 (contiene #1301, #1314, #1315 y la cadena N4 reciente). Antes del LV, corrige e incorpora el P0 de atribución económica ya detectado. No añadas más capas. L0 cierra los otros tres.
-2) A12 (09:00–13:00, ~40 líneas, solo core/tasks/ingestion_tasks.py): en el camino de éxito/pausa HITL de _run_analysis_graph_best_effort (≈1349) devuelve n4_incremental_run_id, n4_incremental_source_sha256 (de result["n4_coverage"]["source_sha256"]) y n4_coverage; en _analyze_owned fija analysis_n4_run_id/revision_id/source_sha256 y analysis_n4_coverage siempre que el grafo no termine en error y run+SHA coincidan (si no coinciden, no fijes nada). Un run sin resultados no pisa el pin anterior.
-   Aceptación: documento en waiting_for_review con COMPLETE_WITH_GAPS → 4 campos en metadata, sin AnalysisIncompleteRetryableError; GET n4-findings → 200 con run_id; identidad distinta → sin pin.
-   Verificación: pytest tests/unit/core/tasks/test_ingestion_analysis_retry_flag.py tests/core/test_ingestion_task_contract.py -q y C2PRO_N4_SCRATCH_DSN=$DSN pytest tests/unit/analysis/test_vs1_n4_http_pg.py -q. Pide LV.
-3) A6 (13:00–17:00): C2PRO_N4_MODEL (override solo para N4, sin caída silenciosa a claude-sonnet-4-20250514 ni a FLASH) y C2PRO_N4_MAX_ATTEMPTS pasado del bridge al runner (default 3). Modelo en reservations.model_name y en n4-findings.
-4) Martes: A16 (reintentar huecos + cierre manual). El cierre manual escribe A LA VEZ review_metadata.analysis_n4_coverage, item_data.n4_coverage y la metadata del documento con el mismo (run_id, sha); el reintento adopta el mismo run y no abre una segunda revisión. Partir en 2 subllamadas (A16b) y el motor directo (A8) SOLO si V1 lo pide.
-5) Martes–miércoles: A27 What Changed: previous_snapshot_id deja de ser None en core/tasks/project_graph_tasks.py (cargar el snapshot de la revisión anterior); test con 2 revisiones del mismo contrato.
+G1 — lun 30/11 (orden estricto):
+1) A5 (#1316), antes de las 11:00: empuja a #1316, sobre 74ce0aff, la composición exacta de los correctivos que hoy viven en a008455e:
+   57852590, 5c2f864 (GET terminal exige ledger COMPLETE), transporte 429 (f5212b69), read_projection(session, *, windows),
+   reserved_model ≠ observed_model, UNKNOWN nunca = 0 USD, UNCERTAIN_HOLD sin reintento automático.
+   Cada correctivo entra una sola vez. Tests de integración PG en CI: (a) un modelo observado distinto bloquea la atribución falsa;
+   (b) un 429/timeout con consumo incierto no reintenta; (c) un GET terminal exige ledger COMPLETE.
+   Lista en el PR qué commit de #1301/#1314/#1315 queda cubierto (para cerrarlos sin pérdida). Pide LV a G5.
+2) A12 (~40 líneas, core/tasks/ingestion_tasks.py): en el camino de éxito/pausa HITL de _run_analysis_graph_best_effort (≈1349)
+   devuelve n4_incremental_run_id, n4_incremental_source_sha256 (de result["n4_coverage"]["source_sha256"]) y n4_coverage;
+   _analyze_owned fija analysis_n4_run_id/revision_id/source_sha256 y analysis_n4_coverage si el grafo no termina en error y
+   run+SHA coinciden; si no coinciden, no hay pin; un run fallido no pisa un pin válido.
+   Aceptación: pausa con COMPLETE_WITH_GAPS → 4 campos en BD, GET n4-findings 200 con run_id y huecos. LV.
+3) A6: C2PRO_N4_MODEL (sin caída silenciosa a claude-sonnet-4-20250514 ni a FLASH) y C2PRO_N4_MAX_ATTEMPTS
+   (bridge → runner; default 2 en el piloto); reserved_model/observed_model visibles en el ledger y en n4-findings. LV.
+Mar–mié: A16 (reintentar solo ventanas hueco sobre el mismo run/revisión; el cierre humano queda como HUMAN_WAIVED_GAP en
+review_metadata, item_data y metadata del documento con el mismo run/sha; nunca AI_EXAMINED; sin duplicar hallazgos ni abrir
+otra revisión). A27 What Changed: previous_snapshot_id cargado; prueba con 2 revisiones del mismo contrato → comparación
+correcta + alerta MODIFIED/REOPENED cuando corresponda (considerando cambios de presupuesto/cronograma relacionados).
 ```
 
 ### → G2 · Plataforma y piloto
 ```
-G2 — lunes 30/11.
-1) A13 (09:00–12:00):
-   - Railway proyecto c2pro-projectgraph-pilot, servicios C2Pro-Integrated-UAT-API y -Worker: construir con el target Docker `uat` (el API arranca con scripts/run_uat_api.sh, que el target production borra).
-   - Copiar al API las variables N4 del worker (C2PRO_N4_GRAPH_LEDGER_ENABLED=1, RUN_USD=5 (límite UAT vigente), WINDOW_CHARS=12000, WINDOW_USD=0.40, PRIMARY_PROVIDER=anthropic, C2PRO_N4_UAT_*) y añadir C2PRO_N12_MODE=off en ambos.
-   - Verificar el valor de C2PRO_AI_MOCK y C2PRO_SKIP_HITL: deben estar desactivados.
-   - Presupuesto mensual del tenant configurado.
-   - Nuevo apps/api/scripts/journey_v1_pilot_preflight.py (~80 líneas): variables y límites (_limits del bridge), N12 off, AI_MOCK ausente, tesseract presente, cabecera Alembic = BD.
-   - Runbook docs/runbooks/journey-v1-pilot.md con la vuelta atrás a 799ce53 (deploy f3716377 / 484e6996) y el smoke.
-   - Sin gobernador real_ai_governor (es de CI).
-   - Antes de CADA despliegue: pg_dump de la BD del piloto guardado fuera de Railway (no hay backups nativos). Sin contratar Pro.
-   - Nunca reintentar con un cargo incierto (UNKNOWN): verificarlo en el preflight.
-2) Despliegue 0 (13:00): 74ce0aff tal cual, solo para probar la infraestructura; health + preflight. Si falla, vuelta atrás a 799ce53 y aviso.
-3) Despliegue 1 (~20:30), cuando L0 avise de que A5+A12+A6+A17 están fusionados y el CI está en verde. Envía SHA y resultado del smoke a L0 y al fundador.
-4) Martes 08:00: subir SolarMax por el journey en el piloto y pasar el run (coste, ventanas, cobertura) a G5. Informe diario de gasto (B5).
+G2 — lun 30/11:
+1) A13 (09:00–12:30), en el proyecto Railway c2pro-projectgraph-pilot, servicios C2Pro-Integrated-UAT-API y -Worker:
+   - Construir con el target Docker `uat`: el API arranca con scripts/run_uat_api.sh, que el target production borra.
+   - Copiar al API las variables C2PRO_N4_* del worker; C2PRO_N12_MODE=off en ambos.
+   - Comprobar y dejar desactivados C2PRO_AI_MOCK y C2PRO_SKIP_HITL en el entorno real.
+   - Límite: 5 USD total (RUN_USD ≤ 5); WINDOW_USD=0.40; PRIMARY_PROVIDER=openai; presupuesto del tenant configurado.
+   - Nuevo apps/api/scripts/journey_v1_pilot_preflight.py: límites (_limits), regla liquidado + reservas + incierto + nueva ≤ límite,
+     N12 off, sin mock, tesseract presente, cabecera Alembic = BD.
+   - Runbook docs/runbooks/journey-v1-pilot.md con vuelta atrás a 799ce53 (deploys f3716377 / 484e6996) y el smoke.
+   - Sin real_ai_governor.
+2) Antes de CADA despliegue: pg_dump del piloto guardado fuera de Railway.
+3) 13:00 Despliegue 0 (74ce0aff + A13) con L0: health + preflight. Si falla, vuelta atrás y aviso.
+4) 16:30 Smoke 0 USD con el proveedor sintético del P0b (verifica que no sale ninguna llamada facturable): documento sintético B6 →
+   waiting_for_review con 4 pins, GET n4-findings 200, huecos visibles en la UI, aprobación final bloqueada.
+   Informe a L0 y a la Presidencia.
+5) 20:30 Despliegue 1 cuando L0 lo indique.
+Mar 1: 08:30 corrida real de C1 (OpenAI directo, ≤ 5 USD) solo con el GO de la Presidencia; coste por ventana a G5.
+Mié 2, antes de las 10:00: prefijo R2 propio para UAT + pg_dump cifrado + pg_restore comprobado en una BD aislada. Sin esto no se sube C2–C6.
 ```
 
 ### → G3 · Revisión y Score
 ```
-G3 — lunes 30/11.
-1) PR #1302 (A17 durable, 2.719 líneas, migración + trigger + Celery) queda APARCADO para después de V1. No lo cierres.
-2) A17 mínimo (09:00–15:00, ~120 líneas + ~80 de tests, SIN migración ni worker), en un PR nuevo:
-   - coherence/application/project_evaluation.py: evaluate_project_after_approval(tenant_id, project_id, actor_user_id) con sesión propia get_session_with_tenant, llama a coherence.router.evaluate_project_coherence (import perezoso), captura todo (incluido 404 sin cláusulas) y registra el fallo; espera mínima de 5 min por proyecto. Más evaluation_is_stale(...) (último APPROVED vs última evaluación, en UTC).
-   - modules/hitl/adapters/http/router.py: BackgroundTasks en approve_item (tras _approve_and_resume_workflow y en la rama legacy) y en resume_workflow (solo APPROVE con estado resumed/approved).
-   - Respaldo: get_coherence_dashboard programa la evaluación si está desactualizada y devuelve evaluation_refresh_scheduled.
-   Aceptación: APPROVE final → CoherenceResult o evento withheld sin pulsar Evaluate; POST /coherence/evaluate sin cambios; reject, decisiones por hallazgo, 409 n4_coverage_gaps y 502 no programan nada; además (1) una aprobación posterior nunca queda ignorada aunque el API se reinicie (el respaldo del dashboard la detecta); (2) nunca hay dos evaluaciones simultáneas del mismo proyecto; (3) el Score corresponde a la revisión vigente.
-   Pide LV.
-3) Borrador de la enmienda ADR-018: un único Score visible = estado del proyecto (exposición vigente; validado + proyectado). Lo aprueba el fundador el miércoles.
-4) Martes: A26 fase 2 + A18 en UN PR.
-   - Bloque nuevo `exposure{validated, projected, sub_scores, pending_reason}` tras C2PRO_SCORE_EXPOSURE=1, sin reutilizar trusted_score/projected_score de #714.
-   - Severidad de severity_proposed (A5); dimensión de la taxonomía; "riesgo aceptado" = CONFIRMED (mantiene el impacto); mitigación verificada fuera de V2.
-   - Flag de materialidad apagado por defecto; Score "Pending" con huecos.
-   - Contrato de campos congelado y enviado a G4 el martes a las 12:00. PR el miércoles a las 18:00 con LV.
+G3 — lun 30 / mar 1:
+1) #1302 queda APARCADO (no cerrar).
+2) Decisión humana separada de la evidencia: confirma con el código que review_metadata / la decisión por hallazgo admite severidad,
+   dimensión, decisión, autor, fecha y motivo SIN tocar evidence_refs; si hace falta, una entrada tipada en el registro de decisión
+   existente (sin migración). PR pequeño.
+3) A17 mínimo: tarea Celery en el worker existente, idempotente por (project_id, approved_revision_id), encolada tras un APPROVE/resume
+   final con éxito (nunca por decisiones por hallazgo, reject, 409 o 502). El dashboard expone evaluation_is_stale y, si procede,
+   ENCOLA la misma tarea (sin calcular en el GET). Un resultado de una revisión antigua nunca sobrescribe el de una más reciente.
+   Tests: aprobación guardada sin tarea publicada → se recupera; doble clic → una evaluación; resultado tardío → descartado. LV.
+4) Borrador ADR-018 (Score = estado del proyecto; validado + proyectado; confirmado ≠ mitigado; null = UNKNOWN).
+5) Contrato de campos del Score a G4 el martes a las 12:00. Mié: A26 fase 2 + A18 en UN PR (bloque exposure{validated, projected,
+   sub_scores[6], pending_reason} tras C2PRO_SCORE_EXPOSURE=1; huecos → validado PENDING; sin evidencia → null; correcciones humanas
+   leídas del registro de decisión). LV.
 ```
 
 ### → G4 · Interfaz, exportación y E2E
 ```
-G4 — lunes 30/11.
-1) A21 (#1297): cierra el NO-GO de UX (nombres accesibles en botones, ventanas bloqueadas visibles con "Section k of N not analyzed — Retry", test de navegación). Mismo PR. Objetivo: fusión el martes a las 13:00.
-2) A23 (#1294): monta el entorno desechable (docker-compose.test.yml, usuario Clerk de prueba, proveedor sintético del P0b) para que el ROJO sea funcional. Solo sintéticos. Verde el jueves a las 16:00.
-3) A20: PDF con PyMuPDF Story desde el mismo JourneyExportData que A19 (sin dependencias nuevas; la licencia no bloquea). PR el martes.
-4) Martes: A28 con G5. Inventario funcional en el piloto con SolarMax + sintéticos: WBS, stakeholders/RACI, alertas por vencimientos, especificaciones técnicas, coherencia contrato-presupuesto-cronograma, Current State. Tabla funciona/falla/falta para L0. Miércoles–jueves: A29, solo los bloqueos.
-5) A22: espera el contrato de campos de G3 (martes 12:00). Muestra Score validado y proyectado, pendientes y cobertura, y vuelve a pedir el dashboard una vez si evaluation_refresh_scheduled=true. Decide con G3 si convive con ProjectedCoherencePanel o lo sustituye. PR el miércoles.
+G4 — lun 30:
+1) A21 (#1297): CI en verde hoy; nombres accesibles; "Section k of N not analyzed — Retry"; estado de la cita (VERIFIED_PDF frente a
+   VERIFIED_N2_ONLY); aprobación final deshabilitada con huecos o citas inválidas; corrección de severidad/dimensión contra el
+   registro de decisión de G3. Objetivo: fusión a las 20:00.
+2) A23 (#1294): entorno desechable (docker-compose.test.yml, Clerk de prueba, proveedor sintético). Flujo login → ingesta → HITL →
+   aprobación → logout/login sin nueva inferencia + denegación cross-tenant. Verde el jueves a las 16:00.
+Mar–jue:
+3) A20 PDF con ReportLab desde JourneyExportData: hallazgos con cita y página, Score, aviso de huecos.
+4) A22 con el contrato de campos de G3: Score validado frente a proyectado, 6 dimensiones, UNKNOWN/PENDING, cobertura.
+5) A28 (con G5) el martes en el piloto con C1 + B6: WBS, stakeholders/RACI, alertas por vencimiento, especificaciones, coherencia
+   contrato-BoQ-cronograma, Current State/What Changed → tabla con 4 estados (funciona / desconectada / defecto bloqueante /
+   falta desarrollo, con estimación). Mié–jue: A29 de interfaz para los bloqueos.
 ```
 
 ### → G5 · Verificación y medición
 ```
-G5 — lunes 30/11.
-A) LV (solo lectura, ≤3 h por PR, APROBADO / CAMBIOS con archivo:línea): #1316 (A5), A12, A6, A17 mínimo; después A16 y A26p2+A18. No pidas hashes JUnit ni re-auditoría de cada SHA: revisa los criterios del paquete, los tests debilitados y la seguridad del ledger.
+G5 — lun 30:
+A) LV de riesgo alto (plazo 2,5 h; si no llegas, avisa a L0 para que asigne suplente independiente): A5 (#1316 con los correctivos),
+   A12, A6; después A17, A16, A26+A18 y A27. Revisa criterios, tests debilitados, ledger y gasto. Respuesta: APROBADO / CAMBIOS (archivo:línea).
 B) Medición:
-   - B0 (#1298): cierra la QA abierta para que L0 lo fusione hoy.
-   - B2: prerrellena el oráculo de C1 (SolarMax, público) con OpenAI y Claude (unión) antes de las 12:00. El fundador lo valida de 17:00 a 18:00 y se fija con hash. C2–C3 el martes, tras B0.
-   - B3 (#1295): cierra la re-auditoría para que se fusione hoy; brazo directo sobre C1 el martes.
-   - B4: puntuación D4 determinista con fixtures sintéticos, lista antes del lunes a las 20:00.
-   - B6: confirma el estado de los cronogramas/presupuestos sintéticos de C1–C3; si faltan, generarlos el martes (OpenAI), marcados SINTÉTICO, con incoherencias sembradas.
-Datos reales: solo en el Drive privado; Claude/OpenAI como únicos modelos.
+   - B0 (#1298) y B3 (#1295): cerrar la QA hoy para que L0 los fusione.
+   - B4: puntuación D4 por contrato (recall de críticos, citas literales con página, total_windows = examined + gaps explícitos,
+     ruido, coste y latencia), con fixtures sintéticos, antes de las 18:00.
+   - B5: conciliar ledger y consola del proveedor; regla liquidado + reservas + incierto + nueva ≤ límite.
+   - B6 cruzado: BoQ y cronograma SINTÉTICOS con incoherencias sembradas y anotadas (p. ej. +300.000 EUR, +92 días, FAT +21 días,
+     calidad de material distinta de la especificada) para C1 y luego C2–C3.
+   - B2: prerrelleno del oráculo C1 (unión OpenAI + Claude) antes de las 12:00. La Presidencia lo valida de 17:00 a 18:00 y se fija con hash.
+   - A28 con G4 el martes.
+Datos privados solo con Anthropic u OpenAI y solo después del GO de datos privados (mié 2, 10:00).
 ```
 
-### → L0 · Integrador suplente (ChatGPT GPT-6)
+### → GPT-6 (suplente de L0)
 ```
-L0 suplente — lunes 30/11. Claude dirige y fusiona; actúas si Claude no responde en 2 h.
-Hoy, en este orden: #1298 (B0) y #1295 (B3) tras cerrar su QA; #1303 (A26 fase 1, módulo puro); #1316 (A5) tras LV de G5.
-Cierra #1301, #1314 y #1315 como reemplazados por #1316. #1302 queda abierto y aparcado.
-Ventanas de fusión: 13:00 y 20:00. Sin migraciones nuevas hasta después de V2.
+Plan v3 aprobado. Claude es el integrador único (L0). Tú no fusionas ni despachas salvo traspaso escrito de Claude o de la Presidencia.
+Tu papel esta semana: revisor suplente independiente cuando G5 no llegue en 2,5 h (nunca de PR que hayas escrito tú) y revisión
+de los informes V1/V2 para la Presidencia.
 ```
 
-### Tú (Jesús) — lunes
-1. 09:00: topes de gasto en las consolas de Anthropic y OpenAI.
-2. Decide sobre la corrección de severidad/dimensión del revisor:
-   - **(a) guardarla en `evidence_refs`** (recomendado; sin migración, la columna ya existe);
-   - **(b) aplazarla tras V2.**
-3. 17:00–18:00: valida el oráculo de C1.
-4. Avísame a las 13:00 y a las 20:00 con el estado de los PR para fusionar.
-
----
-
-## 6. Correcciones tras la revisión de ChatGPT (29/11, 19:52)
-
-| Punto de ChatGPT | Valoración | Cambio |
-|---|---|---|
-| No perder la cadena N4 de los últimos días (identidad, reservas, multiventana, deduplicación, GET paginado) | **Correcto.** #1316 contiene #1301, #1314 y #1315 | A5 = #1316 **con el P0 de atribución económica corregido** antes del LV. No se fusiona ninguna versión anterior |
-| Presupuesto: límite UAT vigente de 5 USD | **Correcto** (no lo tenía) | `RUN_USD=5`. Matiz: 23 × 0,40 = 9,20 USD no se expone a la vez; el runner reserva ventana a ventana y se para al tope (deja huecos visibles). Coste real esperado: ~1,2–2 USD/run |
-| Empezar con OpenAI directo | Aceptable | V1: un run con proveedor primario `openai` y otro con `anthropic` sobre C1 si caben en 5 USD; si no, el que elija el fundador |
-| Sin reintentos con cargo incierto | Ya cubierto (A2: UNKNOWN solo se liquida de forma pesimista y explícita) | Se hace explícito en el preflight |
-| PostgreSQL/Redis sin backups nativos | **Correcto** | `pg_dump` antes de cada despliegue (G2). Sin contratar Pro |
-| A17: BackgroundTasks no sobrevive a una caída | **Correcto**; el respaldo por desactualización ya estaba, faltaban criterios | A17 añade 3 criterios: (1) una aprobación posterior nunca queda ignorada; (2) nunca hay dos evaluaciones simultáneas del mismo proyecto; (3) el Score corresponde a la revisión vigente |
-| Un solo integrador; traspaso explícito; quitar el "silencio de 3 h aprueba" | **Correcto** | Regla 4 corregida |
-| El Complete Journey es más que contratos: especificaciones, versiones/What Changed, alertas por vencimientos, WBS, RACI/stakeholders | **Correcto en el alcance.** Construirlo todo antes del 9/12 no es realista | Entran en la aceptación con un **criterio de "funciona con datos reales"** (no D4): se verifica lo existente y solo se corrigen bloqueos. Lo que no esté listo el 9/12 queda como V1.1, con fecha |
-| Despliegue solo con los bloqueos resueltos | Parcial | Se mantiene tu preautorización con CI verde, pero añadiendo target `uat`, preflight y `pg_dump`. El despliegue 0 es solo de infraestructura y tiene vuelta atrás inmediata |
-
-### Nuevos paquetes de alcance (Complete Journey)
-- **A27 · What Changed / versiones (G1, S):** `previous_snapshot_id` sigue fijo a `None` (`core/tasks/project_graph_tasks.py`). Cargar el último snapshot de la revisión anterior y probarlo con 2 revisiones del mismo contrato. Martes–miércoles.
-- **A28 · Inventario funcional del resto del journey (G4 + G5, XS):** el martes, con SolarMax y los sintéticos de B6, comprobar en el piloto WBS (N5), stakeholders/RACI (N6/N7), alertas por vencimientos, especificaciones técnicas, coherencia contrato-presupuesto-cronograma y Current State. Resultado: tabla funciona / falla / falta.
-- **A29 · Correcciones de bloqueo del inventario (G3/G4):** solo lo que impida al usuario completar el recorrido. Miércoles–jueves.
-- **Aceptación del 9/12:** D4 sobre C4–C6 (contratos) **más** una lista de verificación del Complete Journey sobre un expediente completo (contrato + cronograma + presupuesto + especificación).
+### Presidencia (Jesús) — lunes
+1. 08:30: envía estas órdenes.
+2. Aprueba R7 (decisión humana separada de la evidencia) y R5 (5 USD y OpenAI directo para la primera corrida).
+3. 17:00–18:00: valida el oráculo C1.
+4. Después del smoke de las 16:30: da el **GO** a la corrida real del martes a las 08:30.
+5. Avisa a Claude a las 13:00 y a las 20:00 para las fusiones.
