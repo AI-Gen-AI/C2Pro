@@ -36,8 +36,8 @@ Además, las auditorías y evidencias de cada SHA ocupan más ciclos que el prod
 1. **Un paquete = un PR.** Los paquetes S tienen menos de 400 líneas. No se abren "candidatos" paralelos del mismo paquete.
 2. **Sin tu OK no entran migraciones, triggers, workers nuevos ni capas de escrow o custodia.**
 3. **La evidencia es CI `ci-status` en verde + LV solo en riesgo alto:** A5, A12, A16, A17, A26/A18 y cualquier PR que cambie aserciones de tests. No se exigen hashes JUnit, re-auditorías de cada SHA ni estados "global NO_GO" en los PR.
-4. **El integrador fusiona a las 13:00 y a las 20:00.** El auditor (LV) responde en ≤ 3 h; si no, el integrador decide.
-5. **Los despliegues al piloto son automáticos con CI verde** (preautorizado), con el target `uat` y el preflight en verde.
+4. **El integrador fusiona a las 13:00 y a las 20:00.** El auditor (LV) responde en ≤ 3 h. **En riesgo alto, sin LV no se fusiona** (el silencio no aprueba). Un único integrador activo: Claude; GPT-6 solo releva con traspaso explícito por escrito.
+5. **Los despliegues al piloto son automáticos con CI verde** (preautorizado), con el target `uat`, el preflight en verde y un **`pg_dump` previo** de la BD del piloto guardado fuera de Railway (no hay backups nativos).
 
 ## 3. Grupos y asignación
 
@@ -74,7 +74,7 @@ Privacidad (sin cambios): contratos privados solo con Anthropic u OpenAI. Gemini
 |---|---|
 | El despliegue rompe el piloto | Redesplegar 799ce53 |
 | N4 no llega al umbral | `C2PRO_N4_GRAPH_PRIMARY_PROVIDER=openai` o `C2PRO_N4_MODEL`; después, A8 |
-| Gasto | `RUN_USD=6`; `C2PRO_N4_MAX_ATTEMPTS=1` (A6) |
+| Gasto | `RUN_USD=5` (límite UAT vigente); `C2PRO_N4_MAX_ATTEMPTS=1` (A6); nunca reintentar con un cargo previo incierto (UNKNOWN) |
 | Score por exposición sin calibrar | `C2PRO_SCORE_EXPOSURE=0` (V2 parcial, decide el fundador) |
 | Oráculos C4–C6 sin hash el domingo | La aceptación pasa al margen; no se reduce el corpus |
 
@@ -110,7 +110,7 @@ G1 — lunes 30/11. Orden estricto:
 G2 — lunes 30/11.
 1) A13 (09:00–12:00):
    - Railway proyecto c2pro-projectgraph-pilot, servicios C2Pro-Integrated-UAT-API y -Worker: construir con el target Docker `uat` (el API arranca con scripts/run_uat_api.sh, que el target production borra).
-   - Copiar al API las variables N4 del worker (C2PRO_N4_GRAPH_LEDGER_ENABLED=1, RUN_USD=6, WINDOW_CHARS=12000, WINDOW_USD=0.40, PRIMARY_PROVIDER=anthropic, C2PRO_N4_UAT_*) y añadir C2PRO_N12_MODE=off en ambos.
+   - Copiar al API las variables N4 del worker (C2PRO_N4_GRAPH_LEDGER_ENABLED=1, RUN_USD=5 (límite UAT vigente), WINDOW_CHARS=12000, WINDOW_USD=0.40, PRIMARY_PROVIDER=anthropic, C2PRO_N4_UAT_*) y añadir C2PRO_N12_MODE=off en ambos.
    - Verificar el valor de C2PRO_AI_MOCK y C2PRO_SKIP_HITL: deben estar desactivados.
    - Presupuesto mensual del tenant configurado.
    - Nuevo apps/api/scripts/journey_v1_pilot_preflight.py (~80 líneas): variables y límites (_limits del bridge), N12 off, AI_MOCK ausente, tesseract presente, cabecera Alembic = BD.
@@ -176,3 +176,25 @@ Ventanas de fusión: 13:00 y 20:00. Sin migraciones nuevas hasta después de V2.
    - **(b) aplazarla tras V2.**
 3. 17:00–18:00: valida el oráculo de C1.
 4. Avísame a las 13:00 y a las 20:00 con el estado de los PR para fusionar.
+
+---
+
+## 6. Correcciones tras la revisión de ChatGPT (29/11, 19:52)
+
+| Punto de ChatGPT | Valoración | Cambio |
+|---|---|---|
+| No perder la cadena N4 de los últimos días (identidad, reservas, multiventana, deduplicación, GET paginado) | **Correcto.** #1316 contiene #1301, #1314 y #1315 | A5 = #1316 **con el P0 de atribución económica corregido** antes del LV. No se fusiona ninguna versión anterior |
+| Presupuesto: límite UAT vigente de 5 USD | **Correcto** (no lo tenía) | `RUN_USD=5`. Matiz: 23 × 0,40 = 9,20 USD no se expone a la vez; el runner reserva ventana a ventana y se para al tope (deja huecos visibles). Coste real esperado: ~1,2–2 USD/run |
+| Empezar con OpenAI directo | Aceptable | V1: un run con proveedor primario `openai` y otro con `anthropic` sobre C1 si caben en 5 USD; si no, el que elija el fundador |
+| Sin reintentos con cargo incierto | Ya cubierto (A2: UNKNOWN solo se liquida de forma pesimista y explícita) | Se hace explícito en el preflight |
+| PostgreSQL/Redis sin backups nativos | **Correcto** | `pg_dump` antes de cada despliegue (G2). Sin contratar Pro |
+| A17: BackgroundTasks no sobrevive a una caída | **Correcto**; el respaldo por desactualización ya estaba, faltaban criterios | A17 añade 3 criterios: (1) una aprobación posterior nunca queda ignorada; (2) nunca hay dos evaluaciones simultáneas del mismo proyecto; (3) el Score corresponde a la revisión vigente |
+| Un solo integrador; traspaso explícito; quitar el "silencio de 3 h aprueba" | **Correcto** | Regla 4 corregida |
+| El Complete Journey es más que contratos: especificaciones, versiones/What Changed, alertas por vencimientos, WBS, RACI/stakeholders | **Correcto en el alcance.** Construirlo todo antes del 9/12 no es realista | Entran en la aceptación con un **criterio de "funciona con datos reales"** (no D4): se verifica lo existente y solo se corrigen bloqueos. Lo que no esté listo el 9/12 queda como V1.1, con fecha |
+| Despliegue solo con los bloqueos resueltos | Parcial | Se mantiene tu preautorización con CI verde, pero añadiendo target `uat`, preflight y `pg_dump`. El despliegue 0 es solo de infraestructura y tiene vuelta atrás inmediata |
+
+### Nuevos paquetes de alcance (Complete Journey)
+- **A27 · What Changed / versiones (G1, S):** `previous_snapshot_id` sigue fijo a `None` (`core/tasks/project_graph_tasks.py`). Cargar el último snapshot de la revisión anterior y probarlo con 2 revisiones del mismo contrato. Martes–miércoles.
+- **A28 · Inventario funcional del resto del journey (G4 + G5, XS):** el martes, con SolarMax y los sintéticos de B6, comprobar en el piloto WBS (N5), stakeholders/RACI (N6/N7), alertas por vencimientos, especificaciones técnicas, coherencia contrato-presupuesto-cronograma y Current State. Resultado: tabla funciona / falla / falta.
+- **A29 · Correcciones de bloqueo del inventario (G3/G4):** solo lo que impida al usuario completar el recorrido. Miércoles–jueves.
+- **Aceptación del 9/12:** D4 sobre C4–C6 (contratos) **más** una lista de verificación del Complete Journey sobre un expediente completo (contrato + cronograma + presupuesto + especificación).
