@@ -1436,6 +1436,10 @@ class ResumeWorkflowUseCase:
         # once-only guarantee as the correction above.
         for commit in trusted_commits:
             await self._enqueue_trusted_project_graph(commit)
+            if request.decision == WorkflowDecision.APPROVE:
+                from src.coherence.application.approved_evaluation import enqueue_after_approval
+
+                await enqueue_after_approval(commit.project_id, commit.tenant_id, commit.binding.artifact_id)
 
         # Record success metrics + audit event
         duration = time.perf_counter() - start_time

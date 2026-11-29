@@ -416,6 +416,7 @@ class DashboardSummary(BaseModel):
     alert_count: int
     document_count: int
     methodology_version: str = "3.0"
+    evaluation_is_stale: bool = False
     score_version: Literal["coherence-v1", "coherence-v2"] | None = None
     score_reason: str | None = None
     score_missing_dimensions: list[str] | None = None
