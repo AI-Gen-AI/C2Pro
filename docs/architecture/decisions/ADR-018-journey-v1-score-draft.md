@@ -22,7 +22,7 @@ exposed project. Do not silently substitute one for the other or change the lega
   required coverage gaps remain, the validated headline is PENDING even if some findings
   are already confirmed. Preserve supported dimensional observations.
 - Use the existing six dimensions and canonical severities. No new taxonomy or score weights
-  are approved by this amendment. Numeric exposure remains withheld until its methodology
+  are approved by this amendment. Numeric exposure scores remain withheld until its methodology
   and calibration are approved; synthetic test values are not production calibration.
 - Keep source evidence immutable. Effective severity/dimension corrections are read from the
   existing HITL decision event and its typed classification metadata (R7), not evidence_refs.
@@ -36,8 +36,8 @@ When on, the exposure member always exists; an unavailable number is JSON null.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| exposure.validated | number [0,100] or null | Approved-revision exposure, higher means more exposure |
-| exposure.projected | number [0,100] or null | Exposure including eligible pending findings |
+| exposure.validated | number [0,100] or null | Approved-revision exposure, higher means less assessed exposure (existing A26 orientation) |
+| exposure.projected | number [0,100] or null | Score including eligible pending findings; cannot exceed validated when both exist |
 | exposure.sub_scores | array of exactly six objects | Stable order SCOPE, BUDGET, TIME, TECHNICAL, LEGAL, QUALITY |
 | sub_scores[].dimension | enum of six dimensions | Stable UI key |
 | sub_scores[].validated | number [0,100] or null | Validated dimensional exposure |
