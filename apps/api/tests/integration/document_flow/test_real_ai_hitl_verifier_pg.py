@@ -17,9 +17,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.hitl.domain.finding_decision import FindingDecisionAction as A
-from tests.integration.document_flow import (
-    test_s5_hitl_reject_and_differentiated_approval as s5,
-)
+from tests.integration.document_flow import test_s5_hitl_reject_and_differentiated_approval as s5
 from tests.integration.document_flow.test_758_checkpoint_lineage_authority_fence import (  # noqa: F401
     _clean_recovery_discovery_rows,
     real_saver,
