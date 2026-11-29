@@ -17,6 +17,9 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.hitl.domain.finding_decision import FindingDecisionAction as A
+from tests.integration.document_flow import (
+    test_s5_hitl_reject_and_differentiated_approval as s5,
+)
 from tests.integration.document_flow.test_758_checkpoint_lineage_authority_fence import (  # noqa: F401
     _clean_recovery_discovery_rows,
     real_saver,
@@ -26,7 +29,6 @@ from tests.integration.document_flow.test_contract_schedule_completion_flow impo
 )
 from tests.integration.document_flow.test_s5_controlled_findings_pg import (  # noqa: F401
     controlled,
-    no_risks,
 )
 from tests.integration.document_flow.test_s5_finding_reconciliation_pg import _decide
 from tests.integration.document_flow.test_s5_hitl_reject_and_differentiated_approval import (
@@ -50,6 +52,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import verify_real_ai_hitl_pg as verifier  # noqa: E402
 
 pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+def no_risks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the original uncited seed for the verifier, not the approval fixtures."""
+    monkeypatch.setattr(s5, "RISKS", [])
+
 
 LEDGER_OK = {
     "calls": 3, "completed": 3, "failed": 0, "in_flight": 0, "spent_usd": 0.04, "reserved_open_usd": 0.0, "refused": [],
