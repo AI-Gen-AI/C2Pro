@@ -1221,7 +1221,7 @@ async def evaluate_project_coherence(
 async def _evaluate_project_coherence(
     payload: CoherenceEvaluateRequest, *, include_diagnostics: bool,
     db: AsyncSession, current_user: Any, flags_service: TenantFlagsService | None,
-    approval_metadata: dict[str, str] | None = None,
+    approval_metadata: dict[str, Any] | None = None,
 ) -> CoherenceResult | EnrichedCoherenceResult:
     """Same evaluator; the A17 worker owns the transaction and disables shadow/LLM."""
     # Determine clauses source
@@ -1742,16 +1742,6 @@ async def get_coherence_dashboard(
     db: AsyncSession = Depends(get_session),
     flags_service: TenantFlagsService = Depends(get_flags_service),
 ) -> DashboardSummary:
-    from src.coherence.application.project_exposure import attach_exposure
-
-    summary = await _get_coherence_dashboard(project_id, current_user, db, flags_service)
-    return await attach_exposure(summary, db, project_id, current_user.tenant_id)
-
-
-async def _get_coherence_dashboard(
-    project_id: UUID, current_user: User, db: AsyncSession,
-    flags_service: TenantFlagsService,
-) -> DashboardSummary:
     """
     Get coherence dashboard for project.
     Prioritizes the latest completed Analysis, then falls back to CoherenceResult,
@@ -2001,6 +1991,7 @@ async def _get_coherence_dashboard(
     # For A17, only a persisted outcome of the exact approved revision can
     # speak for the current Score. GET never runs the A17 evaluator.
     from src.coherence.application.approved_evaluation import dashboard_evaluation
+    from src.coherence.application.project_exposure import MEMBER, attach_exposure
 
     approval, evaluated, withheld_approval = await dashboard_evaluation(db, project_id, tenant_id)
     if approval is not None:
@@ -2018,6 +2009,7 @@ async def _get_coherence_dashboard(
                 "score_reason": None, "score_version": None, "score_missing_dimensions": None,
                 "alert_count": latest_analysis.alerts_count if latest_analysis.alerts_count is not None else summary.alert_count,
             })
+            summary = await attach_exposure(summary, db, project_id, tenant_id, approved=True)
             return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
         score = evaluated.global_score if evaluated is not None and contract_reason is None else None
         summary = summary.model_copy(update={
@@ -2036,9 +2028,14 @@ async def _get_coherence_dashboard(
             else (withheld_approval.missing_dimensions if withheld_approval else sorted(_CATEGORY_KEYWORDS)),
             "alert_count": len(evaluated.alerts) if score is not None and evaluated is not None else summary.alert_count,
         })
+        stored = (evaluated.scoring_snapshot or {}).get(MEMBER) if evaluated is not None else (
+            withheld_approval.exposure if withheld_approval else None
+        )
+        summary = await attach_exposure(summary, db, project_id, tenant_id, stored=stored, approved=True)
         # A17 never calculates a score or projection inside this GET.
         return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
 
+    summary = await attach_exposure(summary, db, project_id, tenant_id)
     # Existing projection for projects without an A17 approval.
     summary = await _attach_trusted_projection(summary, project_id, tenant_id, db)
 

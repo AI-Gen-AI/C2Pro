@@ -1,23 +1,26 @@
-"""A26/A18 preparation: read exact R7 evidence and expose withheld states.
-
-No numeric evaluation on GET. Until A17 and the calibration-gated A26
-engine are integrated, the exposure contract is deliberately scoreless.
-"""
+"""A26/A18: exact R7 inputs, A17 outcome storage, read-only dashboard."""
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from pydantic import ValidationError
+import yaml
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.domain.contracts import Severity
 from src.analysis.domain.trust import artifact_digest
+from src.coherence.application.validated_findings_evidence import (
+    ExposureBands,
+    ExposureFact,
+    ExposureScore,
+    ScorePair,
+    calculate_exposure_score,
+)
 from src.coherence.domain.exposure_contract import (
     DIMENSIONS,
     ExposureDimension,
@@ -32,21 +35,18 @@ from src.modules.hitl.domain.finding_source_membership import risk_source_item_i
 if TYPE_CHECKING:
     from src.coherence.models import DashboardSummary
 
-# Exact existing candidate binding and live pending / finalized approved scope.
 _REVIEW_FACTS = text("""
 SELECT DISTINCT ON (a.artifact_id)
        a.artifact_id, a.artifact_version, a.artifact_hash, a.payload,
-       a.document_revision_id, r.id AS review_id, r.document_id,
+       a.document_revision_id, r.id AS review_id,
        r.review_metadata, r.item_data, r.lineage_generation, r.lineage_fencing_token,
-       (a.trust_state = 'trusted') AS finalized,
-       o.operation_metadata -> 'authority' AS authority,
+       (a.trust_state = 'trusted') AS finalized, o.operation_metadata -> 'authority' AS authority,
        coalesce(events.entries, '[]'::jsonb) AS entries,
        (SELECT max(d.ledger_revision) FROM public.hitl_finding_decisions d
         WHERE d.review_row_id = r.id AND d.tenant_id = r.tenant_id) AS ledger_revision
 FROM public.document_artifacts a
 JOIN public.review_items r ON r.tenant_id = a.tenant_id AND r.project_id = a.project_id
- AND r.document_id = a.document_id
- AND r.review_metadata -> 'candidate_binding' ->> 'artifact_id' = a.artifact_id::text
+ AND r.document_id = a.document_id AND r.review_metadata -> 'candidate_binding' ->> 'artifact_id' = a.artifact_id::text
  AND r.review_metadata -> 'candidate_binding' ->> 'artifact_version' = a.artifact_version::text
  AND r.review_metadata -> 'candidate_binding' ->> 'artifact_hash' = a.artifact_hash
  AND r.review_metadata -> 'candidate_binding' ->> 'document_id' = a.document_id::text
@@ -85,17 +85,6 @@ ORDER BY a.artifact_id, r.created_at DESC, r.id DESC
 """)
 
 
-@dataclass(frozen=True)
-class ReviewFact:
-    revision_id: str
-    artifact_id: str
-    source_item_id: str
-    dimension: str
-    severity: str
-    state: str
-    event_id: str | None
-
-
 def effective_classification(risk: Mapping[str, Any], event: Mapping[str, Any] | None) -> tuple[str, str] | None:
     raw_dimension = str(risk.get("category") or "").upper()
     dimension = {"SCHEDULE": "TIME", "FINANCIAL": "BUDGET"}.get(raw_dimension, raw_dimension)
@@ -106,37 +95,31 @@ def effective_classification(risk: Mapping[str, Any], event: Mapping[str, Any] |
             dimension = override.dimension.value if override.dimension else dimension
             severity = override.severity.value if override.severity else severity
         return Dimension(dimension).value, Severity(severity).value
-    except (ValidationError, ValueError):
+    except ValueError:
         return None
 
 
 def _signed(row: Mapping[str, Any], project: UUID, tenant: UUID) -> bool:
     authority = row.get("authority")
-    if not isinstance(authority, dict) or authority.get("version") != 1:
+    if not isinstance(authority, dict) or authority.get("version") != 1 or authority.get("tenant_id") != str(tenant):
         return False
+    identity = {"project_id": str(project), "review_row_id": str(row["review_id"])}
     receipt = authority.get("receipt")
-    return isinstance(receipt, dict) and authority.get("tenant_id") == str(tenant) and (
-        authority.get("project_id") == str(project)
-        and authority.get("review_row_id") == str(row["review_id"])
-        and receipt.get("project_id") == str(project)
-        and receipt.get("review_row_id") == str(row["review_id"])
-        and receipt.get("artifact_id") == str(row["artifact_id"])
-        and receipt.get("artifact_version") == row["artifact_version"]
-        and receipt.get("artifact_hash") == row["artifact_hash"]
-        and receipt.get("generation") == row["lineage_generation"]
-        and receipt.get("fencing_token") == row["lineage_fencing_token"]
-        and type(receipt.get("ledger_revision")) is int
-        and receipt["ledger_revision"] == row["ledger_revision"]
-        and receipt.get("signable_as_is") is True
-    )
+    expected = {**identity, "artifact_id": str(row["artifact_id"]), "artifact_version": row["artifact_version"],
+                "artifact_hash": row["artifact_hash"], "generation": row["lineage_generation"],
+                "fencing_token": row["lineage_fencing_token"], "ledger_revision": row["ledger_revision"]}
+    return (isinstance(receipt, dict) and receipt.get("signable_as_is") is True
+            and type(receipt.get("ledger_revision")) is int
+            and all(authority.get(k) == v for k, v in identity.items())
+            and all(receipt.get(k) == v for k, v in expected.items()))
 
 
-def facts_from_review(row: Mapping[str, Any], project: UUID, tenant: UUID) -> list[ReviewFact]:
+def facts_from_review(row: Mapping[str, Any], project: UUID, tenant: UUID) -> list[ExposureFact]:
     payload = row.get("payload")
-    if not isinstance(payload, dict) or artifact_digest(payload) != row["artifact_hash"]:
-        return []
     finalized = row["finalized"] is True
-    if finalized and not _signed(row, project, tenant):
+    if not isinstance(payload, dict) or artifact_digest(payload) != row["artifact_hash"] or (
+        finalized and not _signed(row, project, tenant)
+    ):
         return []
     risks = payload.get("extracted_risks")
     if not isinstance(risks, list):
@@ -158,32 +141,39 @@ def facts_from_review(row: Mapping[str, Any], project: UUID, tenant: UUID) -> li
         effective = event if event and event["action"] in {"CONFIRMED", "CORRECTION_PROPOSED"} else None
         classification = effective_classification(risk, effective)
         if classification is not None:
-            facts.append(ReviewFact(
-                str(row["document_revision_id"]), str(row["artifact_id"]), source_id,
-                *classification, "CONFIRMED" if finalized else "PENDING",
-                str(event["event_id"]) if event else None,
+            facts.append(ExposureFact(
+                canonical_key=f"{row['document_revision_id']}:{source_id}",
+                dimension=classification[0], severity=classification[1],
+                state="CONFIRMED" if finalized else "PENDING",
+                evidence_id=f"{row['artifact_id']}:{ordinal}:{source_id}",
             ))
     return facts
 
 
 def withheld_exposure(
     dimensions: Sequence[str], *, coverage_gaps: bool, approval_pending: bool, stale: bool,
+    scored: ExposureScore | None = None,
 ) -> ExposureSummary:
-    def reason(dim: str) -> Reason:
-        if dim not in dimensions:
-            return "INSUFFICIENT_EVIDENCE"
-        return "EVALUATION_PENDING" if stale else "CALIBRATION_PENDING"
+    def pair_fields(pair: ScorePair, *, dim: str | None = None) -> dict[str, Any]:
+        reason: Reason | None = None
+        validated = pair.validated
+        if dim is None and coverage_gaps:
+            validated, reason = None, "COVERAGE_GAPS"
+        elif dim is None and approval_pending and validated is None:
+            reason = "PENDING_APPROVAL"
+        elif stale and (dim is None or dim in dimensions):
+            reason = "EVALUATION_PENDING"
+        elif scored is None:
+            reason = "CALIBRATION_PENDING" if (dim in dimensions if dim else dimensions) else "INSUFFICIENT_EVIDENCE"
+        elif validated is None or pair.projected is None:
+            reason = "PENDING_APPROVAL" if pair.projected is not None else "INSUFFICIENT_EVIDENCE"
+        return {"validated": validated, "projected": pair.projected, "pending_reason": reason}
 
-    headline: Reason = (
-        "COVERAGE_GAPS" if coverage_gaps else
-        "PENDING_APPROVAL" if approval_pending else
-        "EVALUATION_PENDING" if stale else
-        "CALIBRATION_PENDING" if dimensions else "INSUFFICIENT_EVIDENCE"
-    )
+    empty = ScorePair(None, None)
     return ExposureSummary(
-        validated=None, projected=None, pending_reason=headline,
-        sub_scores=[ExposureDimension(dimension=Dimension(d), validated=None, projected=None,
-                                     pending_reason=reason(d)) for d in DIMENSIONS],
+        **pair_fields(scored.global_score if scored else empty),
+        sub_scores=[ExposureDimension(dimension=Dimension(d),
+            **pair_fields(scored.dimensions[d] if scored else empty, dim=d)) for d in DIMENSIONS],
     )
 
 
@@ -201,17 +191,49 @@ def _has_coverage_gaps(row: Mapping[str, Any]) -> bool:
     return False
 
 
+MEMBER = "a26_exposure"
+
+
+async def _inputs(db: AsyncSession, project: UUID, tenant: UUID) -> tuple[list[ExposureFact], bool, bool, str, ExposureBands | None]:
+    rows = [dict(row) for row in (await db.execute(_REVIEW_FACTS, {"project": project, "tenant": tenant})).mappings().all()]
+    facts = [fact for row in rows for fact in facts_from_review(row, project, tenant)]
+    gaps = any(_has_coverage_gaps(row) for row in rows)
+    pending = any(not row["finalized"] for row in rows)
+    raw = yaml.safe_load(Path(__file__).with_name("exposure_bands.yaml").read_text())
+    bands = ExposureBands(**raw) if isinstance(raw, dict) and raw.get("calibrated") is True else None
+    basis = artifact_digest({"config": raw, "facts": [vars(f) for f in facts], "gaps": gaps, "pending": pending})
+    return facts, gaps, pending, basis, bands
+
+
+async def prepare_exposure(db: AsyncSession, project: UUID, tenant: UUID) -> dict[str, Any]:
+    facts, gaps, pending, basis, bands = await _inputs(db, project, tenant)
+    scored = calculate_exposure_score(facts, bands) if bands else None
+    result = withheld_exposure([f.dimension for f in facts], coverage_gaps=gaps,
+                              approval_pending=pending, stale=False, scored=scored)
+    return {"basis": basis, "summary": result.model_dump(mode="json")}
+
+
 async def attach_exposure(
     summary: DashboardSummary, db: AsyncSession, project: UUID, tenant: UUID,
+    *, stored: object = None, approved: bool = False,
 ) -> DashboardSummary:
     if os.getenv("C2PRO_SCORE_EXPOSURE") != "1":
         return summary
-    rows = (await db.execute(_REVIEW_FACTS, {"project": project, "tenant": tenant})).mappings().all()
-    facts = [fact for row in rows for fact in facts_from_review(row, project, tenant)]
-    gaps = any(_has_coverage_gaps(row) for row in rows)
-    pending = summary.score_reason == CONTRACT_PENDING_APPROVAL or any(not row["finalized"] for row in rows)
-    stale = bool(getattr(summary, "evaluation_is_stale", False))
-    exposure = withheld_exposure(
-        [fact.dimension for fact in facts], coverage_gaps=gaps, approval_pending=pending, stale=stale,
-    )
-    return summary.model_copy(update={"exposure": exposure})
+    facts, gaps, pending, basis, bands = await _inputs(db, project, tenant)
+    pending = pending or summary.score_reason == CONTRACT_PENDING_APPROVAL
+    if approved and not summary.evaluation_is_stale and isinstance(stored, dict) and stored.get("basis") == basis:
+        try:
+            result = ExposureSummary.model_validate(stored["summary"])
+            if tuple(p.dimension for p in result.sub_scores) != DIMENSIONS:
+                raise ValueError("invalid exposure dimensions")
+            if bands is None and any(p.validated is not None or p.projected is not None for p in [result, *result.sub_scores]):
+                raise ValueError("uncalibrated numeric result")
+            if gaps or summary.score_reason == CONTRACT_PENDING_APPROVAL:
+                result = result.model_copy(update={"validated": None, "pending_reason": "COVERAGE_GAPS" if gaps else "PENDING_APPROVAL"})
+            return summary.model_copy(update={"exposure": result})
+        except (ValueError, KeyError):
+            pass
+    return summary.model_copy(update={"exposure": withheld_exposure(
+        [f.dimension for f in facts], coverage_gaps=gaps, approval_pending=pending,
+        stale=summary.evaluation_is_stale or approved,
+    )})
