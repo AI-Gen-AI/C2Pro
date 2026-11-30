@@ -63,7 +63,11 @@ def check_config() -> tuple[Decimal, Decimal, int, int]:
     except Exception:
         raise PreflightError("N4_LIMITS_INVALID") from None
     run, window, _, _ = limits
-    require(0 < run <= CAP and window == WINDOW, "PILOT_LIMIT")
+    profile = os.getenv("C2PRO_JV1_PROFILE", "pilot")
+    require(profile in {"pilot", "smoke"}, "PILOT_PROFILE_INVALID")
+    require(0 < run <= CAP and 0 < window <= min(run, WINDOW), "PILOT_LIMIT")
+    if profile == "smoke":
+        require(run <= Decimal("0.10"), "SMOKE_LIMIT")
     return limits
 
 
