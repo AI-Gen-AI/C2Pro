@@ -136,9 +136,10 @@ def facts_from_review(row: Mapping[str, Any], project: UUID, tenant: UUID) -> li
         source_id = risk_source_item_id(risk)
         events = [e for e in row["entries"] if e["source_ordinal"] == ordinal and e["source_item_id"] == source_id]
         event = events[-1] if events else None
-        if finalized and (event is None or event["action"] != "CONFIRMED"):
+        action = event["action"] if event else None
+        if action == "DISMISSED" or (finalized and action != "CONFIRMED"):
             continue
-        effective = event if event and event["action"] in {"CONFIRMED", "CORRECTION_PROPOSED"} else None
+        effective = event if action in {"CONFIRMED", "CORRECTION_PROPOSED"} else None
         classification = effective_classification(risk, effective)
         if classification is not None:
             facts.append(ExposureFact(

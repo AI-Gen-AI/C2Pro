@@ -40,6 +40,8 @@ def test_exact_signed_review_and_human_override():
            "lineage_generation": 1, "lineage_fencing_token": 2, "ledger_revision": 1, "entries": [event]}
     [fact] = exposure.facts_from_review(row, project, tenant)
     assert fact.state == "PENDING" and fact.dimension == "LEGAL"
+    dismissed = {**event, "event_id": str(uuid4()), "action": "DISMISSED", "classification": None}
+    assert exposure.facts_from_review({**row, "entries": [event, dismissed]}, project, tenant) == []
     row["finalized"] = True
     assert exposure.facts_from_review(row, project, tenant) == []
     receipt = {"project_id": str(project), "review_row_id": str(review), "artifact_id": str(artifact),
