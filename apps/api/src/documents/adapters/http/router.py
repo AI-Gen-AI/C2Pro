@@ -1743,6 +1743,7 @@ async def read_n4_partial_findings(
             "windows_with_result": read_count,
             "examined": examined,
             "blocked": blocked,
+            "gap_windows": [int(w["ordinal"]) for w in windows if w["status"] == "BLOCKED"],
             "windows": [
                 {
                     "ordinal": int(w["ordinal"]), "status": str(w["status"]),
