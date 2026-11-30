@@ -1783,3 +1783,61 @@ async def test_g1_pre_hitl_technical_spec_is_proposed_with_literal_citations(
 
     assert await _canonical(independent_sessions, tenant.id, arranged.project_id) == []
     assert graph_enqueues == []
+
+
+async def test_a17_recovers_lost_publication_and_serializes_duplicate_tasks(
+    real_saver, independent_sessions, request_sessions, completion_sessions, graph_enqueues,
+    monkeypatch, db: AsyncSession, test_user: User,
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from src.coherence.adapters.persistence.models import CoherenceResultORM
+    from src.coherence.application import approved_evaluation as a17
+
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    await _propose(completion_sessions, arranged, tenant.id)
+    lost = AsyncMock()  # successful final commit, no Celery publication
+    monkeypatch.setattr(a17, "enqueue_after_approval", lost)
+    for _ in range(2):
+        await _post_approve(request_sessions, tenant.id, arranged.review_item_id,
+                            saver=saver, app=arranged.app, sessions=independent_sessions)
+    lost.assert_awaited_once()
+
+    publish = Mock()
+    monkeypatch.setattr(a17, "enqueue", publish)
+    pending = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert pending.evaluation_is_stale and pending.trusted_score is None
+    publish.assert_called_once()
+    approval = publish.call_args.args[2]
+    assert approval.artifact_id == lost.await_args.args[2]
+
+    async def persist(session, project, tenant_id, approved):
+        session.add(CoherenceResultORM(
+            project_id=project, tenant_id=tenant_id, global_score=73,
+            category_scores={"TIME": 73}, category_details=[], alerts=[],
+            score_version="coherence-v1", scoring_snapshot=approved.metadata(),
+        ))
+        await asyncio.sleep(0.05)  # second worker must wait for the real PG lock
+
+    evaluation = AsyncMock(side_effect=persist)
+    monkeypatch.setattr(a17, "evaluate", evaluation)
+
+    async def deliver():
+        async with independent_sessions(tenant.id) as session:
+            return await a17.run_evaluation(session, arranged.project_id, tenant.id, approval)
+
+    actual_latest = a17.latest_approval
+    monkeypatch.setattr(a17, "latest_approval", AsyncMock(side_effect=[approval, a17.ApprovedRevision(uuid4(), uuid4())]))
+    assert await deliver() == "superseded"
+    monkeypatch.setattr(a17, "latest_approval", actual_latest)
+    async with independent_sessions(tenant.id) as session:
+        assert await a17.load_outcome(session, arranged.project_id, tenant.id, approval) == (None, None)
+    evaluation.reset_mock()
+    assert sorted(await asyncio.gather(deliver(), deliver())) == ["already_evaluated", "completed"]
+    evaluation.assert_awaited_once()
+    publish.reset_mock()
+    fresh = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert not fresh.evaluation_is_stale and fresh.trusted_score == 73
+    publish.assert_not_called()
