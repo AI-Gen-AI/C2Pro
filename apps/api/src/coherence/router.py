@@ -1742,6 +1742,16 @@ async def get_coherence_dashboard(
     db: AsyncSession = Depends(get_session),
     flags_service: TenantFlagsService = Depends(get_flags_service),
 ) -> DashboardSummary:
+    from src.coherence.application.project_exposure import attach_exposure
+
+    summary = await _get_coherence_dashboard(project_id, current_user, db, flags_service)
+    return await attach_exposure(summary, db, project_id, current_user.tenant_id)
+
+
+async def _get_coherence_dashboard(
+    project_id: UUID, current_user: User, db: AsyncSession,
+    flags_service: TenantFlagsService,
+) -> DashboardSummary:
     """
     Get coherence dashboard for project.
     Prioritizes the latest completed Analysis, then falls back to CoherenceResult,
