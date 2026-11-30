@@ -231,7 +231,24 @@ export function ReviewItemCard({
   const critiqueObservations = modelConclusion ? parseCritiqueObservations(modelConclusion) : null;
   const structuredSource = item.trust_kind === 'structured_source';
   const isAnalysisReview = Boolean(item.resumable && !structuredSource && (modelConclusion || item.candidate_binding));
-  const finalApprovalBlocked = isAnalysisReview && finalApprovalReady === false;
+  const coverage = item.item_data?.['n4_coverage'];
+  const coveragePresent = Object.prototype.hasOwnProperty.call(item.item_data ?? {}, 'n4_coverage');
+  const n4 = coverage && typeof coverage === 'object' && !Array.isArray(coverage)
+    ? coverage as Record<string, unknown> : null;
+  const total = n4?.total_windows;
+  const examined = n4?.examined_windows;
+  const gapOrdinals = typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && Array.isArray(n4?.gap_windows)
+    ? [...new Set(n4.gap_windows.filter((ordinal): ordinal is number =>
+      typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < total))]
+    : [];
+  // Only fully examined, identified N4 coverage can enable final approval here.
+  // The backend remains authoritative; gap waivers await the A16 contract.
+  const coverageBlocked = coveragePresent && !(n4?.schema_version === 'n4-coverage-v1' &&
+    n4.status === 'COMPLETE' && typeof n4.run_id === 'string' && n4.run_id.trim() &&
+    typeof n4.source_sha256 === 'string' && /^[a-f0-9]{64}$/.test(n4.source_sha256) &&
+    typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && examined === total &&
+    Array.isArray(n4.gap_windows) && n4.gap_windows.length === 0 && Array.isArray(n4.gaps) && n4.gaps.length === 0);
+  const finalApprovalBlocked = (isAnalysisReview && finalApprovalReady === false) || coverageBlocked;
   // G1: pre-HITL evidence is a textual match, NOT semantic source approval.
   const wbsEvidence = readWbsEvidence(item.item_data);
   const wbsEvidenceSupplied = typeof item.item_data?.['wbs_source_evidence_passed'] === 'boolean';
@@ -433,6 +450,18 @@ export function ReviewItemCard({
             ? renderFindings(item)
             : null}
 
+          {isPending && coverageBlocked ? (
+            <div className="mt-2 space-y-2 rounded-md border p-3 text-sm" role="status">
+              <p>Analysis coverage is incomplete or unverified. Final approval is blocked.</p>
+              {gapOrdinals.map(ordinal => (
+                <Button key={ordinal} type="button" variant="outline" disabled>
+                  Section {ordinal + 1} of {String(total)} not analyzed — Retry
+                </Button>
+              ))}
+              {gapOrdinals.length > 0 ? <p className="text-xs text-muted-foreground">Retry requires the authorized server workflow.</p> : null}
+            </div>
+          ) : null}
+
           {isPending && (approveMeaning || rejectMeaning) ? (
             <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               {approveMeaning ? (
@@ -458,7 +487,7 @@ export function ReviewItemCard({
                 variant="outline"
                 className="text-green-600 hover:bg-green-50"
                 disabled={actionsDisabled || wbsApprovalBlocked || finalApprovalBlocked}
-                title={finalApprovalBlocked ? 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.' : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : actionsTitle}
+                title={coverageBlocked ? 'Analysis coverage incomplete; final approval blocked' : finalApprovalBlocked ? 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.' : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : actionsTitle}
                 onClick={() => onApprove(item)}
                 data-testid={`approve-${item.item_id}`}
               >
