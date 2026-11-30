@@ -29,6 +29,8 @@ from src.core.processing_authority import (
 )
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+MODEL_REVIEW_REQUIRED = "UNVERIFIED_PROVIDER_IDENTITY"
+ESCROW_REVIEW_REQUIRED = "ATTEMPT_ESCROW_EXCEEDED"
 _ALLOWED_KINDS = frozenset({"TENANT", "PROJECT", "DOCUMENT", "RUN"})
 _SCALE = Decimal("0.000001")
 _log = logging.getLogger(__name__)
@@ -513,7 +515,7 @@ async def reserve_call(
     if run["status"] in ("COMPLETE", "FAILED"):
         raise N4LedgerError("cannot reserve a completed or failed N4 run")
     window_row = (await session.execute(text("""
-        SELECT status, findings_sha256 FROM public.n4_extraction_windows
+        SELECT status, findings_sha256, blocked_reason FROM public.n4_extraction_windows
          WHERE tenant_id = CAST(:tenant AS uuid)
            AND run_id = CAST(:run AS uuid) AND ordinal = :ordinal FOR UPDATE
     """), {
@@ -545,6 +547,10 @@ async def reserve_call(
         ):
             raise N4LedgerError("same attempt key cannot change model, window or amount")
         return N4Reservation(UUID(str(old["reservation_id"])), str(old["status"]), True)
+    if window == "BLOCKED" and window_row is not None and window_row["blocked_reason"] in (
+        MODEL_REVIEW_REQUIRED, ESCROW_REVIEW_REQUIRED,
+    ):
+        raise N4LedgerError("provider receipt requires review before another charge")
     open_attempt = (await session.execute(text("""
         SELECT 1 FROM public.n4_usage_reservations
          WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
@@ -718,41 +724,61 @@ async def account_call(
         "reservation": str(reservation_id),
     })).mappings().one()
     status = str(reservation["status"])
-    # The primary reservation model must remain immutable. Explicitly retain
-    # the actual provider/model when a different direct API settled the call.
-    resolved_model = actual_model_name or str(reservation["model_name"])
-    resolved_provider = actual_provider or (
-        "anthropic" if resolved_model == reservation["model_name"] else None
-    )
-    if not (
-        isinstance(resolved_model, str)
-        and 2 <= len(resolved_model) <= 128
-        and resolved_provider in ("anthropic", "openai", "gemini")
-    ):
-        raise N4LedgerError("actual provider/model identity is invalid")
-    if billed_usd is None:
+    if billed_usd is None or (status == "UNKNOWN" and _amount(billed_usd) == 0):
         if status == "SETTLED":
             return status
         if status == "CANCELED":
             raise N4LedgerError("cannot reopen canceled reservation")
+        # Never relabel a foreign or unknown observation with the reserved model.
+        observed_model = (
+            actual_model_name if isinstance(actual_model_name, str)
+            and 2 <= len(actual_model_name) <= 128 else None
+        )
+        observed_provider = actual_provider if actual_provider in ("anthropic", "openai", "gemini") else None
         await session.execute(text("""
             UPDATE public.n4_usage_reservations
                SET status = 'UNKNOWN', input_tokens = COALESCE(:in_tokens, input_tokens),
                    output_tokens = COALESCE(:out_tokens, output_tokens),
-                   provider_request_id = COALESCE(:provider_req, provider_request_id)
+                   provider_request_id = COALESCE(:provider_req, provider_request_id),
+                   actual_model_name = COALESCE(actual_model_name, :observed_model),
+                   actual_provider = COALESCE(actual_provider, :observed_provider)
              WHERE tenant_id = CAST(:tenant AS uuid)
                AND reservation_id = CAST(:reservation AS uuid)
         """), {
             "tenant": _uuid(authority.tenant_id), "reservation": str(reservation_id),
             "in_tokens": input_tokens, "out_tokens": output_tokens,
             "provider_req": provider_request_id,
+            "observed_model": observed_model, "observed_provider": observed_provider,
         })
         return "UNKNOWN"
+    # The primary reservation model must remain immutable. Explicitly retain
+    # the actual provider/model when a different direct API settled the call.
+    resolved_model = str(reservation["model_name"]) if actual_model_name is None else actual_model_name
+    # Legacy calls without an observed model keep their historical default.
+    # An explicit observed identity with an unknown provider is NOT Anthropic.
+    resolved_provider = actual_provider or (
+        "anthropic" if actual_model_name is None else None
+    )
+    if not (
+        isinstance(resolved_model, str)
+        and 2 <= len(resolved_model) <= 128
+        and resolved_provider in (None, "anthropic", "openai", "gemini")
+    ):
+        raise N4LedgerError("actual provider/model identity is invalid")
     actual = _amount(billed_usd)
+    if status == "UNKNOWN" and (
+        (reservation["actual_model_name"] is not None and reservation["actual_model_name"] != resolved_model)
+        or (reservation["actual_provider"] is not None and reservation["actual_provider"] != resolved_provider)
+    ):
+        raise N4LedgerError("receipt contradicts the retained observed provider/model")
     if status == "SETTLED":
         if (
             (reservation["actual_model_name"] or reservation["model_name"]) != resolved_model
-            or (reservation["actual_provider"] or "anthropic") != resolved_provider
+            or (
+                reservation["actual_provider"]
+                if reservation["actual_model_name"] is not None
+                else reservation["actual_provider"] or "anthropic"
+            ) != resolved_provider
         ):
             raise N4LedgerError("replayed provider identity differs from committed receipt")
         if Decimal(reservation["spent_usd"]) != actual or any(
@@ -1086,6 +1112,8 @@ async def retryable_windows(
          WHERE w.tenant_id = CAST(:tenant AS uuid)
            AND w.run_id = CAST(:run AS uuid)
            AND w.status = 'BLOCKED' AND w.findings_sha256 IS NULL
+           AND w.blocked_reason IS DISTINCT FROM :review_reason
+           AND w.blocked_reason IS DISTINCT FROM :escrow_reason
            AND NOT EXISTS (
              SELECT 1 FROM public.n4_usage_reservations open_attempt
               WHERE open_attempt.tenant_id = w.tenant_id
@@ -1103,7 +1131,8 @@ async def retryable_windows(
          ORDER BY w.ordinal
     """), {
         "tenant": _uuid(tenant_id), "run": str(run_id),
-        "max_attempts": max_attempts,
+        "max_attempts": max_attempts, "review_reason": MODEL_REVIEW_REQUIRED,
+        "escrow_reason": ESCROW_REVIEW_REQUIRED,
     })).all()
     return tuple(int(ordinal) for (ordinal,) in rows)
 

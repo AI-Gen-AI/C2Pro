@@ -1,0 +1,450 @@
+"""A5 guards against the migrated disposable PG CI database; no paid calls."""
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import asyncpg
+import httpx
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.analysis.adapters.ai import n4_direct_openai_window_provider as direct
+from src.analysis.adapters.persistence.n4_incremental_store import (
+    N4LedgerError,
+    account_call,
+    reserve_call,
+    retryable_windows,
+)
+from src.analysis.application import n4_only_pilot_policy as policy
+from src.core.ai.direct_provider_fallback import _invoke
+from src.documents.adapters.http.router import read_n4_only_pilot_findings
+from tests.integration.analysis.test_n4_ledger_retries_pg import _advance_generation
+from tests.integration.analysis.test_n4_window_runner_pg import (
+    _DSN,
+    StubProvider,
+    _balances,
+    _create_pending_run,
+    _prepare,
+    _runner,
+    _source,
+)
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL"),
+]
+
+
+async def _receipt(tenant):
+    conn = await asyncpg.connect(_DSN)
+    try:
+        rows = await conn.fetch("""
+            SELECT u.reservation_id, u.run_id, u.status, u.spent_usd, u.reserved_usd,
+                   u.model_name, u.actual_model_name, u.actual_provider, w.blocked_reason
+            FROM public.n4_usage_reservations u
+            JOIN public.n4_extraction_windows w
+              ON w.tenant_id=u.tenant_id AND w.run_id=u.run_id AND w.ordinal=u.window_ordinal
+            WHERE u.tenant_id=$1
+        """, tenant)
+        assert len(rows) == 1
+        return rows[0]
+    finally:
+        await conn.close()
+
+
+async def _run_and_replay(runner, authority, project, provider_calls):
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+              "n2_projection_attested": True}
+    await runner.run(**kwargs)
+    await runner.run(**kwargs)
+    assert len(provider_calls) == 1
+    row = await _receipt(authority.tenant_id)
+    assert row["status"] == "UNKNOWN"
+    assert row["spent_usd"] is None
+    assert row["reserved_usd"] > 0
+    assert row["blocked_reason"] == "UNCERTAIN_HOLD"
+    return row
+
+
+async def test_foreign_model_never_settles_requested_tariff():
+    authority, project, engine = await _prepare()
+    provider = StubProvider()
+    original = provider.generate
+
+    async def foreign(**kwargs):
+        return replace(await original(**kwargs), model_used="foreign-model", reported_cost_usd=None)
+
+    provider.generate = foreign
+    try:
+        row = await _run_and_replay(_runner(engine, provider), authority, project, provider.calls)
+        assert row["model_name"] == provider.model_name
+        assert row["actual_model_name"] == "foreign-model"
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            assert await account_call(session, authority=authority,
+                                      reservation_id=row["reservation_id"], billed_usd=0) == "UNKNOWN"
+            with pytest.raises(N4LedgerError, match="contradicts"):
+                await account_call(session, authority=authority, reservation_id=row["reservation_id"],
+                                   billed_usd="0.02", actual_model_name=provider.model_name,
+                                   actual_provider="anthropic")
+        assert (await _receipt(authority.tenant_id))["spent_usd"] is None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("observed", ["foreign-model", ""])
+async def test_known_charge_unverified_model_settles_once_and_requires_review(observed):
+    authority, project, engine = await _prepare()
+    provider = StubProvider()
+    original = provider.generate
+
+    async def foreign(**kwargs):
+        return replace(await original(**kwargs), model_used=observed, reported_cost_usd="0.023456")
+
+    provider.generate = foreign
+    runner = _runner(engine, provider)
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+              "n2_projection_attested": True}
+    try:
+        result = await runner.run(**kwargs)
+        assert result.persisted_result_windows == 0
+        await runner.run(**kwargs)
+        assert len(provider.calls) == 1
+        row = await _receipt(authority.tenant_id)
+        assert row["status"] == "SETTLED"
+        assert row["spent_usd"] == Decimal("0.023456")
+        assert row["model_name"] == provider.model_name
+        assert row["actual_model_name"] == (observed or "unverified")
+        assert row["actual_provider"] is None
+        assert row["blocked_reason"] == "UNVERIFIED_PROVIDER_IDENTITY"
+        balance = await _balances(authority.tenant_id)
+        assert balance["reserved_usd"] == 0
+        assert balance["spent_usd"] == Decimal("0.023456")
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            assert await retryable_windows(session, tenant_id=authority.tenant_id,
+                                           run_id=row["run_id"], max_attempts=3) == ()
+            assert await account_call(session, authority=authority, reservation_id=row["reservation_id"],
+                                      billed_usd="0.023456",
+                                      actual_model_name=observed or "unverified") == "SETTLED"
+            with pytest.raises(N4LedgerError, match="review"):
+                await reserve_call(session, authority=authority, run_id=row["run_id"],
+                                   window_ordinal=0, idempotency_key="second-invoice-denied",
+                                   provider_model=provider.model_name, estimated_max_usd="0.04",
+                                   period_key=runner.period_key)
+        assert await _balances(authority.tenant_id) == balance
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("failure", ["429", "timeout"])
+async def test_uncertain_transport_retains_hold_without_retry(monkeypatch, failure):
+    authority, project, engine = await _prepare()
+    calls = []
+    monkeypatch.setenv(
+        "C2PRO_N4_DIRECT_OPENAI_ROUTE",
+        '{"provider":"openai","model":"gpt-4.1","context_tokens":100000,'
+        '"output_tokens":8192,"input_usd_m":"0.01","output_usd_m":"0.01"}',
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-real-api-key")
+
+    def transport(request):
+        calls.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("synthetic", request=request)
+        return httpx.Response(429, json={"usage": {"prompt_tokens": 1}})
+
+    async def invoke(route, request, *, key, client):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as synthetic:
+            return await _invoke(route, request, key=key, client=synthetic)
+
+    monkeypatch.setattr(direct, "_invoke", invoke)
+    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=2048, reservation_usd=Decimal("0.04"))
+    try:
+        await _run_and_replay(_runner(engine, provider), authority, project, calls)
+    finally:
+        await engine.dispose()
+
+
+async def test_terminal_get_requires_complete_ledger(monkeypatch):
+    authority, project, engine = await _prepare()
+    try:
+        previous = authority
+        authority = await _advance_generation(authority)
+        runner = _runner(engine, StubProvider())
+        run_id = await _create_pending_run(engine=engine, authority=authority, project=project, runner=runner)
+        scope = policy.N4OnlyPilotScope(
+            tenant_id=authority.tenant_id, project_id=project, document_id=authority.document_id,
+            revision_id=authority.revision_id, source_sha256=sha256(_source().encode()).hexdigest(),
+            approved_user_id=uuid4(), predecessor_generation=previous.generation,
+            predecessor_fence=previous.fencing_token, expected_windows=3,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        monkeypatch.setattr(policy.N4OnlyPilotScope, "from_environment_for_read", classmethod(lambda cls: scope))
+        marker = policy.pilot_marker(scope)
+        marker["state"] = "PROPOSED_N12_UNASSESSED"
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            assert await session.scalar(text("SELECT status FROM public.n4_extraction_runs WHERE run_id=:r"),
+                                        {"r": run_id}) != "COMPLETE"
+            repo = SimpleNamespace(session=session, get_by_id=AsyncMock(return_value=SimpleNamespace(
+                project_id=project, document_metadata={"n4_only_pilot": marker,
+                    "parsed_text_revision_id": str(authority.revision_id)},
+            )))
+            with pytest.raises(HTTPException) as exc:
+                await read_n4_only_pilot_findings(
+                    project_id=project, document_id=authority.document_id,
+                    user_id=scope.approved_user_id, tenant_id=authority.tenant_id,
+                    offset=0, limit=100, repo=repo,
+                )
+            assert exc.value.status_code == 409
+    finally:
+        await engine.dispose()
+
+
+async def test_openai_known_overrun_settles_full_cost_and_blocks_replay(monkeypatch):
+    authority, project, engine = await _prepare()
+    calls = []
+    monkeypatch.setenv(
+        "C2PRO_N4_DIRECT_OPENAI_ROUTE",
+        '{"provider":"openai","model":"gpt-4.1","context_tokens":100000,'
+        '"output_tokens":8192,"input_usd_m":"1","output_usd_m":"8"}',
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-real-api-key")
+
+    def transport(request):
+        calls.append(request)
+        return httpx.Response(200, json={
+            "model": "gpt-4.1",
+            "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 45000, "completion_tokens": 100},
+        })
+
+    async def invoke(route, request, *, key, client):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as synthetic:
+            return await _invoke(route, request, key=key, client=synthetic)
+
+    monkeypatch.setattr(direct, "_invoke", invoke)
+    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=256, reservation_usd=Decimal("0.04"))
+    runner = _runner(engine, provider)
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+              "n2_projection_attested": True}
+    try:
+        first = await runner.run(**kwargs)
+        assert first.stopped_reason == "ATTEMPT_ESCROW_EXCEEDED"
+        assert first.persisted_result_windows == 0
+        second = await runner.run(**kwargs)
+        assert second.stopped_reason == first.stopped_reason
+        assert len(calls) == 1
+        row = await _receipt(authority.tenant_id)
+        assert row["status"] == "SETTLED"
+        assert row["reserved_usd"] == Decimal("0.04")
+        assert row["spent_usd"] == Decimal("0.0458")
+        assert row["actual_model_name"] == "gpt-4.1"
+        assert row["actual_provider"] == "openai"
+        assert row["blocked_reason"] == "ATTEMPT_ESCROW_EXCEEDED"
+        balance = await _balances(authority.tenant_id)
+        assert balance["reserved_usd"] == 0
+        assert balance["spent_usd"] == Decimal("0.0458")
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            assert await retryable_windows(session, tenant_id=authority.tenant_id,
+                                           run_id=row["run_id"], max_attempts=3) == ()
+            with pytest.raises(N4LedgerError, match="review"):
+                await reserve_call(session, authority=authority, run_id=row["run_id"],
+                                   window_ordinal=0, idempotency_key="overrun-replay-denied",
+                                   provider_model=provider.model_name, estimated_max_usd="0.04",
+                                   period_key=runner.period_key)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("scenario", [
+    pytest.param("different", id="different-model"),
+    pytest.param("missing", id="missing-model"),
+    pytest.param("unpriced", id="unverified-tariff"),
+    pytest.param("truncated", id="max-tokens"),
+])
+async def test_anthropic_observed_model_rate_settles_once_and_requires_review(monkeypatch, scenario):
+    from src.analysis.adapters.ai.n4_anthropic_window_provider import AnthropicN4WindowProvider
+    from src.core.ai import llm_client as llm_module
+    from src.core.ai.anthropic_wrapper import AnthropicWrapper
+    from src.core.ai.llm_client import LLMClient
+    from src.core.ai.model_router import ModelRouter, ModelTier
+
+    # Exercise the real transport, wrapper, adapter and ledger without SDK IO.
+    monkeypatch.setenv("C2PRO_DIRECT_FALLBACK_ENABLED", "0")
+    router = ModelRouter()
+    requested = router.get_model_by_tier(ModelTier.STANDARD)
+    observed = router.get_model_by_tier(ModelTier.FLASH)
+    expected = (Decimal(str(observed.cost_per_1m_input)) * 1000
+                + Decimal(str(observed.cost_per_1m_output)) * 100) / Decimal(1_000_000)
+    assert requested.name != observed.name
+    assert expected != Decimal(str(router.estimate_cost(requested, 1000, 100)))
+    client = object.__new__(LLMClient)
+    client.circuit_breaker = None
+    client.total_requests = client.total_retries = 0
+    client.total_cost_usd = 0.0
+    client.max_retries = 0
+    client.model_router = router
+    calls = []
+
+    def provider_message(api_kwargs):
+        calls.append(api_kwargs)
+        identity = {} if scenario == "missing" else {
+            "model": "unpriced-anthropic-model" if scenario == "unpriced" else observed.name,
+        }
+        return SimpleNamespace(
+            **identity, stop_reason="max_tokens" if scenario == "truncated" else "tool_use",
+            usage=SimpleNamespace(input_tokens=1000, output_tokens=100),
+            content=[SimpleNamespace(type="tool_use", name="record_window_findings",
+                                     input={"window_examined": True, "findings": [],
+                                            "examined_clauses": [], "outstanding_references": []})],
+        )
+
+    monkeypatch.setattr(client, "_provider_message", provider_message)
+    monkeypatch.setattr(llm_module, "get_token_counter", lambda: SimpleNamespace(
+        estimate_request=lambda **kw: SimpleNamespace(
+            input_tokens=1000, estimated_output_tokens=100,
+            total_cost_usd=0.01, context_usage_percent=1.0, warnings=[],
+        ),
+    ))
+    wrapper = object.__new__(AnthropicWrapper)
+    wrapper.model_router = router
+    wrapper.llm_client = client
+    wrapper.enable_cache = False
+    wrapper.cache_service = None
+    wrapper.max_tokens_limit = None
+    wrapper.total_requests = 0
+    wrapper.total_cost_usd = 0.0
+    provider = AnthropicN4WindowProvider(wrapper=wrapper)
+    authority, project, engine = await _prepare()
+    runner = _runner(engine, provider)
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+              "n2_projection_attested": True}
+    try:
+        if scenario in ("missing", "unpriced"):
+            row = await _run_and_replay(runner, authority, project, calls)
+            assert calls[0]["model"] == requested.name
+            assert row["model_name"] == requested.name
+            assert row["actual_model_name"] == (
+                "unverified" if scenario == "missing" else "unpriced-anthropic-model"
+            )
+            assert row["actual_provider"] == "anthropic"
+            assert row["reserved_usd"] == Decimal("0.04")
+            balance = await _balances(authority.tenant_id)
+            assert balance["reserved_usd"] == Decimal("0.04")
+            assert balance["spent_usd"] == 0
+            assert client.total_cost_usd == wrapper.total_cost_usd == 0
+            return
+        first = await runner.run(**kwargs)
+        assert first.stopped_reason == "UNVERIFIED_PROVIDER_IDENTITY"
+        assert first.persisted_result_windows == 0
+        await runner.run(**kwargs)
+        assert len(calls) == 1
+        assert calls[0]["model"] == requested.name
+        row = await _receipt(authority.tenant_id)
+        assert row["status"] == "SETTLED"
+        assert row["model_name"] == requested.name
+        assert row["actual_model_name"] == observed.name
+        assert row["actual_provider"] == "anthropic"
+        assert row["spent_usd"] == expected
+        assert row["blocked_reason"] == "UNVERIFIED_PROVIDER_IDENTITY"
+        assert Decimal(str(client.total_cost_usd)) == expected
+        # A billed truncated turn raises before the wrapper's success counter;
+        # the authoritative ledger and LLM client still record the full charge.
+        assert Decimal(str(wrapper.total_cost_usd)) == (0 if scenario == "truncated" else expected)
+        balance = await _balances(authority.tenant_id)
+        assert balance["reserved_usd"] == 0
+        assert balance["spent_usd"] == expected
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("unknown", [False, True], ids=["known-overrun", "unknown-usage"])
+async def test_n4_fallback_overrun_or_unknown_is_never_replayed(monkeypatch, unknown):
+    import anthropic
+
+    from src.analysis.application.n4_incremental_runner import N4ProviderReceipt
+    from src.core.ai.direct_provider_fallback import DirectRoute, fallback_after_unbilled_rejection
+    from src.core.ai.llm_client import LLMRequest
+
+    monkeypatch.setenv("C2PRO_DIRECT_FALLBACK_ENABLED", "1")
+    calls = []
+
+    def transport(request):
+        calls.append(request.url.host)
+        return httpx.Response(200, json={
+            "model": "gpt-4.1",
+            "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}],
+            "usage": {} if unknown else {"prompt_tokens": 22500, "completion_tokens": 100},
+        })
+
+    class FallbackProvider(StubProvider):
+        model_name = "claude-sonnet-4-6"
+        fallback_reservation_usd = Decimal("0.04")
+        approved_fallback_models = frozenset({"gpt-4.1", "gemini-test"})
+        fallback_routes = (
+            DirectRoute("openai", "gpt-4.1", 200000, 32000, Decimal("2"), Decimal("8")),
+            DirectRoute("gemini", "gemini-test", 200000, 32000, Decimal("1"), Decimal("2")),
+        )
+
+        async def generate(self, *, window, tenant_id, request_id, attempt=1):
+            request = LLMRequest(
+                model=self.model_name, messages=[{"role": "user", "content": window.context_text}],
+                max_tokens=1024, tenant_id=tenant_id, request_id=request_id,
+                metadata={"n4_incremental_window": True, "n4_reservation_committed": True,
+                          "n4_reserved_usd": "0.04"},
+            )
+            rejected = anthropic.AuthenticationError(
+                "synthetic unbilled rejection", body=None,
+                response=httpx.Response(401, request=httpx.Request(
+                    "POST", "https://api.anthropic.com/v1/messages")),
+            )
+            async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                actual = await fallback_after_unbilled_rejection(
+                    request, rejected, routes=self.fallback_routes,
+                    key_lookup=lambda _: "x" * 24, client=client,
+                )
+            return N4ProviderReceipt(
+                content=actual.content, model_used=actual.model,
+                reported_cost_usd=str(actual.cost_usd), input_tokens=actual.input_tokens,
+                output_tokens=actual.output_tokens, provider_request_id=actual.request_id,
+            )
+
+    authority, project, engine = await _prepare()
+    runner = _runner(engine, FallbackProvider())
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+              "n2_projection_attested": True}
+    try:
+        first = await runner.run(**kwargs)
+        assert first.persisted_result_windows == 0
+        await runner.run(**kwargs)
+        assert calls == ["api.openai.com"]
+        row = await _receipt(authority.tenant_id)
+        balance = await _balances(authority.tenant_id)
+        assert row["model_name"] == "claude-sonnet-4-6"
+        assert row["actual_model_name"] == "gpt-4.1"
+        assert row["actual_provider"] == "openai"
+        assert row["reserved_usd"] == Decimal("0.04")
+        if unknown:
+            assert row["status"] == "UNKNOWN" and row["spent_usd"] is None
+            assert row["blocked_reason"] == "UNCERTAIN_HOLD"
+            assert balance["reserved_usd"] == Decimal("0.04") and balance["spent_usd"] == 0
+        else:
+            assert first.stopped_reason == "ATTEMPT_ESCROW_EXCEEDED"
+            assert row["status"] == "SETTLED" and row["spent_usd"] == Decimal("0.0458")
+            assert row["blocked_reason"] == "ATTEMPT_ESCROW_EXCEEDED"
+            assert balance["reserved_usd"] == 0 and balance["spent_usd"] == Decimal("0.0458")
+    finally:
+        await engine.dispose()

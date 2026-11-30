@@ -1844,6 +1844,8 @@ async def read_n4_only_pilot_findings(
                 "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
             }
         raise HTTPException(status_code=404, detail="pilot run unavailable or superseded")
+    if marker["state"] in ("PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED") and run["status"] != "COMPLETE":
+        raise HTTPException(status_code=409, detail="Terminal N4 marker contradicts incomplete ledger")
     count = (await repo.session.execute(text("""
         SELECT count(*) FROM public.n4_candidate_findings
          WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
