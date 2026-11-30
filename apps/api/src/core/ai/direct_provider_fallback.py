@@ -32,6 +32,19 @@ class FallbackUnavailable(RuntimeError):
 class ProviderUsageUnknown(RuntimeError):
     """The previous request may have been billed; operator reconciliation required."""
 
+    def __init__(
+        self, message: str, *, model: str | None = None,
+        actual_provider: str | None = None, input_tokens: int | None = None,
+        output_tokens: int | None = None, provider_request_id: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.model = model
+        self.actual_provider = actual_provider
+        self.input_tokens = input_tokens
+        self.output_tokens = output_tokens
+        self.provider_request_id = provider_request_id
+        self.cost_usd: Decimal | None = None
+
 
 class ProviderRejected(RuntimeError):
     """The request was explicitly rejected before any generation took place."""
@@ -132,17 +145,60 @@ def _estimate_max_charge(route: DirectRoute, request: LLMRequest) -> Decimal:
     return _cost(route, estimated_input, request.max_tokens) * Decimal("1.25")
 
 
+def _uncertain_response(
+    provider: str, response: httpx.Response, reason: str,
+) -> tuple[ProviderUsageUnknown, bool]:
+    """Retain observed facts without pricing an unverified model or partial usage."""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    openai = provider == "openai"
+    usage = payload.get("usage" if openai else "usageMetadata")
+    if not isinstance(usage, dict):
+        usage = {}
+
+    def token(name: str) -> int | None:
+        value = usage.get(name)
+        return value if type(value) is int and value >= 0 else None
+
+    def identifier(value: Any) -> str | None:
+        return value if isinstance(value, str) and 0 < len(value) <= 128 and value.strip() else None
+
+    completion = identifier(payload.get("id" if openai else "responseId"))
+    input_tokens = token("prompt_tokens" if openai else "promptTokenCount")
+    output_tokens = token("completion_tokens" if openai else "candidatesTokenCount")
+    observed_execution = completion is not None or any(
+        count is not None and count > 0 for count in (input_tokens, output_tokens)
+    )
+    return ProviderUsageUnknown(
+        reason, actual_provider=provider, model=identifier(payload.get("model" if openai else "modelVersion")),
+        input_tokens=input_tokens, output_tokens=output_tokens,
+        provider_request_id=identifier(response.headers.get("x-request-id")) or completion,
+    ), observed_execution
+
+
 def _rejection(status: int, provider: str, response: httpx.Response) -> ProviderRejected | ProviderUsageUnknown:
     # Never log the body: providers can echo source content. Text is consulted
     # solely for classifying whether the rejected call could be billed.
     text = response.text[:350].lower()
+    if status == 429:
+        uncertain, observed_execution = _uncertain_response(
+            provider, response, f"{provider}: HTTP 429 with observed usage; reconciliation required",
+        )
+        if observed_execution:
+            return uncertain
     if status in (401, 402, 403, 429):
         return ProviderRejected(provider, status, "credential_or_quota")
     if status == 400 and any(
         marker in text for marker in ("insufficient_quota", "credit balance", "billing")
     ):
         return ProviderRejected(provider, status, "billing_rejected")
-    return ProviderUsageUnknown(f"{provider}: HTTP {status}; usage must be reconciled")
+    return _uncertain_response(
+        provider, response, f"{provider}: HTTP {status}; usage must be reconciled",
+    )[0]
 
 
 def _read_response(route: DirectRoute, payload: dict[str, Any]) -> tuple[str, int, int, str]:
@@ -229,13 +285,22 @@ async def _invoke(
     except (httpx.TimeoutException, httpx.TransportError) as exc:
         # A timeout AFTER sending a request is not proof of zero provider usage.
         raise ProviderUsageUnknown(f"{route.provider}: ambiguous network failure") from exc
-    if response.status_code >= 400:
+    if not 200 <= response.status_code < 300:
         raise _rejection(response.status_code, route.provider, response)
     try:
         data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid provider response")
+        if (
+            route.provider == "openai" and (request.metadata or {}).get("n4_incremental_window")
+            and data.get("model") != route.model
+        ):
+            raise ProviderUsageUnknown("N4 observed model does not match the reserved model")
         content, input_tokens, output_tokens, stop = _read_response(route, data)
-    except (ValueError, TypeError, KeyError) as exc:
-        raise ProviderUsageUnknown("Provider success lacked verifiable token/content data") from exc
+    except (ProviderUsageUnknown, ValueError, TypeError, KeyError) as exc:
+        raise _uncertain_response(
+            route.provider, response, "Provider success lacked verified N4 model or token/content data",
+        )[0] from exc
 
     billed = _cost(route, input_tokens, output_tokens)
     if stop not in (("stop",) if route.provider == "openai" else ("STOP",)):
@@ -372,6 +437,15 @@ async def fallback_after_unbilled_rejection(
                 # Cost could already have occurred: do not call another model.
                 raise
             if Decimal(str(result.cost_usd)) > remaining_budget:
+                if n4:
+                    # The call is already billed. Preserve the full charge for
+                    # the existing N4 ledger and stop before another provider.
+                    raise LLMPartialGenerationError(
+                        "N4 fallback exceeded the held escrow",
+                        model=result.model, input_tokens=result.input_tokens,
+                        output_tokens=result.output_tokens, cost_usd=result.cost_usd,
+                        actual_provider=route.provider,
+                    )
                 raise ProviderUsageUnknown("Provider cost exceeded the held escrow")
             logger.info(
                 "direct_fallback_succeeded",

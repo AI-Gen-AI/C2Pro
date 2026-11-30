@@ -15,13 +15,15 @@ import json
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.analysis.adapters.persistence.n4_incremental_store import (
+    ESCROW_REVIEW_REQUIRED,
+    MODEL_REVIEW_REQUIRED,
     N4BudgetError,
     N4LedgerError,
     account_call,
@@ -41,10 +43,12 @@ from src.analysis.domain.n4_failure_kinds import (
     N4CoverageStatus,
     derive_n4_coverage_status,
 )
+from src.analysis.domain.n4_retry_policy import N4RetryPolicy
 from src.analysis.domain.n4_source_windows import (
     N4SourceWindow,
     plan_n4_source_windows,
 )
+from src.core.ai.llm_client import LLMPartialGenerationError
 from src.core.processing_authority import ProcessingAuthority
 
 
@@ -66,6 +70,24 @@ class N4WindowProvider(Protocol):
     async def generate(
         self, *, window: N4SourceWindow, tenant_id: UUID, request_id: str,
         attempt: int = 1,
+    ) -> N4ProviderReceipt: ...
+
+
+@runtime_checkable
+class N4ReservedWindowProvider(N4WindowProvider, Protocol):
+    """Separate A5 capability; the A1 generate signature stays frozen."""
+
+    attempt_escrow_enabled: bool
+
+    def escrow_policy(self) -> dict[str, object]: ...
+
+    def reservation_for_attempt(
+        self, window: N4SourceWindow, *, attempt: int, ceiling: Decimal,
+    ) -> Decimal: ...
+
+    async def generate_reserved(
+        self, *, window: N4SourceWindow, tenant_id: UUID, request_id: str,
+        attempt: int = 1, reservation_usd: Decimal,
     ) -> N4ProviderReceipt: ...
 
 
@@ -104,6 +126,7 @@ class N4IncrementalRunner:
         max_context_chars: int = 12_000,
         overlap_chars: int = 400,
         max_attempts: int = 3,
+        retry_policy: N4RetryPolicy | None = None,
     ) -> None:
         self.sessions = session_factory
         self.provider = provider
@@ -132,14 +155,47 @@ class N4IncrementalRunner:
             raise ValueError("provider.prompt_version must be pinned before reservation")
         self.prompt_version = version
         self.model_id = provider.model_name
+        config: dict[str, object] = {
+            "prompt": version,
+            "model": self.model_id,
+            "window_chars": self.context_limit,
+            "overlap": self.overlap,
+        }
+        self.attempt_escrow_enabled = getattr(provider, "attempt_escrow_enabled", False) is True
+        self._escrow_provider: N4ReservedWindowProvider | None = None
+        if self.attempt_escrow_enabled:
+            if not isinstance(provider, N4ReservedWindowProvider):
+                raise ValueError("N4 explicit reserved provider capability required")
+            self._escrow_provider = provider
+        self.retry_policy = retry_policy
+        self._retry_policy_pin = None
+        provider_retry_policy = getattr(provider, "retry_policy", None)
+        if retry_policy is not None or provider_retry_policy is not None:
+            if (
+                type(retry_policy) is not N4RetryPolicy
+                or type(provider_retry_policy) is not N4RetryPolicy
+                or provider_retry_policy != retry_policy
+                or not self.attempt_escrow_enabled
+            ):
+                raise ValueError("N4 retry policy must be explicit and identical on runner/provider")
+            if (
+                not self.run_cap.is_finite() or not Decimal("0") < self.run_cap <= retry_policy.run_usd
+                or self.call_reservation != retry_policy.initial_usd
+                or self.max_attempts > retry_policy.max_attempts
+                or configured_fallback_hold is not None
+                or self.context_limit > 12000
+            ):
+                raise ValueError("N4 retry policy violates A13 limits")
+            self._retry_policy_pin = self._retry_runtime_identity()
+            config["retry_policy"] = self._retry_policy_pin
+        self._attempt_escrow_policy = None
+        if self.attempt_escrow_enabled:
+            self._attempt_escrow_policy = json.dumps(
+                self._require_escrow_provider().escrow_policy(), sort_keys=True, separators=(",", ":"),
+            )
+            config["attempt_escrow"] = json.loads(self._attempt_escrow_policy)
         self.config_sha256 = sha256(json.dumps(
-            {
-                "prompt": version,
-                "model": self.model_id,
-                "window_chars": self.context_limit,
-                "overlap": self.overlap,
-            },
-            sort_keys=True, separators=(",", ":"),
+            config, sort_keys=True, separators=(",", ":"),
         ).encode()).hexdigest()
         if (
             not self.run_cap.is_finite() or self.run_cap <= 0
@@ -149,6 +205,77 @@ class N4IncrementalRunner:
             or not self.model_id.strip()
         ):
             raise ValueError("explicit positive run/call caps and pinned model required")
+
+    def _retry_runtime_identity(self) -> dict[str, object]:
+        policy = self.retry_policy
+        if policy is None:
+            raise ValueError("N4 explicit retry policy required")
+        return {
+            "policy": policy.identity(),
+            "run_cap": str(self.run_cap), "call_cap": str(self.call_reservation),
+            "max_attempts": self.max_attempts, "window_chars": self.context_limit,
+            "overlap_chars": self.overlap,
+        }
+
+    def _check_retry_policy(self) -> None:
+        provider_policy = getattr(self.provider, "retry_policy", None)
+        if self._retry_policy_pin is None:
+            if self.retry_policy is not None or provider_policy is not None:
+                raise ValueError("N4 retry policy cannot be activated after initialization")
+            return
+        if (
+            type(self.retry_policy) is not N4RetryPolicy
+            or provider_policy != self.retry_policy
+            or not self.attempt_escrow_enabled
+            or getattr(self.provider, "fallback_reservation_usd", None) is not None
+            or self._retry_runtime_identity() != self._retry_policy_pin
+        ):
+            raise ValueError("N4 pinned retry policy changed")
+
+    def _require_escrow_provider(self) -> N4ReservedWindowProvider:
+        provider = self._escrow_provider
+        if (
+            provider is None or self.provider is not provider
+            or self.attempt_escrow_enabled is not True
+            or provider.attempt_escrow_enabled is not True
+        ):
+            raise ValueError("N4 pinned reserved provider capability required")
+        return provider
+
+    def _check_escrow_capability(self) -> None:
+        if self._escrow_provider is not None or self.attempt_escrow_enabled:
+            self._require_escrow_provider()
+        elif getattr(self.provider, "attempt_escrow_enabled", False) is True:
+            raise ValueError("N4 reserved capability cannot be activated after initialization")
+
+    def _reservation_for_attempt(self, window: N4SourceWindow, attempt: int) -> Decimal:
+        """A5 quotes are per attempt; legacy providers retain their frozen amount."""
+        try:
+            self._check_retry_policy()
+            self._check_escrow_capability()
+            if not self.attempt_escrow_enabled:
+                return self.call_reservation
+            provider = self._require_escrow_provider()
+            policy = json.dumps(provider.escrow_policy(), sort_keys=True, separators=(",", ":"))
+            if policy != self._attempt_escrow_policy:
+                raise ValueError("N4 pinned escrow policy changed")
+            amount = provider.reservation_for_attempt(
+                window, attempt=attempt, ceiling=self.call_reservation,
+            )
+            if getattr(self.provider, "retry_policy", None) != self.retry_policy:
+                raise ValueError("N4 retry policy drift")
+            effective_ceiling = (
+                self.retry_policy.ceiling(attempt) if self.retry_policy is not None
+                else self.call_reservation
+            )
+            if self.retry_policy is not None and attempt > self.max_attempts:
+                raise ValueError("N4 configured attempt limit exceeded")
+            if (not isinstance(amount, Decimal) or not amount.is_finite()
+                    or amount <= 0 or amount > effective_ceiling):
+                raise ValueError("N4 attempt exceeds committed call ceiling")
+            return amount
+        except (ValueError, ArithmeticError) as exc:
+            raise N4BudgetError("N4 attempt escrow unavailable") from exc
 
     @staticmethod
     async def _tenant_context(session: AsyncSession, tenant_id: UUID) -> None:
@@ -229,6 +356,7 @@ class N4IncrementalRunner:
         reason: str, actual_model_name: str | None = None,
         actual_provider: str | None = None,
         input_tokens: int | None = None, output_tokens: int | None = None,
+        provider_request_id: str | None = None,
     ) -> None:
         async with self.sessions() as session, session.begin():
             await self._tenant_context(session, authority.tenant_id)
@@ -238,10 +366,11 @@ class N4IncrementalRunner:
                 actual_model_name=actual_model_name,
                 actual_provider=actual_provider,
                 input_tokens=input_tokens, output_tokens=output_tokens,
+                provider_request_id=provider_request_id,
             )
             await block_window(
                 session, authority=authority, run_id=run_id,
-                window_ordinal=ordinal, reason=reason,
+                window_ordinal=ordinal, reason="UNCERTAIN_HOLD" if cost is None else reason,
             )
 
     async def run(
@@ -269,6 +398,8 @@ class N4IncrementalRunner:
         ):
             raise ValueError("N4 provider identity changed; rebuild pinned runner")
 
+        self._check_retry_policy()
+        self._check_escrow_capability()
         windows = plan_n4_source_windows(
             model_safe_text, revision_id=str(authority.revision_id),
             max_context_chars=self.context_limit,
@@ -301,15 +432,26 @@ class N4IncrementalRunner:
                     # Count every durable attempt, including canceled entries,
                     # so each paid retry has a distinct, stable idempotency key.
                     prior = (await session.execute(text("""
-                        SELECT status FROM public.n4_usage_reservations
-                         WHERE tenant_id = CAST(:tenant AS uuid)
-                           AND run_id = CAST(:run AS uuid)
-                           AND window_ordinal = :ordinal
-                         ORDER BY created_at, reservation_id
+                        SELECT CASE WHEN u.status = 'SETTLED'
+                                         AND w.blocked_reason IN (:review_reason, :escrow_reason)
+                                    THEN w.blocked_reason ELSE u.status END
+                          FROM public.n4_usage_reservations u
+                          JOIN public.n4_extraction_windows w
+                            ON w.tenant_id = u.tenant_id AND w.run_id = u.run_id
+                           AND w.ordinal = u.window_ordinal
+                         WHERE u.tenant_id = CAST(:tenant AS uuid)
+                           AND u.run_id = CAST(:run AS uuid)
+                           AND u.window_ordinal = :ordinal
+                         ORDER BY u.created_at, u.reservation_id
                     """), {
                         "tenant": str(authority.tenant_id),
                         "run": str(run_id), "ordinal": window.ordinal,
+                        "review_reason": MODEL_REVIEW_REQUIRED,
+                        "escrow_reason": ESCROW_REVIEW_REQUIRED,
                     })).scalars().all()
+                    for review_reason in (MODEL_REVIEW_REQUIRED, ESCROW_REVIEW_REQUIRED):
+                        if review_reason in prior:
+                            return await self._outcome(authority, run_id, review_reason)
                     if status == "BLOCKED":
                         retryable = await retryable_windows(
                             session, tenant_id=authority.tenant_id,
@@ -342,12 +484,13 @@ class N4IncrementalRunner:
                         f"n4:{run_id}:{window.ordinal}:{window.context_sha256}:"
                         f"{self.model_id}{attempt_suffix}".encode()
                     ).hexdigest()
+                    attempt_reservation = self._reservation_for_attempt(window, attempt_no)
                     reserved = await reserve_call(
                         session, authority=authority,
                         run_id=run_id, window_ordinal=window.ordinal,
                         idempotency_key=call_key,
                         provider_model=self.provider.model_name,
-                        estimated_max_usd=self.call_reservation,
+                        estimated_max_usd=attempt_reservation,
                         period_key=self.period_key,
                         inherit_approved_scopes=self.inherit_approved_scopes,
                     )
@@ -373,7 +516,14 @@ class N4IncrementalRunner:
                     authority, run_id, "EXISTING_RESERVATION_REQUIRES_RECONCILIATION",
                 )
             try:
-                if attempt_no == 1:
+                self._check_escrow_capability()
+                if self.attempt_escrow_enabled:
+                    response = await self._require_escrow_provider().generate_reserved(
+                        window=window, tenant_id=authority.tenant_id,
+                        request_id=str(reserved.reservation_id), attempt=attempt_no,
+                        reservation_usd=attempt_reservation,
+                    )
+                elif attempt_no == 1:
                     # The frozen interface defaults attempt to 1. Keep the
                     # first-call compatibility of older providers; explicit
                     # paid retries require the v2-capable attempt argument.
@@ -411,24 +561,46 @@ class N4IncrementalRunner:
                         None,
                     )
                 )
-                # An ambiguous billable amount with unknown model identity
-                # remains in UNKNOWN, not falsely attributed to Anthropic.
-                if billable_provider is None:
+                # A typed billed-partial receipt preserves measured cost even if
+                # the observed model/provider needs review. Other ambiguous
+                # exceptions cannot establish a charge from an unverified tariff.
+                if billable_provider is None and not isinstance(exc, LLMPartialGenerationError):
                     cost = None
+                observed_provider = getattr(exc, "actual_provider", None) or billable_provider
+                reason = (
+                    MODEL_REVIEW_REQUIRED if cost is not None and billable_provider is None
+                    else "PROVIDER_RESULT_UNCERTAIN"
+                )
+                if cost is not None and cost > attempt_reservation:
+                    reason = ESCROW_REVIEW_REQUIRED
+                if cost is not None and not (
+                    isinstance(billable_model, str) and 2 <= len(billable_model) <= 128 and billable_model.strip()
+                ):
+                    billable_model = "unverified"
                 await self._account_and_block(
                     authority=authority, run_id=run_id,
                     ordinal=window.ordinal,
                     reservation_id=reserved.reservation_id,
-                    cost=cost, reason="PROVIDER_RESULT_UNCERTAIN",
-                    actual_model_name=billable_model if billable_provider else None,
-                    actual_provider=billable_provider,
+                    cost=cost, reason=reason,
+                    actual_model_name=billable_model,
+                    actual_provider=observed_provider,
                     input_tokens=getattr(exc, "input_tokens", None),
                     output_tokens=getattr(exc, "output_tokens", None),
+                    provider_request_id=getattr(exc, "provider_request_id", None),
                 )
                 return await self._outcome(
-                    authority, run_id, "PROVIDER_RESULT_UNCERTAIN",
+                    authority, run_id, reason,
                 )
 
+            observed_model = response.model_used
+            if not (isinstance(observed_model, str) and 2 <= len(observed_model) <= 128 and observed_model.strip()):
+                observed_model = "unverified"
+            # Only a direct transport identifies its provider independently of
+            # model attribution; a fallback wrapper may have used another API.
+            direct_provider = (
+                getattr(self.provider, "provider_name", None)
+                if not getattr(self.provider, "fallback_routes", ()) else None
+            )
             try:
                 cost = (
                     Decimal(str(response.reported_cost_usd))
@@ -442,6 +614,10 @@ class N4IncrementalRunner:
                     ordinal=window.ordinal,
                     reservation_id=reserved.reservation_id,
                     cost=None, reason="USAGE_UNAVAILABLE",
+                    actual_model_name=observed_model if observed_model != "unverified" else None,
+                    actual_provider=direct_provider,
+                    input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                    provider_request_id=response.provider_request_id,
                 )
                 return await self._outcome(authority, run_id, "USAGE_UNAVAILABLE")
 
@@ -453,10 +629,14 @@ class N4IncrementalRunner:
                     authority=authority, run_id=run_id,
                     ordinal=window.ordinal,
                     reservation_id=reserved.reservation_id,
-                    cost=cost, reason="PROVIDER_MODEL_MISMATCH",
+                    cost=cost, reason=MODEL_REVIEW_REQUIRED,
+                    actual_model_name=observed_model,
+                    actual_provider=direct_provider,
+                    input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                    provider_request_id=response.provider_request_id,
                 )
                 return await self._outcome(
-                    authority, run_id, "PROVIDER_MODEL_MISMATCH",
+                    authority, run_id, MODEL_REVIEW_REQUIRED,
                 )
             actual_provider = (
                 getattr(self.provider, "provider_name", "anthropic")
@@ -475,9 +655,23 @@ class N4IncrementalRunner:
                     authority=authority, run_id=run_id,
                     ordinal=window.ordinal,
                     reservation_id=reserved.reservation_id,
-                    cost=cost, reason="UNVERIFIED_PROVIDER_IDENTITY",
+                    cost=cost, reason=MODEL_REVIEW_REQUIRED,
+                    actual_model_name=observed_model,
+                    input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                    provider_request_id=response.provider_request_id,
                 )
                 return await self._outcome(authority, run_id, "UNVERIFIED_PROVIDER_IDENTITY")
+            if cost > attempt_reservation:
+                # A known overrun is a liability, not UNKNOWN or a valid result.
+                await self._account_and_block(
+                    authority=authority, run_id=run_id, ordinal=window.ordinal,
+                    reservation_id=reserved.reservation_id, cost=cost,
+                    reason=ESCROW_REVIEW_REQUIRED,
+                    actual_model_name=response.model_used, actual_provider=actual_provider,
+                    input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+                    provider_request_id=response.provider_request_id,
+                )
+                return await self._outcome(authority, run_id, ESCROW_REVIEW_REQUIRED)
             try:
                 parsed = parse_n4_window_output(
                     response.content, window=window,

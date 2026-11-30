@@ -88,6 +88,7 @@ async def test_n4_direct_fallback_uses_reserved_uuid_without_second_invoice(monk
     def handler(req: httpx.Request):
         network_calls.append(req.url.host)
         return httpx.Response(200, json={
+            "model": "gpt-4.1",
             "choices": [{"finish_reason": "stop", "message": {
                 "content": '{"window_examined":true,"findings":[],"outstanding_references":[]}'
             }}],
@@ -118,6 +119,7 @@ async def test_n4_direct_fallback_uses_reserved_uuid_without_second_invoice(monk
             client=client,
         )
     assert actual.model == "gpt-4.1"
+    assert actual.request_id == req.request_id
     assert actual.input_tokens == 150
     assert actual.output_tokens == 50
     assert actual.cost_usd > 0

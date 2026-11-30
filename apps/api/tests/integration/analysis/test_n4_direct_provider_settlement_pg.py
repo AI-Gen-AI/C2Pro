@@ -149,7 +149,7 @@ async def test_n4_partial_billable_fallback_settles_actual_provider_but_not_find
         await engine.dispose()
 
 
-async def test_unknown_billable_model_keeps_ledger_unknown_instead_of_fabricating_anthropic_charge():
+async def test_unknown_billable_model_preserves_measured_charge_without_fabricating_anthropic():
     from src.core.ai.llm_client import LLMPartialGenerationError
 
     class UnknownModelProvider(FallbackResultProvider):
@@ -162,14 +162,20 @@ async def test_unknown_billable_model_keeps_ledger_unknown_instead_of_fabricatin
             )
 
     a, project, engine = await _prepare()
-    runner = _runner(engine, UnknownModelProvider())
+    provider = UnknownModelProvider()
+    runner = _runner(engine, provider)
     try:
         result = await runner.run(
             authority=a, project_id=project,
             model_safe_text=_source(), n2_projection_attested=True,
         )
-        assert result.stopped_reason == "PROVIDER_RESULT_UNCERTAIN"
+        assert result.stopped_reason == "UNVERIFIED_PROVIDER_IDENTITY"
         assert result.persisted_result_windows == 0
+        await runner.run(
+            authority=a, project_id=project,
+            model_safe_text=_source(), n2_projection_attested=True,
+        )
+        assert len(provider.calls) == 1
         conn = await asyncpg.connect(_DSN)
         try:
             await conn.execute(
@@ -181,9 +187,9 @@ async def test_unknown_billable_model_keeps_ledger_unknown_instead_of_fabricatin
                 FROM public.n4_usage_reservations
                 WHERE tenant_id=$1
             """, a.tenant_id)
-            assert row["status"] == "UNKNOWN"
-            assert row["spent_usd"] is None
-            assert row["actual_model_name"] is None
+            assert row["status"] == "SETTLED"
+            assert row["spent_usd"] == Decimal("0.012")
+            assert row["actual_model_name"] == "undocumented-provider-model"
             assert row["actual_provider"] is None
         finally:
             await conn.close()
