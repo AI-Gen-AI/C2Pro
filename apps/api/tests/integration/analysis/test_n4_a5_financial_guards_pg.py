@@ -174,7 +174,8 @@ async def test_uncertain_transport_retains_hold_without_retry(monkeypatch, failu
         await engine.dispose()
 
 
-async def test_terminal_get_requires_complete_ledger(monkeypatch):
+@pytest.mark.parametrize("terminal_state", ["PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED"])
+async def test_terminal_get_requires_complete_ledger(monkeypatch, terminal_state):
     authority, project, engine = await _prepare()
     try:
         previous = authority
@@ -190,7 +191,7 @@ async def test_terminal_get_requires_complete_ledger(monkeypatch):
         )
         monkeypatch.setattr(policy.N4OnlyPilotScope, "from_environment_for_read", classmethod(lambda cls: scope))
         marker = policy.pilot_marker(scope)
-        marker["state"] = "PROPOSED_N12_UNASSESSED"
+        marker["state"] = terminal_state
         async with AsyncSession(engine) as session, session.begin():
             await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
                                   {"t": str(authority.tenant_id)})

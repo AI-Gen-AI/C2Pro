@@ -1,0 +1,225 @@
+"""A12: real scratch ledger and document metadata; synthetic graph response."""
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from src.analysis.adapters.graph import n4_governed_bridge as bridge
+from src.analysis.application.n4_incremental_runner import N4IncrementalRunner
+from src.core.processing_authority import bound_authority
+from src.core.tasks import ingestion_tasks
+from src.documents.adapters.http.router import read_n4_partial_findings
+from src.documents.adapters.persistence.sqlalchemy_document_repository import (
+    SqlAlchemyDocumentRepository,
+)
+from tests.integration.analysis.test_n4_incremental_store_pg import _db_period
+from tests.integration.analysis.test_n4_window_runner_pg import (
+    _DSN,
+    StubProvider,
+    _prepare,
+    _source,
+)
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL"),
+]
+
+
+@pytest.mark.parametrize("case", [
+    "pause", "run_mismatch", "digest_mismatch", "ledger_digest_mismatch",
+    "ledger_run_mismatch", "failed",
+])
+async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
+    authority, project, engine = await _prepare()
+    source = _source()
+    digest = sha256(source.encode()).hexdigest()
+    runner = N4IncrementalRunner(
+        session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        provider=StubProvider(malformed_at=0), enabled=True,
+        run_cap_usd="1", per_window_reservation_usd="0.04",
+        period_key=_db_period(), max_context_chars=600, overlap_chars=50, max_attempts=1,
+    )
+    monkeypatch.setattr(bridge, "get_session_factory",
+                        lambda: async_sessionmaker(engine, expire_on_commit=False))
+    monkeypatch.setattr(ingestion_tasks, "get_document_rag_chunk_count", AsyncMock(return_value=0))
+    monkeypatch.setattr(ingestion_tasks, "claim_review_lineage_for_current_attempt", AsyncMock())
+    kwargs = {"authority": authority, "project_id": project, "model_safe_text": source,
+              "n2_projection_attested": True}
+    try:
+        await runner.run(**kwargs)
+        outcome = await runner.run(**kwargs)
+        windows, reservations = await bridge._load_run_ledger(authority.tenant_id, outcome.run_id)
+        coverage = bridge.assess_n4_run(outcome=outcome, windows=windows,
+                                        reservations=reservations, source_sha256=digest)
+        assert coverage["status"] == "COMPLETE_WITH_GAPS"
+        assert coverage["gap_windows"] == [0]
+        expected = {
+            "analysis_n4_run_id": str(outcome.run_id),
+            "analysis_n4_revision_id": str(authority.revision_id),
+            "analysis_n4_source_sha256": digest,
+            "analysis_n4_coverage": coverage,
+        }
+        graph_result = {
+            "analysis_id": None, "human_approval_required": True,
+            "n4_incremental_run_id": str(outcome.run_id), "n4_coverage": coverage,
+        }
+        if case == "run_mismatch":
+            graph_result["n4_incremental_run_id"] = str(uuid4())
+        elif case == "digest_mismatch":
+            graph_result["n4_incremental_source_sha256"] = "f" * 64
+        elif case == "ledger_digest_mismatch":
+            graph_result["n4_coverage"] = {**coverage, "source_sha256": "f" * 64}
+        elif case == "ledger_run_mismatch":
+            foreign = str(uuid4())
+            graph_result.update(n4_incremental_run_id=foreign,
+                                n4_coverage={**coverage, "run_id": foreign})
+        elif case == "failed":
+            graph_result.update(
+                workflow_terminated=True, human_approval_required=False,
+                analysis_blocker_code="N4_PARTIAL_RESULTS",
+                n4_incremental_run_id=str(uuid4()), n4_incremental_source_sha256="e" * 64,
+            )
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            await repo.update_metadata(authority.tenant_id, authority.document_id, {
+                "parsed_text": source, "parsed_text_revision_id": str(authority.revision_id),
+                **(expected if case == "failed" else {}),
+            })
+            await session.commit()
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            document = await repo.get_by_id(authority.tenant_id, authority.document_id)
+            assert document is not None
+            with bound_authority(authority):
+                result, retry, _ = await ingestion_tasks._analyze_owned(
+                    session=session, repo=repo, document=document,
+                    tenant_id=authority.tenant_id, document_id=authority.document_id,
+                    orchestrator=SimpleNamespace(run=AsyncMock(return_value=graph_result)),
+                    automatic_retry_available=False, grant=authority,
+                )
+            assert result["status"] == ("incomplete" if case == "failed" else "waiting_for_review")
+            assert retry is False
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            saved = await repo.get_by_id(authority.tenant_id, authority.document_id)
+            assert saved is not None
+            if case in ("pause", "failed"):
+                assert {k: saved.document_metadata[k] for k in expected} == expected
+            else:
+                assert not any(k in saved.document_metadata for k in expected)
+                return
+            data = await read_n4_partial_findings(
+                project, authority.document_id, uuid4(), authority.tenant_id,
+                offset=0, limit=100, repo=repo,
+            )
+            assert data["run_id"] == str(outcome.run_id)
+            assert data["ledger_status"] == "PARTIAL"
+            assert data["status"] == "PARTIAL_UNASSESSED"
+            assert data["coverage"]["gap_windows"] == [0]
+            assert data["coverage"]["examined"] + len(data["coverage"]["gap_windows"]) == outcome.total_windows
+            assert data["approvable"] is False
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("case", ["valid", "wrong_digest", "wrong_run", "foreign_run"])
+async def test_a12_first_partial_requires_exact_ledger_and_all_four_pins(monkeypatch, case):
+    authority, project, engine = await _prepare()
+    source = _source() * 3
+    digest = sha256(source.encode()).hexdigest()
+    runner = N4IncrementalRunner(
+        session_factory=async_sessionmaker(engine, expire_on_commit=False),
+        provider=StubProvider(malformed_at=1), enabled=True,
+        run_cap_usd="1", per_window_reservation_usd="0.04",
+        period_key=_db_period(), max_context_chars=600, overlap_chars=50, max_attempts=1,
+    )
+    monkeypatch.setattr(ingestion_tasks, "get_document_rag_chunk_count", AsyncMock(return_value=0))
+    monkeypatch.setattr(ingestion_tasks, "claim_review_lineage_for_current_attempt", AsyncMock())
+    pins = {"analysis_n4_run_id", "analysis_n4_revision_id", "analysis_n4_source_sha256",
+            "analysis_n4_coverage"}
+    try:
+        outcome = await runner.run(
+            authority=authority, project_id=project, model_safe_text=source,
+            n2_projection_attested=True,
+        )
+        assert outcome.status == "PARTIAL"
+        assert outcome.examined_windows == 1 and outcome.total_windows > 2
+        assert outcome.persisted_result_windows == 1
+        selected_run = uuid4() if case == "wrong_run" else outcome.run_id
+        if case == "foreign_run":
+            foreign, foreign_project, foreign_engine = await _prepare()
+            try:
+                foreign_outcome = await runner.run(
+                    authority=foreign, project_id=foreign_project, model_safe_text=source,
+                    n2_projection_attested=True,
+                )
+                selected_run = foreign_outcome.run_id
+            finally:
+                await foreign_engine.dispose()
+        graph_result = {
+            "analysis_id": None, "human_approval_required": False, "workflow_terminated": True,
+            "analysis_blocker_code": "N4_PARTIAL_RESULTS",
+            "n4_incremental_run_id": str(selected_run),
+            "n4_incremental_source_sha256": "f" * 64 if case == "wrong_digest" else digest,
+        }
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            await repo.update_metadata(authority.tenant_id, authority.document_id, {
+                "parsed_text": source, "parsed_text_revision_id": str(authority.revision_id),
+            })
+            await session.commit()
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            document = await repo.get_by_id(authority.tenant_id, authority.document_id)
+            assert document is not None
+            with bound_authority(authority):
+                result, retry, _ = await ingestion_tasks._analyze_owned(
+                    session=session, repo=repo, document=document,
+                    tenant_id=authority.tenant_id, document_id=authority.document_id,
+                    orchestrator=SimpleNamespace(run=AsyncMock(return_value=graph_result)),
+                    automatic_retry_available=False, grant=authority,
+                )
+            assert result["status"] == "incomplete" and not retry
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SqlAlchemyDocumentRepository(session=session)
+            saved = await repo.get_by_id(authority.tenant_id, authority.document_id)
+            assert saved is not None
+            metadata = saved.document_metadata
+            if case != "valid":
+                assert not pins.intersection(metadata)
+                return
+            assert pins.issubset(metadata)
+            assert metadata["analysis_n4_run_id"] == str(outcome.run_id)
+            assert metadata["analysis_n4_revision_id"] == str(authority.revision_id)
+            assert metadata["analysis_n4_source_sha256"] == digest
+            coverage = metadata["analysis_n4_coverage"]
+            assert coverage["status"] == "INCOMPLETE"
+            assert coverage["run_id"] == str(outcome.run_id) and coverage["source_sha256"] == digest
+            assert coverage["examined_windows"] == 1 and coverage["total_windows"] == outcome.total_windows
+            assert coverage["gap_windows"] == [1] and coverage["gaps"][0]["ordinal"] == 1
+            data = await read_n4_partial_findings(
+                project, authority.document_id, uuid4(), authority.tenant_id,
+                offset=0, limit=100, repo=repo,
+            )
+            assert data["status"] == "PARTIAL_UNASSESSED" and not data["approvable"]
+            assert data["coverage"]["gap_windows"] == [1]
+            assert data["run_id"] == str(outcome.run_id)
+    finally:
+        await engine.dispose()
