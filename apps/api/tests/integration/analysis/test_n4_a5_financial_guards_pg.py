@@ -23,7 +23,7 @@ from src.analysis.adapters.persistence.n4_incremental_store import (
 )
 from src.analysis.application import n4_only_pilot_policy as policy
 from src.core.ai.direct_provider_fallback import _invoke
-from src.documents.adapters.http.router import read_n4_only_pilot_findings
+from src.documents.adapters.http.router import read_n4_only_pilot_findings, read_n4_partial_findings
 from tests.integration.analysis.test_n4_ledger_retries_pg import _advance_generation
 from tests.integration.analysis.test_n4_window_runner_pg import (
     _DSN,
@@ -124,6 +124,27 @@ async def test_known_charge_unverified_model_settles_once_and_requires_review(ob
         assert row["actual_model_name"] == (observed or "unverified")
         assert row["actual_provider"] is None
         assert row["blocked_reason"] == "UNVERIFIED_PROVIDER_IDENTITY"
+        # Read the exact persisted receipt through the scoped GET, never infer
+        # the observed model from the reservation or latest environment.
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SimpleNamespace(session=session, get_by_id=AsyncMock(return_value=SimpleNamespace(
+                project_id=project, document_metadata={
+                    "analysis_n4_run_id": str(row["run_id"]),
+                    "analysis_n4_revision_id": str(authority.revision_id),
+                    "analysis_n4_source_sha256": sha256(_source().encode()).hexdigest(),
+                },
+            )))
+            read = await read_n4_partial_findings(
+                project, authority.document_id, uuid4(), authority.tenant_id,
+                offset=0, limit=100, repo=repo,
+            )
+            assert read["model_attempts"] == [{
+                "window_ordinal": 0, "reserved_model": provider.model_name,
+                "observed_model": observed or "unverified", "observed_provider": None,
+                "receipt_status": "SETTLED",
+            }]
         balance = await _balances(authority.tenant_id)
         assert balance["reserved_usd"] == 0
         assert balance["spent_usd"] == Decimal("0.023456")

@@ -143,6 +143,7 @@ class AnthropicN4WindowProvider:
         self, *, wrapper: AnthropicWrapper,
         tier: ModelTier = ModelTier.STANDARD,
         max_output_tokens: int = N4_INITIAL_OUTPUT_TOKENS,
+        model_name: str | None = None,
         fallback_reservation_usd: Decimal | str | None = None,
         escrow_preflight: tuple[Decimal, tuple[N4SourceWindow, ...]] | None = None,
         retry_policy: N4RetryPolicy | None = None,
@@ -154,6 +155,14 @@ class AnthropicN4WindowProvider:
         if wrapper.enable_cache or wrapper.cache_service is not None:
             raise ValueError("N4 provider must disable prompt cache for provenance")
         self.wrapper = wrapper
+        if model_name is not None:
+            matches = [
+                candidate for candidate, config in wrapper.model_router.configs.items()
+                if config.name == model_name
+            ]
+            if len(matches) != 1:
+                raise ValueError("N4 configured model is not uniquely available in model routing")
+            tier = matches[0]
         self.tier = tier
         self.max_output_tokens = max_output_tokens
         self.model_name = wrapper.model_router.configs[tier].name
@@ -380,6 +389,7 @@ class AnthropicN4WindowProvider:
             bypass_anonymization=True,
             metadata={
                 "n4_incremental_window": True,
+                "n4_expected_model": self.model_name,
                 "prompt_version": self.prompt_version,
                 "inventory_clause_count": inventory_count,
                 **(

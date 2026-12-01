@@ -1,7 +1,8 @@
 """Single direct OpenAI N4 provider, using committed N4 ledger escrow.
 
-No Anthropic-first call, no OpenRouter, no retry and no ungoverned provider
-call. The graph bridge selects this only when explicitly enabled in UAT.
+No Anthropic-first call, no OpenRouter, no transport retry and no ungoverned
+provider call. Each invocation uses a separately committed ledger reservation.
+The graph bridge selects this only when explicitly enabled in UAT.
 """
 from __future__ import annotations
 
@@ -35,7 +36,10 @@ class DirectOpenAIN4WindowProvider:
     approved_fallback_models: frozenset[str] = frozenset()
     fallback_reservation_usd = None
 
-    def __init__(self, *, max_output_tokens: int, reservation_usd: Decimal) -> None:
+    def __init__(
+        self, *, max_output_tokens: int, reservation_usd: Decimal,
+        model_name: str | None = None, max_attempts: int = 1,
+    ) -> None:
         raw = os.environ.get("C2PRO_N4_DIRECT_OPENAI_ROUTE")
         if not raw:
             raise FallbackUnavailable("Explicit UAT OpenAI direct route and rates missing")
@@ -45,6 +49,11 @@ class DirectOpenAIN4WindowProvider:
             raise FallbackUnavailable("Direct OpenAI route invalid") from exc
         if route.provider != "openai":
             raise FallbackUnavailable("Direct N4 primary must be OpenAI")
+        if model_name is not None and route.model != model_name:
+            raise FallbackUnavailable("C2PRO_N4_MODEL does not match the approved OpenAI route")
+        if type(max_attempts) is not int or not 1 <= max_attempts <= 10:
+            raise ValueError("N4 max_attempts must be an integer in [1,10]")
+        self.max_attempts = max_attempts
         if not (256 <= max_output_tokens <= 4096):
             raise FallbackUnavailable("N4 bounded output required")
         if max_output_tokens > route.output_tokens:
@@ -60,8 +69,8 @@ class DirectOpenAIN4WindowProvider:
         self, *, window: N4SourceWindow, tenant_id: UUID, request_id: str,
         attempt: int = 1,
     ) -> N4ProviderReceipt:
-        if type(attempt) is not int or attempt != 1:
-            raise ValueError("Direct N4 attempt must be integer 1")
+        if type(attempt) is not int or not 1 <= attempt <= self.max_attempts:
+            raise ValueError("Direct N4 attempt exceeds the configured attempt limit")
         # The runner committed the reservation UUID before calling here.
         UUID(request_id)
         if not window.revision_id:

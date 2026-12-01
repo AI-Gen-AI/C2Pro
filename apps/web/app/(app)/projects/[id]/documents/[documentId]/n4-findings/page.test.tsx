@@ -113,6 +113,24 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(budget).toHaveTextContent(/quotation not verified/i);
   });
 
+  it("shows reserved and observed models separately, including unknown usage", async () => {
+    apiGet.mockResolvedValue({ data: {
+      ...response(), model_attempts: [
+        { window_ordinal: 0, reserved_model: "claude-sonnet-4-6", observed_model: "gpt-4.1",
+          observed_provider: "openai", receipt_status: "SETTLED" },
+        { window_ordinal: 1, reserved_model: "gpt-4.1", observed_model: null,
+          observed_provider: null, receipt_status: "UNKNOWN" },
+      ],
+    } });
+    render(<N4FindingsPage />);
+    const models = await screen.findByTestId("n4-model-attempts");
+    fireEvent.click(screen.getByText("Model usage by section"));
+    expect(models).toHaveTextContent("Reserved model: claude-sonnet-4-6");
+    expect(models).toHaveTextContent("Observed model: gpt-4.1");
+    expect(models).toHaveTextContent("Observed model: Not reported");
+    expect(models).toHaveTextContent("Receipt: UNKNOWN");
+  });
+
   it("does not misrepresent absent results as zero contractual risks", async () => {
     apiGet.mockResolvedValue({ data: { status: "RESULTS_NOT_AVAILABLE", findings: [],
       total_findings: null, coverage: null } });
