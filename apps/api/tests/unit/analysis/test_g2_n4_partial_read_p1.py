@@ -122,6 +122,11 @@ class ReadSession:
             return Result(None if self.missing else {
                 "run_id": RUN, "status": "PARTIAL",
                 "fencing_token": 9, "total_windows": 23,
+                "model_attempts": [{
+                    "window_ordinal": 4, "reserved_model": "claude-sonnet-4-6",
+                    "observed_model": None, "observed_provider": None,
+                    "receipt_status": "UNKNOWN",
+                }],
             })
         if "count(*) FROM public.n4_candidate_findings" in sql:
             return Result(2)
@@ -168,6 +173,10 @@ async def test_partial_get_200_with_proposed_citations_and_pagination(expired_sc
     assert result["status"] == "PARTIAL_UNASSESSED"
     assert result["ledger_status"] == "PARTIAL"
     assert result["total_findings"] == 2
+    assert result["model_attempts"] == [{
+        "window_ordinal": 4, "reserved_model": "claude-sonnet-4-6",
+        "observed_model": None, "observed_provider": None, "receipt_status": "UNKNOWN",
+    }]
     assert result["offset"] == 1 and result["limit"] == 1
     assert result["fencing_token"] == 9
     assert result["generation"] == 3

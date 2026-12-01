@@ -43,3 +43,9 @@ Comprobar waiting_for_review, los cuatro pins analysis_n4_run_id/revision_id/sou
 01/12 08:30: C1 público, OpenAI directo, GO Presidencia y preflight/B5 conformes; coste por ventana a G5. 429/timeout incierto: UNCERTAIN_HOLD sin retry. USD 5 total.
 
 Antes del 02/12 10:00 y C2–C6: prefijo R2 propio UAT, pg_dump cifrado fuera de Railway con clave aprobada, pg_restore real comprobado en BD aislada. `pg_restore --list` no basta. Si falta cualquiera, prohibido subir privados. Nunca guardar contratos/backups en repo.
+
+### A6 — exact N4 model and attempt limit
+
+- `C2PRO_N4_MODEL`: exact ID, not a tier or alias. Anthropic defaults explicitly to `claude-sonnet-4-6` and requires verified routing prices/capacity; OpenAI uses the already approved direct route, and an explicit ID must match it. Unknown/mismatched configurations fail before the runner.
+- `C2PRO_N4_MAX_ATTEMPTS`: integer 1–10, default 2 on the governed bridge. Each permitted replay attempt still needs its own existing ledger reservation; there are no transport retries, no retry of uncertain charges, and no new budget authorization. Standalone direct transport defaults to attempt 1.
+- Both findings reads expose the ledger's reserved and observed model per receipt; missing observations remain null.

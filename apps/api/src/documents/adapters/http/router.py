@@ -1640,7 +1640,18 @@ async def read_n4_partial_findings(
         raise HTTPException(status_code=404, detail="N4 source identity unavailable")
 
     run = (await repo.session.execute(text("""
-        SELECT r.run_id, r.status, r.total_windows, r.generation
+        SELECT r.run_id, r.status, r.total_windows, r.generation,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
           FROM public.n4_extraction_runs r
           JOIN public.document_revisions dr
             ON dr.tenant_id = r.tenant_id
@@ -1737,6 +1748,7 @@ async def read_n4_partial_findings(
         "document_revision_id": str(pinned_revision),
         "ledger_status": str(run["status"]),
         "total_findings": int(count), "offset": offset, "limit": limit,
+        "model_attempts": run.get("model_attempts") or [],
         "findings": findings,
         "coverage": {
             "total": int(run["total_windows"]),
@@ -1805,7 +1817,18 @@ async def read_n4_only_pilot_findings(
     # The trusted DB metadata, not an unvalidated query parameter, chooses
     # the exact tenant/doc/revision/generation. No writes or approval endpoint.
     run = (await repo.session.execute(text("""
-        SELECT r.run_id, r.status, r.fencing_token, r.total_windows
+        SELECT r.run_id, r.status, r.fencing_token, r.total_windows,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
           FROM public.n4_extraction_runs r
           JOIN public.document_processing_operations op
             ON op.tenant_id = r.tenant_id
@@ -1894,6 +1917,7 @@ async def read_n4_only_pilot_findings(
         "generation": scope.next_generation,
         "fencing_token": int(run["fencing_token"]),
         "total_windows": int(run["total_windows"]),
+        "model_attempts": run.get("model_attempts") or [],
         "total_findings": count,
         "offset": offset, "limit": limit,
         "findings": items,

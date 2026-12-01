@@ -716,6 +716,17 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
+    configured_model = os.getenv("C2PRO_N4_MODEL")
+    if configured_model is not None and (
+        not configured_model or configured_model != configured_model.strip()
+    ):
+        raise N4GraphBridgeBlocked("C2PRO_N4_MODEL must be an exact model ID")
+    try:
+        max_attempts = int(os.getenv("C2PRO_N4_MAX_ATTEMPTS", "2"))
+    except ValueError as exc:
+        raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]") from exc
+    if not 1 <= max_attempts <= 10:
+        raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]")
     primary = os.getenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER", "anthropic")
     provider: N4WindowProvider
     if primary == "openai":
@@ -724,6 +735,7 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         )
         provider = DirectOpenAIN4WindowProvider(
             max_output_tokens=2048, reservation_usd=per_call,
+            model_name=configured_model, max_attempts=max_attempts,
         )
     elif primary == "anthropic":
         direct = os.getenv("C2PRO_DIRECT_FALLBACK_ENABLED") == "1"
@@ -733,6 +745,7 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
                 max_tokens_limit=N4_RETRY_OUTPUT_TOKENS, timeout_seconds=N4_TIMEOUT_SECONDS,
             ),
             tier=ModelTier.STANDARD,
+            model_name=configured_model if configured_model is not None else "claude-sonnet-4-6",
             max_output_tokens=N4_INITIAL_OUTPUT_TOKENS,
             fallback_reservation_usd=per_call if direct else None,
             escrow_preflight=(
@@ -753,6 +766,7 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         period_key=datetime.now(UTC).strftime("%Y-%m"),
         max_context_chars=chars,
         overlap_chars=overlap,
+        max_attempts=max_attempts,
         enabled=True,
         inherit_approved_scopes=_uat_inherited_scopes(authority.tenant_id),
     )
