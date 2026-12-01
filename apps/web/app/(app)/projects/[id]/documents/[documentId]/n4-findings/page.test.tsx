@@ -92,6 +92,24 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
   });
 
+  it("distinguishes a human-waived gap without inventing evidence or retrying", async () => {
+    const result = response();
+    result.coverage.windows[0] = {
+      ordinal: 0, status: "BLOCKED", blocked_reason: "HUMAN_WAIVED_GAP",
+      unresolved_refs: [], has_result: false,
+    };
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    const waiver = await screen.findByTestId("n4-human-waiver-summary");
+    expect(waiver).toHaveTextContent(/Human waiver reported by the ledger — not AI-examined/i);
+    expect(waiver).toHaveTextContent(/authorized HITL review/i);
+    expect(screen.getByTestId("n4-coverage")).toHaveTextContent(/1 section.*blocked/i);
+    expect(screen.queryByRole("button", { name: /section 1 of 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
+    expect(apiGet).toHaveBeenCalledTimes(1);
+  });
+
   it("puts source and full interpretation behind disclosure, and labels page as unverified", async () => {
     apiGet.mockResolvedValue({ data: response() });
     render(<N4FindingsPage />);

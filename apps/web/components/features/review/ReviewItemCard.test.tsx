@@ -517,4 +517,56 @@ describe('A21 final approval with N4 coverage', () => {
     expect(screen.getByText(/Section 2 of 2 not analyzed/i)).toBeInTheDocument();
     expect(onApprove).not.toHaveBeenCalled();
   });
+
+  const waiver = {
+    ordinal: 1, resolution: 'CLOSED_MANUALLY', closure_kind: 'HUMAN_WAIVED_GAP',
+    closed_reason: 'Synthetic documented exception',
+    closed_by: 'b3fb4306-42f3-4f5f-9f8d-1a2b3c4d5e6f',
+    closed_at: '2026-12-01T15:00:00.123456+00:00',
+  };
+
+  function renderWaiver(gaps: Record<string, unknown>[]) {
+    const coverage = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
+      run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
+      examined_windows: 1, gap_windows: [1], gaps };
+    const onApprove = vi.fn();
+    render(<ReviewItemCard item={{ ...graphGatedItem, item_data: { ...graphGatedItem.item_data, n4_coverage: coverage } }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
+    return onApprove;
+  }
+
+  it('displays the A16a human waiver reason, actor and timestamp without a retry or final approval', () => {
+    const onApprove = renderWaiver([waiver]);
+    const record = screen.getByTestId('n4-human-waiver-1');
+    expect(record).toHaveTextContent('Human waiver recorded (not AI-examined)');
+    expect(record).toHaveTextContent(waiver.closed_reason);
+    expect(record).toHaveTextContent(waiver.closed_by);
+    expect(record).toHaveTextContent(waiver.closed_at);
+    expect(record.querySelector('time')).toHaveAttribute('datetime', waiver.closed_at);
+    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+    expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...waiver, closure_kind: undefined },
+    { ...waiver, resolution: 'OPEN' },
+    { ...waiver, closed_reason: '' },
+    { ...waiver, closed_by: '' },
+    { ...waiver, closed_at: 'invalid' },
+  ])('does not certify incomplete or contradictory closure metadata (%j)', (gap) => {
+    renderWaiver([gap]);
+    expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
+
+  it('does not certify duplicate closure projections', () => {
+    renderWaiver([waiver, waiver]);
+    expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
 });
