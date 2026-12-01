@@ -14,6 +14,8 @@ def pilot_env(monkeypatch):
         "RAILWAY_SERVICE_NAME": "C2Pro-Integrated-UAT-API",
         "C2PRO_N4_GRAPH_LEDGER_ENABLED": "1",
         "C2PRO_N4_GRAPH_PRIMARY_PROVIDER": "openai",
+        "C2PRO_N4_MODEL": "gpt-4.1-2025-04-14",
+        "C2PRO_N4_DIRECT_OPENAI_ROUTE": '{"provider":"openai","model":"gpt-4.1-2025-04-14"}',
         "C2PRO_N4_GRAPH_RUN_USD": "5",
         "C2PRO_N4_GRAPH_WINDOW_USD": "0.40",
         "C2PRO_N4_GRAPH_WINDOW_CHARS": "12000",
@@ -135,3 +137,15 @@ def test_smoke_profile_and_window_upper_bound(pilot_env, monkeypatch, profile, r
     else:
         with pytest.raises(preflight.PreflightError):
             preflight.check_config()
+
+
+@pytest.mark.parametrize(("model", "route_model", "error"), [
+    ("gpt-4.1", "gpt-4.1", "N4_MODEL_NOT_DATED"),
+    ("gpt-4.1", "gpt-4.1-2025-04-14", "N4_MODEL_ROUTE_MISMATCH"),
+    ("gpt-4.1-2025-04-14", "gpt-4.1", "N4_MODEL_ROUTE_MISMATCH"),
+])
+def test_exact_dated_openai_route(pilot_env, monkeypatch, model, route_model, error):
+    monkeypatch.setenv("C2PRO_N4_MODEL", model)
+    monkeypatch.setenv("C2PRO_N4_DIRECT_OPENAI_ROUTE", '{"provider":"openai","model":"' + route_model + '"}')
+    with pytest.raises(preflight.PreflightError, match=error):
+        preflight.check_config()

@@ -12,6 +12,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 from decimal import Decimal
 from pathlib import Path
@@ -51,6 +52,13 @@ def check_config() -> tuple[Decimal, Decimal, int, int]:
     require((API_ROOT / "scripts/run_uat_api.sh").is_file(), "UAT_DOCKER_TARGET")
     require(os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") == "1", "LEDGER_DISABLED")
     require(os.getenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER") == "openai", "PRIMARY_PROVIDER")
+    model = os.getenv("C2PRO_N4_MODEL", "")
+    try:
+        route = json.loads(os.getenv("C2PRO_N4_DIRECT_OPENAI_ROUTE", ""))
+        require(route["provider"] == "openai" and route["model"] == model, "N4_MODEL_ROUTE_MISMATCH")
+    except (ValueError, KeyError, TypeError):
+        raise PreflightError("N4_MODEL_ROUTE_INVALID") from None
+    require(re.fullmatch(r".+-[0-9]{4}-[0-9]{2}-[0-9]{2}", model) is not None, "N4_MODEL_NOT_DATED")
     require(os.getenv("C2PRO_N12_MODE") == "off", "N12_NOT_OFF")
     require(os.getenv("C2PRO_AI_MOCK") == "0", "AI_MOCK_NOT_OFF")
     require(os.getenv("C2PRO_SKIP_HITL") == "0", "HITL_SKIP_NOT_OFF")
