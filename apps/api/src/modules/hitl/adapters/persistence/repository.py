@@ -12,17 +12,12 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Select, case, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.analysis.adapters.persistence.n4_incremental_store import ESCROW_REVIEW_REQUIRED, MODEL_REVIEW_REQUIRED
-from src.analysis.domain.n4_failure_kinds import (
-    HUMAN_WAIVED_GAP,
-    N4_COVERAGE_SCHEMA_VERSION,
-    N4_ITEM_DATA_COVERAGE_KEY,
-    N4_METADATA_COVERAGE_KEY,
-)
+from src.analysis.adapters.persistence import n4_incremental_store
+from src.analysis.domain import n4_failure_kinds
 from src.modules.hitl.adapters.persistence.models import ResumeOperationORM, ReviewItemORM
+from src.modules.hitl.application import project_review_authorization
 from src.modules.hitl.application.finding_review_authorization import authorize_finding_reviewer
 from src.modules.hitl.application.ports import ReviewQueueRepository
-from src.modules.hitl.application.project_review_authorization import ProjectCapability, ProjectReviewAuthorizer
 from src.modules.hitl.domain.entities import (
     AWAITING_DECISION_STATUSES,
     ImpactLevel,
@@ -369,8 +364,8 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
         if self.tenant_id is None or type(ordinal) is not int or ordinal < 0 or not 1 <= len(reason.strip()) <= 1000:
             raise ValueError("invalid N4 gap closure")
         actor = authorize_finding_reviewer(user, tenant_id=self.tenant_id)
-        authorizer = ProjectReviewAuthorizer(self.session)
-        for capability in (ProjectCapability.READ_REVIEW, ProjectCapability.REVIEW_FINDING):
+        authorizer = project_review_authorization.ProjectReviewAuthorizer(self.session)
+        for capability in (project_review_authorization.ProjectCapability.READ_REVIEW, project_review_authorization.ProjectCapability.REVIEW_FINDING):
             await authorizer.require(
                 tenant_id=self.tenant_id, user_id=actor.reviewer_id, project_id=project_id,
                 capability=capability, lock=True,
@@ -413,15 +408,15 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             )))
         ):
             raise ValueError("N4 review changed or final decision started")
-        coverage = doc.get(N4_METADATA_COVERAGE_KEY)
+        coverage = doc.get(n4_failure_kinds.N4_METADATA_COVERAGE_KEY)
         if (
-            not isinstance(coverage, dict) or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION
+            not isinstance(coverage, dict) or coverage.get("schema_version") != n4_failure_kinds.N4_COVERAGE_SCHEMA_VERSION
             or coverage.get("status") != "COMPLETE_WITH_GAPS" or coverage.get("run_id") != p["r"]
             or coverage.get("source_sha256") != source_sha256
             or doc.get("analysis_n4_run_id") != p["r"] or doc.get("analysis_n4_revision_id") != p["rev"]
             or doc.get("analysis_n4_source_sha256") != source_sha256
-            or review.review_metadata.get(N4_METADATA_COVERAGE_KEY) != coverage
-            or review.item_data.get(N4_ITEM_DATA_COVERAGE_KEY) != coverage
+            or review.review_metadata.get(n4_failure_kinds.N4_METADATA_COVERAGE_KEY) != coverage
+            or review.item_data.get(n4_failure_kinds.N4_ITEM_DATA_COVERAGE_KEY) != coverage
         ):
             raise ValueError("N4 review coverage identity mismatch")
         run = (await self.session.execute(text("""
@@ -448,7 +443,7 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             or examined + len(gaps) != run or not examined or ordinal not in gaps
             or coverage.get("total_windows") != run or coverage.get("examined_windows") != examined
             or coverage.get("gap_windows") != gaps
-            or any(w["blocked_reason"] in (MODEL_REVIEW_REQUIRED, ESCROW_REVIEW_REQUIRED) for w in windows)
+            or any(w["blocked_reason"] in (n4_incremental_store.MODEL_REVIEW_REQUIRED, n4_incremental_store.ESCROW_REVIEW_REQUIRED) for w in windows)
             or not isinstance(coverage.get("gaps"), list)
             or any(not isinstance(g, dict) for g in coverage["gaps"])
             or [g.get("ordinal") for g in coverage["gaps"]] != gaps
@@ -456,9 +451,9 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             raise ValueError("N4 ledger is not reviewable")
         new_gaps = [dict(g) for g in coverage["gaps"]]
         for gap in new_gaps:
-            waived = windows[gap["ordinal"]]["blocked_reason"] == HUMAN_WAIVED_GAP
+            waived = windows[gap["ordinal"]]["blocked_reason"] == n4_failure_kinds.HUMAN_WAIVED_GAP
             if (waived and (gap.get("resolution") != "CLOSED_MANUALLY"
-                            or gap.get("closure_kind") != HUMAN_WAIVED_GAP)
+                            or gap.get("closure_kind") != n4_failure_kinds.HUMAN_WAIVED_GAP)
                     or not waived and gap.get("resolution") != "OPEN"):
                 raise ValueError("N4 closure projection inconsistent with ledger")
         target = next(g for g in new_gaps if g["ordinal"] == ordinal)
@@ -466,7 +461,7 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             if target.get("closed_by") == str(actor.reviewer_id) and target.get("closed_reason") == reason.strip():
                 return coverage
             raise ValueError("N4 gap already closed by human")
-        target.update(resolution="CLOSED_MANUALLY", closure_kind=HUMAN_WAIVED_GAP,
+        target.update(resolution="CLOSED_MANUALLY", closure_kind=n4_failure_kinds.HUMAN_WAIVED_GAP,
                       closed_by=str(actor.reviewer_id), closed_reason=reason.strip(),
                       closed_at=datetime.now(UTC).isoformat())
         updated = {**coverage, "gaps": new_gaps}
@@ -474,15 +469,15 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             UPDATE public.n4_extraction_windows SET blocked_reason=:waived
              WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) AND ordinal=:ordinal
                AND status='BLOCKED'
-        """), p | {"waived": HUMAN_WAIVED_GAP, "ordinal": ordinal})
+        """), p | {"waived": n4_failure_kinds.HUMAN_WAIVED_GAP, "ordinal": ordinal})
         await self.session.execute(text("""
             UPDATE public.documents SET document_metadata=jsonb_set(
                 document_metadata, '{analysis_n4_coverage}', CAST(:coverage AS jsonb)),
                 updated_at=clock_timestamp() AT TIME ZONE 'UTC'
              WHERE tenant_id=CAST(:t AS uuid) AND id=CAST(:d AS uuid)
         """), p | {"coverage": json.dumps(updated)})
-        review.review_metadata = {**review.review_metadata, N4_METADATA_COVERAGE_KEY: updated}
-        review.item_data = {**review.item_data, N4_ITEM_DATA_COVERAGE_KEY: updated}
+        review.review_metadata = {**review.review_metadata, n4_failure_kinds.N4_METADATA_COVERAGE_KEY: updated}
+        review.item_data = {**review.item_data, n4_failure_kinds.N4_ITEM_DATA_COVERAGE_KEY: updated}
         review.updated_at = datetime.now(UTC).replace(tzinfo=None)
         await self.session.flush()
         return updated
