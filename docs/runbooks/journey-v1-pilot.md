@@ -30,9 +30,9 @@ L0 verifica CI ci-status integrado e indica GO. Desplegar solo esa composición,
 python scripts/journey_v1_pilot_preflight.py --tenant-id "$PILOT_TENANT_ID"
 ```
 
-Preflight de solo lectura: _limits, flags, Tesseract, Alembic, presupuesto sin duplicar UNKNOWN ni olvidar liquidaciones anteriores al reset. No acredita crédito real ni autoriza llamadas; B5 concilia consola/ledger y el owner reserva atómicamente. HOLD o health fallido: STOP.
+Preflight de solo lectura: _limits, flags, Tesseract, Alembic, presupuesto sin duplicar UNKNOWN ni olvidar liquidaciones anteriores al reset. No acredita crédito real ni autoriza llamadas; B5 concilia consola/ledger y el owner reserva atómicamente. HOLD de preflight o configuración: detener llamadas facturables, corregir la causa sin rollback y repetir preflight. Solo un fallo de arranque o health autoriza rollback.
 
-Rollback con L0 a 799ce53: API `484e6996`, worker `f3716377` (verificar IDs completos/destino); restaurar configuración compatible, nunca degradar/restaurar BD automáticamente. Mock/skip siguen off. Health y aviso a Presidencia.
+Rollback con L0 a 799ce53 (solo fallo de arranque o health): API `484e6996`, worker `f3716377` (verificar IDs completos/destino); restaurar configuración compatible, nunca degradar/restaurar BD automáticamente. Mock/skip siguen off. Health y aviso a Presidencia.
 
 ## Smoke 0 USD (30/11, 16:30)
 B6 sintético y proveedor P0b aislado, autorizado por L0. El seam `tests.e2e_seed.p0b_synthetic_n4` exige `ENVIRONMENT=test`, `C2PRO_AI_MOCK=1` y `C2PRO_P0B_SYNTHETIC_N4_FIXTURE=1`; no está en la imagen runtime. G1/L0 deben proporcionar binding sintético aislado de la cadena desplegada, sin credenciales ni salida a proveedores y sin saltar HITL. Sin binding, smoke y despliegue 1 bloqueados; CI local no equivale al piloto.
