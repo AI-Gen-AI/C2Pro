@@ -9,11 +9,20 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, case, exists, select
+from sqlalchemy import ColumnElement, Select, case, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.analysis.adapters.persistence.n4_incremental_store import ESCROW_REVIEW_REQUIRED, MODEL_REVIEW_REQUIRED
+from src.analysis.domain.n4_failure_kinds import (
+    HUMAN_WAIVED_GAP,
+    N4_COVERAGE_SCHEMA_VERSION,
+    N4_ITEM_DATA_COVERAGE_KEY,
+    N4_METADATA_COVERAGE_KEY,
+)
 from src.modules.hitl.adapters.persistence.models import ResumeOperationORM, ReviewItemORM
+from src.modules.hitl.application.finding_review_authorization import authorize_finding_reviewer
 from src.modules.hitl.application.ports import ReviewQueueRepository
+from src.modules.hitl.application.project_review_authorization import ProjectCapability, ProjectReviewAuthorizer
 from src.modules.hitl.domain.entities import (
     AWAITING_DECISION_STATUSES,
     ImpactLevel,
@@ -349,6 +358,134 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
             orm.review_decision = review_decision
         orm.updated_at = datetime.now(UTC).replace(tzinfo=None)
         await self.session.flush()
+
+    async def record_n4_gap_waiver(
+        self, *, user: Any, row_id: UUID, project_id: UUID, document_id: UUID,
+        revision_id: UUID, run_id: UUID, source_sha256: str, ordinal: int, reason: str,
+    ) -> dict[str, Any]:
+        """A16 transaction-only human closure; never changes coverage counts or approves."""
+        import json
+
+        if self.tenant_id is None or type(ordinal) is not int or ordinal < 0 or not 1 <= len(reason.strip()) <= 1000:
+            raise ValueError("invalid N4 gap closure")
+        actor = authorize_finding_reviewer(user, tenant_id=self.tenant_id)
+        authorizer = ProjectReviewAuthorizer(self.session)
+        for capability in (ProjectCapability.READ_REVIEW, ProjectCapability.REVIEW_FINDING):
+            await authorizer.require(
+                tenant_id=self.tenant_id, user_id=actor.reviewer_id, project_id=project_id,
+                capability=capability, lock=True,
+            )
+        p = {"t": str(self.tenant_id), "p": str(project_id), "d": str(document_id),
+             "rev": str(revision_id), "r": str(run_id), "sha": source_sha256}
+        doc = (await self.session.execute(text("""
+            SELECT document_metadata FROM public.documents
+             WHERE tenant_id=CAST(:t AS uuid) AND id=CAST(:d AS uuid) AND project_id=CAST(:p AS uuid)
+             FOR UPDATE
+        """), p)).scalar_one_or_none()
+        if not isinstance(doc, dict):
+            raise ValueError("N4 document unavailable")
+        op = (await self.session.execute(text("""
+            SELECT generation, fencing_token FROM public.document_processing_operations
+             WHERE tenant_id=CAST(:t AS uuid) AND document_id=CAST(:d AS uuid)
+               AND revision_id=CAST(:rev AS uuid) AND stage='ANALYSIS'
+               AND phase='PENDING' AND outcome='waiting_for_review'
+             FOR UPDATE
+        """), p)).mappings().one_or_none()
+        if op is None:
+            raise ValueError("N4 review is not idle/current")
+        review = (await self.session.execute(select(ReviewItemORM).where(
+            ReviewItemORM.id == row_id, ReviewItemORM.tenant_id == self.tenant_id,
+            ReviewItemORM.project_id == project_id, ReviewItemORM.document_id == document_id,
+            ReviewItemORM.review_type == "analysis_critique",
+            ReviewItemORM.current_status.in_(AWAITING_DECISION_STATUSES),
+        ).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+        if (
+            review is None or not review.thread_id or not review.checkpoint_id
+            or review.lineage_generation != op["generation"]
+            or review.lineage_fencing_token != op["fencing_token"]
+            or await self.session.scalar(select(exists().where(
+                ResumeOperationORM.tenant_id == self.tenant_id, ResumeOperationORM.review_row_id == row_id,
+            )))
+            or await self.session.scalar(select(exists().where(
+                ReviewItemORM.tenant_id == self.tenant_id, ReviewItemORM.document_id == document_id,
+                ReviewItemORM.review_type == "analysis_critique", ReviewItemORM.id != row_id,
+                ReviewItemORM.current_status.in_(AWAITING_DECISION_STATUSES),
+            )))
+        ):
+            raise ValueError("N4 review changed or final decision started")
+        coverage = doc.get(N4_METADATA_COVERAGE_KEY)
+        if (
+            not isinstance(coverage, dict) or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION
+            or coverage.get("status") != "COMPLETE_WITH_GAPS" or coverage.get("run_id") != p["r"]
+            or coverage.get("source_sha256") != source_sha256
+            or doc.get("analysis_n4_run_id") != p["r"] or doc.get("analysis_n4_revision_id") != p["rev"]
+            or doc.get("analysis_n4_source_sha256") != source_sha256
+            or review.review_metadata.get(N4_METADATA_COVERAGE_KEY) != coverage
+            or review.item_data.get(N4_ITEM_DATA_COVERAGE_KEY) != coverage
+        ):
+            raise ValueError("N4 review coverage identity mismatch")
+        run = (await self.session.execute(text("""
+            SELECT r.total_windows FROM public.n4_extraction_runs r
+              JOIN public.document_revisions dr ON dr.tenant_id=r.tenant_id
+                AND dr.document_id=r.document_id AND dr.revision_id=r.document_revision_id
+                AND dr.project_id=r.project_id AND dr.valid_to IS NULL
+             WHERE r.tenant_id=CAST(:t AS uuid) AND r.project_id=CAST(:p AS uuid)
+               AND r.document_id=CAST(:d AS uuid) AND r.document_revision_id=CAST(:rev AS uuid)
+               AND r.run_id=CAST(:r AS uuid) AND r.source_sha256=:sha AND r.status='PARTIAL'
+               AND r.generation=:generation AND r.fencing_token=:fencing_token
+               AND NOT EXISTS (SELECT 1 FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id=r.tenant_id AND u.run_id=r.run_id AND u.status IN ('RESERVED','UNKNOWN'))
+             FOR UPDATE OF r
+        """), p | dict(op))).scalar_one_or_none()
+        windows = (await self.session.execute(text("""
+            SELECT ordinal, status, blocked_reason FROM public.n4_extraction_windows
+             WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) ORDER BY ordinal
+        """), p)).mappings().all()
+        gaps = [w["ordinal"] for w in windows if w["status"] == "BLOCKED"]
+        examined = sum(w["status"] == "EXAMINED" for w in windows)
+        if (
+            run is None or [w["ordinal"] for w in windows] != list(range(run))
+            or examined + len(gaps) != run or not examined or ordinal not in gaps
+            or coverage.get("total_windows") != run or coverage.get("examined_windows") != examined
+            or coverage.get("gap_windows") != gaps
+            or any(w["blocked_reason"] in (MODEL_REVIEW_REQUIRED, ESCROW_REVIEW_REQUIRED) for w in windows)
+            or not isinstance(coverage.get("gaps"), list)
+            or any(not isinstance(g, dict) for g in coverage["gaps"])
+            or [g.get("ordinal") for g in coverage["gaps"]] != gaps
+        ):
+            raise ValueError("N4 ledger is not reviewable")
+        new_gaps = [dict(g) for g in coverage["gaps"]]
+        for gap in new_gaps:
+            waived = windows[gap["ordinal"]]["blocked_reason"] == HUMAN_WAIVED_GAP
+            if (waived and (gap.get("resolution") != "CLOSED_MANUALLY"
+                            or gap.get("closure_kind") != HUMAN_WAIVED_GAP)
+                    or not waived and gap.get("resolution") != "OPEN"):
+                raise ValueError("N4 closure projection inconsistent with ledger")
+        target = next(g for g in new_gaps if g["ordinal"] == ordinal)
+        if target["resolution"] == "CLOSED_MANUALLY":
+            if target.get("closed_by") == str(actor.reviewer_id) and target.get("closed_reason") == reason.strip():
+                return coverage
+            raise ValueError("N4 gap already closed by human")
+        target.update(resolution="CLOSED_MANUALLY", closure_kind=HUMAN_WAIVED_GAP,
+                      closed_by=str(actor.reviewer_id), closed_reason=reason.strip(),
+                      closed_at=datetime.now(UTC).isoformat())
+        updated = {**coverage, "gaps": new_gaps}
+        await self.session.execute(text("""
+            UPDATE public.n4_extraction_windows SET blocked_reason=:waived
+             WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) AND ordinal=:ordinal
+               AND status='BLOCKED'
+        """), p | {"waived": HUMAN_WAIVED_GAP, "ordinal": ordinal})
+        await self.session.execute(text("""
+            UPDATE public.documents SET document_metadata=jsonb_set(
+                document_metadata, '{analysis_n4_coverage}', CAST(:coverage AS jsonb)),
+                updated_at=clock_timestamp() AT TIME ZONE 'UTC'
+             WHERE tenant_id=CAST(:t AS uuid) AND id=CAST(:d AS uuid)
+        """), p | {"coverage": json.dumps(updated)})
+        review.review_metadata = {**review.review_metadata, N4_METADATA_COVERAGE_KEY: updated}
+        review.item_data = {**review.item_data, N4_ITEM_DATA_COVERAGE_KEY: updated}
+        review.updated_at = datetime.now(UTC).replace(tzinfo=None)
+        await self.session.flush()
+        return updated
 
     async def claim_checkpoint_lineage(
         self,

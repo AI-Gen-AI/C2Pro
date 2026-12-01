@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.analysis.domain.n4_failure_kinds import HUMAN_WAIVED_GAP
 from src.analysis.domain.n4_source_windows import N4SourceWindow
 from src.core.processing_authority import (
     ProcessingAuthority,
@@ -612,6 +613,8 @@ async def reserve_call(
         ):
             raise N4LedgerError("same attempt key cannot change model, window or amount")
         return N4Reservation(UUID(str(old["reservation_id"])), str(old["status"]), True)
+    if window_row is not None and window_row["blocked_reason"] == HUMAN_WAIVED_GAP:
+        raise N4LedgerError("human-waived gap cannot be reserved")
     if window == "BLOCKED" and window_row is not None and window_row["blocked_reason"] in (
         MODEL_REVIEW_REQUIRED, ESCROW_REVIEW_REQUIRED,
     ):
@@ -1179,6 +1182,7 @@ async def retryable_windows(
            AND w.status = 'BLOCKED' AND w.findings_sha256 IS NULL
            AND w.blocked_reason IS DISTINCT FROM :review_reason
            AND w.blocked_reason IS DISTINCT FROM :escrow_reason
+           AND w.blocked_reason IS DISTINCT FROM :waived_reason
            AND NOT EXISTS (
              SELECT 1 FROM public.n4_usage_reservations open_attempt
               WHERE open_attempt.tenant_id = w.tenant_id
@@ -1197,7 +1201,7 @@ async def retryable_windows(
     """), {
         "tenant": _uuid(tenant_id), "run": str(run_id),
         "max_attempts": max_attempts, "review_reason": MODEL_REVIEW_REQUIRED,
-        "escrow_reason": ESCROW_REVIEW_REQUIRED,
+        "escrow_reason": ESCROW_REVIEW_REQUIRED, "waived_reason": HUMAN_WAIVED_GAP,
     })).all()
     return tuple(int(ordinal) for (ordinal,) in rows)
 
