@@ -23,7 +23,9 @@ import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
 
 type ReviewItemCardProps = {
-  item: ReviewItemResponse;
+  // A16a HITL projection: backend-authored approval readiness (not the provisional N4 proposals GET).
+  // Optional until the server contract is integrated; absent is never permission to approve an N4 review.
+  item: ReviewItemResponse & { approvable?: boolean };
   projectId: string;
   reviewerIdentityReady: boolean;
   /** A decision for this row was already submitted; wait for the refreshed queue. */
@@ -270,19 +272,22 @@ export function ReviewItemCard({
     ? [...new Set(n4.gap_windows.filter((ordinal): ordinal is number =>
       typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < total))]
     : [];
-  // Only fully examined, identified N4 coverage can enable final approval here.
-  // The backend remains authoritative; displaying a human waiver does not relax this gate.
-  const coverageBlocked = coveragePresent && !(n4?.schema_version === 'n4-coverage-v1' &&
+  // Coverage completeness is informational only, including for human-waived gaps.
+  const coverageIncomplete = coveragePresent && !(n4?.schema_version === 'n4-coverage-v1' &&
     n4.status === 'COMPLETE' && typeof n4.run_id === 'string' && n4.run_id.trim() &&
     typeof n4.source_sha256 === 'string' && /^[a-f0-9]{64}$/.test(n4.source_sha256) &&
     typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && examined === total &&
     Array.isArray(n4.gap_windows) && n4.gap_windows.length === 0 && Array.isArray(n4.gaps) && n4.gaps.length === 0);
-  const finalApprovalBlocked = (isAnalysisReview && finalApprovalReady === false) || coverageBlocked;
+  // For N4, only the backend's explicit approval readiness decides the business gate.
+  // Do not reconstruct it from coverage, waived gaps or local per-finding readiness.
+  const finalApprovalBlocked = coveragePresent
+    ? item.approvable !== true
+    : isAnalysisReview && finalApprovalReady === false;
   // G1: pre-HITL evidence is a textual match, NOT semantic source approval.
   const wbsEvidence = readWbsEvidence(item.item_data);
   const wbsEvidenceSupplied = typeof item.item_data?.['wbs_source_evidence_passed'] === 'boolean';
   const wbsApprovalBlocked =
-    item.item_data?.['doc_type'] === 'technical_spec' &&
+    !coveragePresent && item.item_data?.['doc_type'] === 'technical_spec' &&
     item.item_data?.['wbs_source_evidence_passed'] === false;
   const wbsVerified = wbsEvidence.filter((entry) => entry.foundInAnalysisText).length;
   const approveMeaning =
@@ -479,9 +484,9 @@ export function ReviewItemCard({
             ? renderFindings(item)
             : null}
 
-          {isPending && coverageBlocked ? (
+          {isPending && coverageIncomplete ? (
             <div className="mt-2 space-y-2 rounded-md border p-3 text-sm" role="status">
-              <p>Analysis coverage is incomplete or unverified. Final approval is blocked.</p>
+              <p>Analysis coverage is incomplete or unverified. A human waiver does not establish AI examination.</p>
               {gapOrdinals.map(ordinal => {
                 const closure = readN4GapClosure(n4, ordinal);
                 if (closure) {
@@ -537,7 +542,7 @@ export function ReviewItemCard({
                 variant="outline"
                 className="text-green-600 hover:bg-green-50"
                 disabled={actionsDisabled || wbsApprovalBlocked || finalApprovalBlocked}
-                title={coverageBlocked ? 'Analysis coverage incomplete; final approval blocked' : finalApprovalBlocked ? 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.' : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : actionsTitle}
+                title={actionsTitle ?? (finalApprovalBlocked ? (coveragePresent ? 'Final approval is not available according to the server' : 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.') : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : undefined)}
                 onClick={() => onApprove(item)}
                 data-testid={`approve-${item.item_id}`}
               >
@@ -556,7 +561,9 @@ export function ReviewItemCard({
               </Button>
               {finalApprovalBlocked ? (
                 <p className="w-full text-xs text-amber-700" role="status" data-testid={`review-final-blocked-${item.item_id}`}>
-                  Review all individual findings above before approving this analysis. An unavailable findings panel never means there are no risks.
+                  {coveragePresent
+                    ? 'Final approval is not available according to the server.'
+                    : 'Review all individual findings above before approving this analysis. An unavailable findings panel never means there are no risks.'}
                 </p>
               ) : null}
               {candidatePending ? (

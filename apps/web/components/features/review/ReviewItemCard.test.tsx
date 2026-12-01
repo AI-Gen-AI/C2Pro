@@ -505,12 +505,12 @@ describe('ReviewItemCard - G1 source-bound technical WBS', () => {
 
 
 describe('A21 final approval with N4 coverage', () => {
-  it('blocks final approval for a persisted coverage gap even after all findings are confirmed', () => {
+  it('respects backend approvable=false even after all findings are confirmed', () => {
     const onApprove = vi.fn();
     const incomplete = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
       run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
       examined_windows: 1, gap_windows: [1], gaps: [{ ordinal: 1, resolution: 'OPEN' }] };
-    render(<ReviewItemCard item={{ ...graphGatedItem, item_data: { ...graphGatedItem.item_data, n4_coverage: incomplete } }}
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable: false, item_data: { ...graphGatedItem.item_data, n4_coverage: incomplete } }}
       projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
@@ -525,18 +525,18 @@ describe('A21 final approval with N4 coverage', () => {
     closed_at: '2026-12-01T15:00:00.123456+00:00',
   };
 
-  function renderWaiver(gaps: Record<string, unknown>[]) {
+  function renderWaiver(gaps: Record<string, unknown>[], approvable?: boolean) {
     const coverage = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
       run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
       examined_windows: 1, gap_windows: [1], gaps };
     const onApprove = vi.fn();
-    render(<ReviewItemCard item={{ ...graphGatedItem, item_data: { ...graphGatedItem.item_data, n4_coverage: coverage } }}
-      projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable, item_data: { ...graphGatedItem.item_data, n4_coverage: coverage } }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady={false} onApprove={onApprove} onReject={vi.fn()} />);
     return onApprove;
   }
 
-  it('displays the A16a human waiver reason, actor and timestamp without a retry or final approval', () => {
-    const onApprove = renderWaiver([waiver]);
+  it.each([false, true])('displays the waiver and follows backend approvable=%s even when local readiness is false', async (approvable) => {
+    const onApprove = renderWaiver([waiver], approvable);
     const record = screen.getByTestId('n4-human-waiver-1');
     expect(record).toHaveTextContent('Human waiver recorded (not AI-examined)');
     expect(record).toHaveTextContent(waiver.closed_reason);
@@ -544,9 +544,26 @@ describe('A21 final approval with N4 coverage', () => {
     expect(record).toHaveTextContent(waiver.closed_at);
     expect(record.querySelector('time')).toHaveAttribute('datetime', waiver.closed_at);
     expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
-    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+    const approve = screen.getByTestId('approve-doc-456');
+    if (approvable) {
+      expect(approve).toBeEnabled();
+      expect(screen.queryByTestId('review-final-blocked-doc-456')).not.toBeInTheDocument();
+      await userEvent.click(approve);
+      expect(onApprove).toHaveBeenCalledTimes(1);
+    } else {
+      expect(approve).toBeDisabled();
+      expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(/not available according to the server/i);
+      await userEvent.click(approve);
+      expect(onApprove).not.toHaveBeenCalled();
+    }
     expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
-    expect(onApprove).not.toHaveBeenCalled();
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+  });
+
+  it('does not infer permission from a waiver when the server omits approvable', () => {
+    renderWaiver([waiver]);
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
   });
 
   it.each([
@@ -556,7 +573,7 @@ describe('A21 final approval with N4 coverage', () => {
     { ...waiver, closed_by: '' },
     { ...waiver, closed_at: 'invalid' },
   ])('does not certify incomplete or contradictory closure metadata (%j)', (gap) => {
-    renderWaiver([gap]);
+    renderWaiver([gap], false);
     expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
     expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
@@ -564,7 +581,7 @@ describe('A21 final approval with N4 coverage', () => {
   });
 
   it('does not certify duplicate closure projections', () => {
-    renderWaiver([waiver, waiver]);
+    renderWaiver([waiver, waiver], false);
     expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
     expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
