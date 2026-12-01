@@ -30,6 +30,7 @@ from src.analysis.adapters.persistence.n4_incremental_store import (
     block_window,
     commit_window,
     create_run,
+    prepare_gap_retry,
     progress,
     reserve_call,
     retryable_windows,
@@ -376,8 +377,13 @@ class N4IncrementalRunner:
     async def run(
         self, *, authority: ProcessingAuthority, project_id: UUID,
         model_safe_text: str, n2_projection_attested: bool,
+        retry_run_id: UUID | None = None,
+        retry_ordinals: tuple[int, ...] | None = None,
     ) -> N4RunOutcome:
-        """Execute all source windows sequentially with durable per-call costs.
+        """Execute source windows with durable per-call costs.
+
+        An explicit gap retry requires both the existing run ID and the selected
+        failed ordinals. It never creates a run or processes unselected windows.
 
         Any provider crash after reserving blocks replay without a duplicate
         call; separate reconciliation can reclassify a recorded liability.
@@ -390,6 +396,8 @@ class N4IncrementalRunner:
             raise PermissionError("N2-safe source provenance is mandatory")
         if authority.revision_id is None:
             raise ValueError("document revision must be pinned before N4")
+        if (retry_run_id is None) != (retry_ordinals is None):
+            raise ValueError("N4 gap retry requires both run ID and gap ordinals")
         # A mutable provider cannot switch prompt/model after a runner was
         # initialized; a new runner/config digest is mandatory for v2.
         if (
@@ -408,13 +416,25 @@ class N4IncrementalRunner:
         config_digest = self.config_sha256
         async with self.sessions() as session, session.begin():
             await self._tenant_context(session, authority.tenant_id)
-            run_id = await create_run(
-                session, authority=authority, project_id=project_id,
-                config_sha256=config_digest, windows=windows,
-                budget_cap_usd=self.run_cap,
-            )
+            if retry_run_id is not None:
+                assert retry_ordinals is not None
+                await prepare_gap_retry(
+                    session, authority=authority, project_id=project_id,
+                    run_id=retry_run_id, config_sha256=config_digest, windows=windows,
+                    budget_cap_usd=self.run_cap, ordinals=retry_ordinals,
+                    max_attempts=self.max_attempts,
+                )
+                run_id = retry_run_id
+            else:
+                run_id = await create_run(
+                    session, authority=authority, project_id=project_id,
+                    config_sha256=config_digest, windows=windows,
+                    budget_cap_usd=self.run_cap,
+                )
 
         for window in windows:
+            if retry_ordinals is not None and window.ordinal not in retry_ordinals:
+                continue
             # All budget failures are decided before any network call.
             try:
                 async with self.sessions() as session, session.begin():
@@ -427,6 +447,8 @@ class N4IncrementalRunner:
                         raise N4LedgerError("source window ordinals missing on resume")
                     if status == "EXAMINED":
                         continue
+                    if retry_ordinals is not None and status != "BLOCKED":
+                        raise N4LedgerError("N4 selected gap changed before reservation")
                     if status not in ("PENDING", "BLOCKED"):
                         raise N4LedgerError("invalid N4 window state on resume")
                     # Count every durable attempt, including canceled entries,
@@ -476,6 +498,8 @@ class N4IncrementalRunner:
                             "EXISTING_RESERVATION_REQUIRES_RECONCILIATION",
                         )
                     attempt_no = len(prior) + 1
+                    if retry_ordinals is not None and attempt_no > self.max_attempts:
+                        raise N4LedgerError("N4 gap retry attempt limit exhausted")
                     # Preserve the original A2 first-attempt key exactly.
                     # Different paid attempts need distinct keys; if the
                     # current one is already RESERVED, we stop above.

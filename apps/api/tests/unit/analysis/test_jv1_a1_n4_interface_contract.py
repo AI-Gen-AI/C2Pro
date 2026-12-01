@@ -128,7 +128,7 @@ def test_coverage_gap_shape_is_frozen() -> None:
         "page_start", "page_end", "resolution",
     })
     assert gap.__optional_keys__ == frozenset({
-        "closed_reason", "closed_by", "closed_at",
+        "closed_reason", "closed_by", "closed_at", "closure_kind",
     })
     assert {r.value for r in contract.N4GapResolution} == {
         "OPEN", "CLOSED_MANUALLY",

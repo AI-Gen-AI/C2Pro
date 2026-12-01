@@ -32,7 +32,7 @@ pytestmark = [
 
 @pytest.mark.parametrize("case", [
     "pause", "run_mismatch", "digest_mismatch", "ledger_digest_mismatch",
-    "ledger_run_mismatch", "failed",
+    "ledger_run_mismatch", "failed", "waive", "waive_wrong_sha",
 ])
 async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
     authority, project, engine = await _prepare()
@@ -114,7 +114,7 @@ async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
             repo = SqlAlchemyDocumentRepository(session=session)
             saved = await repo.get_by_id(authority.tenant_id, authority.document_id)
             assert saved is not None
-            if case in ("pause", "failed"):
+            if case in ("pause", "failed", "waive", "waive_wrong_sha"):
                 assert {k: saved.document_metadata[k] for k in expected} == expected
             else:
                 assert not any(k in saved.document_metadata for k in expected)
@@ -129,8 +129,67 @@ async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
             assert data["coverage"]["gap_windows"] == [0]
             assert data["coverage"]["examined"] + len(data["coverage"]["gap_windows"]) == outcome.total_windows
             assert data["approvable"] is False
+        if case.startswith("waive"):
+            await _exercise_gap_waiver(engine, authority, project, outcome.run_id, coverage, case)
     finally:
         await engine.dispose()
+
+
+async def _exercise_gap_waiver(engine, authority, project, run_id, coverage, case):
+    from datetime import UTC, datetime
+
+    from src.analysis.adapters.persistence.n4_incremental_store import retryable_windows
+    from src.core.auth.models import UserRole
+    from src.modules.hitl.adapters.persistence.models import ReviewItemORM
+    from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
+    from src.modules.hitl.domain.entities import ImpactLevel, ReviewStatus
+
+    tenant = authority.tenant_id
+    row_id, actor_id = uuid4(), uuid4()
+    user = SimpleNamespace(id=actor_id, tenant_id=tenant, role=UserRole.USER, is_active=True)
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), {"t": str(tenant)})
+        # Transitional authorization is isolated to this synthetic tenant.
+        await session.execute(text("""
+            UPDATE public.tenants SET settings='{"hitl_project_authorization":{"mode":"off"}}'::jsonb
+             WHERE id=CAST(:t AS uuid)
+        """), {"t": str(tenant)})
+        session.add(ReviewItemORM(
+            id=row_id, item_id=authority.document_id, item_type="contract", tenant_id=tenant,
+            project_id=project, document_id=authority.document_id, current_status=ReviewStatus.PENDING_REVIEW_REQUIRED,
+            confidence=0.0, impact_level=ImpactLevel.HIGH, sla_due_date=datetime.now(UTC).replace(tzinfo=None),
+            review_type="analysis_critique", thread_id="synthetic-thread", checkpoint_id="synthetic-checkpoint",
+            lineage_generation=authority.generation, lineage_fencing_token=authority.fencing_token,
+            review_metadata={"analysis_n4_coverage": coverage}, item_data={"n4_coverage": coverage},
+        ))
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), {"t": str(tenant)})
+        repo = SqlAlchemyReviewQueueRepository(session, tenant)
+        kw = {"user": user, "row_id": row_id, "project_id": project, "document_id": authority.document_id,
+              "revision_id": authority.revision_id, "run_id": run_id, "ordinal": 0, "reason": "Synthetic human waiver",
+              "source_sha256": "f" * 64 if case == "waive_wrong_sha" else coverage["source_sha256"]}
+        if case == "waive_wrong_sha":
+            with pytest.raises(ValueError, match="identity mismatch"):
+                await repo.record_n4_gap_waiver(**kw)
+        else:
+            updated = await repo.record_n4_gap_waiver(**kw)
+            assert await repo.record_n4_gap_waiver(**kw) == updated
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), {"t": str(tenant)})
+        review = await session.get(ReviewItemORM, row_id)
+        doc = await SqlAlchemyDocumentRepository(session).get_by_id(tenant, authority.document_id)
+        saved = doc.document_metadata["analysis_n4_coverage"]
+        assert saved == review.review_metadata["analysis_n4_coverage"] == review.item_data["n4_coverage"]
+        assert saved["examined_windows"] == coverage["examined_windows"]
+        assert review.current_status == ReviewStatus.PENDING_REVIEW_REQUIRED
+        assert (0 in await retryable_windows(session, tenant_id=tenant, run_id=run_id, max_attempts=3)) == (case == "waive_wrong_sha")
+        if case == "waive":
+            assert saved["gaps"][0]["closure_kind"] == "HUMAN_WAIVED_GAP"
+            assert saved["gaps"][0]["closed_by"] == str(actor_id)
+            assert saved["gaps"][0]["resolution"] == "CLOSED_MANUALLY"
+        else:
+            assert saved == coverage
+
 
 
 @pytest.mark.parametrize("case", ["valid", "wrong_digest", "wrong_run", "foreign_run"])
