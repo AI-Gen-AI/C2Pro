@@ -141,7 +141,7 @@ async def _locked_run(
     row = (await session.execute(text("""
         SELECT run_id, tenant_id, project_id, document_id, document_revision_id,
                generation, fencing_token, status, total_windows, budget_cap_usd,
-               source_sha256
+               source_sha256, config_sha256
           FROM public.n4_extraction_runs
          WHERE tenant_id = CAST(:tenant AS uuid)
            AND run_id = CAST(:run AS uuid)
@@ -281,6 +281,71 @@ async def create_run(
         session, tenant_id=authority.tenant_id, run_id=run_id, windows=windows,
     )
     return run_id
+
+
+async def prepare_gap_retry(
+    session: AsyncSession, *, authority: ProcessingAuthority, project_id: UUID,
+    run_id: UUID, config_sha256: str, windows: tuple[N4SourceWindow, ...],
+    budget_cap_usd: Decimal, ordinals: tuple[int, ...], max_attempts: int,
+) -> None:
+    """A16: pin a deliberate gap retry to an existing current run; never create one."""
+    if (
+        not windows or not ordinals or any(type(o) is not int for o in ordinals)
+        or tuple(sorted(set(ordinals))) != ordinals
+        or any(o < 0 or o >= len(windows) for o in ordinals)
+    ):
+        raise N4LedgerError("explicit, unique source-ordered N4 gap ordinals required")
+    await _verify(session, authority)
+    run = await _locked_run(
+        session, tenant_id=authority.tenant_id, run_id=run_id, authority=authority,
+    )
+    if (
+        run["status"] != "PARTIAL" or str(run["project_id"]) != str(project_id)
+        or run["source_sha256"] != windows[0].source_sha256
+        or run["config_sha256"] != config_sha256
+        or int(run["total_windows"]) != len(windows)
+        or Decimal(run["budget_cap_usd"]) != budget_cap_usd
+    ):
+        raise N4LedgerError("N4 gap retry requires the exact pinned partial run")
+    active = await session.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM public.document_revisions
+             WHERE tenant_id=CAST(:tenant AS uuid) AND project_id=CAST(:project AS uuid)
+               AND document_id=CAST(:document AS uuid)
+               AND revision_id=CAST(:revision AS uuid) AND valid_to IS NULL
+        )
+    """), {
+        "tenant": str(authority.tenant_id), "project": str(project_id),
+        "document": str(authority.document_id), "revision": str(authority.revision_id),
+    })
+    if not active:
+        raise N4LedgerError("N4 gap retry requires the current document revision")
+    await _verify_window_mapping(
+        session, tenant_id=authority.tenant_id, run_id=run_id, windows=windows,
+    )
+    # Do not let an explicit selection jump past an unresolved economic stop
+    # in another window of this run.
+    stopped = await session.scalar(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM public.n4_usage_reservations
+             WHERE tenant_id=CAST(:tenant AS uuid) AND run_id=CAST(:run AS uuid)
+               AND status IN ('RESERVED','UNKNOWN')
+        ) OR EXISTS (
+            SELECT 1 FROM public.n4_extraction_windows
+             WHERE tenant_id=CAST(:tenant AS uuid) AND run_id=CAST(:run AS uuid)
+               AND blocked_reason IN (:model_review, :escrow_review)
+        )
+    """), {
+        "tenant": str(authority.tenant_id), "run": str(run_id),
+        "model_review": MODEL_REVIEW_REQUIRED, "escrow_review": ESCROW_REVIEW_REQUIRED,
+    })
+    if stopped:
+        raise N4LedgerError("N4 gap retry requires economic reconciliation")
+    eligible = await retryable_windows(
+        session, tenant_id=authority.tenant_id, run_id=run_id, max_attempts=max_attempts,
+    )
+    if not set(ordinals).issubset(eligible):
+        raise N4LedgerError("N4 selection contains a non-retryable gap")
 
 
 async def _adopt_open_run(
