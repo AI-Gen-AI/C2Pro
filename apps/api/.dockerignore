@@ -118,3 +118,4 @@ scripts/*
 !scripts/admin_ops_bootstrap.py
 !scripts/checkpoint_bootstrap.py
 !scripts/journey_v1_pilot_preflight.py
+!scripts/n4_settle_unknown.py
