@@ -30,6 +30,7 @@ from tests.integration.analysis.test_legacy_shared_reservations_pg import (
     _seed,
     _settle,
 )
+from tests.integration.analysis.test_n4_incremental_store_pg import DB_PERIOD_QUERY
 
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
@@ -67,7 +68,7 @@ async def _n4_hold(engine, authority, project, *, key="audit-n4-window-001"):
             session, authority=authority, run_id=run,
             window_ordinal=0, idempotency_key=key,
             provider_model="test-model", estimated_max_usd="0.25",
-            period_key="2026-11",
+            period_key=str(await session.scalar(text(DB_PERIOD_QUERY))),
         )
         return reserved
 
