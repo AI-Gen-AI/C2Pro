@@ -29,7 +29,9 @@ from src.modules.hitl.application.project_review_authorization import (
     ProjectReviewAuthorizer,
 )
 from src.modules.hitl.domain.finding_decision import (
+    FINDING_CLASSIFICATION_KEY,
     CandidateReviewIdentity,
+    FindingClassification,
     FindingDecisionKind,
     stable_finding_id,
 )
@@ -67,11 +69,14 @@ WHERE a.artifact_id = cast(:artifact_id as uuid)
 """)
 
 _LEDGER = text("""
-SELECT event_id, ledger_revision, finding_id, action, reason, proposed_text, reviewer_id, recorded_at
-FROM public.hitl_finding_decisions
-WHERE tenant_id = cast(:tenant_id as uuid)
-  AND review_row_id = cast(:review_row_id as uuid)
-ORDER BY ledger_revision
+SELECT d.event_id, d.ledger_revision, d.finding_id, d.action, d.reason, d.proposed_text,
+       d.reviewer_id, d.recorded_at,
+       r.review_metadata -> cast(:classification_key as text) -> cast(d.event_id as text) AS classification
+FROM public.hitl_finding_decisions d
+JOIN public.review_items r ON r.id = d.review_row_id AND r.tenant_id = d.tenant_id
+WHERE d.tenant_id = cast(:tenant_id as uuid)
+  AND d.review_row_id = cast(:review_row_id as uuid)
+ORDER BY d.ledger_revision
 """)
 
 # clause_ref and source_quote(+status) are the traceability to the contract; the description is generated text and stays separate.
@@ -109,6 +114,7 @@ class FindingDecisionRecord:
     proposed_text: str | None
     reviewer_id: str
     recorded_at: datetime | None
+    classification: FindingClassification | None = None
 
 
 @dataclass(frozen=True)
@@ -225,7 +231,9 @@ class ReviewFindingsViewService:
             checkpoint_id=str(review["checkpoint_id"]),
         )
 
-        events = (await self._session.execute(_LEDGER, params)).mappings().all()
+        events = (await self._session.execute(
+            _LEDGER, {**params, "classification_key": FINDING_CLASSIFICATION_KEY}
+        )).mappings().all()
         by_finding: dict[str, list[FindingDecisionRecord]] = {}
         for event in events:
             by_finding.setdefault(str(event["finding_id"]), []).append(
@@ -237,6 +245,8 @@ class ReviewFindingsViewService:
                     proposed_text=event["proposed_text"],
                     reviewer_id=str(event["reviewer_id"]),
                     recorded_at=event["recorded_at"],
+                    classification=FindingClassification.model_validate(event["classification"])
+                    if event.get("classification") is not None else None,
                 )
             )
 

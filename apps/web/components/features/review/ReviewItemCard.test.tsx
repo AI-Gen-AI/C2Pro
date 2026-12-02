@@ -502,3 +502,19 @@ describe('ReviewItemCard - G1 source-bound technical WBS', () => {
     expect(screen.queryByTestId('review-wbs-unverified-doc-456')).not.toBeInTheDocument();
   });
 });
+
+
+describe('A21 final approval with N4 coverage', () => {
+  it('blocks final approval for a persisted coverage gap even after all findings are confirmed', () => {
+    const onApprove = vi.fn();
+    const incomplete = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
+      run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
+      examined_windows: 1, gap_windows: [1], gaps: [{ ordinal: 1, resolution: 'OPEN' }] };
+    render(<ReviewItemCard item={{ ...graphGatedItem, item_data: { ...graphGatedItem.item_data, n4_coverage: incomplete } }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+    expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
+    expect(screen.getByText(/Section 2 of 2 not analyzed/i)).toBeInTheDocument();
+    expect(onApprove).not.toHaveBeenCalled();
+  });
+});

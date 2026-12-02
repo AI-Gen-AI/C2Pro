@@ -47,6 +47,7 @@ celery_app = Celery(
         "src.core.tasks.ingestion_tasks",
         "src.core.tasks.budget_alerts",
         "src.core.tasks.project_graph_tasks",
+        "src.core.tasks.approved_evaluation",
         "src.core.tasks.materialization_tasks",
         "src.core.tasks.temporal_tasks",
         "src.core.tasks.snapshot_tasks",

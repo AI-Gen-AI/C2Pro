@@ -1,7 +1,8 @@
 """Single direct OpenAI N4 provider, using committed N4 ledger escrow.
 
-No Anthropic-first call, no OpenRouter, no retry and no ungoverned provider
-call. The graph bridge selects this only when explicitly enabled in UAT.
+No Anthropic-first call, no OpenRouter, no transport retry and no ungoverned
+provider call. Each invocation uses a separately committed ledger reservation.
+The graph bridge selects this only when explicitly enabled in UAT.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import httpx
 
 from src.analysis.application.n4_incremental_runner import N4ProviderReceipt
 from src.analysis.domain.n4_compact_window_response import (
+    N4_WINDOW_PROMPT_VERSION,
     N4_WINDOW_SYSTEM_PROMPT,
     n4_window_source_message,
 )
@@ -21,7 +23,6 @@ from src.analysis.domain.n4_source_windows import N4SourceWindow
 from src.core.ai.direct_provider_fallback import (
     DirectRoute,
     FallbackUnavailable,
-    ProviderUsageUnknown,
     _estimate_max_charge,
     _invoke,
 )
@@ -30,11 +31,15 @@ from src.core.ai.llm_client import LLMRequest
 
 class DirectOpenAIN4WindowProvider:
     provider_name = "openai"
+    prompt_version = N4_WINDOW_PROMPT_VERSION
     fallback_routes = ()
     approved_fallback_models: frozenset[str] = frozenset()
     fallback_reservation_usd = None
 
-    def __init__(self, *, max_output_tokens: int, reservation_usd: Decimal) -> None:
+    def __init__(
+        self, *, max_output_tokens: int, reservation_usd: Decimal,
+        model_name: str | None = None, max_attempts: int = 1,
+    ) -> None:
         raw = os.environ.get("C2PRO_N4_DIRECT_OPENAI_ROUTE")
         if not raw:
             raise FallbackUnavailable("Explicit UAT OpenAI direct route and rates missing")
@@ -44,6 +49,11 @@ class DirectOpenAIN4WindowProvider:
             raise FallbackUnavailable("Direct OpenAI route invalid") from exc
         if route.provider != "openai":
             raise FallbackUnavailable("Direct N4 primary must be OpenAI")
+        if model_name is not None and route.model != model_name:
+            raise FallbackUnavailable("C2PRO_N4_MODEL does not match the approved OpenAI route")
+        if type(max_attempts) is not int or not 1 <= max_attempts <= 10:
+            raise ValueError("N4 max_attempts must be an integer in [1,10]")
+        self.max_attempts = max_attempts
         if not (256 <= max_output_tokens <= 4096):
             raise FallbackUnavailable("N4 bounded output required")
         if max_output_tokens > route.output_tokens:
@@ -57,10 +67,10 @@ class DirectOpenAIN4WindowProvider:
 
     async def generate(
         self, *, window: N4SourceWindow, tenant_id: UUID, request_id: str,
-        attempt: int = 1,  # noqa: ARG002 - frozen by JV1-A1, used from A5
+        attempt: int = 1,
     ) -> N4ProviderReceipt:
-        # JV1-A1: ``attempt`` (1-based) is part of the frozen signature; the
-        # per-attempt output budget is implemented by A5 (unused until then).
+        if type(attempt) is not int or not 1 <= attempt <= self.max_attempts:
+            raise ValueError("Direct N4 attempt exceeds the configured attempt limit")
         # The runner committed the reservation UUID before calling here.
         UUID(request_id)
         if not window.revision_id:
@@ -76,7 +86,7 @@ class DirectOpenAIN4WindowProvider:
             temperature=0.0,
             request_id=request_id,
             tenant_id=tenant_id,
-            metadata={"n4_incremental_window": True, "prompt_version": "n4-compact-window-v1"},
+            metadata={"n4_incremental_window": True, "prompt_version": self.prompt_version},
         )
         if _estimate_max_charge(self.route, request) > self.reservation_usd:
             raise FallbackUnavailable("Worst-case cost exceeds committed per-window escrow")
@@ -84,8 +94,8 @@ class DirectOpenAIN4WindowProvider:
             timeout=httpx.Timeout(90, connect=15), follow_redirects=False,
         ) as client:
             receipt = await _invoke(self.route, request, key=key, client=client)
-        if Decimal(str(receipt.cost_usd)) > self.reservation_usd:
-            raise ProviderUsageUnknown("Actual provider cost exceeds window escrow")
+        # The runner settles the complete measured cost, including overruns,
+        # and blocks the result against the committed reservation.
         return N4ProviderReceipt(
             content=receipt.content,
             model_used=receipt.model,

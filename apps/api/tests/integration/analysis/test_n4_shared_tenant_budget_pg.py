@@ -23,6 +23,7 @@ from src.analysis.adapters.persistence.n4_incremental_store import (
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.core.ai.cost_controller import BudgetExceededException, CostControllerService
 from tests.integration.analysis.test_n4_incremental_store_pg import (
+    DB_PERIOD_QUERY,
     _new_authority,
     _seed_caps,
     _seed_identity,
@@ -91,7 +92,7 @@ async def _reserve(engine, authority, run, amount, key):
             session, authority=authority, run_id=run,
             window_ordinal=0, idempotency_key=key,
             provider_model="test-only", estimated_max_usd=amount,
-            period_key="2026-11",
+            period_key=str(await session.scalar(text(DB_PERIOD_QUERY))),
         )
 
 
@@ -180,9 +181,9 @@ async def test_global_cap_serializes_two_independent_n4_project_workers():
         await conn.execute("""
             INSERT INTO public.n4_budget_buckets
               (tenant_id, scope_kind, scope_id, period_key, cap_usd)
-            VALUES ($1, 'PROJECT', $2, '2026-11', 3),
-                   ($1, 'DOCUMENT', $3, '2026-11', 3)
-        """, a.tenant_id, project_b, b.document_id)
+            VALUES ($1, 'PROJECT', $2, $4, 3),
+                   ($1, 'DOCUMENT', $3, $4, 3)
+        """, a.tenant_id, project_b, b.document_id, await conn.fetchval(DB_PERIOD_QUERY))
     finally:
         await conn.close()
     engine = _engine()
@@ -311,7 +312,8 @@ async def test_month_rollover_does_not_erase_unsettled_n4_reserve():
             await conn.execute("""
                 UPDATE public.tenants SET
                     ai_spend_current=0.85,
-                    ai_spend_last_reset='2026-10-15'::timestamp
+                    ai_spend_last_reset=date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+                        - interval '1 month' + interval '14 days'
                  WHERE id=$1
             """, a.tenant_id)
         finally:
@@ -327,8 +329,7 @@ async def test_month_rollover_does_not_erase_unsettled_n4_reserve():
             """, a.tenant_id)
             assert row["ai_spend_current"] == pytest.approx(0)
             assert row["ai_spend_reserved_usd"] == Decimal("0.40")
-            assert row["ai_spend_last_reset"].year == 2026
-            assert row["ai_spend_last_reset"].month == 11
+            assert row["ai_spend_last_reset"].strftime("%Y-%m") == await conn.fetchval(DB_PERIOD_QUERY)
         finally:
             await conn.close()
     finally:

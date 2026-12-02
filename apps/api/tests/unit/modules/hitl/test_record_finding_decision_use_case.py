@@ -152,3 +152,30 @@ async def test_provisional_event_uses_authenticated_user_and_real_review_identit
     assert values["document_id"] == row["document_id"]
     assert values["source_item_id"] == _SOURCE
     assert "TRUSTED" not in sql
+
+
+@pytest.mark.asyncio
+async def test_classification_flows_from_submission_to_authenticated_event():
+    import json
+    from unittest.mock import AsyncMock
+
+    from src.modules.hitl.domain.finding_decision import FindingClassification
+
+    tenant, user, review, payload, row = _case()
+    event_id = uuid4()
+    payload = payload.model_copy(update={
+        "classification": FindingClassification(dimension="QUALITY"),
+        "reason": "Human reclassification",
+    })
+    session = _Session(
+        row, row, {"payload": _PAYLOAD}, None, {"ledger_revision": 0},
+        {"event_id": event_id, "ledger_revision": 1}, {"id": review},
+    )
+    authorizer = SimpleNamespace(require=AsyncMock())
+    receipt = await RecordFindingDecisionUseCase(session, authorizer=authorizer).execute(
+        tenant_id=tenant, user=user, review_row_id=review, submission=payload,
+    )
+    assert receipt.event_id == event_id
+    assert session.calls[-2][1]["reviewer_id"] == str(user.id)
+    assert session.calls[-2][1]["reason"] == "Human reclassification"
+    assert json.loads(session.calls[-1][1]["classification"]) == {"severity": None, "dimension": "QUALITY"}

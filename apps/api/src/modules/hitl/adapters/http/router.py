@@ -9,6 +9,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.analysis.adapters.persistence.n4_approval import review_n4_approvable
 from src.analysis.domain.trust import (
     BoundReviewRequiresTrustDecision,
     ensure_legacy_decision_allowed,
@@ -44,6 +45,7 @@ from src.modules.hitl.application.final_decision_authorization import (
     FinalDecisionNotAuthorized,
     authorize_final_decider,
 )
+from src.modules.hitl.application.finding_reconciliation_service import ReconciliationStale
 from src.modules.hitl.application.ports import HumanInTheLoopService
 from src.modules.hitl.application.project_review_authorization import (
     ProjectAuthorizationDenied,
@@ -52,11 +54,13 @@ from src.modules.hitl.application.project_review_authorization import (
     ProjectReviewAuthorizer,
 )
 from src.modules.hitl.application.resume_workflow_use_case import (  # TASK-BCK-024
-    ResumeWorkflowRequest as UseCaseResumeRequest,
-)
-from src.modules.hitl.application.resume_workflow_use_case import (
+    N4CoverageGapsError,
     ResumeWorkflowUseCase,
     WorkflowDecision,
+    require_n4_coverage_ready,
+)
+from src.modules.hitl.application.resume_workflow_use_case import (
+    ResumeWorkflowRequest as UseCaseResumeRequest,
 )
 from src.modules.hitl.domain.entities import (
     AWAITING_DECISION_STATUSES,
@@ -173,13 +177,19 @@ async def _require_project_approval_for_legacy_row(
         )
     except (ProjectAuthorizationDenied, ProjectAuthorizationUnavailable) as exc:
         raise _project_refusal(exc) from exc
-    except (ReconciliationBlocksApproval, PromotionNotAuthorized) as exc:
+    except (ReconciliationBlocksApproval, PromotionNotAuthorized, ReconciliationStale) as exc:
         raise _reconciliation_refusal(exc) from exc
 
 
-def _reconciliation_refusal(exc: ReconciliationBlocksApproval | PromotionNotAuthorized) -> HTTPException:
+def _reconciliation_refusal(
+    exc: ReconciliationBlocksApproval | PromotionNotAuthorized | ReconciliationStale,
+) -> HTTPException:
     """S5-04 / S5-05. 409 when the candidate cannot be approved as it stands; 403 when the approver's authority is
     gone at the moment of the promotion (the whole promotion transaction was rolled back)."""
+    if isinstance(exc, ReconciliationStale):
+        return HTTPException(
+            status.HTTP_409_CONFLICT, detail={"code": "reconciliation_stale", "message": str(exc)}
+        )
     if isinstance(exc, ReconciliationBlocksApproval):
         return HTTPException(
             status.HTTP_409_CONFLICT,
@@ -193,6 +203,17 @@ def _reconciliation_refusal(exc: ReconciliationBlocksApproval | PromotionNotAuth
         )
     return HTTPException(
         status.HTTP_403_FORBIDDEN, detail={"code": "promotion_not_authorized", "message": str(exc)}
+    )
+
+
+def _n4_coverage_refusal(exc: N4CoverageGapsError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": exc.code,
+            "message": str(exc),
+            "pending_windows": exc.pending_windows,
+        },
     )
 
 
@@ -225,6 +246,20 @@ def _to_review_item_response(item: ReviewItem) -> ReviewItemResponse:
         else None,
         candidate_binding=_exposed_binding(item.metadata),
     )
+
+
+async def _with_n4_approval(item: ReviewItem, repo: SqlAlchemyReviewQueueRepository) -> ReviewItemResponse:
+    response = _to_review_item_response(item)
+    if (response.row_id is not None and item.current_status in AWAITING_DECISION_STATUSES
+            and (item.metadata.get("review_type") == "analysis_critique"
+                 or "analysis_n4_coverage" in item.metadata or "n4_coverage" in item.item_data)
+            and repo.tenant_id is not None):
+        raw = item.metadata.get("document_id")
+        response.approvable = await review_n4_approvable(
+            repo.session, tenant_id=repo.tenant_id, review_row_id=response.row_id,
+            document_id=UUID(str(raw)) if raw else None,
+        )
+    return response
 
 
 # -- Endpoints ----------------------------------------------------------------
@@ -283,7 +318,7 @@ async def list_review_queue(
         project_id=project_id,
     )
     return ReviewQueueResponse(
-        items=[_to_review_item_response(i) for i in items],
+        items=[await _with_n4_approval(i, repo) for i in items],
         total=total,
     )
 
@@ -301,7 +336,7 @@ async def get_review_item(
     item = await repo.get_review_item(item_id)
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Review item {item_id} not found.")
-    return _to_review_item_response(item)
+    return await _with_n4_approval(item, repo)
 
 
 async def _resolve_decision_row(
@@ -358,6 +393,8 @@ async def _approve_and_resume_workflow(
                 decider=decider,
             ),
         )
+    except N4CoverageGapsError as exc:
+        raise _n4_coverage_refusal(exc) from exc
     except ValueError as exc:
         error_msg = str(exc)
         if "not found" in error_msg:
@@ -370,7 +407,7 @@ async def _approve_and_resume_workflow(
         ) from exc
     except (ProjectAuthorizationDenied, ProjectAuthorizationUnavailable) as exc:
         raise _project_refusal(exc) from exc
-    except (ReconciliationBlocksApproval, PromotionNotAuthorized) as exc:
+    except (ReconciliationBlocksApproval, PromotionNotAuthorized, ReconciliationStale) as exc:
         raise _reconciliation_refusal(exc) from exc
     except Exception as exc:  # noqa: BLE001
         # C2PRO P0b true-resume hotfix: a genuine resume failure now RAISES
@@ -458,12 +495,19 @@ async def approve_item(
         )
     else:
         await _require_project_approval_for_legacy_row(service, existing, decider)
+        # A legacy/non-graph approval must not bypass the same N4 coverage gate.
+        try:
+            require_n4_coverage_ready(existing, approve=True)
+        except N4CoverageGapsError as exc:
+            raise _n4_coverage_refusal(exc) from exc
         try:
             item = await service.approve_item(
                 item_id=payload.row_id or item_id,
                 reviewer_id=current_user.id,
                 reviewer_name=current_user.full_name,
             )
+        except N4CoverageGapsError as exc:
+            raise _n4_coverage_refusal(exc) from exc
         except BoundReviewRequiresTrustDecision as exc:
             logger.warning(
                 "hitl_legacy_decision_refused_bound_review",
@@ -525,7 +569,7 @@ async def reject_item(
             ) from exc
         except (ProjectAuthorizationDenied, ProjectAuthorizationUnavailable) as exc:
             raise _project_refusal(exc) from exc
-        except (ReconciliationBlocksApproval, PromotionNotAuthorized) as exc:
+        except (ReconciliationBlocksApproval, PromotionNotAuthorized, ReconciliationStale) as exc:
             raise _reconciliation_refusal(exc) from exc
         except ValueError as exc:
             error_msg = str(exc)
@@ -786,8 +830,10 @@ async def resume_workflow(
         ) from exc
     except (ProjectAuthorizationDenied, ProjectAuthorizationUnavailable) as exc:
         raise _project_refusal(exc) from exc
-    except (ReconciliationBlocksApproval, PromotionNotAuthorized) as exc:
+    except (ReconciliationBlocksApproval, PromotionNotAuthorized, ReconciliationStale) as exc:
         raise _reconciliation_refusal(exc) from exc
+    except N4CoverageGapsError as exc:
+        raise _n4_coverage_refusal(exc) from exc
     except ValueError as exc:
         error_msg = str(exc)
         if "not found" in error_msg:

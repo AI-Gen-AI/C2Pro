@@ -59,15 +59,7 @@ class N2Projection:
 
 
 def make_n2_projection(text: str, spans: list[N2Span] | None = None) -> N2Projection:
-    """N2 pipeline projection: deterministic SHA-256 projection identity.
-
-    Uses the SAME N2 pipeline function (get_anonymization_service) that the
-    graph uses for anonymized_text. NOT a local reimplementation.
-
-    The sha256 here demonstrates identity with the pipeline's projection
-    methodology — not a user-local normalization.
-    """
-    import unicodedata
+    """Build a local synthetic validation projection, never canonical N2 evidence."""
 
     # Always compute normalized text first
     normalized = unicodedata.normalize("NFKC", text)
@@ -210,6 +202,7 @@ def export_n2_j1(
     export_root: str | None = None,
 ) -> dict[str, Any]:
     """Refuse export until the trusted canonical N2 receipt is available."""
+    del text, spans  # Compatibility inputs are never used as receipt evidence.
     export_dir = Path(export_root) if export_root else Path.home() / "c2pro-jv1-private"
     _private_root(export_dir)
     raise ValueError(f"{BLOCKED_BY_N2_CONTRACT}: trusted N2 receipt is required")
