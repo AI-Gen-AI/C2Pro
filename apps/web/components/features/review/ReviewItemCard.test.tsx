@@ -242,7 +242,7 @@ describe('ReviewItemCard #714 decision readiness', () => {
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('reject-doc-456')).toBeDisabled();
     expect(screen.getByTestId('candidate-preparing-doc-456')).toHaveTextContent(
-      /preparing candidate/i,
+      /preparando el análisis/i,
     );
     await userEvent.click(screen.getByTestId('approve-doc-456'));
     expect(onApprove).not.toHaveBeenCalled();
@@ -418,7 +418,7 @@ describe('ACC-01 review critique disclosure', () => {
     const details = screen.getByTestId('critique-disclosure-doc-456');
     expect(details).not.toHaveAttribute('open');
     expect(details.querySelector('summary')).toHaveTextContent('7 observations');
-    expect(details.querySelector('summary')).toHaveTextContent(/unverified/i);
+    expect(details.querySelector('summary')).toHaveTextContent(/sin verificar/i);
     await userEvent.click(details.querySelector('summary')!);
     expect(details).toHaveAttribute('open');
     expect(screen.getByText(/Check the computed milestone/i)).toBeInTheDocument();
