@@ -525,18 +525,32 @@ describe('A21 final approval with N4 coverage', () => {
     closed_at: '2026-12-01T15:00:00.123456+00:00',
   };
 
-  function renderWaiver(gaps: Record<string, unknown>[], approvable?: boolean) {
+  function renderWaiver(
+    gaps: Record<string, unknown>[],
+    approvable?: boolean | null,
+    finalApprovalReady = true,
+    wbsEvidencePassed?: boolean,
+  ) {
     const coverage = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
       run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
       examined_windows: 1, gap_windows: [1], gaps };
     const onApprove = vi.fn();
-    render(<ReviewItemCard item={{ ...graphGatedItem, approvable, item_data: { ...graphGatedItem.item_data, n4_coverage: coverage } }}
-      projectId="project-1" reviewerIdentityReady finalApprovalReady={false} onApprove={onApprove} onReject={vi.fn()} />);
+    const itemData = { ...graphGatedItem.item_data, n4_coverage: coverage,
+      ...(wbsEvidencePassed === undefined ? {} : {
+        doc_type: 'technical_spec', wbs_source_evidence_passed: wbsEvidencePassed,
+      }) };
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable, item_data: itemData }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady={finalApprovalReady} onApprove={onApprove} onReject={vi.fn()} />);
     return onApprove;
   }
 
-  it.each([false, true])('displays the waiver and follows backend approvable=%s even when local readiness is false', async (approvable) => {
-    const onApprove = renderWaiver([waiver], approvable);
+  it.each([
+    [false, true, false],
+    [true, false, false],
+    [true, true, true],
+    [false, false, false],
+  ])('displays the waiver with approvable=%s and findings ready=%s (can approve=%s)', async (approvable, findingsReady, canApprove) => {
+    const onApprove = renderWaiver([waiver], approvable, findingsReady);
     const record = screen.getByTestId('n4-human-waiver-1');
     expect(record).toHaveTextContent('Human waiver recorded (not AI-examined)');
     expect(record).toHaveTextContent(waiver.closed_reason);
@@ -545,14 +559,16 @@ describe('A21 final approval with N4 coverage', () => {
     expect(record.querySelector('time')).toHaveAttribute('datetime', waiver.closed_at);
     expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
     const approve = screen.getByTestId('approve-doc-456');
-    if (approvable) {
+    if (canApprove) {
       expect(approve).toBeEnabled();
       expect(screen.queryByTestId('review-final-blocked-doc-456')).not.toBeInTheDocument();
       await userEvent.click(approve);
       expect(onApprove).toHaveBeenCalledTimes(1);
     } else {
       expect(approve).toBeDisabled();
-      expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(/not available according to the server/i);
+      expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(
+        approvable ? /review all individual findings/i : /not available according to the server/i,
+      );
       await userEvent.click(approve);
       expect(onApprove).not.toHaveBeenCalled();
     }
@@ -560,10 +576,25 @@ describe('A21 final approval with N4 coverage', () => {
     expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
   });
 
-  it('does not infer permission from a waiver when the server omits approvable', () => {
-    renderWaiver([waiver]);
+  it.each([undefined, null])('does not infer permission when backend approvable=%s', (approvable) => {
+    renderWaiver([waiver], approvable);
     expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
+
+  it.each([false, true])('preserves independent technical_spec WBS evidence gate (passed=%s) with N4 eligible and findings ready', async (passed) => {
+    const onApprove = renderWaiver([waiver], true, true, passed);
+    const approve = screen.getByTestId('approve-doc-456');
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+    expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
+    if (passed) {
+      expect(approve).toBeEnabled();
+    } else {
+      expect(approve).toBeDisabled();
+      expect(screen.getByTestId('review-wbs-unverified-doc-456')).toBeInTheDocument();
+    }
+    await userEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledTimes(passed ? 1 : 0);
   });
 
   it.each([

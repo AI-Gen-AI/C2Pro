@@ -16009,6 +16009,18 @@
             "title": "Decision Ready",
             "default": true
           },
+          "approvable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approvable"
+          },
           "trust_kind": {
             "anyOf": [
               {
