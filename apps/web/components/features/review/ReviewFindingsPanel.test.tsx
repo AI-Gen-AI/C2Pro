@@ -1082,3 +1082,118 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();
   });
 });
+
+
+describe("A30b compact review for C1", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.orgId = "o";
+    auth.userId = "u";
+    auth.isLoaded = true;
+    record.mockResolvedValue({ event_id: "e", ledger_revision: 1, replayed: false });
+  });
+
+  const syntheticFindings = (count: number) => Array.from({ length: count }, (_, ordinal) => {
+    const original = finding(ordinal);
+    return {
+      ...original,
+      finding_id: ordinal.toString(16).padStart(64, "0"),
+      source_item_id: `risk-sha256:${ordinal.toString(16).padStart(64, "0")}`,
+      risk: {
+        ...original.risk,
+        severity: null,
+        severity_proposed: ordinal % 2 === 0 ? "HIGH" : null,
+        category: ordinal % 3 === 0 ? "COST" : "TIME",
+        page_number: ordinal + 1,
+      },
+    };
+  });
+
+  it.each([40, 142])("mounts a bounded list and only one detail for %i findings", async (count) => {
+    list.mockResolvedValue(view({ findings: syntheticFindings(count) }));
+    renderPanel();
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent(`0 de ${count} decididos`);
+    expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(25);
+    expect(screen.queryAllByTestId("compact-expanded-detail")).toHaveLength(0);
+    const first = screen.getAllByTestId(/^compact-open-/)[0];
+    await userEvent.click(first);
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getAllByTestId(/^finding-source-comparison-/)).toHaveLength(1);
+    const action = screen.getByRole("button", { name: /Confirmar hallazgo/i });
+    expect(action).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Source quotation compared/i }));
+    expect(action).toBeEnabled();
+    // Keyboard navigation is scoped to the row button, not the reviewer checkbox.
+    first.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getAllByTestId(/^compact-open-/)[1]).toHaveFocus();
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente página" }));
+    expect(screen.getAllByTestId(/^compact-open-/).length).toBeLessThanOrEqual(25);
+    expect(screen.queryAllByTestId("compact-expanded-detail")).toHaveLength(0);
+  });
+
+  it("filters by proposed severity and area without changing the full decision count or final gate", async () => {
+    const findings = syntheticFindings(142);
+    findings[0] = {
+      ...findings[0],
+      current: { action: "CONFIRMED", reason: null } as unknown as typeof findings[0]["current"],
+    };
+    list.mockResolvedValue(view({ findings }));
+    const readiness = vi.fn();
+    renderPanel(readiness);
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por severidad"), "Alta");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por área"), "Budget");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por decisión"), "CONFIRMED");
+    expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(1);
+    expect(screen.getByTestId("compact-open-0")).toHaveTextContent("Severidad propuesta (IA): Alta");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
+    expect(readiness).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente pendiente" }));
+    expect(screen.getByLabelText("Filtrar por decisión")).toHaveValue("ALL");
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(readiness).toHaveBeenLastCalledWith(false);
+  });
+
+  it("finds the first undecided item outside the first page without approving anything", async () => {
+    const findings = syntheticFindings(142).map((entry, ordinal) => ({
+      ...entry,
+      risk: { ...entry.risk, category: "TIME" },
+      current: ordinal < 26 ? { action: "CONFIRMED", reason: null } : null,
+    }));
+    list.mockResolvedValue(view({ findings }));
+    const readiness = vi.fn();
+    renderPanel(readiness);
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("26 de 142 decididos");
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente pendiente" }));
+    expect(screen.getByTestId("compact-open-26")).toHaveFocus();
+    expect(screen.getByTestId("compact-open-26")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(readiness).toHaveBeenLastCalledWith(false);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("crosses page boundaries by keyboard and never enables confirmation without a literal citation", async () => {
+    const findings = syntheticFindings(142).map((entry) => ({
+      ...entry, risk: { ...entry.risk, category: "TIME", source_quote_status: "NOT_FOUND_IN_DOCUMENT" },
+    }));
+    list.mockResolvedValue(view({ findings }));
+    renderPanel();
+    await screen.findByTestId("compact-findings");
+    const last = screen.getByTestId("compact-open-24");
+    last.focus();
+    await userEvent.keyboard("j");
+    expect(screen.getByTestId("compact-open-25")).toHaveFocus();
+    expect(screen.getByTestId("compact-evidence-25")).toHaveTextContent("Cita no localizada");
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(screen.queryByRole("checkbox", { name: /Source quotation compared/i })).not.toBeInTheDocument();
+    await userEvent.keyboard("k");
+    expect(screen.getByTestId("compact-open-24")).toHaveFocus();
+  });
+});
