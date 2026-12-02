@@ -23,7 +23,7 @@ from src.analysis.adapters.persistence.n4_incremental_store import (
 )
 from src.analysis.application import n4_only_pilot_policy as policy
 from src.core.ai.direct_provider_fallback import _invoke
-from src.documents.adapters.http.router import read_n4_only_pilot_findings
+from src.documents.adapters.http.router import read_n4_only_pilot_findings, read_n4_partial_findings
 from tests.integration.analysis.test_n4_ledger_retries_pg import _advance_generation
 from tests.integration.analysis.test_n4_window_runner_pg import (
     _DSN,
@@ -124,6 +124,27 @@ async def test_known_charge_unverified_model_settles_once_and_requires_review(ob
         assert row["actual_model_name"] == (observed or "unverified")
         assert row["actual_provider"] is None
         assert row["blocked_reason"] == "UNVERIFIED_PROVIDER_IDENTITY"
+        # Read the exact persisted receipt through the scoped GET, never infer
+        # the observed model from the reservation or latest environment.
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            repo = SimpleNamespace(session=session, get_by_id=AsyncMock(return_value=SimpleNamespace(
+                project_id=project, document_metadata={
+                    "analysis_n4_run_id": str(row["run_id"]),
+                    "analysis_n4_revision_id": str(authority.revision_id),
+                    "analysis_n4_source_sha256": sha256(_source().encode()).hexdigest(),
+                },
+            )))
+            read = await read_n4_partial_findings(
+                project, authority.document_id, uuid4(), authority.tenant_id,
+                offset=0, limit=100, repo=repo,
+            )
+            assert read["model_attempts"] == [{
+                "window_ordinal": 0, "reserved_model": provider.model_name,
+                "observed_model": observed or "unverified", "observed_provider": None,
+                "receipt_status": "SETTLED",
+            }]
         balance = await _balances(authority.tenant_id)
         assert balance["reserved_usd"] == 0
         assert balance["spent_usd"] == Decimal("0.023456")
@@ -447,5 +468,171 @@ async def test_n4_fallback_overrun_or_unknown_is_never_replayed(monkeypatch, unk
             assert row["status"] == "SETTLED" and row["spent_usd"] == Decimal("0.0458")
             assert row["blocked_reason"] == "ATTEMPT_ESCROW_EXCEEDED"
             assert balance["reserved_usd"] == 0 and balance["spent_usd"] == Decimal("0.0458")
+    finally:
+        await engine.dispose()
+
+@pytest.mark.parametrize("case", [
+    "pending", "failed", "pending_live_lease", "running_live_lease", "failed_live_lease",
+    "failed_wrong_generation", "failed_wrong_fence", "failed_wrong_revision",
+])
+async def test_a6b_alias_snapshot_unknown_operator_settlement(monkeypatch, capsys, case):
+    """The actual direct guard and operator CLI share a real scratch ledger."""
+    import asyncio
+    import json
+
+    from scripts import n4_settle_unknown as operator
+    from src.analysis.adapters.persistence.n4_incremental_store import (
+        N4LedgerError,
+        settle_terminal_unknown_pessimistically,
+    )
+    from src.core import processing_authority as processing
+
+    authority, project, engine = await _prepare()
+    calls = []
+    monkeypatch.setenv(
+        "C2PRO_N4_DIRECT_OPENAI_ROUTE",
+        '{"provider":"openai","model":"gpt-4.1","context_tokens":100000,'
+        '"output_tokens":8192,"input_usd_m":"0.01","output_usd_m":"0.01"}',
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-real-api-key")
+    monkeypatch.setenv("DATABASE_URL", _DSN)
+
+    def transport(request):
+        calls.append(request)
+        assert json.loads(request.content)["model"] == "gpt-4.1"
+        return httpx.Response(200, json={
+            "model": "gpt-4.1-2025-04-14",
+            "choices": [{"finish_reason": "stop", "message": {"content": "{}"}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+        })
+
+    async def invoke(route, request, *, key, client):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as synthetic:
+            return await _invoke(route, request, key=key, client=synthetic)
+
+    monkeypatch.setattr(direct, "_invoke", invoke)
+    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=2048, reservation_usd=Decimal("0.04"))
+
+    async def invoke_cli(cli):
+        capsys.readouterr()
+        status = await asyncio.to_thread(operator.main, cli)
+        output = capsys.readouterr().out
+        return status, json.loads(output.strip().splitlines()[-1])
+
+    async def read_state():
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                  {"t": str(authority.tenant_id)})
+            state = await operator.snapshot(session, params)
+            op = (await session.execute(text("""
+                SELECT * FROM public.document_processing_operations WHERE document_id=:d
+            """), {"d": authority.document_id})).mappings().one()
+            doc = (await session.execute(text("""
+                SELECT * FROM public.documents WHERE id=:d
+            """), {"d": authority.document_id})).mappings().one()
+            return state, dict(op), dict(doc)
+
+    try:
+        runner = _runner(engine, provider)
+        kwargs = {"authority": authority, "project_id": project, "model_safe_text": _source(),
+                  "n2_projection_attested": True}
+        first = await runner.run(**kwargs)
+        assert len(calls) == 1, (first, capsys.readouterr())
+        await runner.run(**kwargs)
+        assert len(calls) == 1
+        row = await _receipt(authority.tenant_id)
+        assert row["status"] == "UNKNOWN" and row["spent_usd"] is None
+        assert row["blocked_reason"] == "UNCERTAIN_HOLD"
+        assert row["model_name"] == "gpt-4.1"
+        assert row["actual_model_name"] == "gpt-4.1-2025-04-14"
+        assert row["actual_provider"] == "openai"
+        amount = row["reserved_usd"]
+        assert amount == Decimal("0.04")
+        params = {"tenant": str(authority.tenant_id), "reservation": str(row["reservation_id"])}
+        args = ["--tenant", params["tenant"], "--reservation", params["reservation"],
+                "--reason", "synthetic operator reconciliation"]
+        async with AsyncSession(engine) as session, session.begin():
+            terminal = case.startswith("failed")
+            await processing.settle(
+                session, authority,
+                phase=processing.ProcessingPhase.FAILED if terminal else processing.ProcessingPhase.PENDING,
+                outcome="fail_retryable" if terminal else "incomplete",
+            )
+            # Synthetic contradictions only; the operator must reject both the CLI and direct store paths.
+            changes = {
+                "pending_live_lease": "lease_expires_at=clock_timestamp() AT TIME ZONE 'UTC' + interval '2 hours'",
+                "running_live_lease": "phase='RUNNING', lease_expires_at=clock_timestamp() AT TIME ZONE 'UTC' + interval '2 hours'",
+                "failed_live_lease": "lease_expires_at=clock_timestamp() AT TIME ZONE 'UTC' + interval '2 hours'",
+                "failed_wrong_generation": "generation=generation+1",
+                "failed_wrong_fence": "fencing_token=fencing_token+1",
+                "failed_wrong_revision": "revision_id=NULL",
+            }
+            if case in changes:
+                await session.execute(text(
+                    f"UPDATE public.document_processing_operations SET {changes[case]} WHERE document_id=:d"
+                ), {"d": authority.document_id})
+        before, op_before, document_before = await read_state()
+        assert before["reservation"]["run_status"] == "PARTIAL"
+        assert len(before["buckets"]) == 4
+        assert {b["scope_kind"] for b in before["buckets"]} == {"TENANT", "PROJECT", "DOCUMENT", "RUN"}
+        assert all(b["reserved_usd"] == amount and b["spent_usd"] == 0 for b in before["buckets"])
+        assert Decimal(str(before["counter"]["reserved_usd"])) == amount
+        assert Decimal(str(before["counter"]["spent_usd"])) == 0
+
+        if case != "failed":
+            with pytest.raises(N4LedgerError):
+                async with AsyncSession(engine) as session, session.begin():
+                    await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                          {"t": str(authority.tenant_id)})
+                    await settle_terminal_unknown_pessimistically(
+                        session, tenant_id=authority.tenant_id,
+                        reservation_id=row["reservation_id"], reason="synthetic terminal check",
+                    )
+            assert await read_state() == (before, op_before, document_before)
+
+        if case in changes:
+            for cli in (args, [*args, "--apply"]):
+                status, result = await invoke_cli(cli)
+                assert status == 1 and result["status"] == "HOLD"
+                assert await read_state() == (before, op_before, document_before)
+            assert len(calls) == 1
+            return
+
+        status, preview = await invoke_cli(args)
+        assert status == 0
+        assert preview["mode"] == "dry-run" and Decimal(preview["would_charge_usd"]) == amount
+        assert preview["before"] == preview["after"]
+        assert await read_state() == (before, op_before, document_before)
+
+        status, applied = await invoke_cli([*args, "--apply"])
+        assert status == 0
+        assert applied["mode"] == "applied" and Decimal(applied["charged_usd"]) == amount
+        after, op_after, document_after = await read_state()
+        assert after["reservation"]["status"] == "SETTLED"
+        assert after["reservation"]["spent_usd"] == amount
+        assert after["reservation"]["run_status"] == "PARTIAL"
+        assert after["reservation"]["actual_model_name"] == "gpt-4.1-2025-04-14"
+        for b0, b1 in zip(before["buckets"], after["buckets"], strict=True):
+            assert b0["scope_kind"] == b1["scope_kind"]
+            assert b1["spent_usd"] - b0["spent_usd"] == amount
+            assert b1["reserved_usd"] == 0
+        assert Decimal(str(after["counter"]["reserved_usd"])) == 0
+        assert Decimal(str(after["counter"]["spent_usd"])) == amount
+        if terminal:
+            assert op_after == op_before  # FAILED/outcome/fencing/timestamps unchanged, no acquisition
+            assert op_after["phase"] == "FAILED" and op_after["outcome"] == "fail_retryable"
+            assert after["reservation"]["fencing_token"] == before["reservation"]["fencing_token"]
+        else:
+            assert op_after["phase"] == "PENDING" and op_after["outcome"] == "incomplete"
+            assert op_after["generation"] == op_before["generation"]
+            assert op_after["fencing_token"] == op_before["fencing_token"] + 1
+        assert op_after["attempt_id"] is op_after["owner_token"] is op_after["lease_expires_at"] is None
+        assert op_after["heartbeat_at"] is None
+        assert document_after == document_before
+
+        status, replay = await invoke_cli([*args, "--apply"])
+        assert status == 1 and "UNKNOWN" in replay["reason"]
+        assert await read_state() == (after, op_after, document_after)
+        assert len(calls) == 1
     finally:
         await engine.dispose()

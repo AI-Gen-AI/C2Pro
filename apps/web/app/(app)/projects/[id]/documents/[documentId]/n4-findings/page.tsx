@@ -33,8 +33,16 @@ type WindowInfo = {
   unresolved_refs: string[];
   has_result: boolean;
 };
+type ModelAttempt = {
+  window_ordinal: number;
+  reserved_model: string;
+  observed_model: string | null;
+  observed_provider: string | null;
+  receipt_status: string;
+};
 type N4Result = {
   status: string;
+  model_attempts?: ModelAttempt[];
   total_findings: number | null;
   findings: Finding[];
   coverage: {
@@ -151,6 +159,22 @@ export default function N4FindingsPage() {
             <p className="text-xs text-muted-foreground">
               Saved results do not prove complete contractual coverage. Missing or unassessed sections remain open.
             </p>
+            {data.model_attempts?.length ? (
+              <details data-testid="n4-model-attempts" className="space-y-2 text-sm">
+                <summary className="cursor-pointer font-medium">Model usage by section</summary>
+                <p className="text-muted-foreground">Observed identity is reported by the ledger, not inferred from the reservation.</p>
+                <ul className="space-y-1">
+                  {data.model_attempts.map((attempt, index) => (
+                    <li key={attempt.window_ordinal + ":" + index}>
+                      Section {attempt.window_ordinal + 1} — Reserved model: {attempt.reserved_model}.
+                      {" "}Observed model: {attempt.observed_model ?? "Not reported"}.
+                      {" "}Provider: {attempt.observed_provider ?? "Not reported"}.
+                      {" "}Receipt: {attempt.receipt_status}.
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             {gaps.length > 0 ? (
               <div className="space-y-2" role="status">
                 <h2 className="font-medium">Sections requiring attention</h2>

@@ -30,16 +30,22 @@ L0 verifica CI ci-status integrado e indica GO. Desplegar solo esa composición,
 python scripts/journey_v1_pilot_preflight.py --tenant-id "$PILOT_TENANT_ID"
 ```
 
-Preflight de solo lectura: _limits, flags, Tesseract, Alembic, presupuesto sin duplicar UNKNOWN ni olvidar liquidaciones anteriores al reset. No acredita crédito real ni autoriza llamadas; B5 concilia consola/ledger y el owner reserva atómicamente. HOLD o health fallido: STOP.
+Preflight de solo lectura: _limits, flags, Tesseract, Alembic, presupuesto sin duplicar UNKNOWN ni olvidar liquidaciones anteriores al reset. No acredita crédito real ni autoriza llamadas; B5 concilia consola/ledger y el owner reserva atómicamente. HOLD de preflight o configuración: detener llamadas facturables, corregir la causa sin rollback y repetir preflight. Solo un fallo de arranque o health autoriza rollback.
 
-Rollback con L0 a 799ce53: API `484e6996`, worker `f3716377` (verificar IDs completos/destino); restaurar configuración compatible, nunca degradar/restaurar BD automáticamente. Mock/skip siguen off. Health y aviso a Presidencia.
+Rollback con L0 a 799ce53 (solo fallo de arranque o health): API `484e6996`, worker `f3716377` (verificar IDs completos/destino); restaurar configuración compatible, nunca degradar/restaurar BD automáticamente. Mock/skip siguen off. Health y aviso a Presidencia.
 
-## Smoke 0 USD (30/11, 16:30)
-B6 sintético y proveedor P0b aislado, autorizado por L0. El seam `tests.e2e_seed.p0b_synthetic_n4` exige `ENVIRONMENT=test`, `C2PRO_AI_MOCK=1` y `C2PRO_P0B_SYNTHETIC_N4_FIXTURE=1`; no está en la imagen runtime. G1/L0 deben proporcionar binding sintético aislado de la cadena desplegada, sin credenciales ni salida a proveedores y sin saltar HITL. Sin binding, smoke y despliegue 1 bloqueados; CI local no equivale al piloto.
+## Smoke real acotado (P0b)
+Usar exclusivamente el PDF sintético P0b de 2 páginas con IA real OpenAI directa, autorizado por L0. Sin activar mock, saltar HITL ni habilitar N12. En ambos servicios, fijar temporalmente `C2PRO_JV1_PROFILE=smoke`, `C2PRO_N4_GRAPH_RUN_USD=0.10`, `C2PRO_N4_GRAPH_WINDOW_USD=0.092190` y `C2PRO_N4_GRAPH_WINDOW_CHARS=5000`. Confirmar los valores efectivos y ejecutar preflight antes de cualquier llamada. Si hay coste incierto, detener sin reintentar.
 
-Comprobar 0 llamadas facturables (ledger antes/después y consola), waiting_for_review, cuatro pins analysis_n4_run_id/revision_id/source_sha256/coverage, GET n4-findings 200, huecos UI y aprobación final bloqueada. Declarar sintético, no calidad IA real. Despliegue 1 solo con smoke, CI/LV y orden L0.
+Comprobar waiting_for_review, los cuatro pins analysis_n4_run_id/revision_id/source_sha256/coverage, GET n4-findings 200, cobertura examined/gaps y coste liquidado en el ledger (máximo 0.10 USD). No aprobar automáticamente. Informar a L0 y restaurar en ambos servicios `C2PRO_JV1_PROFILE=pilot`, `C2PRO_N4_GRAPH_RUN_USD=5`, `C2PRO_N4_GRAPH_WINDOW_USD=0.40` y `C2PRO_N4_GRAPH_WINDOW_CHARS=12000`, verificando los valores efectivos; no ampliar presupuesto ni reintentar automáticamente.
 
 ## Datos reales y recuperación
 01/12 08:30: C1 público, OpenAI directo, GO Presidencia y preflight/B5 conformes; coste por ventana a G5. 429/timeout incierto: UNCERTAIN_HOLD sin retry. USD 5 total.
 
 Antes del 02/12 10:00 y C2–C6: prefijo R2 propio UAT, pg_dump cifrado fuera de Railway con clave aprobada, pg_restore real comprobado en BD aislada. `pg_restore --list` no basta. Si falta cualquiera, prohibido subir privados. Nunca guardar contratos/backups en repo.
+
+### A6 — exact N4 model and attempt limit
+
+- `C2PRO_N4_MODEL`: exact ID, not a tier or alias. Anthropic defaults explicitly to `claude-sonnet-4-6` and requires verified routing prices/capacity; OpenAI uses the already approved direct route, and an explicit ID must match it. Unknown/mismatched configurations fail before the runner.
+- `C2PRO_N4_MAX_ATTEMPTS`: integer 1–10, default 2 on the governed bridge. Each permitted replay attempt still needs its own existing ledger reservation; there are no transport retries, no retry of uncertain charges, and no new budget authorization. Standalone direct transport defaults to attempt 1.
+- Both findings reads expose the ledger's reserved and observed model per receipt; missing observations remain null.

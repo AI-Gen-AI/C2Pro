@@ -872,3 +872,89 @@ async def test_a3_new_generation_adopts_preparing_run_and_fences_old_worker():
             with suppress(asyncio.CancelledError):
                 await task
         await engine.dispose()
+
+
+async def test_a16_explicit_gap_retry_keeps_run_and_skips_pending_and_examined():
+    authority, project, engine = await _prepare()
+    provider = StubProvider(malformed_at=1)
+    runner = _runner(engine, provider)
+    source = _source() * 3
+    kw = {"authority": authority, "project_id": project, "model_safe_text": source,
+          "n2_projection_attested": True}
+    try:
+        first = await runner.run(**kw)
+        assert first.status == "PARTIAL" and first.total_windows > 2
+        assert first.examined_windows == 1 and first.gap_windows == (1,)
+        assert provider.calls == [0, 1]
+        provider.malformed_at = None
+        before = await _reservation_count(authority.tenant_id)
+        result = await runner.run(**kw, retry_run_id=first.run_id, retry_ordinals=(1,))
+        assert result.run_id == first.run_id and result.examined_windows == 2
+        assert result.examined_windows < result.total_windows
+        assert provider.calls == [0, 1, 1] and provider.attempts == [1, 1, 2]
+        assert await _reservation_count(authority.tenant_id) == before + 1
+        conn = await asyncpg.connect(_DSN)
+        try:
+            assert await conn.fetchval(
+                "SELECT count(*) FROM public.n4_extraction_runs WHERE tenant_id=$1",
+                authority.tenant_id,
+            ) == 1
+            assert await conn.fetchval("""
+                SELECT count(*) FROM public.n4_candidate_findings
+                 WHERE tenant_id=$1 AND run_id=$2 AND window_ordinal=0
+            """, authority.tenant_id, first.run_id) == 1
+        finally:
+            await conn.close()
+        with pytest.raises(N4LedgerError):
+            await runner.run(**kw, retry_run_id=first.run_id, retry_ordinals=(1,))
+        assert await _reservation_count(authority.tenant_id) == before + 1
+        assert provider.calls == [0, 1, 1]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("case", ["missing_run", "source", "config", "examined", "pending", "unknown"])
+async def test_a16_gap_retry_refuses_drift_or_liability_before_any_call(case):
+    from uuid import uuid4
+
+    authority, project, engine = await _prepare()
+    provider = StubProvider(malformed_at=1 if case != "unknown" else None,
+                            error_at=1 if case == "unknown" else None)
+    runner = _runner(engine, provider)
+    source = _source() * 3
+    kw = {"authority": authority, "project_id": project, "model_safe_text": source,
+          "n2_projection_attested": True}
+    try:
+        first = await runner.run(**kw)
+        assert first.total_windows > 2 and first.gap_windows == (1,)
+        before = await _reservation_count(authority.tenant_id)
+        balance = await _balances(authority.tenant_id)
+        provider.malformed_at = provider.error_at = None
+        target = first.run_id
+        ordinal = 1
+        if case == "missing_run":
+            target = uuid4()
+        elif case == "source":
+            kw["model_safe_text"] = source + " Changed."
+        elif case == "config":
+            provider.prompt_version = "synthetic-v2"
+            runner = _runner(engine, provider)
+        elif case == "examined":
+            ordinal = 0
+        elif case == "pending":
+            ordinal = 2
+        with pytest.raises(N4LedgerError):
+            await runner.run(**kw, retry_run_id=target, retry_ordinals=(ordinal,))
+        assert provider.calls == [0, 1]
+        assert await _reservation_count(authority.tenant_id) == before
+        assert await _balances(authority.tenant_id) == balance
+        conn = await asyncpg.connect(_DSN)
+        try:
+            assert await conn.fetchval(
+                "SELECT count(*) FROM public.n4_extraction_runs WHERE tenant_id=$1",
+                authority.tenant_id,
+            ) == 1
+        finally:
+            await conn.close()
+    finally:
+        await engine.dispose()
