@@ -1,11 +1,12 @@
 """Separate B0 N2 gate contract; no provider or real document."""
+
 import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 
-from apps.api.scripts import journey_v1_n2_export as b0
+from scripts import journey_v1_n2_export as b0
 
 
 @pytest.fixture

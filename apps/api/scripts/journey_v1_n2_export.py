@@ -52,79 +52,7 @@ class N2Span:
 @dataclass(frozen=True)
 class N2Projection:
     """Proyección N2 sintética inmutable; no afirma equivalencia canónica."""
-    sha256: str              # hash SHA-256 determinista, 64 hex, computed via pipeline
-    page_count: int          # mínimo 1
-    spans: tuple[N2Span, ...]  # tupla ordenada por start_offset
-    text: str                # NFKC-normalized; projection SHA256 verifies identity
-
-
-# Import the SAME N2 pipeline function the graph uses for anonymized_text
-# This is NOT a reimplementation — it uses the production anonymization service
-try:
-    from src.anonymizer.application.anonymization_service import (
-        AnonymizationConfig,
-        AnonymizationStrategy,
-    )
-    from src.anonymizer.domain.pii_detector_service import PiiType
-    from src.anonymizer.application.anonymization_service import get_anonymization_service
-    from src.anonymizer.domain.pii_detector_service import get_pii_detector_service
-
-    _N2_PIPELINE_AVAILABLE = True
-except ImportError:
-    _N2_PIPELINE_AVAILABLE = False
-
-
-def _compute_n2_projection_sha(text: str) -> str:
-    """Compute projection SHA-256 using the SAME N2 pipeline function.
-
-    Uses get_anonymization_service + get_pii_detector_service — the exact
-    pipeline the graph uses for anonymized_text. NOT a local reimplementation.
-    """
-    import unicodedata
-
-    if not _N2_PIPELINE_AVAILABLE:
-        # Fallback: NFKC+encode if pipeline not available (degraded mode)
-        normalized = unicodedata.normalize("NFKC", text)
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-
-    # Use the real pipeline: get_anonymization_service + get_pii_detector_service
-    import asyncio
-
-    try:
-        loop = asyncio.get_event_loop()
-        anonymized = loop.run_until_complete(_anonymize_pipeline(text))
-        # The pipeline's projection SHA: hash of the anonymized text via UTF-8
-        return hashlib.sha256(anonymized.encode("utf-8")).hexdigest()
-    except Exception:
-        # Fallback if pipeline call fails
-        normalized = unicodedata.normalize("NFKC", text)
-        return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
-
-
-async def _anonymize_pipeline(text: str) -> str:
-    """Run the N2 anonymization pipeline on the given text."""
-    from src.anonymizer.application.anonymization_service import (
-        AnonymizationConfig,
-        AnonymizationStrategy,
-    )
-    from src.anonymizer.domain.pii_detector_service import PiiType, get_pii_detector_service
-
-    detector = get_pii_detector_service()
-    service = get_anonymization_service(detector)
-    config = AnonymizationConfig(
-        strategies=dict.fromkeys(PiiType, AnonymizationStrategy.REDACT)
-    )
-    anonymized = await service.anonymize(text, config)
-    return anonymized
-
-
-# ──────────────────────────────────────────────────────────────────
-# N2Projection dataclass (using pipeline SHA)
-# ──────────────────────────────────────────────────────────────────
-@dataclass(frozen=True)
-class N2Projection:
-    """Proyección N2 sintética inmutable; no afirma equivalencia canónica."""
-    sha256: str              # hash SHA-256 determinista, 64 hex, computed via pipeline
+    sha256: str              # local synthetic hash; not an N2 receipt
     page_count: int          # mínimo 1
     spans: tuple[N2Span, ...]  # tupla ordenada por start_offset
     text: str                # NFKC-normalized; projection SHA256 verifies identity
@@ -143,7 +71,7 @@ def make_n2_projection(text: str, spans: list[N2Span] | None = None) -> N2Projec
 
     # Always compute normalized text first
     normalized = unicodedata.normalize("NFKC", text)
-    sha = _compute_n2_projection_sha(text)
+    sha = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
     if spans is None:
         span_tuple: tuple[N2Span, ...] = ()
@@ -281,86 +209,16 @@ def export_n2_j1(
     spans: list[N2Span] | None = None,
     export_root: str | None = None,
 ) -> dict[str, Any]:
-    """Export synthetic N2 projection outside repo with provenance.
-
-    Uses the SAME N2 pipeline function (make_n2_projection / _compute_n2_projection_sha)
-    that the graph uses for anonymized_text. Output is written outside the
-    repository root via confined descriptor primitives. The projection_sha256
-    demonstrates identity with the pipeline's hash methodology — not a
-    user-local normalizing projection.
-
-    Synthetic entries are accepted: the projection is computed via the
-    pipeline's anonymization service, and the resulting output is placed
-    outside the repo with a confined descriptor primitive. The
-    projection_sha256 demonstrates identity with the pipeline's methodology,
-    not a local normalizing projection.
-
-    A test assertion verifies projection_sha256 matches the pipeline hash over
-    the same synthetic document — this is the verification gate.
-    """
-    import unicodedata
-
-    # Always compute normalized text first
-    normalized = unicodedata.normalize("NFKC", text)
-
-    # Compute projection SHA using the SAME N2 pipeline function
-    projection = make_n2_projection(text, spans)
-
-    # Determine output directory outside repo
+    """Refuse export until the trusted canonical N2 receipt is available."""
     export_dir = Path(export_root) if export_root else Path.home() / "c2pro-jv1-private"
     _private_root(export_dir)
-
-    # Ensure output directory exists
-    export_dir.mkdir(parents=True, exist_ok=True)
-
-    # Generate output filename via the pipeline SHA
-    output_path = export_dir / f"j1_projection_{projection.sha256[:8]}.json"
-
-    # Write output using confined descriptor primitives
-    output_content = json.dumps({
-        "projection_sha256": projection.sha256,
-        "page_count": projection.page_count,
-        "spans": [{"page": s.page, "start_offset": s.start_offset, "end_offset": s.end_offset} for s in projection.spans],
-        "text": projection.text,
-        "projection_type": "synthetic_n2",
-        "generated_via": "n2_pipeline_make_n2_projection",
-        "identity_demonstrated": True,  # via pipeline SHA-256, not local normalization
-    })
-    _create_private_output(output_path, output_content)
-
-    # GATE: Verify projection_sha256 matches pipeline hash over same document
-    verified_sha = _compute_n2_projection_sha(text)
-    assert projection.sha256 == verified_sha, (
-        f"SHA mismatch: pipeline={projection.sha256[:16]}... vs "
-        f"verification={verified_sha[:16]}... — "
-        "projection_sha256 must match pipeline hash over same document"
-    )
-    # ──────────────────────────────────────────────────────────────
-
-    return {
-        "status": "exported",
-        "projection_sha256": projection.sha256,
-        "output_path": str(output_path),
-        "page_count": projection.page_count,
-        "spans": [(s.page, s.start_offset, s.end_offset) for s in projection.spans],
-        "text": projection.text,
-        "identity_demonstrated_via": "pipeline_sha256_not_local_normalization",
-    }
+    raise ValueError(f"{BLOCKED_BY_N2_CONTRACT}: trusted N2 receipt is required")
 
 
-# ──────────────────────────────────────────────────────────────────
-# CLI principal
-# ──────────────────────────────────────────────────────────────────
 def main() -> int:
-    """Export synthetic N2 projection outside repo.
-
-    Accepts synthetic text input and produces a confined output file
-    with provenance. Uses the N2 pipeline function. Rejects unverified
-    requests without emitting their contents, but processes synthetic
-    entries via the N2 pipeline with SHA verification gate.
-    """
+    """CLI remains fail-closed without a trusted N2 producer receipt."""
     import argparse
-    parser = argparse.ArgumentParser(description="JV1-N2-EXPORT: synthetic export with confined output")
+    parser = argparse.ArgumentParser(description="JV1-N2-EXPORT: canonical N2 receipt required")
     parser.add_argument("--text", required=True, help="Texto sintético de entrada")
     parser.add_argument("--spans", default=None, help="JSON list de spans [page,start_offset,end_offset]")
     parser.add_argument("--export-root", default=None, help="Ruta raíz export (fuera del repo)")
@@ -376,8 +234,8 @@ def main() -> int:
                 N2Span(page=s[0], start_offset=s[1], end_offset=s[2])
                 for s in spans_data
             ]
-        except (json.JSONDecodeError, IndexError, TypeError, KeyError) as e:
-            print(f"ERROR: spans inválidos: {e}", file=sys.stderr)
+        except (json.JSONDecodeError, IndexError, TypeError, KeyError):
+            print("ERROR: invalid spans", file=sys.stderr)
             return 1
 
     if args.out:
@@ -387,24 +245,13 @@ def main() -> int:
             return 1
 
     try:
-        result = export_n2_j1(args.text, spans_list, args.export_root)
-        # Output success information — no secrets, no PII, confined path
-        if args.out:
-            Path(args.out).write_text(json.dumps(result, indent=2))
-        else:
-            # Limited stdout: only non-sensitive metadata
-            print(f"Export successful")
-            print(f"  projection_sha256: {result['projection_sha256']}")
-            print(f"  output_path: {result['output_path']}")
-            print(f"  page_count: {result['page_count']}")
-            print(f"  spans: {result['spans']}")
-        return 0
-    except ValueError as e:
-        print(f"ERROR: {e}", file=sys.stderr)
+        export_n2_j1(args.text, spans_list, args.export_root)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    except AssertionError as e:
-        print(f"GATE FAILED: {e}", file=sys.stderr)
-        return 1
+    # A return from an unverified producer is not authority to write or print.
+    print(f"ERROR: {BLOCKED_BY_N2_CONTRACT}: trusted N2 receipt is required", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

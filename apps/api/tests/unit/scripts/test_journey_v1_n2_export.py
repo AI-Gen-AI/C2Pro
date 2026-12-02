@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import os
 import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..'))
-
 from pathlib import Path
 
 import pytest
-from apps.api.scripts.journey_v1_n2_export import (
+
+from scripts.journey_v1_n2_export import (
     BLOCKED_BY_N2_CONTRACT,
     REPO_ROOT,
     N2Projection,
@@ -157,9 +155,9 @@ def test_cli_out_outside_repo_blocked_without_receipt():
         output = Path(directory) / "b0-export.json"
         raw = "Synthetic content without canonical receipt"
         result = subprocess.run(
-            [sys.executable, "-m", "apps.api.scripts.journey_v1_n2_export",
+            [sys.executable, "-m", "scripts.journey_v1_n2_export",
              "--text", raw, "--out", str(output)],
-            capture_output=True, text=True, cwd=REPO_ROOT,
+            capture_output=True, text=True, cwd=REPO_ROOT / "apps" / "api",
         )
         assert result.returncode != 0
         assert BLOCKED_BY_N2_CONTRACT in result.stderr
@@ -172,8 +170,8 @@ def test_cli_without_out_never_emits_untrusted_text():
 
     raw = "Synthetic Person Name at Fictional City"
     result = subprocess.run(
-        [sys.executable, "-m", "apps.api.scripts.journey_v1_n2_export", "--text", raw],
-        capture_output=True, text=True, cwd=REPO_ROOT,
+        [sys.executable, "-m", "scripts.journey_v1_n2_export", "--text", raw],
+        capture_output=True, text=True, cwd=REPO_ROOT / "apps" / "api",
     )
     assert result.returncode != 0
     assert BLOCKED_BY_N2_CONTRACT in result.stderr
@@ -199,16 +197,15 @@ def test_cli_out_inside_repo_rejected():
     """--out con ruta dentro del reposorio debe ser rechazado (fail-closed)."""
     import subprocess
     # Infer repo root desde __file__ para portabilidad CI
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..', '..'))
     # Derivar REPO_ROOT de forma autocontenida, sin rutas VPS fijas
     REPO_ROOT = Path(__file__).resolve().parents[5]
     # No especificar cwd: el test runner determinará el directorio actual
-    # Usamos cwd=REPO_ROOT para que Python encuentre el módulo 'apps'
+    # Usamos cwd=REPO_ROOT / "apps" / "api" para que Python encuentre el módulo 'apps'
     result = subprocess.run(
         [
             sys.executable,
             "-m",
-            "apps.api.scripts.journey_v1_n2_export",
+            "scripts.journey_v1_n2_export",
             "--text",
             "Texto de prueba dentro del repo.",
             "--out",
@@ -216,7 +213,7 @@ def test_cli_out_inside_repo_rejected():
         ],
         capture_output=True,
         text=True,
-        cwd=REPO_ROOT,
+        cwd=REPO_ROOT / "apps" / "api",
     )
     assert result.returncode != 0, "Expected failure for inside-repo output path"
     assert "ERROR: output path must be absolute and outside repository" in result.stderr
@@ -233,21 +230,21 @@ def test_confined_path_symmetric_parentheses_rejected():
 # ──────────────────────────────────────────────────────────────────
 def test_make_n2_projection_invalid_page_raises():
     """make_n2_projection debe rechazar spans con page < 1."""
-    from apps.api.scripts.journey_v1_n2_export import N2Span
+    from scripts.journey_v1_n2_export import N2Span
     with pytest.raises(ValueError, match="span page must be >= 1"):
         make_n2_projection("test", spans=[N2Span(page=0, start_offset=0, end_offset=5)])
 
 
 def test_make_n2_projection_invalid_start_offset_raises():
     """make_n2_projection debe rechazar spans con start_offset < 0."""
-    from apps.api.scripts.journey_v1_n2_export import N2Span
+    from scripts.journey_v1_n2_export import N2Span
     with pytest.raises(ValueError, match="span start_offset must be >= 0"):
         make_n2_projection("test", spans=[N2Span(page=1, start_offset=-1, end_offset=5)])
 
 
 def test_make_n2_projection_invalid_end_offset_raises():
     """make_n2_projection debe rechazar spans con end_offset <= start_offset."""
-    from apps.api.scripts.journey_v1_n2_export import N2Span
+    from scripts.journey_v1_n2_export import N2Span
     with pytest.raises(ValueError, match="span end_offset must be > start_offset"):
         make_n2_projection("test", spans=[N2Span(page=1, start_offset=0, end_offset=0)])
 
@@ -277,7 +274,7 @@ def test_make_n2_projection_rejects_untrusted_span_coordinates(text, spans, mess
 
 def test_default_home_inside_repository_fails_closed(monkeypatch):
     """A hostile HOME cannot make the exporter choose a silent /opt fallback."""
-    from apps.api.scripts import journey_v1_n2_export as subject
+    from scripts import journey_v1_n2_export as subject
 
     monkeypatch.setattr(subject.Path, "home", classmethod(lambda cls: REPO_ROOT))
     with pytest.raises(ValueError, match="outside the repository"):
@@ -288,7 +285,7 @@ def test_anchored_output_creation_survives_parent_symlink_switch(monkeypatch):
     """A parent renamed to a symlink after opening stays anchored to its dirfd."""
     import tempfile
 
-    from apps.api.scripts import journey_v1_n2_export as subject
+    from scripts import journey_v1_n2_export as subject
 
     with tempfile.TemporaryDirectory(prefix="jv1-n2-toctou-") as directory:
         tmp_path = Path(directory)
