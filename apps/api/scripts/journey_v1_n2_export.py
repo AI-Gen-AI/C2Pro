@@ -1,18 +1,10 @@
-"""B0 · JV1-N2-EXPORT: offline; canonical export blocked pending N2 contract.
+"""B0 · JV1-N2-EXPORT: private offline export of the exact N4 source.
 
-Local synthetic validation and descriptor-anchored output helpers only.
-The public exporter refuses every request until a trusted N2 contract
-provides verifiable source provenance and anonymization evidence.
-
-Fuente: plan #1285, §6.3; alineado a n4_typed_evidence_v2.py y JV1-B3.
-No se admiten datos de contratos reales, PII real ni APIs pagadas.
-No canonical N2 export is enabled.
+Only a trusted N2 graph state and independently retrieved persisted N4 run
+pin may enter the canonical export path. No new custody, detector pass,
+normalization, page remapping, API call or ledger write. Raw text CLI is
+deliberately fail-closed.
 """
-
-# La paridad N2 canónica y los recibos de recepción están gestionados por el
-# contrato N2 externo. Esta proyección sintética no puede afirmar equivalencia
-# canónica, recepción, tenant, documento, revisión ni anonimización sin esa
-# prueba firmada del propietario N2.
 from __future__ import annotations
 
 import hashlib
@@ -21,9 +13,11 @@ import os
 import stat
 import sys
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 # ──────────────────────────────────────────────────────────────────
 # Configuración JV1-N2-EXPORT
@@ -196,12 +190,90 @@ def _create_private_output(path: Path, content: str) -> None:
 # ──────────────────────────────────────────────────────────────────
 # Exportador N2 offline (formato JSON canonical, trazaable)
 # ──────────────────────────────────────────────────────────────────
+
+def export_private_n2_run(
+    state: Mapping[str, Any],
+    run_pin: Mapping[str, Any],
+    *,
+    contract_alias: str,
+    export_root: Path,
+) -> Path:
+    """Export a trusted post-N2/N4 graph state against its persisted run pin.
+
+    L0/G2 must obtain the state from the canonical checkpoint and the run
+    pin independently from the existing N4 store under the correct tenant.
+    This offline function validates their binding; it does not authenticate
+    arbitrary JSON, create a receipt, rerun N2 or alter the checkpoint.
+    """
+    from src.analysis.adapters.graph.n4_governed_bridge import _a11_a9_page_map
+    from src.analysis.domain.ai_source_text import llm_document_text
+    from src.documents.application.n4_source_identity import is_n4_source_identity_valid
+
+    if contract_alias not in {"C2", "C3", "C4", "C5", "C6"}:
+        raise ValueError("B0_PRIVATE_CONTRACT_ONLY")
+    root = _private_root(export_root)
+    if root != export_root or not root.is_dir():
+        raise ValueError("B0_PRIVATE_ROOT_INVALID")
+    original = state.get("document_text")
+    projection = state.get("anonymized_text")
+    if (
+        state.get("pii_anonymization_complete") is not True
+        or not isinstance(original, str)
+        or not isinstance(projection, str)
+        or not projection.strip()
+        or not is_n4_source_identity_valid(state, parsed_text=original)
+        or llm_document_text(state) != projection
+    ):
+        raise ValueError(f"{BLOCKED_BY_N2_CONTRACT}: canonical N2 state required")
+    try:
+        for field in ("tenant_id", "project_id", "document_id", "document_revision_id"):
+            if UUID(str(run_pin[field])) != UUID(str(state[field])):
+                raise ValueError("scope mismatch")
+        run_id = str(UUID(str(run_pin["run_id"])))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise ValueError("B0_RUN_SCOPE_MISMATCH") from None
+    digest = hashlib.sha256(projection.encode("utf-8")).hexdigest()
+    coverage = state.get("n4_coverage")
+    if (
+        state.get("n4_incremental_run_id") != run_id
+        or not isinstance(coverage, Mapping)
+        or coverage.get("run_id") != run_id
+        or coverage.get("source_sha256") != digest
+        or run_pin.get("source_sha256") != digest
+    ):
+        raise ValueError("B0_RUN_SOURCE_MISMATCH")
+
+    # Reuse the exact N4 validator, not arbitrary supplied page offsets.
+    # An altered N2 projection has no authorized offset remapping in this
+    # integration; an empty map is explicitly unresolved, not page 1.
+    spans, _ = _a11_a9_page_map(state)
+    pages = state["n4_source_identity"]["a9_physical_page_map"]["source_pages"] if spans else None
+    payload = {
+        "schema": "c2pro-jv1-n2-export-v1",
+        "contract_alias": contract_alias,
+        "run_id": run_id,
+        "document_revision_id": str(run_pin["document_revision_id"]),
+        "source_sha256": digest,
+        "projection_sha256": digest,
+        "text": projection,
+        "page_count": pages,
+        "page_map_status": "OBSERVED_ONLY" if spans else "PAGE_UNRESOLVED",
+        "spans": [
+            {"page": span.page, "start_offset": span.start_offset, "end_offset": span.end_offset}
+            for span in spans
+        ],
+    }
+    target = root / f"{contract_alias}.json"
+    _create_private_output(target, json.dumps(payload, ensure_ascii=False))
+    return target
+
+
 def export_n2_j1(
     text: str,
     spans: list[N2Span] | None = None,
     export_root: str | None = None,
 ) -> dict[str, Any]:
-    """Refuse export until the trusted canonical N2 receipt is available."""
+    """Legacy raw-text interface: only export_private_n2_run is canonical."""
     del text, spans  # Compatibility inputs are never used as receipt evidence.
     export_dir = Path(export_root) if export_root else Path.home() / "c2pro-jv1-private"
     _private_root(export_dir)
@@ -209,7 +281,7 @@ def export_n2_j1(
 
 
 def main() -> int:
-    """CLI remains fail-closed without a trusted N2 producer receipt."""
+    """Raw-text CLI cannot establish the trusted N2/N4 binding."""
     import argparse
     parser = argparse.ArgumentParser(description="JV1-N2-EXPORT: canonical N2 receipt required")
     parser.add_argument("--text", required=True, help="Texto sintético de entrada")
