@@ -20,6 +20,7 @@ from langgraph.types import Command
 if TYPE_CHECKING:
     from src.modules.hitl.adapters.checkpoint_service import CheckpointService
 
+from src.analysis.adapters.persistence.n4_approval import N4CoverageGapsError as N4CoverageGapsError
 from src.analysis.domain.n4_failure_kinds import (
     N4_COVERAGE_SCHEMA_VERSION,
     N4_ITEM_DATA_COVERAGE_KEY,
@@ -131,19 +132,6 @@ class ResumeWorkflowResponse:
 
 
 
-class N4CoverageGapsError(Exception):
-    """Final approval cannot trust an N4 run with outstanding or unverifiable coverage."""
-
-    code = "n4_coverage_gaps"
-
-    def __init__(self, *, pending_windows: int) -> None:
-        self.pending_windows = pending_windows
-        super().__init__(
-            "Final approval is blocked: N4 has open, incomplete, or inconsistent "
-            f"section coverage ({pending_windows} unresolved sections)."
-        )
-
-
 def _n4_coverage_identity(coverage: Any) -> dict[str, Any]:
     """Reject unknown N4 runs before interpreting gap counters."""
     if not isinstance(coverage, dict) or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION:
@@ -228,10 +216,10 @@ def _n4_uncovered_windows(coverage: Any) -> int:
 
 
 def require_n4_coverage_ready(review_item: Any, *, approve: bool) -> None:
-    """Require complete coverage before FINAL approval only.
+    """Early A15 snapshot diagnostics only; never grant a ledger-backed approval.
 
-    Read the authoritative persisted review row, never client-supplied data.
-    Reviews predating JV1-A1 and individual/rejection decisions stay compatible.
+    A16c revalidates the live ledger and exact review inside the decision
+    transaction. Rejection and pre-N4 legacy reviews remain compatible.
     """
     if not approve:
         return

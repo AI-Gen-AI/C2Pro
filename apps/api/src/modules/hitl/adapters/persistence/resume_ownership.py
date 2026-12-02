@@ -46,6 +46,11 @@ from uuid import UUID, uuid4
 import structlog
 from sqlalchemy import text
 
+from src.analysis.adapters.persistence.n4_approval import (
+    lock_n4_approval_document,
+    require_current_n4_approval,
+)
+
 logger = structlog.get_logger()
 
 DEFAULT_LEASE_SECONDS = 120
@@ -412,6 +417,8 @@ async def acquire(
     new_hash = decision_hash(decision, feedback)
 
     async with _session(session_factory, tenant_id) as session:
+        if decision == "approve":
+            await lock_n4_approval_document(session, tenant_id=tenant_id, document_id=document_id)
         await session.execute(
             _UPSERT_OPERATION_SQL,
             {
@@ -477,6 +484,10 @@ async def acquire(
         if not row.lease_expired and not decision_changed and row.owner_token is not None:
             return None, phase, "lease_held_by_other_owner"
 
+        if decision == "approve" and phase not in {Phase.N17_DURABLE, Phase.GRAPH_COMPLETED}:
+            await require_current_n4_approval(
+                session, tenant_id=tenant_id, review_row_id=review_row_id, document_id=document_id,
+            )
         attempt_id, owner_token = uuid4(), uuid4()
         acquired = (
             await session.execute(
@@ -1315,6 +1326,12 @@ async def _apply_trust_decision(
     )
     from src.core.tenants.types import require_tenant_id
 
+    if approved and not dry_run:
+        # N17/finalization already lock the document before the resume operation.
+        await lock_n4_approval_document(session, tenant_id=tenant_id, document_id=document_id)
+        await require_current_n4_approval(
+            session, tenant_id=tenant_id, review_row_id=review_row_id, document_id=document_id,
+        )
     tenant = require_tenant_id(str(tenant_id))
     review = (
         await session.execute(

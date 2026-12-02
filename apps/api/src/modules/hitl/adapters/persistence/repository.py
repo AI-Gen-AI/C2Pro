@@ -13,6 +13,10 @@ from sqlalchemy import ColumnElement, Select, case, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence import n4_incremental_store
+from src.analysis.adapters.persistence.n4_approval import (
+    lock_n4_approval_document,
+    require_current_n4_approval,
+)
 from src.analysis.domain import n4_failure_kinds
 from src.modules.hitl.adapters.persistence.models import ResumeOperationORM, ReviewItemORM
 from src.modules.hitl.application import project_review_authorization
@@ -280,6 +284,13 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
 
     async def update_review_item(self, item: ReviewItem) -> None:
         row_id_raw = item.metadata.get("row_id")
+        approving = item.current_status == ReviewStatus.APPROVED
+        document_raw = item.metadata.get("document_id")
+        approval_document = UUID(str(document_raw)) if document_raw else None
+        if approving and self.tenant_id is not None:
+            await lock_n4_approval_document(
+                self.session, tenant_id=self.tenant_id, document_id=approval_document,
+            )
         stmt = select(ReviewItemORM)
         if row_id_raw:
             # Authoritative: update the EXACT row find_active_review /
@@ -303,6 +314,12 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
         orm = result.scalars().first()
         if orm is None:
             raise ValueError(f"Review item {item.item_id} not found.")
+
+        if approving and orm.current_status != ReviewStatus.APPROVED:
+            await require_current_n4_approval(
+                self.session, tenant_id=orm.tenant_id, review_row_id=orm.id,
+                document_id=approval_document,
+            )
 
         # TASK-BCK-024: Extract checkpoint fields from metadata before storing
         metadata = dict(item.metadata)

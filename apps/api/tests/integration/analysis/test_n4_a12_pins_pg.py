@@ -33,6 +33,8 @@ pytestmark = [
 @pytest.mark.parametrize("case", [
     "pause", "run_mismatch", "digest_mismatch", "ledger_digest_mismatch",
     "ledger_run_mismatch", "failed", "waive", "waive_wrong_sha",
+    "waive_pin_mismatch", "waive_unknown", "waive_uncertain_hold", "waive_review_mismatch",
+    "waive_fence_mismatch",
 ])
 async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
     authority, project, engine = await _prepare()
@@ -114,7 +116,7 @@ async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
             repo = SqlAlchemyDocumentRepository(session=session)
             saved = await repo.get_by_id(authority.tenant_id, authority.document_id)
             assert saved is not None
-            if case in ("pause", "failed", "waive", "waive_wrong_sha"):
+            if case in ("pause", "failed") or case.startswith("waive"):
                 assert {k: saved.document_metadata[k] for k in expected} == expected
             else:
                 assert not any(k in saved.document_metadata for k in expected)
@@ -136,12 +138,16 @@ async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
 
 
 async def _exercise_gap_waiver(engine, authority, project, run_id, coverage, case):
+    from contextlib import asynccontextmanager
     from datetime import UTC, datetime
 
+    from src.analysis.adapters.persistence.n4_approval import N4CoverageGapsError
     from src.analysis.adapters.persistence.n4_incremental_store import retryable_windows
     from src.core.auth.models import UserRole
+    from src.modules.hitl.adapters.http.router import get_review_item
     from src.modules.hitl.adapters.persistence.models import ReviewItemORM
     from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
+    from src.modules.hitl.adapters.persistence.resume_ownership import acquire
     from src.modules.hitl.domain.entities import ImpactLevel, ReviewStatus
 
     tenant = authority.tenant_id
@@ -183,13 +189,71 @@ async def _exercise_gap_waiver(engine, authority, project, run_id, coverage, cas
         assert saved["examined_windows"] == coverage["examined_windows"]
         assert review.current_status == ReviewStatus.PENDING_REVIEW_REQUIRED
         assert (0 in await retryable_windows(session, tenant_id=tenant, run_id=run_id, max_attempts=3)) == (case == "waive_wrong_sha")
-        if case == "waive":
+        if case != "waive_wrong_sha":
             assert saved["gaps"][0]["closure_kind"] == "HUMAN_WAIVED_GAP"
             assert saved["gaps"][0]["closed_by"] == str(actor_id)
             assert saved["gaps"][0]["resolution"] == "CLOSED_MANUALLY"
         else:
             assert saved == coverage
 
+    # Corrupt one independent ledger/identity invariant in a synthetic tenant.
+    # No provider or production data is used. Even perfectly waived snapshots
+    # must not hide an open liability or substitute a different run.
+    params = {"t": str(tenant), "d": str(authority.document_id), "r": str(run_id), "row": str(row_id)}
+    corruptions = {
+        "waive_pin_mismatch": """UPDATE public.documents SET document_metadata=jsonb_set(
+            document_metadata, '{analysis_n4_coverage,run_id}', to_jsonb(CAST(:foreign AS text)))
+            WHERE id=CAST(:d AS uuid)""",
+        "waive_unknown": """UPDATE public.n4_usage_reservations SET status='UNKNOWN', spent_usd=NULL, settled_at=NULL
+            WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) AND window_ordinal=0""",
+        "waive_uncertain_hold": """UPDATE public.n4_extraction_windows SET blocked_reason='UNCERTAIN_HOLD'
+            WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) AND ordinal=0""",
+        "waive_review_mismatch": """UPDATE public.review_items SET item_data=jsonb_set(
+            item_data, '{n4_coverage,source_sha256}', to_jsonb(CAST(:foreign AS text))) WHERE id=CAST(:row AS uuid)""",
+        "waive_fence_mismatch": """UPDATE public.n4_extraction_runs SET fencing_token=fencing_token-1
+            WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid)""",
+    }
+    if case in corruptions:
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+            await session.execute(text(corruptions[case]), params | {"foreign": str(uuid4())})
+
+    expected_approval = case == "waive"
+    async with AsyncSession(engine) as session, session.begin():
+        await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+        data = await read_n4_partial_findings(
+            project, authority.document_id, uuid4(), tenant, offset=0, limit=100,
+            repo=SqlAlchemyDocumentRepository(session),
+        )
+        assert data["approvable"] is (expected_approval or case == "waive_review_mismatch")
+        assert data["trusted"] is False
+        assert data["coverage"]["examined"] == coverage["examined_windows"]
+        review = await get_review_item(row_id, tenant, SqlAlchemyReviewQueueRepository(session, tenant))
+        assert review.approvable is expected_approval
+
+    @asynccontextmanager
+    async def claim_session(tenant_id):
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), {"t": str(tenant_id)})
+            yield session
+
+    args = {"review_row_id": row_id, "tenant_id": tenant, "project_id": project,
+            "document_id": authority.document_id, "thread_id": "synthetic-thread",
+            "source_checkpoint_id": "synthetic-checkpoint", "feedback": "synthetic decision",
+            "reviewer": "synthetic reviewer", "session_factory": claim_session}
+    if expected_approval:
+        ownership, _, refusal = await acquire(**args, decision="approve")
+        assert ownership is not None and refusal is None
+    else:
+        with pytest.raises(N4CoverageGapsError):
+            await acquire(**args, decision="approve")
+        async with claim_session(tenant) as session:
+            assert not await session.scalar(text(
+                "SELECT EXISTS(SELECT 1 FROM public.resume_operations WHERE review_row_id=CAST(:row AS uuid))"
+            ), params)
+        # Rejection must not be blocked by the coverage gate.
+        ownership, _, refusal = await acquire(**args, decision="reject")
+        assert ownership is not None and refusal is None
 
 
 @pytest.mark.parametrize("case", ["valid", "wrong_digest", "wrong_run", "foreign_run"])

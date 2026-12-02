@@ -9,6 +9,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from src.analysis.adapters.persistence.n4_approval import review_n4_approvable
 from src.analysis.domain.trust import (
     BoundReviewRequiresTrustDecision,
     ensure_legacy_decision_allowed,
@@ -247,6 +248,20 @@ def _to_review_item_response(item: ReviewItem) -> ReviewItemResponse:
     )
 
 
+async def _with_n4_approval(item: ReviewItem, repo: SqlAlchemyReviewQueueRepository) -> ReviewItemResponse:
+    response = _to_review_item_response(item)
+    if (response.row_id is not None and item.current_status in AWAITING_DECISION_STATUSES
+            and (item.metadata.get("review_type") == "analysis_critique"
+                 or "analysis_n4_coverage" in item.metadata or "n4_coverage" in item.item_data)
+            and repo.tenant_id is not None):
+        raw = item.metadata.get("document_id")
+        response.approvable = await review_n4_approvable(
+            repo.session, tenant_id=repo.tenant_id, review_row_id=response.row_id,
+            document_id=UUID(str(raw)) if raw else None,
+        )
+    return response
+
+
 # -- Endpoints ----------------------------------------------------------------
 
 
@@ -303,7 +318,7 @@ async def list_review_queue(
         project_id=project_id,
     )
     return ReviewQueueResponse(
-        items=[_to_review_item_response(i) for i in items],
+        items=[await _with_n4_approval(i, repo) for i in items],
         total=total,
     )
 
@@ -321,7 +336,7 @@ async def get_review_item(
     item = await repo.get_review_item(item_id)
     if item is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Review item {item_id} not found.")
-    return _to_review_item_response(item)
+    return await _with_n4_approval(item, repo)
 
 
 async def _resolve_decision_row(
@@ -491,6 +506,8 @@ async def approve_item(
                 reviewer_id=current_user.id,
                 reviewer_name=current_user.full_name,
             )
+        except N4CoverageGapsError as exc:
+            raise _n4_coverage_refusal(exc) from exc
         except BoundReviewRequiresTrustDecision as exc:
             logger.warning(
                 "hitl_legacy_decision_refused_bound_review",

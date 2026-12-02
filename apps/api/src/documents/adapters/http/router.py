@@ -1616,6 +1616,8 @@ async def read_n4_partial_findings(
     """
     import re
 
+    from src.analysis.adapters.persistence.n4_approval import n4_approvable
+
     doc = await repo.get_by_id(tenant_id, document_id)
     if doc is None or doc.project_id != project_id:
         raise HTTPException(status_code=404, detail="document unavailable")
@@ -1705,6 +1707,10 @@ async def read_n4_partial_findings(
         "tenant": str(tenant_id), "run": str(pinned_run),
         "limit": limit, "offset": offset,
     })).mappings().all()
+    approvable = await n4_approvable(
+        repo.session, tenant_id=tenant_id, project_id=project_id,
+        document_id=document_id, metadata=metadata,
+    )
     findings: list[dict[str, object]] = []
     for row in rows:
         claim = row["claim"] if isinstance(row["claim"], dict) else {}
@@ -1739,7 +1745,7 @@ async def read_n4_partial_findings(
             "original_pdf_quote_status": "UNVERIFIED",
             "severity": "UNASSESSED",
             "review_state": "PROPOSED",
-            "approvable": False,
+            "approvable": approvable and matched_n2,
         })
     return {
         "status": "PARTIAL_UNASSESSED" if run["status"] != "COMPLETE"
@@ -1769,7 +1775,7 @@ async def read_n4_partial_findings(
             "original_pdf_coverage_certified": False,
         },
         "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
-        "trusted": False, "approvable": False,
+        "trusted": False, "approvable": approvable,
     }
 
 
