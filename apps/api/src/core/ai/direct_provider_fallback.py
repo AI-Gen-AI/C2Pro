@@ -170,8 +170,11 @@ def _n4_openai_arguments(payload: dict[str, Any]) -> str:
     if (calls[0].get("type") != "function" or not isinstance(function, dict)
             or function.get("name") != RECORD_WINDOW_FINDINGS_TOOL["name"]):
         raise N4WindowContractError("N4 OpenAI tool name/type mismatch")
+    raw_arguments = function.get("arguments")
+    if not isinstance(raw_arguments, str):
+        raise N4WindowContractError("N4 returned incomplete or invalid JSON")
     try:
-        arguments = json.loads(function.get("arguments"))
+        arguments = json.loads(raw_arguments)
     except (ValueError, TypeError) as exc:
         raise N4WindowContractError("N4 returned incomplete or invalid JSON") from exc
     if not isinstance(arguments, dict):
@@ -259,6 +262,7 @@ def _rejection(status: int, provider: str, response: httpx.Response) -> Provider
 def _read_response(
     route: DirectRoute, payload: dict[str, Any], *, n4_openai: bool = False,
 ) -> tuple[str, int, int, str]:
+    text: Any
     if route.provider == "openai":
         choices = payload.get("choices") or []
         if n4_openai:

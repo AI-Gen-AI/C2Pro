@@ -642,6 +642,7 @@ async def test_a6b_alias_snapshot_unknown_operator_settlement(monkeypatch, capsy
 @pytest.mark.parametrize(("case", "detail"), [
     ("stop", None), ("tool_calls", None),
     ("free", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("inventory_missing", "N4 v2 missing examined clause references: 1"),
     ("plain_json", "N4 OpenAI requires exactly one record_window_findings tool call"),
     ("fenced_content", "N4 OpenAI requires exactly one record_window_findings tool call"),
     ("missing", "N4 OpenAI requires exactly one record_window_findings tool call"),
@@ -663,7 +664,8 @@ async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-real-api-key")
     calls = []
     secret = "SYNTHETIC_SOURCE_MUST_NOT_BE_LOGGED"
-    source = "Clause 1. Delivery\nSupplier shall deliver. " + secret
+    source = "Clause 5.1 Delivery obligation.\nDelivery is due within 30 days. " + secret
+    quote = "Delivery is due within 30 days."
 
     def transport(request):
         calls.append(request)
@@ -675,12 +677,19 @@ async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
         assert body["tool_choice"] == {"type": "function", "function": {"name": tool["name"]}}
         assert body["parallel_tool_calls"] is False
         assert body["model"] == model
+        assert "5.1 | Delivery obligation." in body["messages"][-1]["content"]
         assert source in body["messages"][-1]["content"]
         arguments = {
-            "window_examined": True, "findings": [],
-            "examined_clauses": [{"clause_ref": "1", "examined": True, "has_risk": False}],
-            "outstanding_references": [],
+            "window_examined": True, "outstanding_references": [],
+            "findings": [{
+                "title": "Delivery deadline", "category": "TIME", "risk_reason": "Delivery is due within 30 days.",
+                "source_quote": quote, "supporting_quotes": [], "severity_proposed": "MEDIUM",
+                "epc_control_id": "EPC-04", "clause_ref": "5.1",
+            }],
+            "examined_clauses": [{"clause_ref": "5.1", "examined": True, "has_risk": True}],
         }
+        if case == "inventory_missing":
+            arguments["examined_clauses"] = []
         if case == "domain_shape":
             arguments.pop("examined_clauses")
         encoded = json.dumps(arguments)
@@ -718,6 +727,15 @@ async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
         assert row["blocked_detail"] == detail
         if detail is None:
             assert outcome.status == "COMPLETE" and outcome.examined_windows == 1
+            async with AsyncSession(engine) as session, session.begin():
+                await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                      {"t": str(authority.tenant_id)})
+                claim = await session.scalar(text(
+                    "SELECT claim FROM public.n4_candidate_findings WHERE run_id=:r"
+                ), {"r": row["run_id"]})
+                assert claim["source_quote"] == quote
+                assert claim["epc_control_id"] == "EPC-04"
+                assert claim["source_evidence_status"] == "EXACT_MODEL_SAFE_MATCH"
         else:
             assert outcome.status == "PARTIAL" and outcome.examined_windows == 0
             assert outcome.persisted_result_windows == 0
