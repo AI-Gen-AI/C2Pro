@@ -483,7 +483,7 @@ class SqlAlchemyReviewQueueRepository(ReviewQueueRepository):
                       closed_at=datetime.now(UTC).isoformat())
         updated = {**coverage, "gaps": new_gaps}
         await self.session.execute(text("""
-            UPDATE public.n4_extraction_windows SET blocked_reason=:waived
+            UPDATE public.n4_extraction_windows SET blocked_reason=:waived, blocked_detail=NULL
              WHERE tenant_id=CAST(:t AS uuid) AND run_id=CAST(:r AS uuid) AND ordinal=:ordinal
                AND status='BLOCKED'
         """), p | {"waived": n4_failure_kinds.HUMAN_WAIVED_GAP, "ordinal": ordinal})
