@@ -135,9 +135,8 @@ async def _locked_tenant_budget(
     return cap - spent - reserved
 
 
-async def _locked_run(
+async def _read_locked_run(
     session: AsyncSession, *, tenant_id: UUID, run_id: UUID,
-    authority: ProcessingAuthority,
 ) -> dict[str, Any]:
     row = (await session.execute(text("""
         SELECT run_id, tenant_id, project_id, document_id, document_revision_id,
@@ -150,7 +149,14 @@ async def _locked_run(
     """), {"tenant": _uuid(tenant_id), "run": _uuid(run_id)})).mappings().one_or_none()
     if row is None:
         raise N4LedgerError("N4 run absent or not visible to this tenant")
-    record = dict(row)
+    return dict(row)
+
+
+async def _locked_run(
+    session: AsyncSession, *, tenant_id: UUID, run_id: UUID,
+    authority: ProcessingAuthority,
+) -> dict[str, Any]:
+    record = await _read_locked_run(session, tenant_id=tenant_id, run_id=run_id)
     if (
         str(record["document_id"]) != str(authority.document_id)
         or str(record["document_revision_id"]) != str(authority.revision_id)
@@ -779,7 +785,22 @@ async def account_call(
         session, tenant_id=authority.tenant_id,
         run_id=UUID(str(initial)), authority=authority,
     )
-    reservation = (await session.execute(text("""
+    reservation = await _locked_account_reservation(
+        session, tenant_id=authority.tenant_id, reservation_id=reservation_id,
+    )
+    return await _account_locked_receipt(
+        session, tenant_id=authority.tenant_id, document_id=authority.document_id,
+        reservation_id=reservation_id, reservation=reservation, billed_usd=billed_usd,
+        input_tokens=input_tokens, output_tokens=output_tokens,
+        provider_request_id=provider_request_id, actual_model_name=actual_model_name,
+        actual_provider=actual_provider,
+    )
+
+
+async def _locked_account_reservation(
+    session: AsyncSession, *, tenant_id: UUID, reservation_id: UUID,
+) -> dict[str, Any]:
+    return dict((await session.execute(text("""
         SELECT reservation_id, run_id, status, reserved_usd,
                spent_usd, bucket_scopes, input_tokens, output_tokens,
                provider_request_id, model_name, actual_model_name, actual_provider
@@ -788,9 +809,19 @@ async def account_call(
            AND reservation_id = CAST(:reservation AS uuid)
          FOR UPDATE
     """), {
-        "tenant": _uuid(authority.tenant_id),
+        "tenant": _uuid(tenant_id),
         "reservation": str(reservation_id),
-    })).mappings().one()
+    })).mappings().one())
+
+
+async def _account_locked_receipt(
+    session: AsyncSession, *, tenant_id: UUID, document_id: UUID,
+    reservation_id: UUID, reservation: dict[str, Any], billed_usd: Decimal | str | int | None,
+    input_tokens: int | None = None, output_tokens: int | None = None,
+    provider_request_id: str | None = None, actual_model_name: str | None = None,
+    actual_provider: str | None = None,
+) -> str:
+    """Shared accounting only; caller MUST hold processing, tenant, run and receipt locks."""
     status = str(reservation["status"])
     if billed_usd is None or (status == "UNKNOWN" and _amount(billed_usd) == 0):
         if status == "SETTLED":
@@ -813,7 +844,7 @@ async def account_call(
              WHERE tenant_id = CAST(:tenant AS uuid)
                AND reservation_id = CAST(:reservation AS uuid)
         """), {
-            "tenant": _uuid(authority.tenant_id), "reservation": str(reservation_id),
+            "tenant": _uuid(tenant_id), "reservation": str(reservation_id),
             "in_tokens": input_tokens, "out_tokens": output_tokens,
             "provider_req": provider_request_id,
             "observed_model": observed_model, "observed_provider": observed_provider,
@@ -865,11 +896,11 @@ async def account_call(
     if isinstance(scopes, str):
         scopes = json.loads(scopes)
     expected = _bucket_scopes(
-        tenant_id=authority.tenant_id,
+        tenant_id=tenant_id,
         project_id=(await _project_for_run(
-            session, authority.tenant_id, UUID(str(reservation["run_id"]))
+            session, tenant_id, UUID(str(reservation["run_id"]))
         )),
-        document_id=authority.document_id,
+        document_id=document_id,
         run_id=UUID(str(reservation["run_id"])),
         period_key=next(
             (str(x["period"]) for x in scopes if x["kind"] == "TENANT"), "",
@@ -881,7 +912,7 @@ async def account_call(
         raise N4LedgerError("reservation scope identities were modified")
     # Lock scope rows in the SAME deterministic order as a reservation.
     await _lock_budget_scopes(
-        session, tenant_id=authority.tenant_id, scopes=expected,
+        session, tenant_id=tenant_id, scopes=expected,
     )
     for kind, scope_id, period in expected:
         await session.execute(text("""
@@ -893,7 +924,7 @@ async def account_call(
                AND scope_id = CAST(:scope AS uuid) AND period_key = :period
         """), {
             "reserved": Decimal(reservation["reserved_usd"]), "actual": actual,
-            "tenant": _uuid(authority.tenant_id), "kind": kind,
+            "tenant": _uuid(tenant_id), "kind": kind,
             "scope": scope_id, "period": period,
         })
     # Transfer the liability once: the ledger and the legacy global counter
@@ -908,7 +939,7 @@ async def account_call(
          RETURNING id
     """), {
         "reserved": Decimal(reservation["reserved_usd"]),
-        "actual": actual, "tenant": _uuid(authority.tenant_id),
+        "actual": actual, "tenant": _uuid(tenant_id),
     })).scalar_one_or_none()
     if global_settlement is None:
         raise N4LedgerError("tenant global reservation missing or already settled")
@@ -924,7 +955,7 @@ async def account_call(
          WHERE tenant_id = CAST(:tenant AS uuid)
            AND reservation_id = CAST(:reservation AS uuid)
     """), {
-        "actual": actual, "tenant": _uuid(authority.tenant_id),
+        "actual": actual, "tenant": _uuid(tenant_id),
         "reservation": str(reservation_id),
         "in_tokens": input_tokens, "out_tokens": output_tokens,
         "provider_req": provider_request_id,
@@ -1250,4 +1281,69 @@ async def settle_unknown_pessimistically(
             "charged_usd": str(charge), "reason": reason.strip(),
         },
     )
+    return charge
+
+
+
+async def settle_terminal_unknown_pessimistically(
+    session: AsyncSession, *, tenant_id: UUID, reservation_id: UUID, reason: str,
+) -> Decimal:
+    """Operator-only settlement of an idle FAILED operation; no authority or state transition."""
+    if not reason or not reason.strip() or len(reason) > 200:
+        raise ValueError("a bounded operator reason is required")
+    params = {"tenant": _uuid(tenant_id), "reservation": str(reservation_id)}
+    initial = (await session.execute(text("""
+        SELECT r.run_id, r.document_id FROM public.n4_usage_reservations u
+          JOIN public.n4_extraction_runs r USING (tenant_id, run_id)
+         WHERE u.tenant_id=CAST(:tenant AS uuid) AND u.reservation_id=CAST(:reservation AS uuid)
+    """), params)).mappings().one_or_none()
+    if initial is None:
+        raise N4LedgerError("reservation absent or not visible to this tenant")
+    document_id, run_id = initial["document_id"], initial["run_id"]
+    params["document"] = str(document_id)
+    # Match the worker/recovery lock order: document -> operation -> tenant -> run -> receipt -> buckets.
+    document = await session.scalar(text("""
+        SELECT id FROM public.documents WHERE tenant_id=CAST(:tenant AS uuid)
+           AND id=CAST(:document AS uuid) FOR UPDATE
+    """), params)
+    op = (await session.execute(text("""
+        SELECT stage, phase, revision_id, generation, fencing_token,
+               COALESCE(lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC'), false) AS lease_valid
+          FROM public.document_processing_operations WHERE tenant_id=CAST(:tenant AS uuid)
+           AND document_id=CAST(:document AS uuid) FOR UPDATE
+    """), params)).mappings().one_or_none()
+    if document is None or op is None or op["stage"] != "ANALYSIS" or op["phase"] != "FAILED" or op["lease_valid"]:
+        raise N4LedgerError("terminal settlement requires FAILED ANALYSIS without a valid lease")
+    await _locked_tenant_budget(session, tenant_id=tenant_id, for_settlement=True)
+    run = await _read_locked_run(session, tenant_id=tenant_id, run_id=run_id)
+    if (run["status"] != "PARTIAL" or run["document_id"] != document_id
+            or run["document_revision_id"] != op["revision_id"]
+            or run["generation"] != op["generation"] or run["fencing_token"] != op["fencing_token"]):
+        raise N4LedgerError("terminal run revision/generation/fencing identity mismatch")
+    if not await session.scalar(text("""
+        SELECT EXISTS (SELECT 1 FROM public.document_revisions
+          WHERE tenant_id=CAST(:tenant AS uuid) AND document_id=CAST(:document AS uuid)
+            AND revision_id=CAST(:revision AS uuid) AND valid_to IS NULL)
+    """), params | {"revision": str(op["revision_id"])}):
+        raise N4LedgerError("terminal run revision is no longer current")
+    reservation = await _locked_account_reservation(
+        session, tenant_id=tenant_id, reservation_id=reservation_id,
+    )
+    if reservation["run_id"] != run_id or reservation["status"] != "UNKNOWN":
+        raise N4LedgerError("only an UNKNOWN reservation of this run can be settled")
+    if reservation["actual_provider"] not in ("openai", "anthropic", "gemini"):
+        raise N4LedgerError("observed provider missing; no provider identity may be inferred")
+    charge = _amount(reservation["reserved_usd"])
+    if charge <= 0:
+        raise N4LedgerError("terminal UNKNOWN reservation must have a positive amount")
+    await _account_locked_receipt(
+        session, tenant_id=tenant_id, document_id=document_id, reservation_id=reservation_id,
+        reservation=reservation, billed_usd=charge,
+        actual_model_name=str(reservation["actual_model_name"] or reservation["model_name"]),
+        actual_provider=reservation["actual_provider"],
+    )
+    _log.warning("n4_unknown_settled_pessimistically", extra={
+        "tenant_id": _uuid(tenant_id), "reservation_id": str(reservation_id),
+        "charged_usd": str(charge), "reason": reason.strip(),
+    })
     return charge

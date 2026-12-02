@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from src.analysis.adapters.persistence.n4_incremental_store import (
     N4LedgerError,
+    settle_terminal_unknown_pessimistically,
     settle_unknown_pessimistically,
 )
 from src.core import processing_authority as processing
@@ -38,7 +39,8 @@ async def snapshot(session, params):
                r.document_id, r.document_revision_id, r.generation,
                r.fencing_token, r.status AS run_status, o.phase, o.outcome,
                o.generation AS op_generation, o.revision_id AS op_revision,
-               o.stage, o.lease_expires_at, o.fencing_token AS op_fence
+               o.stage, o.lease_expires_at, o.fencing_token AS op_fence,
+               COALESCE(o.lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC'), false) AS lease_valid
           FROM public.n4_usage_reservations u
           JOIN public.n4_extraction_runs r USING (tenant_id, run_id)
           JOIN public.document_processing_operations o
@@ -71,17 +73,20 @@ async def snapshot(session, params):
 async def execute(engine, args):
     params = {"tenant": str(args.tenant), "reservation": str(args.reservation)}
     async with AsyncSession(engine) as session, session.begin():
-        if not args.apply:
-            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
+        # A concurrent modification must fail rather than report a stale before/after pair.
+        isolation = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+        await session.execute(text(isolation if args.apply else isolation + " READ ONLY"))
         await session.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"), params)
         before = await snapshot(session, params)
         row = before["reservation"]
         if row["status"] != "UNKNOWN":
             raise N4LedgerError("only an UNKNOWN reservation can be settled")
-        expected = {"run_status": "PARTIAL", "stage": "ANALYSIS", "phase": "PENDING",
-                    "outcome": "incomplete", "lease_expires_at": None,
+        terminal = row["phase"] == "FAILED"
+        expected = {"run_status": "PARTIAL", "stage": "ANALYSIS",
                     "op_generation": row["generation"], "op_revision": row["document_revision_id"],
-                    "op_fence": row["fencing_token"]}
+                    "op_fence": row["fencing_token"], "lease_valid": False}
+        if not terminal:
+            expected.update(phase="PENDING", outcome="incomplete", lease_expires_at=None)
         for field, value in expected.items():
             if row[field] != value:
                 raise N4LedgerError(f"processing precondition {field}: expected {value}, got {row[field]}")
@@ -90,6 +95,15 @@ async def execute(engine, args):
         if not args.apply:
             return {"mode": "dry-run", "would_charge_usd": row["reserved_usd"],
                     "before": before, "after": before}
+        if terminal:
+            charged = await settle_terminal_unknown_pessimistically(
+                session, tenant_id=args.tenant, reservation_id=args.reservation, reason=args.reason,
+            )
+            if charged != row["reserved_usd"]:
+                raise N4LedgerError("settlement did not equal the full reservation")
+            after = await snapshot(session, params)
+            return {"mode": "applied", "charged_usd": charged, "reason": args.reason,
+                    "before": before, "after": after}
         claim = await processing.acquire(
             session, tenant_id=args.tenant, document_id=row["document_id"],
             stage=processing.ProcessingStage.ANALYSIS, revision_id=row["document_revision_id"],
