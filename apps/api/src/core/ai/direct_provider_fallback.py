@@ -19,6 +19,11 @@ from typing import Any
 import httpx
 import structlog
 
+from src.analysis.domain.n4_compact_window_response import (
+    N4_WINDOW_PROMPT_VERSION,
+    N4WindowContractError,
+)
+from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
 from src.core.ai.llm_client import LLMPartialGenerationError, LLMRequest, LLMResponse
 
 logger = structlog.get_logger(__name__)
@@ -132,12 +137,62 @@ def _cost(route: DirectRoute, input_tokens: int, output_tokens: int) -> Decimal:
     ) / Decimal(1_000_000)
 
 
+def _n4_openai_tool_config() -> dict[str, Any]:
+    tool = RECORD_WINDOW_FINDINGS_TOOL
+    return {
+        "tools": [{"type": "function", "function": {
+            "name": tool["name"], "description": tool["description"], "parameters": tool["input_schema"],
+        }}],
+        "tool_choice": {"type": "function", "function": {"name": tool["name"]}},
+        "parallel_tool_calls": False,
+    }
+
+
+class N4DirectEnvelopeError(LLMPartialGenerationError, N4WindowContractError):
+    """Invalid forced-tool response with verified, already-billed token usage."""
+
+
+def _n4_openai_arguments(payload: dict[str, Any]) -> str:
+    # Never consult message.content; only the named, single forced function.
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+        raise N4WindowContractError("N4 OpenAI requires exactly one completion")
+    choice = choices[0]
+    if choice.get("finish_reason") == "length":
+        raise N4WindowContractError("N4 OpenAI finish_reason=length: truncated tool arguments")
+    if choice.get("finish_reason") not in ("stop", "tool_calls"):
+        raise N4WindowContractError("N4 OpenAI requires complete stop/tool_calls finish")
+    message = choice.get("message")
+    calls = message.get("tool_calls") if isinstance(message, dict) else None
+    if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
+        raise N4WindowContractError("N4 OpenAI requires exactly one record_window_findings tool call")
+    function = calls[0].get("function")
+    if (calls[0].get("type") != "function" or not isinstance(function, dict)
+            or function.get("name") != RECORD_WINDOW_FINDINGS_TOOL["name"]):
+        raise N4WindowContractError("N4 OpenAI tool name/type mismatch")
+    try:
+        arguments = json.loads(function.get("arguments"))
+    except (ValueError, TypeError) as exc:
+        raise N4WindowContractError("N4 returned incomplete or invalid JSON") from exc
+    if not isinstance(arguments, dict):
+        raise N4WindowContractError("N4 output must be a JSON object")
+    # Match the Anthropic v2 boundary: never fall back to the legacy parser
+    # because the provider omitted the transport-owned version marker.
+    arguments["prompt_version"] = N4_WINDOW_PROMPT_VERSION
+    return json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
+
+
 def _estimate_max_charge(route: DirectRoute, request: LLMRequest) -> Decimal:
     # Conservative character-count estimate is NOT a replacement for
     # provider token accounting: add safety margin, refuse oversize input.
     input_characters = sum(len(str(m.get("content") or "")) for m in request.messages)
     input_characters += len(request.system or "")
-    estimated_input = max(1, input_characters * 4 + 2048)
+    tool_tokens = 0
+    if route.provider == "openai" and bool((request.metadata or {}).get("n4_incremental_window")):
+        # Count losslessly serialized tool schema, choice and framing conservatively
+        # at one token per byte, in addition to the existing source allowance.
+        tool_tokens = len(json.dumps(_n4_openai_tool_config(), ensure_ascii=True).encode("utf-8"))
+    estimated_input = max(1, input_characters * 4 + 2048 + tool_tokens)
     if estimated_input + request.max_tokens > route.context_tokens:
         raise FallbackUnavailable("Full source exceeds verified fallback context")
     if request.max_tokens > route.output_tokens:
@@ -201,14 +256,21 @@ def _rejection(status: int, provider: str, response: httpx.Response) -> Provider
     )[0]
 
 
-def _read_response(route: DirectRoute, payload: dict[str, Any]) -> tuple[str, int, int, str]:
+def _read_response(
+    route: DirectRoute, payload: dict[str, Any], *, n4_openai: bool = False,
+) -> tuple[str, int, int, str]:
     if route.provider == "openai":
         choices = payload.get("choices") or []
-        if len(choices) != 1:
-            raise ProviderUsageUnknown("OpenAI response has no single attributable completion")
-        choice = choices[0]
-        text = (choice.get("message") or {}).get("content")
-        reason = str(choice.get("finish_reason") or "")
+        if n4_openai:
+            # Envelope validity is checked separately AFTER verified usage is
+            # priced. Missing tool calls are not unknown financial exposure.
+            text, reason = "", ""
+        else:
+            if len(choices) != 1:
+                raise ProviderUsageUnknown("OpenAI response has no single attributable completion")
+            choice = choices[0]
+            text = (choice.get("message") or {}).get("content")
+            reason = str(choice.get("finish_reason") or "")
         usage = payload.get("usage") or {}
         input_tokens = usage.get("prompt_tokens")
         output_tokens = usage.get("completion_tokens")
@@ -235,8 +297,7 @@ def _read_response(route: DirectRoute, payload: dict[str, Any]) -> tuple[str, in
             else None
         )
     if (
-        not isinstance(text, str)
-        or not text.strip()
+        (not n4_openai and (not isinstance(text, str) or not text.strip()))
         or type(input_tokens) is not int or type(output_tokens) is not int
         or input_tokens <= 0 or output_tokens < 0
     ):
@@ -251,6 +312,7 @@ async def _invoke(
     key: str,
     client: httpx.AsyncClient,
 ) -> LLMResponse:
+    n4_openai = route.provider == "openai" and bool((request.metadata or {}).get("n4_incremental_window"))
     if route.provider == "openai":
         url = "https://api.openai.com/v1/chat/completions"
         headers = {"Authorization": f"Bearer {key}"}
@@ -264,6 +326,8 @@ async def _invoke(
             "max_completion_tokens": request.max_tokens,
             "temperature": request.temperature,
         }
+        if n4_openai:
+            body.update(_n4_openai_tool_config())
     else:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{route.model}:generateContent"
         headers = {"x-goog-api-key": key}
@@ -296,14 +360,22 @@ async def _invoke(
             and data.get("model") != route.model
         ):
             raise ProviderUsageUnknown("N4 observed model does not match the reserved model")
-        content, input_tokens, output_tokens, stop = _read_response(route, data)
+        content, input_tokens, output_tokens, stop = _read_response(route, data, n4_openai=n4_openai)
     except (ProviderUsageUnknown, ValueError, TypeError, KeyError) as exc:
         raise _uncertain_response(
             route.provider, response, "Provider success lacked verified N4 model or token/content data",
         )[0] from exc
 
     billed = _cost(route, input_tokens, output_tokens)
-    if stop not in (("stop",) if route.provider == "openai" else ("STOP",)):
+    if n4_openai:
+        try:
+            content = _n4_openai_arguments(data)
+        except N4WindowContractError as exc:
+            raise N4DirectEnvelopeError(
+                str(exc), model=route.model, input_tokens=input_tokens,
+                output_tokens=output_tokens, cost_usd=float(billed), actual_provider=route.provider,
+            ) from None
+    elif stop not in (("stop",) if route.provider == "openai" else ("STOP",)):
         raise LLMPartialGenerationError(
             "Direct-provider output incomplete; no generated analysis may be trusted",
             model=route.model,

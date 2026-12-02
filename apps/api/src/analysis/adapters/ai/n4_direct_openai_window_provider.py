@@ -14,6 +14,10 @@ from uuid import UUID
 import httpx
 
 from src.analysis.application.n4_incremental_runner import N4ProviderReceipt
+from src.analysis.domain.n4_clause_inventory import (
+    build_n4_clause_inventory,
+    render_n4_clause_inventory_messages,
+)
 from src.analysis.domain.n4_compact_window_response import (
     N4_WINDOW_PROMPT_VERSION,
     N4_WINDOW_SYSTEM_PROMPT,
@@ -78,9 +82,11 @@ class DirectOpenAIN4WindowProvider:
         key = os.getenv("OPENAI_API_KEY")
         if not key or len(key) < 20:
             raise FallbackUnavailable("Direct OpenAI credential unavailable")
+        inventory = build_n4_clause_inventory(window.context_text)
+        prompt = n4_window_source_message(window) + "\n\n" + "\n\n".join(render_n4_clause_inventory_messages(inventory))
         request = LLMRequest(
             model=self.model_name,
-            messages=[{"role": "user", "content": n4_window_source_message(window)}],
+            messages=[{"role": "user", "content": prompt}],
             system=N4_WINDOW_SYSTEM_PROMPT,
             max_tokens=self.max_output_tokens,
             temperature=0.0,
