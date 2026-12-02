@@ -117,6 +117,26 @@ describe("dashboard service contract alignment", () => {
     });
   });
 
+  it("preserves optional exposure and explicit freshness without converting nulls or zero", async () => {
+    const exposure = {
+      validated: null, projected: 0, pending_reason: "COVERAGE_GAPS",
+      sub_scores: ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"].map(dimension => ({
+        dimension, validated: null, projected: null, pending_reason: "INSUFFICIENT_EVIDENCE",
+      })),
+    };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      project_id: "synthetic-project", coherence_score: 97, exposure, evaluation_is_stale: false,
+    })));
+    const summary = await getDashboardSummary("synthetic-project");
+    expect(summary.exposure).toEqual(exposure);
+    expect(summary.evaluation_is_stale).toBe(false);
+    expect(summary.coherence_score).toBe(97);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ project_id: "synthetic-project" })));
+    const older = await getDashboardSummary("synthetic-project");
+    expect(older).not.toHaveProperty("exposure");
+    expect(older).not.toHaveProperty("evaluation_is_stale");
+  });
+
   it("maps the nullable categories_v2 payload through the dashboard summary", async () => {
     const categoriesV2 = {
       project_id: "proj-v2",

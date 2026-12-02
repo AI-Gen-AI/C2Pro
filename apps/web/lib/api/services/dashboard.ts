@@ -107,6 +107,11 @@ export async function getDashboardSummary(
     score_reason:
       typeof summary.score_reason === "string" ? summary.score_reason : null,
     score_missing_dimensions: normalizeStringList(summary.score_missing_dimensions),
+    // Exposure is an optional wire member. Preserve nulls and do not infer freshness.
+    ...("exposure" in summary ? { exposure: summary.exposure } : {}),
+    ...(typeof summary.evaluation_is_stale === "boolean"
+      ? { evaluation_is_stale: summary.evaluation_is_stale }
+      : {}),
     ...("categories_v2" in summary
       ? { categories_v2: summary.categories_v2 ?? null }
       : {}),

@@ -42,6 +42,8 @@ type ModelAttempt = {
 };
 type N4Result = {
   status: string;
+  run_id?: string;
+  document_revision_id?: string;
   model_attempts?: ModelAttempt[];
   total_findings: number | null;
   findings: Finding[];
@@ -53,6 +55,26 @@ type N4Result = {
     windows: WindowInfo[];
   } | null;
 };
+
+// A22: report counts only for a server-pinned revision/run with a consistent window inventory.
+function checkedCoverage(data: N4Result | null): N4Result["coverage"] {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const c = data?.coverage;
+  if (!c || !uuid.test(data?.run_id ?? "") || !uuid.test(data?.document_revision_id ?? "") ||
+    !Number.isSafeInteger(c.total) || c.total <= 0 || !Array.isArray(c.windows) ||
+    c.windows.length !== c.total) return null;
+  const ordinals = new Set<number>();
+  for (const w of c.windows) {
+    if (!w || !Number.isSafeInteger(w.ordinal) || w.ordinal < 0 || w.ordinal >= c.total ||
+      ordinals.has(w.ordinal) || !["PENDING", "CLAIMED", "FAILED", "BLOCKED", "EXAMINED"].includes(w.status) ||
+      typeof w.has_result !== "boolean" || !Array.isArray(w.unresolved_refs) ||
+      (w.status === "EXAMINED" && !w.has_result)) return null;
+    ordinals.add(w.ordinal);
+  }
+  return c.examined === c.windows.filter(w => w.status === "EXAMINED").length &&
+    c.blocked === c.windows.filter(w => w.status === "BLOCKED").length &&
+    c.windows_with_result === c.windows.filter(w => w.has_result).length ? c : null;
+}
 
 const AREA_LABELS: Record<string, string> = {
   TIME: "Schedule",
@@ -122,8 +144,8 @@ export default function N4FindingsPage() {
     return () => { active = false; };
   }, [projectId, documentId, offset]);
 
-  const blocked = data?.coverage?.blocked ?? 0;
-  const gaps = data?.coverage?.windows.filter((window) =>
+  const coverage = checkedCoverage(data);
+  const gaps = coverage?.windows.filter((window) =>
     window.status !== "EXAMINED" || !window.has_result ||
     Boolean(window.blocked_reason || window.unresolved_refs.length > 0),
   ) ?? [];
@@ -152,10 +174,13 @@ export default function N4FindingsPage() {
         <>
           <section className="space-y-3 rounded-xl border p-4" data-testid="n4-coverage" aria-label="Analysis coverage and missing sections">
             <Badge variant="outline">Review required — analysis not validated</Badge>
-            <p>
-              {data.coverage?.examined ?? 0} sections examined; {blocked} sections blocked;
-              {" "}{data.coverage?.windows_with_result ?? 0} of {data.coverage?.total ?? 0} sections with saved results.
-            </p>
+            {coverage ? (
+              <p data-testid="n4-coverage-counts">
+                {coverage.examined} sections examined; {coverage.blocked} sections blocked;
+                {" "}{coverage.total - coverage.examined} sections not AI-examined;
+                {" "}{coverage.windows_with_result} of {coverage.total} sections with saved results.
+              </p>
+            ) : <p data-testid="n4-coverage-unknown">Coverage UNKNOWN: revision/run identity or window inventory unavailable or inconsistent.</p>}
             <p className="text-xs text-muted-foreground">
               Saved results do not prove complete contractual coverage. Missing or unassessed sections remain open.
             </p>

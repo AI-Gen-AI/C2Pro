@@ -8,6 +8,7 @@ import { AlertsDistribution } from "@/components/coherence/AlertsDistribution";
 import { CategoryDetail } from "@/components/coherence/CategoryDetail";
 import { CoherenceEmptyState } from "@/components/coherence/CoherenceEmptyState";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
+import { ExposurePanel } from "@/components/coherence/ExposurePanel";
 import {
   Sheet,
   SheetContent,
@@ -378,6 +379,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
       </div>
 
       <ProjectedCoherencePanel summary={data} />
+      <ExposurePanel summary={data} />
 
       {/* Top Row: Gauge + Dynamic View */}
       <div
