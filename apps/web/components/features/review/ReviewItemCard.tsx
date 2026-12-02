@@ -277,7 +277,7 @@ export function ReviewItemCard({
     typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && examined === total &&
     Array.isArray(n4.gap_windows) && n4.gap_windows.length === 0 && Array.isArray(n4.gaps) && n4.gaps.length === 0);
   // A16c decides N4 coverage eligibility; it does not replace individual finding readiness.
-  const n4ApprovalBlocked = coveragePresent && item.approvable !== true;
+  const n4ApprovalBlocked = item.approvable === false || (coveragePresent && item.approvable !== true);
   const finalApprovalBlocked = n4ApprovalBlocked || (isAnalysisReview && finalApprovalReady === false);
   // G1: pre-HITL evidence is a textual match, NOT semantic source approval.
   const wbsEvidence = readWbsEvidence(item.item_data);

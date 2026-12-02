@@ -1041,6 +1041,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/reports/source-evidence:
+    get:
+      tags:
+      - project-reports
+      summary: Get original budget and schedule observations for an owned project
+      description: 'Return canonical XLSX observations, never procurement-BOM authority.
+
+
+        No source SQL runs unless project ownership is proven. A missing migration
+
+        is UNAVAILABLE (503), not an invented zero budget or empty schedule.'
+      operationId: get_project_source_evidence_api_v1_projects__project_id__reports_source_evidence_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Project Source Evidence Api V1 Projects  Project
+                  Id  Reports Source Evidence Get
+        '404':
+          description: Project not found or not in caller tenant
+        '503':
+          description: Original source evidence is not available
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/reports/journey.xlsx:
+    get:
+      tags:
+      - project-reports
+      summary: Get Journey V1 Excel Export Report
+      description: 'Return Journey V1 Excel spreadsheet (journey.xlsx).
+
+
+        Multi-tenant isolation: project belonging to another tenant returns 404.
+
+        Values are derived exclusively from read models.'
+      operationId: get_journey_excel_report_api_v1_projects__project_id__reports_journey_xlsx_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Excel workbook with Summary, Findings, and Gaps & References
+            sheets
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+        '404':
+          description: Project not found or belongs to another tenant
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/documents:
     post:
       tags:
@@ -1582,6 +1660,310 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DocumentQueuedResponse'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/documents/{document_id}/n4-only-pilot/reprocess:
+    post:
+      tags:
+      - Documents
+      summary: Explicit scoped N4-only research pilot (no N12, HITL, or TRUSTED)
+      description: 'Use the official fenced generation/reprocess machinery, NEVER
+        a SQL reset.
+
+
+        Disabled unless an expiring one-document, one-owner, one-revision UAT scope
+
+        was provisioned separately by CORE. This endpoint cannot enable arbitrary
+
+        N4-only mode for any other contract.'
+      operationId: reprocess_n4_only_pilot_endpoint_api_v1_projects__project_id__documents__document_id__n4_only_pilot_reprocess_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentQueuedResponse'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/documents/{document_id}/n4-only-pilot/recover-enqueue:
+    post:
+      tags:
+      - Documents
+      summary: Manual recovery of a stranded N4-only enqueue, under a new fenced claim
+      description: 'Recover COMMITTED CAS -> NO broker ack without resetting the generation.
+
+
+        Only a separately enabled, server-authorized owner can claim a queued
+
+        INGESTION attempt that has never reached N4. No auto-retry, no provider,
+
+        no generic recovery and NO N12. Failed dispatch retains the CLAIMED
+
+        DB-clock lease, so the next manual claim cannot duplicate a live worker.'
+      operationId: recover_n4_only_enqueue_endpoint_api_v1_projects__project_id__documents__document_id__n4_only_pilot_recover_enqueue_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Recover N4 Only Enqueue Endpoint Api V1 Projects  Project
+                  Id  Documents  Document Id  N4 Only Pilot Recover Enqueue Post
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/documents/{document_id}/n4-findings:
+    get:
+      tags:
+      - Documents
+      summary: Read the pinned N4 run's provisional candidates without approval
+      description: 'Read durable PROPOSED candidates; never invoke N4, HITL or Score.
+
+
+        The document''s fenced analysis result pins run, source digest and revision.
+
+        A newer empty retry must not erase a prior run containing valid evidence.'
+      operationId: read_n4_partial_findings_api_v1_projects__project_id__documents__document_id__n4_findings_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Read N4 Partial Findings Api V1 Projects  Project
+                  Id  Documents  Document Id  N4 Findings Get
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/documents/{document_id}/n4-only-pilot/findings:
+    get:
+      tags:
+      - Documents
+      summary: Read the authorized N4 pilot ledger; N2 citations are NOT PDF-verified
+      description: Owner-scoped read-only output, independent of automatic HITL creation.
+      operationId: read_n4_only_pilot_findings_api_v1_projects__project_id__documents__document_id__n4_only_pilot_findings_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Read N4 Only Pilot Findings Api V1 Projects  Project
+                  Id  Documents  Document Id  N4 Only Pilot Findings Get
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Not Found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/documents/{document_id}/reextract-source-units:
+    post:
+      tags:
+      - Documents
+      summary: Re-derive the original XLSX budget rows of the current, already analysed
+        revision
+      description: 'Recompute only ``document_source_units`` and the revision-keyed
+        summaries of the current
+
+        revision from its SHA-256-verified original bytes. Same document, revision
+        and hash; no
+
+        reprocess, no N4/N12, no LLM, no change to analysis/HITL state. Idempotent
+        and CAS-guarded.'
+      operationId: reextract_budget_source_units_endpoint_api_v1_projects__project_id__documents__document_id__reextract_source_units_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      - name: expected_revision_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Expected Revision Id
+      - name: expected_blob_hash
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Expected Blob Hash
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Reextract Budget Source Units Endpoint Api V1 Projects  Project
+                  Id  Documents  Document Id  Reextract Source Units Post
         '401':
           description: Unauthorized
         '403':
@@ -5774,6 +6156,31 @@ components:
             - NOT_VERIFIED
           - type: 'null'
           title: Evidence Status
+        economic_discrepancy_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Economic Discrepancy Key
+        economic_impact_accounting:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Economic Impact Accounting
+        related_rule_codes:
+          items:
+            type: string
+          type: array
+          title: Related Rule Codes
+        severity_qualification:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Severity Qualification
+        original_row_binding:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Original Row Binding
         reviewed_by:
           anyOf:
           - type: string
@@ -6328,9 +6735,11 @@ components:
           title: Item Count
         total_budget:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Total Budget
         spent_amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Spent Amount
         spend_recorded:
           type: boolean
@@ -6340,6 +6749,7 @@ components:
         remaining_budget:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Remaining Budget
           description: Null when no spend has been recorded, because remaining would
@@ -6397,6 +6807,7 @@ components:
           title: Code
         amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
       additionalProperties: false
       type: object
@@ -7709,6 +8120,10 @@ components:
           $ref: '#/components/schemas/NotModeledSection'
         schedule:
           $ref: '#/components/schemas/NotModeledSection'
+        decision_proposals:
+          $ref: '#/components/schemas/DecisionProposalsSection'
+        source_discrepancies:
+          $ref: '#/components/schemas/SourceDiscrepanciesSection'
         evidence_quality:
           $ref: '#/components/schemas/EvidenceQualitySection'
       additionalProperties: false
@@ -7963,6 +8378,14 @@ components:
           type: string
           title: Methodology Version
           default: '3.0'
+        evaluation_is_stale:
+          type: boolean
+          title: Evaluation Is Stale
+          default: false
+        exposure:
+          anyOf:
+          - $ref: '#/components/schemas/ExposureSummary'
+          - type: 'null'
         score_version:
           anyOf:
           - type: string
@@ -8188,6 +8611,129 @@ components:
       - change_set_id
       - change_set_revision
       title: DecideWBSIntelligenceResponse
+    DecisionProposalItem:
+      properties:
+        analysis_id:
+          type: string
+          format: uuid
+          title: Analysis Id
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        source_document_id:
+          type: string
+          format: uuid
+          title: Source Document Id
+        source_revision_id:
+          type: string
+          format: uuid
+          title: Source Revision Id
+        title:
+          type: string
+          title: Title
+        proposed_action:
+          type: string
+          title: Proposed Action
+        priority_proposal:
+          type: string
+          title: Priority Proposal
+        risk_impact:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Risk Impact
+        clause_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Clause Ref
+        source_quote:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Quote
+        source_verification:
+          type: string
+          const: REQUIRES_SOURCE_VALIDATION
+          title: Source Verification
+          default: REQUIRES_SOURCE_VALIDATION
+        status:
+          type: string
+          const: PROPOSED_REQUIRES_HUMAN_REVIEW
+          title: Status
+          default: PROPOSED_REQUIRES_HUMAN_REVIEW
+      additionalProperties: false
+      type: object
+      required:
+      - analysis_id
+      - document_id
+      - revision_id
+      - source_document_id
+      - source_revision_id
+      - title
+      - proposed_action
+      - priority_proposal
+      title: DecisionProposalItem
+    DecisionProposalsData:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/DecisionProposalItem'
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+      - items
+      title: DecisionProposalsData
+    DecisionProposalsSection:
+      properties:
+        status:
+          $ref: '#/components/schemas/SectionStatus'
+        status_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status Reason
+        source_domain:
+          type: string
+          title: Source Domain
+        source_as_of:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Source As Of
+        source_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Ref
+          description: Identifier of the single versioned record this section was
+            projected from, when one exists.
+        evidence_tier:
+          $ref: '#/components/schemas/ReportEvidenceTier'
+        evidence_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Evidence Note
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/DecisionProposalsData'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - source_domain
+      - evidence_tier
+      title: DecisionProposalsSection
     DerivedCandidateRequest:
       properties:
         source_artifact_hash:
@@ -8320,9 +8866,29 @@ components:
             $ref: '#/components/schemas/StructuredSourceReference'
           type: array
           title: Structured Sources
+        contract_source:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Contract Source
       type: object
       title: DetectionEvidenceResponse
       description: Detector-produced provenance; distinct from reviewer-attached evidence.
+    Dimension:
+      type: string
+      enum:
+      - SCOPE
+      - BUDGET
+      - TIME
+      - TECHNICAL
+      - LEGAL
+      - QUALITY
+      title: Dimension
+      description: "Canonical six-dimension taxonomy for EPC contract analysis.\n\n\
+        Matches CoherenceCategory semantically but is decoupled to preserve\ndomain\
+        \ purity \u2014 mapping happens at the adapter/boundary layer."
     DisclaimerAcceptRequest:
       properties:
         version:
@@ -9206,6 +9772,18 @@ components:
             $ref: '#/components/schemas/StructuredSourceRef'
           type: array
           title: Structured Sources
+        economic_discrepancy_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Economic Discrepancy Key
+        contract_source:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Contract Source
       type: object
       required:
       - source_clause_id
@@ -9576,6 +10154,93 @@ components:
       - source_domain
       - evidence_tier
       title: ExecutiveSummarySection
+    ExposureDimension:
+      properties:
+        validated:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Validated
+        projected:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Projected
+        pending_reason:
+          anyOf:
+          - type: string
+            enum:
+            - PENDING_APPROVAL
+            - COVERAGE_GAPS
+            - INSUFFICIENT_EVIDENCE
+            - EVALUATION_PENDING
+            - CALIBRATION_PENDING
+          - type: 'null'
+          title: Pending Reason
+        dimension:
+          $ref: '#/components/schemas/Dimension'
+      additionalProperties: false
+      type: object
+      required:
+      - dimension
+      title: ExposureDimension
+    ExposureSummary:
+      properties:
+        validated:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Validated
+        projected:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Projected
+        pending_reason:
+          anyOf:
+          - type: string
+            enum:
+            - PENDING_APPROVAL
+            - COVERAGE_GAPS
+            - INSUFFICIENT_EVIDENCE
+            - EVALUATION_PENDING
+            - CALIBRATION_PENDING
+          - type: 'null'
+          title: Pending Reason
+        sub_scores:
+          items:
+            $ref: '#/components/schemas/ExposureDimension'
+          type: array
+          maxItems: 6
+          minItems: 6
+          title: Sub Scores
+      additionalProperties: false
+      type: object
+      required:
+      - sub_scores
+      title: ExposureSummary
+    FindingClassification:
+      properties:
+        severity:
+          anyOf:
+          - $ref: '#/components/schemas/Severity'
+          - type: 'null'
+        dimension:
+          anyOf:
+          - $ref: '#/components/schemas/Dimension'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: FindingClassification
+      description: Human assessment only, never a change to the candidate or its evidence.
     FindingDecisionAction:
       type: string
       enum:
@@ -9620,6 +10285,10 @@ components:
             format: date-time
           - type: 'null'
           title: Recorded At
+        classification:
+          anyOf:
+          - $ref: '#/components/schemas/FindingClassification'
+          - type: 'null'
       type: object
       required:
       - event_id
@@ -9705,6 +10374,10 @@ components:
           - type: string
           - type: 'null'
           title: Proposed Text
+        classification:
+          anyOf:
+          - $ref: '#/components/schemas/FindingClassification'
+          - type: 'null'
       additionalProperties: false
       type: object
       required:
@@ -12103,6 +12776,11 @@ components:
           type: boolean
           title: Decision Ready
           default: true
+        approvable:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Approvable
         trust_kind:
           anyOf:
           - type: string
@@ -12358,6 +13036,14 @@ components:
       - not_modeled
       - error
       title: SectionStatus
+    Severity:
+      type: string
+      enum:
+      - CRITICAL
+      - HIGH
+      - MEDIUM
+      - LOW
+      title: Severity
     SeverityCount:
       properties:
         critical:
@@ -12424,6 +13110,165 @@ components:
         \ to any canonical category \u2014 a CROSS finding spans two dimensions and\n\
         carries a composite ``clause_id``, so single-category attribution would fabricate\n\
         evidence (INV-1)."
+    SourceDiscrepanciesData:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/SourceDiscrepancyItem'
+          type: array
+          title: Items
+      additionalProperties: false
+      type: object
+      required:
+      - items
+      title: SourceDiscrepanciesData
+    SourceDiscrepanciesSection:
+      properties:
+        status:
+          $ref: '#/components/schemas/SectionStatus'
+        status_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status Reason
+        source_domain:
+          type: string
+          title: Source Domain
+        source_as_of:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Source As Of
+        source_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Ref
+          description: Identifier of the single versioned record this section was
+            projected from, when one exists.
+        evidence_tier:
+          $ref: '#/components/schemas/ReportEvidenceTier'
+        evidence_note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Evidence Note
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/SourceDiscrepanciesData'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - source_domain
+      - evidence_tier
+      title: SourceDiscrepanciesSection
+    SourceDiscrepancyEvidence:
+      properties:
+        role:
+          type: string
+          enum:
+          - verified_document_quote
+          - original_source_row
+          title: Role
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        source_locator:
+          type: string
+          minLength: 1
+          title: Source Locator
+        family:
+          anyOf:
+          - type: string
+            enum:
+            - budget
+            - schedule
+          - type: 'null'
+          title: Family
+        source_quote:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Quote
+        source_quote_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source Quote Sha256
+        blob_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Blob Sha256
+        unit_sha256:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Unit Sha256
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - document_id
+      - revision_id
+      - source_locator
+      title: SourceDiscrepancyEvidence
+      description: One pinned source of a two-sided, unapproved cross-document comparison.
+    SourceDiscrepancyItem:
+      properties:
+        rule_id:
+          type: string
+          title: Rule Id
+        summary:
+          type: string
+          title: Summary
+        state:
+          type: string
+          const: PROVISIONAL
+          title: State
+        scored:
+          type: boolean
+          const: false
+          title: Scored
+        requires_human_review:
+          type: boolean
+          const: true
+          title: Requires Human Review
+        compared_values:
+          additionalProperties:
+            anyOf:
+            - type: string
+            - type: number
+            - type: integer
+          type: object
+          title: Compared Values
+        sources:
+          prefixItems:
+          - $ref: '#/components/schemas/SourceDiscrepancyEvidence'
+          - $ref: '#/components/schemas/SourceDiscrepancyEvidence'
+          type: array
+          maxItems: 2
+          minItems: 2
+          title: Sources
+      additionalProperties: false
+      type: object
+      required:
+      - rule_id
+      - summary
+      - state
+      - scored
+      - requires_human_review
+      - compared_values
+      - sources
+      title: SourceDiscrepancyItem
     StakeholderCreateRequest:
       properties:
         name:
@@ -15864,6 +16709,7 @@ components:
         budget_allocated:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Budget Allocated
         evidence_tier:

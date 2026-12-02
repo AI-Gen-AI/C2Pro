@@ -576,6 +576,20 @@ describe('A21 final approval with N4 coverage', () => {
     expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
   });
 
+  it.each([false, null, undefined])('respects explicit server veto without N4 coverage (approvable=%s)', async (approvable) => {
+    const onApprove = vi.fn();
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
+    const approve = screen.getByTestId('approve-doc-456');
+    if (approvable === false) {
+      expect(approve).toBeDisabled();
+    } else {
+      expect(approve).toBeEnabled();
+    }
+    await userEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledTimes(approvable === false ? 0 : 1);
+  });
+
   it.each([undefined, null])('does not infer permission when backend approvable=%s', (approvable) => {
     renderWaiver([waiver], approvable);
     expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
