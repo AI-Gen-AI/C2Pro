@@ -923,6 +923,21 @@ async def test_classified_decision_roundtrips_without_altering_evidence(
             {"event": receipt.event_id},
         )).scalar_one()
         assert evidence == []
+        from src.coherence.application import project_exposure as exposure
+
+        params = {"project": w.project_id, "tenant": w.tenant_id}
+        rows = (await session.execute(exposure._REVIEW_FACTS, params)).mappings().all()
+        assert len(rows) == 1 and rows[0]["artifact_id"] == w.artifact_id and rows[0]["finalized"] is False
+        event = rows[0]["entries"][0]
+        assert event["event_id"] == str(receipt.event_id)
+        assert event["classification"] == {"severity": "CRITICAL", "dimension": "LEGAL"}
+        assert exposure.facts_from_review(rows[0], w.project_id, w.tenant_id) == []
+        assert not (await session.execute(exposure._REVIEW_FACTS, {**params, "tenant": uuid4()})).mappings().all()
+        bad = dict(rows[0])
+        bad["review_metadata"] = {**bad["review_metadata"], "analysis_n4_coverage": {
+            "schema_version": "n4-coverage-v1", "status": "INCOMPLETE", "gap_windows": [0],
+        }}
+        assert exposure._has_coverage_gaps(bad)
     after = await _status(db, w)
     assert after["artifacts"] == before["artifacts"]
     assert after["review"] == before["review"]
