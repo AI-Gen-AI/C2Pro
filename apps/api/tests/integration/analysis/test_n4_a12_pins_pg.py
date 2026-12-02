@@ -346,3 +346,68 @@ async def test_a12_first_partial_requires_exact_ledger_and_all_four_pins(monkeyp
             assert data["run_id"] == str(outcome.run_id)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("case", ["legacy_document", "legacy_no_document", "orphan_pin"])
+async def test_a16c_legacy_approval_without_n4_run(case):
+    from datetime import UTC, datetime
+
+    from src.analysis.adapters.persistence.n4_approval import (
+        N4CoverageGapsError,
+        review_n4_approvable,
+    )
+    from src.modules.hitl.adapters.persistence.models import ReviewItemORM
+    from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
+    from src.modules.hitl.domain.entities import ImpactLevel, ReviewStatus
+
+    authority, project, engine = await _prepare()
+    tenant = authority.tenant_id
+    document = None if case == "legacy_no_document" else authority.document_id
+    row_id = uuid4()
+    params = {"t": str(tenant), "d": str(authority.document_id), "row": str(row_id)}
+    try:
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+            assert not await session.scalar(text("""
+                SELECT EXISTS(SELECT 1 FROM public.n4_extraction_runs
+                    WHERE tenant_id=CAST(:t AS uuid) AND document_id=CAST(:d AS uuid))
+            """), params)
+            if case == "orphan_pin":
+                # A missing ledger is not a legacy exemption once N4 is pinned.
+                await session.execute(text("""
+                    UPDATE public.documents SET document_metadata=
+                        COALESCE(document_metadata, '{}'::jsonb) || jsonb_build_object('analysis_n4_run_id', CAST(:run AS text))
+                    WHERE id=CAST(:d AS uuid)
+                """), params | {"run": str(uuid4())})
+            session.add(ReviewItemORM(
+                id=row_id, item_id=document or uuid4(), item_type="contract", tenant_id=tenant,
+                project_id=project, document_id=document, current_status=ReviewStatus.PENDING_REVIEW_REQUIRED,
+                confidence=0.9, impact_level=ImpactLevel.HIGH,
+                sla_due_date=datetime.now(UTC).replace(tzinfo=None),
+                review_metadata={}, item_data={},
+            ))
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+            result = await review_n4_approvable(
+                session, tenant_id=tenant, review_row_id=row_id, document_id=document,
+            )
+            assert result is (False if case == "orphan_pin" else None)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+            repo = SqlAlchemyReviewQueueRepository(session, tenant)
+            item = await repo.get_review_item_by_row_id(row_id)
+            assert item is not None
+            item.current_status = ReviewStatus.APPROVED
+            if case == "orphan_pin":
+                with pytest.raises(N4CoverageGapsError):
+                    await repo.update_review_item(item)
+            else:
+                await repo.update_review_item(item)
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"), params)
+            review = await session.get(ReviewItemORM, row_id)
+            assert review.current_status == (
+                ReviewStatus.PENDING_REVIEW_REQUIRED if case == "orphan_pin" else ReviewStatus.APPROVED
+            )
+    finally:
+        await engine.dispose()
