@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -11,6 +13,13 @@ import pytest
 from scripts.journey_v1_n2_export import REPO_ROOT, export_private_n2_run
 from src.analysis.adapters.graph.nodes_extended import pii_anonymizer_node
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
+
+
+@pytest.fixture
+def private_tmp():
+    """CI --basetemp can be inside the repo; never weaken the export gate."""
+    with tempfile.TemporaryDirectory(prefix="jv1-b0-canonical-", dir="/tmp") as directory:
+        yield Path(directory).resolve()
 
 
 def _state(original: str) -> dict:
@@ -64,10 +73,10 @@ async def _canonical_fixture(*, redacted: bool) -> tuple[dict, dict]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("redacted", [False, True])
-async def test_exact_canonical_export_with_n2_and_n4_hash(tmp_path, redacted):
+async def test_exact_canonical_export_with_n2_and_n4_hash(private_tmp, redacted):
     state, pin = await _canonical_fixture(redacted=redacted)
-    path = export_private_n2_run(state, pin, contract_alias="C2", export_root=tmp_path)
-    assert path == tmp_path / "C2.json"
+    path = export_private_n2_run(state, pin, contract_alias="C2", export_root=private_tmp)
+    assert path == private_tmp / "C2.json"
     assert path.stat().st_mode & 0o777 == 0o600
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["text"] == state["anonymized_text"]
@@ -84,7 +93,7 @@ async def test_exact_canonical_export_with_n2_and_n4_hash(tmp_path, redacted):
         assert payload["page_count"] == 1
         assert payload["spans"] == [{"page": 1, "start_offset": 0, "end_offset": len(payload["text"])}]
     with pytest.raises(FileExistsError):
-        export_private_n2_run(state, pin, contract_alias="C2", export_root=tmp_path)
+        export_private_n2_run(state, pin, contract_alias="C2", export_root=private_tmp)
 
 
 @pytest.mark.asyncio
@@ -93,10 +102,10 @@ async def test_exact_canonical_export_with_n2_and_n4_hash(tmp_path, redacted):
     "project", "document", "revision", "run", "sha", "coverage", "identity",
     "public_alias", "traversal", "repo_root", "malformed_map",
 ])
-async def test_canonical_gate_negative(tmp_path, case):
-    state, pin = await _canonical_fixture(redacted=True)
+async def test_canonical_gate_negative(private_tmp, case):
+    state, pin = await _canonical_fixture(redacted=case != "malformed_map")
     alias = "C3"
-    root = tmp_path
+    root = private_tmp
     if case == "missing_n2":
         state["pii_anonymization_complete"] = False
     elif case == "empty_projection":
@@ -132,15 +141,15 @@ async def test_canonical_gate_negative(tmp_path, case):
         return
     with pytest.raises(ValueError):
         export_private_n2_run(state, pin, contract_alias=alias, export_root=root)
-    assert not list(tmp_path.iterdir())
+    assert not list(private_tmp.iterdir())
 
 
 @pytest.mark.asyncio
-async def test_canonical_output_refuses_existing_symlink(tmp_path):
+async def test_canonical_output_refuses_existing_symlink(private_tmp):
     state, pin = await _canonical_fixture(redacted=True)
-    target = tmp_path / "C4.json"
-    outside = tmp_path / "untouched.json"
+    target = private_tmp / "C4.json"
+    outside = private_tmp / "untouched.json"
     target.symlink_to(outside)
     with pytest.raises(OSError):
-        export_private_n2_run(state, pin, contract_alias="C4", export_root=tmp_path)
+        export_private_n2_run(state, pin, contract_alias="C4", export_root=private_tmp)
     assert not outside.exists()

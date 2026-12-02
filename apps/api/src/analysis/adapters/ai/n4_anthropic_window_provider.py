@@ -20,72 +20,16 @@ from src.analysis.domain.n4_clause_inventory import (
     render_n4_clause_inventory_messages,
 )
 from src.analysis.domain.n4_compact_window_response import (
-    EPC_CONTROL_DIMENSIONS,
     N4_WINDOW_PROMPT_VERSION,
     N4_WINDOW_SYSTEM_PROMPT,
     n4_window_source_message,
 )
 from src.analysis.domain.n4_retry_policy import N4RetryPolicy
 from src.analysis.domain.n4_source_windows import N4SourceWindow
+from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
 from src.core.ai.anthropic_wrapper import AIRequest, AnthropicWrapper
 from src.core.ai.direct_provider_fallback import approved_routes
 from src.core.ai.model_router import AITaskType, ModelTier
-
-_N4_TOOL = {
-    "name": "record_window_findings",
-    "description": "Record all candidates and every examined clause.",
-    "input_schema": {
-        "type": "object", "additionalProperties": False,
-        "properties": {
-            "window_examined": {"type": "boolean"},
-            "findings": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "required": [
-                        "title", "category", "risk_reason", "source_quote",
-                        "supporting_quotes", "severity_proposed", "epc_control_id",
-                    ],
-                    "properties": {
-                        "title": {"type": "string"},
-                        "category": {"type": "string", "enum": [
-                            "LEGAL", "TIME", "BUDGET", "TECHNICAL",
-                            "SCOPE", "QUALITY",
-                        ]},
-                        "risk_reason": {"type": "string"},
-                        "source_quote": {"type": "string", "maxLength": 1200},
-                        "supporting_quotes": {"type": "array", "maxItems": 2,
-                                              "items": {"type": "string"}},
-                        "severity_proposed": {"type": "string",
-                                              "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]},
-                        "epc_control_id": {
-                            "type": ["string", "null"],
-                            "enum": [*EPC_CONTROL_DIMENSIONS, None],
-                        },
-                        "clause_ref": {"type": ["string", "null"]},
-                        "impact": {"type": ["string", "null"]},
-                    },
-                },
-            },
-            "examined_clauses": {"type": "array", "items": {
-                "type": "object",
-                "required": ["clause_ref", "examined", "has_risk"],
-                "properties": {
-                    "clause_ref": {"type": "string"},
-                    "examined": {"type": "boolean"},
-                    "has_risk": {"type": "boolean"},
-                },
-            }},
-            "outstanding_references": {"type": "array",
-                                       "items": {"type": "string"}},
-        },
-        "required": [
-            "window_examined", "findings",
-            "examined_clauses", "outstanding_references",
-        ],
-    },
-}
-
 
 _INVALID_TOOL_RESPONSE = '{"error":"INVALID_N4_TOOL_ENVELOPE"}'
 
@@ -229,7 +173,7 @@ class AnthropicN4WindowProvider:
             "ceiling": str(self.escrow_ceiling_usd), "margin": str(N4_ESCROW_MARGIN),
             "framing_tokens": N4_FRAMING_TOKENS,
             "fallback": str(self.fallback_reservation_usd),
-            "tool_schema": _N4_TOOL, "system": N4_WINDOW_SYSTEM_PROMPT,
+            "tool_schema": RECORD_WINDOW_FINDINGS_TOOL, "system": N4_WINDOW_SYSTEM_PROMPT,
         }
         if self.retry_policy is not None:
             if (
@@ -274,7 +218,7 @@ class AnthropicN4WindowProvider:
             "model": self.model_name, "max_tokens": cap, "temperature": 0.0,
             "stop_sequences": [], "system": N4_WINDOW_SYSTEM_PROMPT,
             "messages": [{"role": "user", "content": prompt}],
-            "tools": [_N4_TOOL],
+            "tools": [RECORD_WINDOW_FINDINGS_TOOL],
             "tool_choice": {"type": "tool", "name": "record_window_findings"},
         }
         # ensure_ascii=True also budgets JSON escapes, including non-ASCII.
@@ -379,7 +323,7 @@ class AnthropicN4WindowProvider:
             task_type=AITaskType.CONTRACT_EXTRACTION,
             force_model_tier=self.tier,
             max_tokens=output_cap,
-            tools=[_N4_TOOL],
+            tools=[RECORD_WINDOW_FINDINGS_TOOL],
             tool_choice={"type": "tool", "name": "record_window_findings"},
             temperature=0.0,
             tenant_id=tenant_id,

@@ -113,13 +113,16 @@ async def enqueue_after_approval(project: UUID, tenant: UUID, artifact: UUID) ->
 
 
 async def evaluate(db: AsyncSession, project: UUID, tenant: UUID, approval: ApprovedRevision) -> None:
+    from src.coherence.application.project_exposure import MEMBER, prepare_exposure
     from src.coherence.router import CoherenceEvaluateRequest, _evaluate_project_coherence
+
+    metadata = {**approval.metadata(), MEMBER: await prepare_exposure(db, project, tenant)}
 
     try:
         result = await _evaluate_project_coherence(
             CoherenceEvaluateRequest(project_id=project, analysis_id=None, clauses=None, low_budget_mode=True, include_rag_similarity=False),
             include_diagnostics=True, db=db, current_user=SimpleNamespace(tenant_id=tenant, id=None),
-            flags_service=None, approval_metadata=approval.metadata(),
+            flags_service=None, approval_metadata=metadata,
         )
     except HTTPException as exc:
         if exc.status_code != 404 or exc.detail != "No document clauses found. Please upload and parse documents first.":
@@ -133,7 +136,7 @@ async def evaluate(db: AsyncSession, project: UUID, tenant: UUID, approval: Appr
     await record_withheld_evaluation(
         db, project_id=project, tenant_id=tenant, actor_user_id=None, reason=reason,
         missing_dimensions=missing, score_version=version, alert_count=count,
-        approval_metadata=approval.metadata(),
+        approval_metadata=metadata,
     )
 
 

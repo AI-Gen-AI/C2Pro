@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from src.coherence.application.dtos.coherence_v2_dtos import CoherenceV2Payload
+from src.coherence.domain.exposure_contract import ExposureSummary
 from src.coherence.domain.v2_constants import SCORE_VERSION_V1
 
 # Canonical six-value risk / alert taxonomy — see
@@ -417,6 +418,7 @@ class DashboardSummary(BaseModel):
     document_count: int
     methodology_version: str = "3.0"
     evaluation_is_stale: bool = False
+    exposure: ExposureSummary | None = Field(default=None, exclude_if=lambda v: v is None)
     score_version: Literal["coherence-v1", "coherence-v2"] | None = None
     score_reason: str | None = None
     score_missing_dimensions: list[str] | None = None

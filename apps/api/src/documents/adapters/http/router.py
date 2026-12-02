@@ -1681,6 +1681,7 @@ async def read_n4_partial_findings(
 
     windows = (await repo.session.execute(text("""
         SELECT w.ordinal, w.status, w.blocked_reason, w.unresolved_refs,
+               to_jsonb(w)->>'blocked_detail' AS blocked_detail,
                (w.committed_at IS NOT NULL
                 AND w.findings_sha256 IS NOT NULL) AS has_result
           FROM public.n4_extraction_windows w
@@ -1766,6 +1767,7 @@ async def read_n4_partial_findings(
                 {
                     "ordinal": int(w["ordinal"]), "status": str(w["status"]),
                     "blocked_reason": w["blocked_reason"],
+                    "blocked_detail": w.get("blocked_detail"),
                     "unresolved_refs": w["unresolved_refs"] or [],
                     "has_result": bool(w["has_result"]),
                 }
