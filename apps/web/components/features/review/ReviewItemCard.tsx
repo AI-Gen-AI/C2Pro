@@ -21,6 +21,7 @@ import type { ReviewItemResponse } from '@/lib/api/generated/models';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
+import { REVIEW_COPY } from './review-copy';
 
 type ReviewItemCardProps = {
   item: ReviewItemResponse;
@@ -114,6 +115,15 @@ function firstString(data: ReviewItemResponse['item_data'], keys: string[]): str
   return null;
 }
 
+function readGapReason(coverage: Record<string, unknown> | null, ordinal: number): string {
+  const gaps = Array.isArray(coverage?.gaps) ? coverage.gaps : [];
+  const records = gaps.filter((gap): gap is Record<string, unknown> =>
+    Boolean(gap && typeof gap === 'object' && !Array.isArray(gap) && gap.ordinal === ordinal));
+  return records.length === 1
+    ? firstString(records[0], ['blocked_detail', 'reason', 'failure_kind']) ?? 'Motivo no informado'
+    : 'Motivo no informado';
+}
+
 /** Read only the A16a server projection. A manual closure is not AI examination. */
 function readN4GapClosure(
   coverage: Record<string, unknown> | null,
@@ -198,7 +208,7 @@ function actionsBlockedReason(state: {
   if (state.exactIdentityMissing) {
     return 'Exact review identity unavailable. Refresh the queue before deciding.';
   }
-  if (state.candidatePending) return 'Preparing the analysis candidate for review...';
+  if (state.candidatePending) return 'Preparando el análisis para su revisión...';
   if (!state.reviewerIdentityReady) return 'Loading your identity...';
   return undefined;
 }
@@ -257,7 +267,8 @@ export function ReviewItemCard({
   const category = getString(item.item_data, 'category');
   const reason = getString(item.item_data, 'reason');
   const modelConclusion = getString(item.item_data, 'critique_notes');
-  const critiqueObservations = modelConclusion ? parseCritiqueObservations(modelConclusion) : null;
+  const critiqueDisabled = Boolean(modelConclusion && /^N12 critique disabled \(C2PRO_N12_MODE=off\)/.test(modelConclusion));
+  const critiqueObservations = modelConclusion && !critiqueDisabled ? parseCritiqueObservations(modelConclusion) : null;
   const structuredSource = item.trust_kind === 'structured_source';
   const isAnalysisReview = Boolean(item.resumable && !structuredSource && (modelConclusion || item.candidate_binding));
   const coverage = item.item_data?.['n4_coverage'];
@@ -353,7 +364,9 @@ export function ReviewItemCard({
             <Badge className={statusColor(item.current_status)}>
               {statusLabel(item.current_status)}
             </Badge>
-            {item.impact_level ? (
+            {isAnalysisReview ? (
+              <Badge variant="outline" title={REVIEW_COPY.severityNote}>{coveragePresent || typeof item.approvable === 'boolean' ? REVIEW_COPY.pendingSeverity : 'Severidad: consultar hallazgos'}</Badge>
+            ) : item.impact_level ? (
               <Badge className={impactColor(item.impact_level)}>{item.impact_level}</Badge>
             ) : null}
             {confidenceIsMeaningful ? (
@@ -371,10 +384,10 @@ export function ReviewItemCard({
             <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
           ) : null}
 
-          {modelConclusion ? (
+          {modelConclusion && !critiqueDisabled ? (
             <details className="mt-2 rounded-md border bg-muted/30 p-3 text-sm" data-testid={`critique-disclosure-${item.item_id}`}>
               <summary className="cursor-pointer font-medium">
-                AI critique (unverified) · {critiqueObservations ? `${critiqueObservations.length} observations` : "review notes"}
+                Observaciones de IA (sin verificar) · {critiqueObservations ? `${critiqueObservations.length} observations` : "review notes"}
                 <span className="ml-2 text-xs font-normal text-muted-foreground">View model comments</span>
               </summary>
               <div className="mt-2">
@@ -504,12 +517,10 @@ export function ReviewItemCard({
                 }
                 return (
                   <Button key={ordinal} type="button" variant="outline" disabled>
-                    Section {ordinal + 1} of {String(total)} not analyzed — Retry
+                    Sección {ordinal + 1} de {String(total)} no analizada: {readGapReason(n4, ordinal)}. Reintento pendiente del flujo autorizado.
                   </Button>
                 );
               })}
-              {gapOrdinals.some(ordinal => readN4GapClosure(n4, ordinal) === null)
-                ? <p className="text-xs text-muted-foreground">Retry requires the authorized server workflow.</p> : null}
             </div>
           ) : null}
 
@@ -536,13 +547,13 @@ export function ReviewItemCard({
               <Button
                 size="sm"
                 variant="outline"
-                className="text-green-600 hover:bg-green-50"
+                className="h-auto whitespace-normal text-green-600 hover:bg-green-50"
                 disabled={actionsDisabled || wbsApprovalBlocked || finalApprovalBlocked}
                 title={actionsTitle ?? (finalApprovalBlocked ? (n4ApprovalBlocked ? 'Final approval is not available according to the server' : 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.') : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : undefined)}
                 onClick={() => onApprove(item)}
                 data-testid={`approve-${item.item_id}`}
               >
-                {isAnalysisReview ? 'Approve all' : 'Approve'}
+                {isAnalysisReview ? REVIEW_COPY.final : 'Approve'}
               </Button>
               <Button
                 size="sm"
@@ -567,7 +578,7 @@ export function ReviewItemCard({
                   className="text-xs text-muted-foreground"
                   data-testid={`candidate-preparing-${item.item_id}`}
                 >
-                  Preparing candidate…
+                  Preparando el análisis…
                 </span>
               ) : null}
               {/* A tooltip (title) never shows on a phone: say out loud why the decision buttons are disabled. */}
@@ -614,7 +625,7 @@ export function ReviewItemCard({
               <span className="font-medium text-muted-foreground">Item Type:</span> {item.item_type}
             </div>
             <div>
-              <span className="font-medium text-muted-foreground">Impact:</span> {item.impact_level}
+              <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {item.impact_level}
             </div>
             <div>
               <span className="font-medium text-muted-foreground">Confidence:</span>{' '}

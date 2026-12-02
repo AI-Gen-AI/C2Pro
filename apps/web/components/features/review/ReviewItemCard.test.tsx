@@ -185,11 +185,11 @@ describe('ReviewItemCard - final decision after individual risks', () => {
     const props = { item: graphGatedItem, projectId: 'project-1', reviewerIdentityReady: true, onApprove, onReject: vi.fn(), renderFindings };
     const { rerender } = render(<ReviewItemCard {...props} finalApprovalReady={false} />);
     const button = screen.getByTestId('approve-doc-456');
-    expect(button).toHaveTextContent('Approve all');
+    expect(button).toHaveTextContent('Cerrar revisión y aprobar análisis');
     expect(button).toBeDisabled();
     expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(/Review all individual findings/i);
     const cardText = screen.getByTestId('review-item-doc-456').textContent ?? '';
-    expect(cardText.indexOf('Individual risks listed first')).toBeLessThan(cardText.indexOf('Approve all'));
+    expect(cardText.indexOf('Individual risks listed first')).toBeLessThan(cardText.indexOf('Cerrar revisión y aprobar análisis'));
     rerender(<ReviewItemCard {...props} finalApprovalReady />);
     expect(button).toBeEnabled();
   });
@@ -218,7 +218,7 @@ describe('ReviewItemCard - progressive disclosure of unverified AI critique', ()
     expect(screen.getByText(/MISSING CLAUSE REFERENCES/i)).toBeInTheDocument();
     expect(screen.getByText(/DEFECT RECTIFICATION/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Verified findings$/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/^Approve all$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Cerrar revisión y aprobar análisis$/i)).toBeInTheDocument();
     expect(screen.getByText(/original source evidence/i)).toBeInTheDocument();
   });
 });
@@ -504,6 +504,21 @@ describe('ReviewItemCard - G1 source-bound technical WBS', () => {
 });
 
 
+describe('A30a review presentation', () => {
+  it('hides the disabled critique without relaxing the review gate or showing document severity as finding severity', () => {
+    const item = { ...graphGatedItem, approvable: false, item_data: {
+      ...graphGatedItem.item_data, n4_coverage: null,
+      critique_notes: 'N12 critique disabled (C2PRO_N12_MODE=off): not assessed; human review required.',
+    } };
+    render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    expect(screen.queryByTestId('critique-disclosure-doc-456')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent('C2PRO_N12_MODE=off');
+    expect(screen.getByText('Pendiente de evaluar')).toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+    expect(screen.getByTestId('approve-doc-456')).toHaveTextContent('Cerrar revisión y aprobar análisis');
+  });
+});
+
 describe('A21 final approval with N4 coverage', () => {
   it('respects backend approvable=false even after all findings are confirmed', () => {
     const onApprove = vi.fn();
@@ -514,7 +529,7 @@ describe('A21 final approval with N4 coverage', () => {
       projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
-    expect(screen.getByText(/Section 2 of 2 not analyzed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sección 2 de 2 no analizada/i)).toBeInTheDocument();
     expect(onApprove).not.toHaveBeenCalled();
   });
 
@@ -557,7 +572,7 @@ describe('A21 final approval with N4 coverage', () => {
     expect(record).toHaveTextContent(waiver.closed_by);
     expect(record).toHaveTextContent(waiver.closed_at);
     expect(record.querySelector('time')).toHaveAttribute('datetime', waiver.closed_at);
-    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sección 2.*reintento/i })).not.toBeInTheDocument();
     const approve = screen.getByTestId('approve-doc-456');
     if (canApprove) {
       expect(approve).toBeEnabled();
@@ -621,7 +636,7 @@ describe('A21 final approval with N4 coverage', () => {
     renderWaiver([gap], false);
     expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
     expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sección 2.*reintento/i })).not.toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
   });
 

@@ -6,6 +6,8 @@ import { useParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
+import { FindingEvidenceBadge } from "@/components/features/review/FindingEvidenceBadge";
+import { REVIEW_COPY, optionalReviewText, findingSeverity } from "@/components/features/review/review-copy";
 
 /** A21: read-only N4 proposal. This endpoint is NOT the authorized HITL decision ledger. */
 type Finding = {
@@ -16,6 +18,8 @@ type Finding = {
   clause_ref: string | null;
   source_quote: string | null;
   n2_quote_status: string;
+  original_pdf_quote_status?: string | null;
+  page_verification_status?: string | null;
   severity: string;
   review_state: string;
   dimension?: string | null;
@@ -30,6 +34,7 @@ type WindowInfo = {
   ordinal: number;
   status: string;
   blocked_reason: string | null;
+  blocked_detail?: string | null;
   unresolved_refs: string[];
   has_result: boolean;
 };
@@ -78,18 +83,6 @@ function brief(text: string | null | undefined): string {
   if (normalized.length <= 190) return normalized;
   const stop = normalized.slice(0, 190).lastIndexOf(" ");
   return normalized.slice(0, Math.max(100, stop)).trimEnd() + "…";
-}
-
-function pageReference(finding: Finding): string {
-  const start = finding.page_start ?? finding.page_number;
-  const end = finding.page_end ?? start;
-  if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 1) {
-    return "Page not established";
-  }
-  if (typeof end === "number" && Number.isSafeInteger(end) && end > start) {
-    return "Pages " + start + "–" + end + " (not independently verified)";
-  }
-  return "Page " + start + " (not independently verified)";
 }
 
 function groupByBusinessArea(findings: Finding[]): Array<[string, Finding[]]> {
@@ -162,7 +155,7 @@ export default function N4FindingsPage() {
             {data.model_attempts?.length ? (
               <details data-testid="n4-model-attempts" className="space-y-2 text-sm">
                 <summary className="cursor-pointer font-medium">Model usage by section</summary>
-                <p className="text-muted-foreground">Observed identity is reported by the ledger, not inferred from the reservation.</p>
+                <p className="text-muted-foreground">El modelo utilizado se muestra según el registro de ejecución, no se deduce del modelo previsto.</p>
                 <ul className="space-y-1">
                   {data.model_attempts.map((attempt, index) => (
                     <li key={attempt.window_ordinal + ":" + index}>
@@ -180,18 +173,19 @@ export default function N4FindingsPage() {
                 <h2 className="font-medium">Sections requiring attention</h2>
                 {gaps.map((window) => window.status === "BLOCKED" && window.blocked_reason === "HUMAN_WAIVED_GAP" ? (
                   <div key={window.ordinal} className="space-y-1" data-testid="n4-human-waiver-summary">
-                    <p className="text-sm">Section {window.ordinal + 1}: Human waiver reported by the ledger — not AI-examined.</p>
-                    <p className="text-xs text-muted-foreground">Consult the authorized HITL review for the waiver reason, reviewer and timestamp. This is not contractual approval.</p>
+                    <p className="text-sm">Section {window.ordinal + 1}: Dispensada por una persona; no examinada por la IA.</p>
+                    <p className="text-xs text-muted-foreground">Consulta la revisión autorizada para conocer motivo, responsable y fecha. No equivale a aprobar el contrato.</p>
                   </div>
                 ) : (
                   <div key={window.ordinal} className="space-y-1">
-                    <p className="text-sm" data-testid="n4-unresolved">
-                      Section {window.ordinal + 1}: {window.status === "BLOCKED" || window.blocked_reason
-                        ? "Analysis blocked" : !window.has_result ? "Result missing" : "Reference pending"}.
-                      {" "}{window.unresolved_refs.join("; ") || "Details not available"}.
+                    <p className="text-sm break-words" data-testid="n4-unresolved">
+                      Sección {window.ordinal + 1} de {data.coverage?.total}. Sección no analizada: {optionalReviewText(window.blocked_detail) ?? optionalReviewText(window.blocked_reason) ?? "Motivo no informado"}. Reintento pendiente del flujo autorizado.
                     </p>
-                    <Button type="button" variant="outline" disabled>
-                      Section {window.ordinal + 1} of {data.coverage?.total} not analyzed — Retry
+                    {window.unresolved_refs.length > 0 ? (
+                      <p className="text-xs text-muted-foreground" data-testid="n4-unresolved-refs">{window.unresolved_refs.join("; ")}</p>
+                    ) : null}
+                    <Button type="button" variant="outline" disabled aria-label={`Retry section ${window.ordinal + 1} of ${data.coverage?.total}`}>
+                      Reintentar
                     </Button>
                   </div>
                 ))}
@@ -211,6 +205,7 @@ export default function N4FindingsPage() {
           </section>
 
           <section className="space-y-4" aria-label="Proposed findings by business area">
+            <p role="note" className="text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
             <h2 className="text-lg font-medium">
               {data.total_findings ?? "Uncounted"} proposed findings
             </h2>
@@ -222,7 +217,7 @@ export default function N4FindingsPage() {
                 <h3 className="text-base font-semibold">{area}</h3>
                 <ul className="space-y-3">
                   {findings.map((finding) => {
-                    const consequences = finding.consequences || finding.consequence;
+                    const consequences = optionalReviewText(finding.consequences) ?? optionalReviewText(finding.consequence);
                     const exact = finding.n2_quote_status === "N2_EXACT_MATCH" &&
                       typeof finding.source_quote === "string" && finding.source_quote.trim().length > 0;
                     return (
@@ -230,37 +225,27 @@ export default function N4FindingsPage() {
                         <article className="space-y-2 rounded-xl border p-4" data-testid="n4-proposed-finding">
                           <div className="flex flex-wrap gap-2">
                             <Badge variant="outline">Proposed, not approved</Badge>
-                            <Badge variant="outline">Severity not evaluated</Badge>
-                            <Badge variant="outline">{exact ? "VERIFIED_N2_ONLY" : "UNVERIFIED"}</Badge>
+                            <Badge variant="outline">{findingSeverity(finding.severity) ?? REVIEW_COPY.pendingSeverity}</Badge>
+                            <FindingEvidenceBadge exact={exact} pdfStatus={finding.original_pdf_quote_status}
+                              pageStatus={finding.page_verification_status} page={finding.page_start ?? finding.page_number}
+                              pageEnd={finding.page_end} testId="n4-evidence-badge" />
                           </div>
                           <h4 className="font-semibold">{finding.title}</h4>
                           <p className="text-sm" data-testid="n4-risk-interpretation">
                             <span className="font-medium">Business summary (AI proposal): </span>
                             {brief(finding.interpretation)}
                           </p>
-                          <p className="text-sm">
-                            <span className="font-medium">Possible consequences (not validated): </span>
-                            {consequences || "Not assessed."}
-                          </p>
-                          <p className="text-sm">
-                            Clause {finding.clause_ref?.trim() || "not established"} · {pageReference(finding)}
-                          </p>
+                          {consequences ? <p className="text-sm">
+                            <span className="font-medium">Consecuencias (estimación de IA): </span>{consequences}
+                          </p> : null}
+                          <p className="text-sm">Referencia contractual: {finding.clause_ref?.trim() || "No indicada"}</p>
                           <details className="rounded border border-dashed p-3 text-sm">
                             <summary className="cursor-pointer font-medium">
                               Review full analysis, clause and source evidence
                             </summary>
                             <div className="mt-3 space-y-2">
                               <p className="whitespace-pre-wrap">Full AI interpretation: {finding.interpretation || "Not assessed."}</p>
-                              {exact ? (
-                                <>
-                                  <blockquote className="border-l-2 pl-3 italic">{finding.source_quote}</blockquote>
-                                  <p className="text-xs text-muted-foreground">
-                                    Quote located in extracted text only; original PDF and page not verified.
-                                  </p>
-                                </>
-                              ) : (
-                                <p>Source quotation not verified. No unverified candidate text is presented as an exact quote.</p>
-                              )}
+                              {exact ? <blockquote className="border-l-2 pl-3 italic">{finding.source_quote}</blockquote> : null}
                             </div>
                           </details>
                         </article>

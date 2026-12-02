@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { ReviewFindingsPanel } from '@/components/features/review/ReviewFindingsPanel';
 import { useReviewCapabilities } from '@/components/features/review/useReviewCapabilities';
 import { ReviewItemCard } from '@/components/features/review/ReviewItemCard';
+import { REVIEW_COPY } from '@/components/features/review/review-copy';
 import {
   Dialog,
   DialogContent,
@@ -640,7 +641,7 @@ export default function ReviewPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-               {modal.kind === 'approve' && modal.item.resumable ? 'Approve all reviewed findings' : 'Approve Review Item'}
+               {modal.kind === 'approve' && modal.item.resumable ? REVIEW_COPY.final : 'Approve Review Item'}
              </DialogTitle>
             <DialogDescription>
               Confirm approval for this {modal.kind === 'approve' ? modal.item.item_type : ''} item.

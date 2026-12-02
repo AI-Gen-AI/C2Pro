@@ -232,7 +232,7 @@ describe('ReviewPage', () => {
     });
     render(<ReviewPage />);
     expect(screen.getByTestId('findings-panel-row-1')).toBeInTheDocument();
-    expect(screen.getByTestId('approve-item-1')).toHaveTextContent('Approve all');
+    expect(screen.getByTestId('approve-item-1')).toHaveTextContent('Cerrar revisión y aprobar análisis');
     expect(screen.getByTestId('approve-item-1')).toBeDisabled();
     expect(screen.getByTestId('reject-item-1')).toBeEnabled();
   });

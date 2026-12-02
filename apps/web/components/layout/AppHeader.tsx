@@ -28,10 +28,11 @@ interface AppHeaderProps {
   breadcrumb?: string[];
 }
 
-export function AppHeader({ title = 'Dashboard', breadcrumb }: AppHeaderProps) {
+export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
   const { signOut } = useClerk();
   const { user } = useUser();
   const pathname = usePathname();
+  const sectionTitle = title ?? (/^\/projects\/[^/]+\/review(?:\/|$)/.test(pathname ?? '') ? 'Revisión' : 'Dashboard');
   const { toggle } = useSidebarStore();
   
   const demoEnvironmentEnabled = useAppModeStore(
@@ -85,7 +86,7 @@ export function AppHeader({ title = 'Dashboard', breadcrumb }: AppHeaderProps) {
           </nav>
         ) : (
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold">{title}</h1>
+            <h1 className="text-xl font-semibold">{sectionTitle}</h1>
             {isDemoMode ? (
               <>
                 <Badge
