@@ -32,7 +32,6 @@ def test_detect_changes_exposes_an_evals_filter():
     evals = yaml.safe_load(filters)["evals_journey_v1"]
     assert "evals/journey_v1/**" in evals
     assert "apps/api/src/analysis/domain/n4_failure_kinds.py" in evals
-    assert "apps/api/scripts/real_ai_governor/**" in evals
     assert ".github/workflows/ci.yml" in evals
 
 

@@ -26,6 +26,7 @@ from src.analysis.adapters.graph.review_lineage import (
     claim_review_lineage_for_current_attempt,
 )
 from src.analysis.adapters.graph.workflow import close_checkpointer_resources
+from src.analysis.domain.n4_failure_kinds import N4_COVERAGE_SCHEMA_VERSION, N4FailureKind
 from src.analysis.factories.orchestrator_factory import AnalysisOrchestratorFactory
 from src.core import checkpoint_lineage, processing_authority
 from src.core.database import close_db, get_raw_session, init_db
@@ -65,6 +66,11 @@ from src.documents.application.document_source import (
     RevisionSourceError,
     fetch_source_file,
     resolve_source_revision,
+)
+from src.documents.application.page_span_lineage import (
+    read_a9_physical_page_map,
+    read_revision_page_spans,
+    record_revision_page_spans,
 )
 from src.documents.application.parse_document_use_case import (
     _extract_budget_currencies,
@@ -197,6 +203,7 @@ def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str,
                 if has_bbox
                 else False,
                 "text": txt,
+                "ocr": block.get("ocr") is True,
             }
         )
         pos = end
@@ -688,7 +695,8 @@ _NUMERIC_LINE_START = re.compile(r"(?m)^[ \t]*(?=\d)")
 _CLAUSE_BOUNDARY = re.compile(
     r"(?m)^[ \t]*(?:"
     r"\d{1,3}(?:\.\d{1,3}){0,6}[ \t]*\.[ \t]*[-–]"
-    r"|(?i:(?:CL[ÁA]USULA|ESTIPULACI[ÓO]N|ART[ÍI]CULO|CLAUSE|ARTICLE|SECTION))\w*"
+    r"|(?i:(?:CL[ÁA]USULA|ESTIPULACI[ÓO]N|ART[ÍI]CULO|CLAUSE|ARTICLE|SECTION|"
+    r"ARTIGO|ANEXO|SE(?:C[ÇC]?|Ç)[AÃ]O))\w*"
     r"|(?i:(?:PRIMERA|SEGUNDA|TERCERA|CUARTA|QUINTA|SEXTA|S[ÉE]PTIMA|OCTAVA|NOVENA|D[ÉE]CIMA))\b"
     r")"
 )
@@ -729,10 +737,84 @@ def _trimmed_clause_span(
     return parsed_text[start:end], start, end
 
 
-def _split_contract_clause_spans(
+def _merge_short_clause_spans(
     parsed_text: str,
+    spans: list[tuple[int, int]],
+) -> list[tuple[int, int]]:
+    """Keep every non-whitespace source character in a persisted clause row."""
+    merged: list[tuple[int, int]] = []
+    cursor = 0
+    while cursor < len(spans):
+        start, end = spans[cursor]
+        trimmed = _trimmed_clause_span(parsed_text, start, end)
+        if trimmed is not None and len(trimmed[0]) < 40 and cursor + 1 < len(spans):
+            next_start, next_end = spans[cursor + 1]
+            next_trimmed = _trimmed_clause_span(parsed_text, next_start, next_end)
+            next_is_clause_boundary = next_trimmed is not None and (
+                _CLAUSE_BOUNDARY.match(next_trimmed[0]) is not None
+                or _soft_source_heading_code(next_trimmed[0].split("\n", 1)[0]) is not None
+            )
+            if next_is_clause_boundary:
+                # A short preamble/heading must not hide the next clause's
+                # source code. Preserve it as a row instead of merging across
+                # an explicit contractual boundary.
+                merged.append((start, end))
+            else:
+                spans[cursor + 1] = (start, next_end)
+        else:
+            merged.append((start, end))
+        cursor += 1
+
+    if len(merged) > 1:
+        last = _trimmed_clause_span(parsed_text, *merged[-1])
+        last_is_clause_boundary = last is not None and (
+            _CLAUSE_BOUNDARY.match(last[0]) is not None
+            or _soft_source_heading_code(last[0].split("\n", 1)[0]) is not None
+        )
+        if last is not None and len(last[0]) < 40 and not last_is_clause_boundary:
+            previous_start, _ = merged[-2]
+            merged[-2:] = [(previous_start, merged[-1][1])]
+    return merged
+
+
+def _long_clause_split_offset(text: str, start: int, end: int) -> int:
+    """Prefer paragraph then sentence endings; always leave a bounded source row."""
+    candidates: list[int] = []
+    for pattern in (r"\n[ \t]*\n[ \t]*", r"(?<=[.!?])\s+"):
+        candidates.extend(match.end() for match in re.finditer(pattern, text[start:end]))
+    absolute = [start + candidate for candidate in candidates if start < start + candidate <= end]
+    if absolute:
+        return max(absolute)
+
+    whitespace = [start + match.end() for match in re.finditer(r"\s+", text[start:end])]
+    fitting_whitespace = [offset for offset in whitespace if start < offset <= end]
+    return max(fitting_whitespace) if fitting_whitespace else end
+
+
+def _split_clause_span_to_limit(
+    parsed_text: str,
+    start_offset: int,
+    end_offset: int,
 ) -> list[tuple[str, int, int]]:
-    """Split contract text while preserving exact source offsets."""
+    """Split a source clause into at-most-4,000-character rows without truncation."""
+    rows: list[tuple[str, int, int]] = []
+    cursor = start_offset
+    while end_offset - cursor > 4000:
+        cut = _long_clause_split_offset(parsed_text, cursor, cursor + 4000)
+        trimmed = _trimmed_clause_span(parsed_text, cursor, cut)
+        if trimmed is not None:
+            rows.append(trimmed)
+        cursor = cut
+    trimmed = _trimmed_clause_span(parsed_text, cursor, end_offset)
+    if trimmed is not None:
+        rows.append(trimmed)
+    return rows
+
+
+def _split_contract_clause_rows(
+    parsed_text: str,
+) -> list[tuple[str, int, int, str | None, int]]:
+    """Build bounded source rows with their source code and continuation ordinal."""
     # Hard structural markers and soft recognizable titles share one source
     # identity predicate. Purely numeric prose must not split clause bodies.
     boundaries = {match.start() for match in _CLAUSE_BOUNDARY.finditer(parsed_text)}
@@ -759,12 +841,24 @@ def _split_contract_clause_spans(
             cursor = separator.end()
         spans.append((cursor, len(parsed_text)))
 
-    result: list[tuple[str, int, int]] = []
-    for start, end in spans:
+    result: list[tuple[str, int, int, str | None, int]] = []
+    for start, end in _merge_short_clause_spans(parsed_text, spans):
         trimmed = _trimmed_clause_span(parsed_text, start, end)
         if trimmed is not None:
-            result.append(trimmed)
+            source_code = _explicit_source_clause_heading_code(trimmed[0])
+            for continuation, row in enumerate(
+                _split_clause_span_to_limit(parsed_text, trimmed[1], trimmed[2]),
+                start=1,
+            ):
+                result.append((*row, source_code, continuation))
     return result
+
+
+def _split_contract_clause_spans(
+    parsed_text: str,
+) -> list[tuple[str, int, int]]:
+    """Compatibility view over bounded contract rows with exact source offsets."""
+    return [(segment, start, end) for segment, start, end, _, _ in _split_contract_clause_rows(parsed_text)]
 
 
 def _split_contract_into_clauses(parsed_text: str) -> list[str]:
@@ -772,27 +866,63 @@ def _split_contract_into_clauses(parsed_text: str) -> list[str]:
     return [segment for segment, _, _ in _split_contract_clause_spans(parsed_text)]
 
 
-def _contract_clause_coverage_omissions(parsed_text: str) -> list[dict[str, int | str]]:
-    """Expose known clause omissions without storing contractual source text."""
+def _contract_clause_coverage_omissions(
+    parsed_text: str,
+    *,
+    rows: list[tuple[str, int, int]] | None = None,
+) -> list[dict[str, int | str]]:
+    """Check actual persistible source spans; never assume a splitter is lossless.
+
+    Only non-whitespace gaps and overlaps are material. Keep observations
+    as offsets and stable codes: contract text must not enter metadata.
+    """
+    source_rows = _split_contract_clause_spans(parsed_text) if rows is None else rows
     omissions: list[dict[str, int | str]] = []
-    for segment, start_offset, end_offset in _split_contract_clause_spans(parsed_text):
-        if len(segment) < 40:
+    valid_spans: list[tuple[int, int]] = []
+    source_length = len(parsed_text)
+
+    for segment, start, end in source_rows:
+        if not (0 <= start < end <= source_length):
             omissions.append(
-                {
-                    "kind": "contract_clause_discarded_short",
-                    "start_offset": start_offset,
-                    "end_offset": end_offset,
-                }
+                {"kind": "contract_clause_invalid_span", "start_offset": start, "end_offset": end}
             )
-        elif len(segment) > 4000:
+            continue
+        valid_spans.append((start, end))
+        if parsed_text[start:end] != segment:
             omissions.append(
-                {
-                    "kind": "contract_clause_truncated",
-                    "start_offset": start_offset,
-                    "end_offset": end_offset,
-                    "omitted_chars": len(segment) - 4000,
-                }
+                {"kind": "contract_clause_text_mismatch", "start_offset": start, "end_offset": end}
             )
+        if end - start > 4000:
+            omissions.append(
+                {"kind": "contract_clause_oversized_row", "start_offset": start, "end_offset": end}
+            )
+
+    def record_gap(start: int, end: int) -> None:
+        gap = parsed_text[start:end]
+        if not gap.strip():
+            return
+        first = start + len(gap) - len(gap.lstrip())
+        last = start + len(gap.rstrip())
+        omissions.append(
+            {"kind": "contract_clause_uncovered_text", "start_offset": first, "end_offset": last}
+        )
+
+    cursor = 0
+    for start, end in sorted(valid_spans):
+        if start > cursor:
+            record_gap(cursor, start)
+        elif start < cursor:
+            overlap_end = min(cursor, end)
+            if parsed_text[start:overlap_end].strip():
+                omissions.append(
+                    {
+                        "kind": "contract_clause_duplicate_text",
+                        "start_offset": start,
+                        "end_offset": overlap_end,
+                    }
+                )
+        cursor = max(cursor, end)
+    record_gap(cursor, source_length)
     return omissions
 
 
@@ -811,9 +941,10 @@ def _explicit_source_clause_heading_code(segment: str) -> str | None:
     )
     if separated:
         return separated.group(1)
-    # A keyword-labeled source header ('Clause 5.2', 'Artículo 6.3').
+    # A keyword-labeled source header ('Clause 5.2', 'Artigo 6.3').
     labelled = re.match(
-        r"^(?:CLAUSE|SECTION|ARTICLE|CL[ÁA]USULA|ART[ÍI]CULO)[ \t]+"
+        r"^(?:CLAUSE|SECTION|ARTICLE|CL[ÁA]USULA|ART[ÍI]CULO|ARTIGO|ANEXO|"
+        r"SE(?:C[ÇC]?|Ç)[AÃ]O)[ \t]+"
         r"(\d{1,3}(?:\.\d{1,3}){0,6})(?=\b|\.)",
         heading,
         re.IGNORECASE,
@@ -835,17 +966,14 @@ def _extract_contract_clauses(
     revision_id: UUID | None = None,
 ) -> list[Clause]:
     clauses: list[Clause] = []
+    persistible_rows: list[tuple[str, int, int]] = []
     # Build offset index from text blocks if available
     text_blocks = parsed_payload.get("text_blocks", []) if isinstance(parsed_payload, dict) else []
     block_index = _build_text_block_index(text_blocks) if text_blocks else []
-    for index, (segment, start_offset, source_end_offset) in enumerate(
-        _split_contract_clause_spans(parsed_text),
+    for index, (segment, start_offset, end_offset, source_code, continuation) in enumerate(
+        _split_contract_clause_rows(parsed_text),
         start=1,
     ):
-        if len(segment) < 40:
-            continue
-        segment = segment[:4000]  # keep a clause clause-sized; guard OCR blobs
-        end_offset = min(source_end_offset, start_offset + len(segment))
         clause_type = _infer_contract_clause_type(segment)
         # Resolve overlapping blocks
         pages: list[int] = []
@@ -877,6 +1005,7 @@ def _extract_contract_clauses(
 
                 if (
                     exact_block_span
+                    and entry.get("ocr") is not True
                     and isinstance(raw_bbox, (list, tuple))
                     and len(raw_bbox) == 4
                     and all(isinstance(value, (int, float)) for value in raw_bbox)
@@ -926,7 +1055,9 @@ def _extract_contract_clauses(
                 document_id=document_id,
                 # Numeric source headers survive ingestion for N4→N13 exact
                 # persisted-code matching; prose/unlabeled spans keep AUTO.
-                clause_code=_explicit_source_clause_heading_code(segment) or f"AUTO-{index:03d}",
+                clause_code=(source_code or f"AUTO-{index:03d}")
+                if continuation == 1
+                else f"{source_code or f'AUTO-{index:03d}'}~{continuation}",
                 clause_type=clause_type,
                 title=segment[:80],
                 full_text=segment,
@@ -937,6 +1068,13 @@ def _extract_contract_clauses(
                 extraction_model="deterministic-contract-ingestion",
             )
         )
+        persistible_rows.append((segment, start_offset, end_offset))
+
+    omissions = _contract_clause_coverage_omissions(parsed_text, rows=persistible_rows)
+    if omissions:
+        # A partial/duplicated source row is an ingestion error, not a
+        # successful extraction with silently missing contractual evidence.
+        raise ValueError(f"contract_clause_coverage_failed:{omissions[0]['kind']}")
     return clauses
 
 
@@ -1096,6 +1234,26 @@ async def _run_analysis_graph_best_effort(
             tenant_id=tenant_id, project_id=document.project_id,
             document_id=document_id,
         )
+        if n4_identity is not None:
+            page_lineage = read_revision_page_spans(
+                getattr(document, "document_metadata", None),
+                parsed_text=parsed_text,
+                revision=source_revision,
+            )
+            if page_lineage is not None:
+                # This key already belongs to ProjectState. L3 owns its
+                # schema; provenance is supplied without changing its files.
+                n4_identity["physical_page_lineage"] = page_lineage
+                # Contract for L3/L4b: already coalesced, fail-closed,
+                # revision/digest-bound A9 PageSpan dictionaries. L3 owns
+                # the graph consumer; never silently claim it is connected.
+                a9_projection = read_a9_physical_page_map(
+                    getattr(document, "document_metadata", None),
+                    parsed_text=parsed_text,
+                    revision=source_revision,
+                )
+                if a9_projection is not None:
+                    n4_identity["a9_physical_page_map"] = a9_projection
     initial_state: dict[str, Any] = {
         "document_text": parsed_text,
         "n4_source_identity": n4_identity,
@@ -1191,9 +1349,17 @@ async def _run_analysis_graph_best_effort(
         }
     analysis_id = result.get("analysis_id")
     human_approval_required = bool(result.get("human_approval_required", False))
+    coverage = result.get("n4_coverage")
     return {
         "analysis_id": analysis_id if isinstance(analysis_id, str) else None,
         "human_approval_required": human_approval_required,
+        **({
+            "n4_incremental_run_id": result.get("n4_incremental_run_id"),
+            "n4_incremental_source_sha256": coverage.get("source_sha256"),
+            "n4_coverage": coverage,
+        } if isinstance(coverage, dict) and result.get("n4_incremental_source_sha256") in (
+            None, coverage.get("source_sha256"),
+        ) else {}),
     }
 
 
@@ -1430,6 +1596,78 @@ async def _release_analysis_after_failure(
         )
 
 
+async def _verified_n4_pin_coverage(
+    session: Any, *, grant: ProcessingAuthority, project_id: UUID,
+    run_id: UUID, digest: str, reviewable: bool, coverage: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Read the exact current ledger before pinning any document metadata."""
+    rows = (await session.execute(text("""
+        SELECT r.status AS run_status, r.total_windows, w.ordinal, w.status,
+               w.blocked_reason,
+               (w.committed_at IS NOT NULL AND w.findings_sha256 IS NOT NULL) AS has_result,
+               (SELECT count(*) FROM public.n4_usage_reservations u
+                 WHERE u.tenant_id=w.tenant_id AND u.run_id=w.run_id
+                   AND u.window_ordinal=w.ordinal) AS attempts,
+               EXISTS (SELECT 1 FROM public.n4_usage_reservations u
+                 WHERE u.tenant_id=w.tenant_id AND u.run_id=w.run_id
+                   AND u.window_ordinal=w.ordinal AND u.status IN ('RESERVED','UNKNOWN')) AS inflight
+          FROM public.n4_extraction_runs r
+          JOIN public.document_revisions dr
+            ON dr.tenant_id=r.tenant_id AND dr.project_id=r.project_id
+           AND dr.document_id=r.document_id AND dr.revision_id=r.document_revision_id
+           AND dr.valid_to IS NULL
+          JOIN public.n4_extraction_windows w ON w.tenant_id=r.tenant_id AND w.run_id=r.run_id
+         WHERE r.tenant_id=CAST(:tenant AS uuid) AND r.project_id=CAST(:project AS uuid)
+           AND r.document_id=CAST(:document AS uuid) AND r.document_revision_id=CAST(:revision AS uuid)
+           AND r.run_id=CAST(:run AS uuid) AND r.source_sha256=:digest
+           AND r.generation=:generation AND r.fencing_token=:fence
+         ORDER BY w.ordinal
+    """), {
+        "tenant": str(grant.tenant_id), "project": str(project_id),
+        "document": str(grant.document_id), "revision": str(grant.revision_id),
+        "run": str(run_id), "digest": digest,
+        "generation": grant.generation, "fence": grant.fencing_token,
+    })).mappings().all()
+    if not rows or [w["ordinal"] for w in rows] != list(range(rows[0]["total_windows"])):
+        return None
+    examined = sum(w["status"] == "EXAMINED" for w in rows)
+    blocked = [w for w in rows if w["status"] == "BLOCKED"]
+    gap_windows = [w["ordinal"] for w in blocked]
+    if reviewable:
+        expected_status = "COMPLETE_WITH_GAPS" if blocked else "COMPLETE"
+        expected_ledger = "PARTIAL" if blocked else "COMPLETE"
+        if (
+            coverage is None or rows[0]["run_status"] != expected_ledger
+            or not examined or examined + len(blocked) != len(rows)
+            or any(w["inflight"] for w in rows)
+            or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION
+            or coverage.get("run_id") != str(run_id) or coverage.get("source_sha256") != digest
+            or coverage.get("status") != expected_status
+            or coverage.get("total_windows") != len(rows)
+            or coverage.get("examined_windows") != examined
+            or coverage.get("gap_windows") != gap_windows
+        ):
+            return None
+        return coverage
+    if rows[0]["run_status"] not in ("RUNNING", "PARTIAL") or not any(w["has_result"] for w in rows):
+        return None
+    known = {kind.value for kind in N4FailureKind}
+    return {
+        "schema_version": N4_COVERAGE_SCHEMA_VERSION,
+        "status": "INCOMPLETE", "run_id": str(run_id), "source_sha256": digest,
+        "total_windows": len(rows), "examined_windows": examined, "gap_windows": gap_windows,
+        "gaps": [
+            {
+                "ordinal": w["ordinal"], "attempts": w["attempts"],
+                "failure_kind": w["blocked_reason"] if w["blocked_reason"] in known else "UNCLASSIFIED",
+                "reason": w["blocked_reason"] if w["blocked_reason"] in known else "Window requires review",
+                "page_start": None, "page_end": None, "resolution": "OPEN",
+            }
+            for w in blocked
+        ],
+    }
+
+
 async def _analyze_owned(
     *,
     session: Any,
@@ -1463,6 +1701,7 @@ async def _analyze_owned(
     graph_blocker_code: str | None = None
     graph_n4_run_id: str | None = None
     graph_n4_source_sha256: str | None = None
+    graph_n4_coverage: dict[str, Any] | None = None
     n4_pilot_status: str | None = None
     if n4_only_pilot and not requires_text_analysis(document.document_type, parsed_text):
         raise ValueError("N4-only pilot requires an extractable text contract")
@@ -1493,6 +1732,7 @@ async def _analyze_owned(
         graph_blocker_code = graph_result.get("analysis_blocker_code")
         graph_n4_run_id = graph_result.get("n4_incremental_run_id")
         graph_n4_source_sha256 = graph_result.get("n4_incremental_source_sha256")
+        graph_n4_coverage = graph_result.get("n4_coverage")
     else:
         analysis_id = None
         logger.info(
@@ -1573,25 +1813,47 @@ async def _analyze_owned(
             "N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
         )
     ) else None
-    # Preserve a prior run containing candidates if a subsequent generation
-    # is blocked before producing any. A zero-result run must not erase history.
-    if (
+    # A reviewable coverage pin is a single revision/run/source identity.
+    # A failed attempt can expose its partial candidates only if no prior pin exists.
+    reviewable_pin = (
+        not graph_terminal_unassessed and (completed or human_approval_required)
+        and isinstance(graph_n4_coverage, dict)
+        and graph_n4_coverage.get("status") in ("COMPLETE", "COMPLETE_WITH_GAPS")
+        and graph_n4_coverage.get("run_id") == graph_n4_run_id
+        and graph_n4_coverage.get("source_sha256") == graph_n4_source_sha256
+    )
+    first_partial_pin = (
         valid_blocker == "N4_PARTIAL_RESULTS"
+        and not current_metadata.get("analysis_n4_run_id")
+    )
+    if (
+        (reviewable_pin or first_partial_pin)
+        and grant.revision_id is not None
         and graph_n4_run_id
         and isinstance(graph_n4_source_sha256, str)
         and re.fullmatch(r"[0-9a-f]{64}", graph_n4_source_sha256)
     ):
-        pinned_run = str(UUID(str(graph_n4_run_id)))
-        pinned_revision = str(grant.revision_id)
-        if current_metadata.get("analysis_n4_run_id") != pinned_run:
-            current_metadata["analysis_n4_run_id"] = pinned_run
-            metadata_changed = True
-        if current_metadata.get("analysis_n4_revision_id") != pinned_revision:
-            current_metadata["analysis_n4_revision_id"] = pinned_revision
-            metadata_changed = True
-        if current_metadata.get("analysis_n4_source_sha256") != graph_n4_source_sha256:
-            current_metadata["analysis_n4_source_sha256"] = graph_n4_source_sha256
-            metadata_changed = True
+        pinned_run: UUID | None
+        try:
+            pinned_run = UUID(str(graph_n4_run_id))
+        except (ValueError, TypeError):
+            pinned_run = None
+        if pinned_run is not None:
+            verified_coverage = await _verified_n4_pin_coverage(
+                session, grant=grant, project_id=document.project_id, run_id=pinned_run,
+                digest=graph_n4_source_sha256, reviewable=reviewable_pin,
+                coverage=graph_n4_coverage,
+            )
+            if verified_coverage is not None:
+                pins: dict[str, Any] = {
+                    "analysis_n4_run_id": str(pinned_run),
+                    "analysis_n4_revision_id": str(grant.revision_id),
+                    "analysis_n4_source_sha256": graph_n4_source_sha256,
+                    "analysis_n4_coverage": verified_coverage,
+                }
+                if any(current_metadata.get(key) != value for key, value in pins.items()):
+                    current_metadata.update(pins)
+                    metadata_changed = True
     if current_metadata.get("analysis_blocker_code") != valid_blocker:
         if valid_blocker:
             current_metadata["analysis_blocker_code"] = valid_blocker
@@ -2099,6 +2361,12 @@ async def _ingest_owned(
             revision_id=source_revision.revision_id if source_revision else None,
             blob_hash=source_revision.blob_hash if source_revision else None,
         )
+    record_revision_page_spans(
+        metadata, parsed_payload=parsed_payload,
+        parsed_text=parsed_text,
+        revision_id=source_revision.revision_id if source_revision else None,
+        blob_hash=source_revision.blob_hash if source_revision else None,
+    )
     if parsed_text:
         metadata["parsed_text"] = parsed_text
         record_revision_parsed_text_digest(

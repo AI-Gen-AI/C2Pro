@@ -23,6 +23,7 @@ from src.core.ai.legacy_ai_reservation_store import (
     reserve_legacy_ai,
 )
 from tests.integration.analysis.test_n4_incremental_store_pg import (
+    DB_PERIOD_QUERY,
     _new_authority,
     _seed_caps,
     _seed_identity,
@@ -176,7 +177,7 @@ async def test_legacy_and_n4_compete_against_one_global_budget():
                 session, authority=a, run_id=run_id,
                 window_ordinal=0, idempotency_key="n4-global-cross-ledger-0001",
                 provider_model="test-model", estimated_max_usd="0.65",
-                period_key="2026-11",
+                period_key=str(await session.scalar(text(DB_PERIOD_QUERY))),
             )
             assert n4.status == "RESERVED"
         with pytest.raises(LegacyAIBudgetExceeded):
@@ -222,7 +223,8 @@ async def test_month_reset_does_not_drop_unknown_legacy_holds():
         try:
             await conn.execute("""
                 UPDATE public.tenants
-                   SET ai_spend_last_reset='2026-10-01'::timestamp,
+                   SET ai_spend_last_reset=date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+                       - interval '1 month',
                        ai_spend_current=0.20
                  WHERE id=$1
             """, a.tenant_id)

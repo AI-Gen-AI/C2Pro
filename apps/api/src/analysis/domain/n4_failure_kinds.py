@@ -37,6 +37,7 @@ class N4GapResolution(StrEnum):
     CLOSED_MANUALLY = "CLOSED_MANUALLY"
 
 
+HUMAN_WAIVED_GAP = "HUMAN_WAIVED_GAP"
 N4_COVERAGE_SCHEMA_VERSION = "n4-coverage-v1"
 N4_ITEM_DATA_COVERAGE_KEY = "n4_coverage"
 N4_METADATA_COVERAGE_KEY = "analysis_n4_coverage"
@@ -66,6 +67,7 @@ class N4CoverageGap(TypedDict):
     page_start: int | None  # approximate; None until the page map exists
     page_end: int | None
     resolution: str  # N4GapResolution value
+    closure_kind: NotRequired[Literal["HUMAN_WAIVED_GAP"]]
     closed_reason: NotRequired[str]
     closed_by: NotRequired[str]
     closed_at: NotRequired[str]  # ISO-8601 UTC

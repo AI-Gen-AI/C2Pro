@@ -1616,6 +1616,8 @@ async def read_n4_partial_findings(
     """
     import re
 
+    from src.analysis.adapters.persistence.n4_approval import n4_approvable
+
     doc = await repo.get_by_id(tenant_id, document_id)
     if doc is None or doc.project_id != project_id:
         raise HTTPException(status_code=404, detail="document unavailable")
@@ -1640,7 +1642,18 @@ async def read_n4_partial_findings(
         raise HTTPException(status_code=404, detail="N4 source identity unavailable")
 
     run = (await repo.session.execute(text("""
-        SELECT r.run_id, r.status, r.total_windows, r.generation
+        SELECT r.run_id, r.status, r.total_windows, r.generation,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
           FROM public.n4_extraction_runs r
           JOIN public.document_revisions dr
             ON dr.tenant_id = r.tenant_id
@@ -1694,6 +1707,10 @@ async def read_n4_partial_findings(
         "tenant": str(tenant_id), "run": str(pinned_run),
         "limit": limit, "offset": offset,
     })).mappings().all()
+    approvable = await n4_approvable(
+        repo.session, tenant_id=tenant_id, project_id=project_id,
+        document_id=document_id, metadata=metadata,
+    )
     findings: list[dict[str, object]] = []
     for row in rows:
         claim = row["claim"] if isinstance(row["claim"], dict) else {}
@@ -1728,7 +1745,7 @@ async def read_n4_partial_findings(
             "original_pdf_quote_status": "UNVERIFIED",
             "severity": "UNASSESSED",
             "review_state": "PROPOSED",
-            "approvable": False,
+            "approvable": approvable and matched_n2,
         })
     return {
         "status": "PARTIAL_UNASSESSED" if run["status"] != "COMPLETE"
@@ -1737,12 +1754,14 @@ async def read_n4_partial_findings(
         "document_revision_id": str(pinned_revision),
         "ledger_status": str(run["status"]),
         "total_findings": int(count), "offset": offset, "limit": limit,
+        "model_attempts": run.get("model_attempts") or [],
         "findings": findings,
         "coverage": {
             "total": int(run["total_windows"]),
             "windows_with_result": read_count,
             "examined": examined,
             "blocked": blocked,
+            "gap_windows": [int(w["ordinal"]) for w in windows if w["status"] == "BLOCKED"],
             "windows": [
                 {
                     "ordinal": int(w["ordinal"]), "status": str(w["status"]),
@@ -1756,7 +1775,7 @@ async def read_n4_partial_findings(
             "original_pdf_coverage_certified": False,
         },
         "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
-        "trusted": False, "approvable": False,
+        "trusted": False, "approvable": approvable,
     }
 
 
@@ -1804,7 +1823,18 @@ async def read_n4_only_pilot_findings(
     # The trusted DB metadata, not an unvalidated query parameter, chooses
     # the exact tenant/doc/revision/generation. No writes or approval endpoint.
     run = (await repo.session.execute(text("""
-        SELECT r.run_id, r.status, r.fencing_token, r.total_windows
+        SELECT r.run_id, r.status, r.fencing_token, r.total_windows,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
           FROM public.n4_extraction_runs r
           JOIN public.document_processing_operations op
             ON op.tenant_id = r.tenant_id
@@ -1844,6 +1874,8 @@ async def read_n4_only_pilot_findings(
                 "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
             }
         raise HTTPException(status_code=404, detail="pilot run unavailable or superseded")
+    if marker["state"] in ("PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED") and run["status"] != "COMPLETE":
+        raise HTTPException(status_code=409, detail="Terminal N4 marker contradicts incomplete ledger")
     count = (await repo.session.execute(text("""
         SELECT count(*) FROM public.n4_candidate_findings
          WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
@@ -1891,6 +1923,7 @@ async def read_n4_only_pilot_findings(
         "generation": scope.next_generation,
         "fencing_token": int(run["fencing_token"]),
         "total_windows": int(run["total_windows"]),
+        "model_attempts": run.get("model_attempts") or [],
         "total_findings": count,
         "offset": offset, "limit": limit,
         "findings": items,

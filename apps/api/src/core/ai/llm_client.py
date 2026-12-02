@@ -16,6 +16,7 @@ Version: 1.2.0
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import time
 from dataclasses import dataclass
@@ -92,9 +93,11 @@ class LLMPartialGenerationError(ValueError):
         input_tokens: int,
         output_tokens: int,
         cost_usd: float,
+        actual_provider: str | None = None,
     ) -> None:
         super().__init__(reason)
         self.model = model
+        self.actual_provider = actual_provider
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
         self.cost_usd = cost_usd
@@ -143,6 +146,7 @@ class LLMRequest:
     task_type: str | None = None
     bypass_cache: bool = False
     tools: list[dict[str, Any]] | None = None
+    tool_choice: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.request_id is None:
@@ -331,8 +335,9 @@ class LLMClient:
 
         # TS-AI-FLASH-001: Check flash cache first
         tenant_id_str = str(request.tenant_id) if request.tenant_id else ""
+        cache_enabled = not request.bypass_cache and request.tool_choice is None
         cached_entry = None
-        if not request.bypass_cache:
+        if cache_enabled:
             cached_entry = await self.flash_cache.get(
                 model_id=request.model,
                 system_prompt=request.system,
@@ -367,7 +372,7 @@ class LLMClient:
             )
 
         # Explicit full-document runs bypass old caches, not a cache miss.
-        if not request.bypass_cache:
+        if cache_enabled:
             record_ai_cache_miss(tenant_id_str, request.model)
 
         # Pre-execution token counting and cost estimation
@@ -423,6 +428,8 @@ class LLMClient:
                     api_kwargs["top_k"] = request.top_k
                 if request.tools is not None:
                     api_kwargs["tools"] = request.tools
+                if request.tool_choice is not None:
+                    api_kwargs["tool_choice"] = request.tool_choice
 
                 (
                     raw_response,
@@ -435,12 +442,19 @@ class LLMClient:
                 # Success!
                 execution_time_ms = (time.perf_counter() - start_time) * 1000
 
-                # Calculate total usage across all streamed continuations.
-                cost_usd = self._calculate_cost(
-                    model=request.model,
-                    input_tokens=total_input_tokens,
-                    output_tokens=total_output_tokens,
-                )
+                # N4 uses the observed provider model and its exact configured
+                # tariff; never substitute the requested model or a tier price.
+                observed_model = request.model
+                if (request.metadata or {}).get("n4_incremental_window") is True:
+                    observed_model, cost_usd = self._n4_observed_cost(
+                        raw_response, total_input_tokens, total_output_tokens,
+                    )
+                else:
+                    cost_usd = self._calculate_cost(
+                        model=request.model,
+                        input_tokens=total_input_tokens,
+                        output_tokens=total_output_tokens,
+                    )
 
                 # Update statistics
                 self.total_cost_usd += cost_usd
@@ -467,7 +481,8 @@ class LLMClient:
                     "llm_request_success",
                     request_id=request.request_id or str(uuid4()),
                     tenant_id=str(request.tenant_id) if request.tenant_id else None,
-                    model=request.model,
+                    model=observed_model,
+                    requested_model=request.model,
                     input_tokens=total_input_tokens,
                     output_tokens=total_output_tokens,
                     cost_usd=cost_usd,
@@ -485,7 +500,7 @@ class LLMClient:
                 )
 
                 # TS-AI-FLASH-001: Cache the response for future use
-                if not request.bypass_cache:
+                if cache_enabled:
                     await self.flash_cache.set(
                         model_id=request.model,
                         system_prompt=request.system,
@@ -499,12 +514,12 @@ class LLMClient:
                         execution_time_ms=execution_time_ms,
                         request_id=request.request_id or str(uuid4()),
                     )
-                if not request.bypass_cache:
+                if cache_enabled:
                     record_ai_cache_size(self.flash_cache.size)
 
                 return LLMResponse(
                     content=content,
-                    model=request.model,
+                    model=observed_model,
                     input_tokens=total_input_tokens,
                     output_tokens=total_output_tokens,
                     cost_usd=cost_usd,
@@ -627,6 +642,27 @@ class LLMClient:
                 return cast(Message, stream.get_final_message())
         return cast(Message, self.client.messages.create(**api_kwargs))
 
+    def _n4_observed_cost(
+        self, response: Message, input_tokens: int, output_tokens: int,
+    ) -> tuple[str, float]:
+        observed = getattr(response, "model", None)
+        if not isinstance(observed, str) or not 2 <= len(observed) <= 128 or not observed.strip():
+            observed = "unverified"
+        config = self.model_router.get_model_by_name(observed) if observed != "unverified" else None
+        if config is None or any(
+            not math.isfinite(rate) or rate <= 0
+            for rate in (config.cost_per_1m_input, config.cost_per_1m_output)
+        ):
+            from src.core.ai.direct_provider_fallback import ProviderUsageUnknown
+
+            raise ProviderUsageUnknown(
+                "Anthropic observed model has no verified N4 tariff",
+                model=observed, actual_provider="anthropic",
+                input_tokens=input_tokens, output_tokens=output_tokens,
+                provider_request_id=getattr(response, "id", None),
+            )
+        return observed, self.model_router.estimate_cost(config, input_tokens, output_tokens)
+
     def _partial_generation_error(
         self,
         request: LLMRequest,
@@ -688,7 +724,33 @@ class LLMClient:
                 raise
             stop = getattr(response, "stop_reason", None)
             if stop == "max_tokens" and not full_source:
-                raise ValueError("LLM output incomplete: stop_reason=max_tokens")
+                usage = getattr(response, "usage", None)
+                input_count = getattr(usage, "input_tokens", None)
+                output_count = getattr(usage, "output_tokens", None)
+                if (
+                    type(input_count) is not int
+                    or type(output_count) is not int
+                    or input_count < 0
+                    or output_count < 0
+                ):
+                    # A failed provider turn may be billable; never invent usage
+                    # or cost when the provider did not supply a valid receipt.
+                    raise ValueError(
+                        "LLM output incomplete: stop_reason=max_tokens (usage unavailable)"
+                    )
+                if metadata.get("n4_incremental_window") is True:
+                    observed_model, cost = self._n4_observed_cost(response, input_count, output_count)
+                    raise LLMPartialGenerationError(
+                        "LLM output incomplete: stop_reason=max_tokens",
+                        model=observed_model, input_tokens=input_count,
+                        output_tokens=output_count, cost_usd=cost, actual_provider="anthropic",
+                    )
+                raise self._partial_generation_error(
+                    request,
+                    "LLM output incomplete: stop_reason=max_tokens",
+                    input_count,
+                    output_count,
+                )
             if full_source and stop not in {"max_tokens", "end_turn"}:
                 if getattr(response, "usage", None):
                     input_tokens += response.usage.input_tokens
@@ -790,7 +852,16 @@ class LLMClient:
 
     def _extract_content(self, message: Message) -> str:
         """Extrae contenido de texto de la respuesta."""
-        return "".join(block.text for block in message.content if hasattr(block, "text"))
+        content: list[str] = []
+        for block in message.content:
+            if getattr(block, "type", None) == "tool_use":
+                tool_input = getattr(block, "input", None)
+                if not isinstance(tool_input, dict):
+                    raise ValueError("LLM tool_use input must be a JSON object")
+                content.append(json.dumps(tool_input))
+            elif hasattr(block, "text"):
+                content.append(block.text)
+        return "".join(content)
 
     @staticmethod
     def _error_chain(error: Exception) -> list[Exception]:

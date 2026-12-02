@@ -1212,6 +1212,18 @@ async def evaluate_project_coherence(
 
     Returns the evaluation result, including alerts and a granular score (5-97 range).
     """
+    return await _evaluate_project_coherence(
+        payload, include_diagnostics=include_diagnostics, db=db,
+        current_user=current_user, flags_service=flags_service,
+    )
+
+
+async def _evaluate_project_coherence(
+    payload: CoherenceEvaluateRequest, *, include_diagnostics: bool,
+    db: AsyncSession, current_user: Any, flags_service: TenantFlagsService | None,
+    approval_metadata: dict[str, str] | None = None,
+) -> CoherenceResult | EnrichedCoherenceResult:
+    """Same evaluator; the A17 worker owns the transaction and disables shadow/LLM."""
     # Determine clauses source
     if payload.clauses:
         clauses = payload.clauses
@@ -1378,6 +1390,8 @@ async def evaluate_project_coherence(
                 config=config,
                 score_version=enriched_result.score_version or SCORE_VERSION_V1,
             )
+        if approval_metadata is not None:
+            scoring_snapshot = {**(scoring_snapshot or {}), **approval_metadata}
         # Normalize legacy "SCHEDULE"→"TIME" so dashboard sub_scores keys match COHERENCE_CATEGORIES
         _CAT_ALIAS = {"SCHEDULE": "TIME", "FINANCIAL": "BUDGET", "GENERAL": "SCOPE"}
 
@@ -1433,8 +1447,9 @@ async def evaluate_project_coherence(
         )
         # Alert lifecycle was reconciled before scoring with commit=False.
         # This one commit makes the disposition-aware score and Alert state durable together.
-        await db.commit()
-    elif payload.project_id and (reconciliation is not None or enriched_result.score_reason):
+        if approval_metadata is None:
+            await db.commit()
+    elif approval_metadata is None and payload.project_id and (reconciliation is not None or enriched_result.score_reason):
         # A scoreless evaluation can still contain actionable findings. Persist the
         # alert ledger without creating a fake CoherenceResult or changing trusted
         # score authority. auto_resolve=False preserves older human dispositions.
@@ -1456,7 +1471,7 @@ async def evaluate_project_coherence(
     # Guard mirrors _maybe_add_v2_dashboard: only fires when both flags are True.
     # Never raises — failures are caught so the V1 response is unaffected.
     # TASK-COH-V2-WIRE-ORCHESTRATOR
-    if payload.project_id:
+    if payload.project_id and approval_metadata is None:
         from src.config import get_settings  # local import — avoids circular dep
         _settings = get_settings()
         if (
@@ -1773,6 +1788,7 @@ async def get_coherence_dashboard(
         select(
             Analysis.coherence_score,
             Analysis.coherence_breakdown,
+            Analysis.source_artifact_id,
             Analysis.alerts_count,
             Analysis.completed_at,
             Analysis.updated_at,
@@ -1972,8 +1988,48 @@ async def get_coherence_dashboard(
         # and never let that silence read as "evaluated, and zero".
         summary = summary.model_copy(update={"score_reason": NOT_EVALUATED})
 
-    # No alerts are resolved or deleted by an unapproved contract. Existing
-    # alert counts remain visible as historical/open action signals.
+    # For A17, only a persisted outcome of the exact approved revision can
+    # speak for the current Score. GET never runs the A17 evaluator.
+    from src.coherence.application.approved_evaluation import dashboard_evaluation
+
+    approval, evaluated, withheld_approval = await dashboard_evaluation(db, project_id, tenant_id)
+    if approval is not None:
+        stale = evaluated is None and withheld_approval is None
+        # Preserve a previously published N8 score only if it was computed
+        # from this very artifact, never from an older revision or baseline.
+        if (stale and contract_reason is None and latest_analysis is not None
+                and latest_analysis.source_artifact_id == approval.artifact_id
+                and latest_analysis.coherence_score is not None):
+            score = latest_analysis.coherence_score
+            summary = summary.model_copy(update={
+                "evaluation_is_stale": True, "global_score": score,
+                "coherence_score": score, "trusted_score": score,
+                "sub_scores": _normalized_sub_scores(latest_analysis.coherence_breakdown),
+                "score_reason": None, "score_version": None, "score_missing_dimensions": None,
+                "alert_count": latest_analysis.alerts_count if latest_analysis.alerts_count is not None else summary.alert_count,
+            })
+            return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
+        score = evaluated.global_score if evaluated is not None and contract_reason is None else None
+        summary = summary.model_copy(update={
+            "evaluation_is_stale": stale,
+            "global_score": score, "coherence_score": score, "trusted_score": score,
+            "sub_scores": _normalized_sub_scores(evaluated.category_scores)
+            if score is not None and evaluated is not None else _empty_sub_scores(),
+            "score_version": evaluated.score_version if score is not None and evaluated is not None
+            else (withheld_approval.score_version if withheld_approval else None),
+            "score_reason": contract_reason or (
+                evaluated.score_reason if evaluated is not None else
+                (withheld_approval.reason if withheld_approval else NOT_EVALUATED)
+            ),
+            "score_missing_dimensions": evaluated.score_missing_dimensions
+            if score is not None and evaluated is not None
+            else (withheld_approval.missing_dimensions if withheld_approval else sorted(_CATEGORY_KEYWORDS)),
+            "alert_count": len(evaluated.alerts) if score is not None and evaluated is not None else summary.alert_count,
+        })
+        # A17 never calculates a score or projection inside this GET.
+        return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
+
+    # Existing projection for projects without an A17 approval.
     summary = await _attach_trusted_projection(summary, project_id, tenant_id, db)
 
     v2_enabled = await _v2_enabled_for(tenant_id, flags_service)
@@ -1990,6 +2046,7 @@ async def _attach_trusted_projection(
     project_id: UUID,
     tenant_id: UUID,
     db: AsyncSession,
+    *, evaluate_pending: bool = True,
 ) -> DashboardSummary:
     """#714: add the provisional pending-review projection (additive only).
 
@@ -2020,6 +2077,10 @@ async def _attach_trusted_projection(
         # that the remaining dashboard reads still use.
         async with db.begin_nested():
             pending = await repo.list_pending_candidates(project_id=project_id, tenant_id=scoped)
+            if not evaluate_pending:
+                return _copy(base, {"pending_review_count": len(pending),
+                                    "projection_status": "unavailable" if pending else "none",
+                                    "projection_reason": "evaluation_pending" if pending else None})
             trusted = (
                 await repo.list_trusted_for_project(project_id=project_id, tenant_id=scoped)
                 if pending

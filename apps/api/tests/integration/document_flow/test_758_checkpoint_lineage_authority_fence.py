@@ -73,6 +73,7 @@ from src.modules.hitl.application import (
     resume_workflow_use_case as resume_workflow_module,
 )
 from src.modules.hitl.application.final_decision_authorization import authorize_final_decider
+from src.modules.hitl.application.finding_reconciliation_service import ReconciliationStale
 from src.modules.hitl.application.finding_review_authorization import FindingDecisionSubmission
 from src.modules.hitl.application.record_finding_decision_use_case import (
     RecordFindingDecisionUseCase,
@@ -81,10 +82,7 @@ from src.modules.hitl.application.resume_workflow_use_case import (
     ResumeWorkflowUseCase,
     WorkflowDecision,
 )
-from src.modules.hitl.application.review_findings_view import (
-    ReviewFindingsUnavailable,
-    ReviewFindingsViewService,
-)
+from src.modules.hitl.application.review_findings_view import ReviewFindingsViewService
 from src.modules.hitl.domain.finding_decision import FindingDecisionAction
 from src.temporal.application import project_snapshot_trigger
 from tests.modules.integration.hitl_actor import (
@@ -1474,7 +1472,7 @@ async def test_new_generation_ends_resumability_before_analysis_runs(
         checkpoint_service=CheckpointService(checkpointer=saver),
         graph_app=a.app,
     )
-    with pytest.raises((ValueError, ReviewFindingsUnavailable)):
+    with pytest.raises(ReconciliationStale, match="processing authority is no longer current"):
         await use_case.execute(
             review_id=review_item_id,
             request=ResumeWorkflowRequest(

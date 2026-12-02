@@ -70,3 +70,54 @@ def test_openai_direct_unapproved_route_denied(monkeypatch):
     }))
     with pytest.raises(p.FallbackUnavailable,match="must be OpenAI"):
         p.DirectOpenAIN4WindowProvider(max_output_tokens=2048,reservation_usd=Decimal("1"))
+
+
+@pytest.mark.asyncio
+async def test_a6_direct_route_model_and_attempt_cap(monkeypatch, setup):
+    from src.analysis.adapters.graph import n4_governed_bridge as bridge
+
+    authority = type("Authority", (), {"revision_id": uuid4(), "tenant_id": uuid4()})()
+    source = "Synthetic warranty notice."
+    monkeypatch.setenv("C2PRO_N4_GRAPH_LEDGER_ENABLED", "1")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER", "openai")
+    monkeypatch.setenv("C2PRO_N4_MODEL", "gpt-4.1")
+    monkeypatch.setenv("C2PRO_N4_MAX_ATTEMPTS", "2")
+    monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+    monkeypatch.setattr(bridge, "_identity", lambda _: (authority, uuid4(), source))
+    monkeypatch.setattr(bridge, "_limits", lambda: (Decimal("1"), Decimal("1"), 1000, 50))
+    monkeypatch.setattr(bridge, "_uat_inherited_scopes", lambda _: False)
+    monkeypatch.setattr(bridge, "get_session_factory", lambda: None)
+    calls = []
+
+    async def invoke(route, request, **kwargs):
+        calls.append(request)
+        return LLMResponse(content="{}", model=route.model, input_tokens=10,
+                           output_tokens=5, cost_usd=0.001, request_id=request.request_id,
+                           execution_time_ms=1, retries=0)
+
+    class Stop(Exception):
+        pass
+
+    class Runner:
+        def __init__(self, *, provider, max_attempts, **kwargs):
+            assert max_attempts == 2 and provider.model_name == "gpt-4.1"
+            self.provider = provider
+
+        async def run(self, **kwargs):
+            window = plan_n4_source_windows(source, revision_id=str(authority.revision_id))[0]
+            await self.provider.generate(window=window, tenant_id=authority.tenant_id,
+                                         request_id=str(uuid4()), attempt=2)
+            with pytest.raises(ValueError, match="attempt"):
+                await self.provider.generate(window=window, tenant_id=authority.tenant_id,
+                                             request_id=str(uuid4()), attempt=3)
+            raise Stop
+
+    monkeypatch.setattr(p, "_invoke", invoke)
+    monkeypatch.setattr(bridge, "N4IncrementalRunner", Runner)
+    with pytest.raises(Stop):
+        await bridge.run_governed_n4_in_graph({})
+    assert len(calls) == 1 and calls[0].model == "gpt-4.1"
+    monkeypatch.setenv("C2PRO_N4_MODEL", "gpt-unapproved")
+    with pytest.raises(p.FallbackUnavailable, match="approved OpenAI route"):
+        await bridge.run_governed_n4_in_graph({})
+    assert len(calls) == 1

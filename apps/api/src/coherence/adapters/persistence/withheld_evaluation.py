@@ -44,6 +44,7 @@ async def record_withheld_evaluation(
     missing_dimensions: list[str] | None,
     score_version: str | None,
     alert_count: int,
+    approval_metadata: dict[str, str] | None = None,
 ) -> None:
     """Append the withheld evaluation. A scoreless result without a reason is not recorded (nothing to say)."""
     if not reason:
@@ -60,6 +61,7 @@ async def record_withheld_evaluation(
                 "score_missing_dimensions": list(missing_dimensions or []),
                 "score_version": score_version,
                 "alert_count": alert_count,
+                **(approval_metadata or {}),
             },
             actor=f"user:{actor_user_id}" if actor_user_id else None,
             occurred_at=now,
@@ -69,19 +71,20 @@ async def record_withheld_evaluation(
 
 
 async def latest_withheld_evaluation(
-    db: AsyncSession, *, project_id: UUID, tenant_id: UUID
+    db: AsyncSession, *, project_id: UUID, tenant_id: UUID,
+    approval_metadata: dict[str, str] | None = None,
 ) -> WithheldEvaluation | None:
     """The newest withheld evaluation of THIS tenant's project, or None."""
-    row = await db.scalar(
-        select(ProjectEventORM)
-        .where(
-            ProjectEventORM.project_id == project_id,
-            ProjectEventORM.tenant_id == tenant_id,
-            ProjectEventORM.event_type == WITHHELD_EVALUATION_EVENT,
-        )
-        .order_by(ProjectEventORM.occurred_at.desc(), ProjectEventORM.created_at.desc())
-        .limit(1)
+    stmt = select(ProjectEventORM).where(
+        ProjectEventORM.project_id == project_id,
+        ProjectEventORM.tenant_id == tenant_id,
+        ProjectEventORM.event_type == WITHHELD_EVALUATION_EVENT,
     )
+    if approval_metadata is not None:
+        stmt = stmt.where(ProjectEventORM.payload.contains(approval_metadata))
+    row = await db.scalar(stmt.order_by(
+        ProjectEventORM.occurred_at.desc(), ProjectEventORM.created_at.desc()
+    ).limit(1))
     if row is None:
         return None
     payload = row.payload or {}
