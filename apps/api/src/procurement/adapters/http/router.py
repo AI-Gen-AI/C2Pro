@@ -1,19 +1,34 @@
 """
 FastAPI router for the Procurement module (WBS and BOM operations).
 """
+from collections.abc import Mapping
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import get_session
-from src.core.exceptions import C2ProException
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
+from src.core.database import get_session
+from src.core.exceptions import C2ProException
 from src.core.security import CurrentTenantId
 from src.core.tenants.types import require_tenant_id
+from src.documents.application.structured_source_units import load_canonical_source_units
+from src.procurement.adapters.persistence.budget_repository import SQLAlchemyBudgetRepository
+from src.procurement.application.budget_use_cases import (
+    BudgetItemCreate,
+    BudgetItemResponse,
+    BudgetItemUpdate,
+    BudgetProjectNotFoundError,
+    BudgetResponse,
+    CreateBudgetItemUseCase,
+    DeleteBudgetItemUseCase,
+    GetBudgetUseCase,
+    UpdateBudgetItemUseCase,
+)
 
 # Repositories
 from src.procurement.application.dependencies import (
@@ -396,25 +411,6 @@ async def delete_bom_item(
 # BUDGET ENDPOINTS - TASK-BCK-021
 # ===========================================
 
-from src.procurement.adapters.persistence.budget_repository import (  # noqa: E402
-    SQLAlchemyBudgetRepository,
-)
-from src.procurement.application.budget_use_cases import (  # noqa: E402
-    BudgetItemCreate,
-    BudgetItemResponse,
-    BudgetItemUpdate,
-    BudgetProjectNotFoundError,
-    BudgetResponse,
-    CreateBudgetItemUseCase,
-    DeleteBudgetItemUseCase,
-    GetBudgetUseCase,
-    UpdateBudgetItemUseCase,
-)
-from src.documents.application.structured_source_units import (  # noqa: E402
-    load_canonical_source_units,
-)
-
-
 def get_budget_repository(session: AsyncSession = Depends(get_session)) -> SQLAlchemyBudgetRepository:
     return SQLAlchemyBudgetRepository(session)
 
@@ -423,13 +419,19 @@ async def get_budget_use_case(
     repository: SQLAlchemyBudgetRepository = Depends(get_budget_repository),
     session: AsyncSession = Depends(get_session),
 ) -> GetBudgetUseCase:
-    async def load_budget_source_rows(*, project_id: UUID, tenant_id: UUID):
-        return await load_canonical_source_units(
-            session=session,
-            tenant_id=tenant_id,
-            project_id=project_id,
-            family="budget",
-        )
+    async def load_budget_source_rows(
+        *, project_id: UUID, tenant_id: UUID
+    ) -> list[Mapping[str, Any]]:
+        rows: list[Mapping[str, Any]] = [
+            dict(row)
+            for row in await load_canonical_source_units(
+                session=session,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                family="budget",
+            )
+        ]
+        return rows
 
     return GetBudgetUseCase(repository, load_budget_source_rows=load_budget_source_rows)
 
