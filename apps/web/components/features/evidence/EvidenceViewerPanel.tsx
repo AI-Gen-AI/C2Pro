@@ -4,7 +4,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LazyPdfEvidenceViewer } from "@/components/features/evidence/LazyPdfEvidenceViewer";
 import type { PdfHighlight } from "@/components/features/evidence/PdfEvidenceViewer";
 import type { DocumentInfo } from "@/types/document";
-import { buildDocumentDownloadUrl } from "./evidence-page-utils";
+import {
+  buildDocumentDownloadUrl,
+  formatDocumentTypeLabel,
+  formatUploadDateEsES,
+} from "./evidence-page-utils";
 
 interface EvidenceViewerPanelProps {
   selectedDocument: DocumentInfo | null;
@@ -23,17 +27,23 @@ export function EvidenceViewerPanel({
   activeHighlightId,
   onHighlightClick,
 }: EvidenceViewerPanelProps) {
+  const uploadDate = formatUploadDateEsES(selectedDocument?.uploadedAt);
   return (
     <Card className="h-full rounded-2xl border-border/80 bg-card/85 shadow-sm">
       <CardHeader className="border-b border-border/70">
-        <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2">
-            <FileText className="h-5 w-5" />
-            {selectedDocument?.name ?? "No document selected"}
-          </CardTitle>
+        <div data-testid="evidence-viewer-header" className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle className="flex min-w-0 items-center gap-2">
+              <FileText className="h-5 w-5 shrink-0" />
+              <span className="truncate">{selectedDocument?.name ?? "No document selected"}</span>
+            </CardTitle>
+            {uploadDate ? (
+              <p className="mt-1 text-sm text-muted-foreground">Subido el {uploadDate}</p>
+            ) : null}
+          </div>
           {selectedDocument ? (
-            <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-              {selectedDocument.type}
+            <Badge variant="outline" className="shrink-0 rounded-full bg-background/90 px-3 py-1 shadow-sm">
+              {formatDocumentTypeLabel(selectedDocument.type)}
             </Badge>
           ) : null}
         </div>

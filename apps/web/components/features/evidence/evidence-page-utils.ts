@@ -216,3 +216,26 @@ export function buildDocumentDownloadUrl(
   const base = `${env.API_BASE_URL}/documents/${encodeURIComponent(documentId)}/download`;
   return revisionId ? `${base}?revision_id=${encodeURIComponent(revisionId)}` : base;
 }
+
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  contract: "Contract",
+  schedule: "Schedule",
+  budget: "Budget",
+  specification: "Specification",
+  technical_spec: "Technical specification",
+  drawing: "Drawing",
+  other: "Other",
+};
+
+/** User-facing label for a document type (never the raw enum value). */
+export function formatDocumentTypeLabel(type: string): string {
+  return DOCUMENT_TYPE_LABELS[type] ?? "Document";
+}
+
+/** Upload date formatted es-ES (e.g. "3/12/2026"); null if missing/invalid. */
+export function formatUploadDateEsES(value: Date | string | undefined | null): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" }).format(date);
+}

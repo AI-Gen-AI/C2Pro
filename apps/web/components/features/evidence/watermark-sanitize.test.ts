@@ -34,3 +34,28 @@ describe("S3-03 RED - watermark sanitizer", () => {
     expect(output.note).not.toMatch(/\+1\s?555|555-222-8899/);
   });
 });
+
+describe("watermark sanitizer - ISO timestamps vs phone numbers", () => {
+  it.each([
+    "2026-12-03",
+    "2026-12-03T23:29:46.450Z",
+    "2026-12-03T23:29:46Z",
+    "2026-12-03T23:29:46.450+01:00",
+    "2026-12-03T23:29:46-0500",
+  ])("keeps ISO date/datetime %s intact", (iso) => {
+    expect(sanitizeWatermarkPayload({ pseudonymId: "USR-1", timestampIso: iso }).timestampIso).toBe(iso);
+  });
+
+  it.each(["+34 612 345 678", "(555) 123-4567", "+1-202-555-0143"])(
+    "still redacts real phone number %s",
+    (phone) => {
+      const out = sanitizeWatermarkPayload({ note: `call ${phone} now` });
+      expect(out.note).toBe("call [redacted-phone] now");
+    },
+  );
+
+  it("redacts a phone next to an ISO timestamp without touching the timestamp", () => {
+    const out = sanitizeWatermarkPayload({ note: "+34 612 345 678 at 2026-12-03T23:29:46.450Z" });
+    expect(out.note).toBe("[redacted-phone] at 2026-12-03T23:29:46.450Z");
+  });
+});

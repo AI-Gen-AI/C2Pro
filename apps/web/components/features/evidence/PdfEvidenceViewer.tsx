@@ -223,20 +223,24 @@ export function PdfEvidenceViewer({
 
   return (
     <section aria-label="PDF Evidence Viewer" className="text-primary-text">
-      <EvidenceWatermarkOverlay watermark={watermark} />
-      {!isPdfReady ? <p>Loading PDF viewer...</p> : null}
-      {isPdfReady ? (
-        <PDFViewer
-          key={currentFileUrl}
-          file={currentFileUrl}
-          httpHeaders={pdfHttpHeaders}
-          initialPage={statePage}
-          activeHighlightId={null}
-          highlights={[]}
-          onPageChange={setStatePage}
-          className="h-[70vh]"
-        />
-      ) : null}
+      {/* The watermark is an absolutely positioned layer clipped to the PDF
+          area: it must never flow into the document header. */}
+      <div className="relative overflow-hidden">
+        <EvidenceWatermarkOverlay watermark={watermark} />
+        {!isPdfReady ? <p>Loading PDF viewer...</p> : null}
+        {isPdfReady ? (
+          <PDFViewer
+            key={currentFileUrl}
+            file={currentFileUrl}
+            httpHeaders={pdfHttpHeaders}
+            initialPage={statePage}
+            activeHighlightId={null}
+            highlights={[]}
+            onPageChange={setStatePage}
+            className="h-[70vh]"
+          />
+        ) : null}
+      </div>
 
       {/* These are synthetic walkthrough actions, NEVER real document evidence. */}
       {isDemo ? (
@@ -250,33 +254,47 @@ export function PdfEvidenceViewer({
         </>
       ) : null}
 
-      <div data-testid="pdf-page-state">Page: {statePage}</div>
-      <div data-testid="highlight-list">
-        {activeHighlights.map((highlight) => (
-          <div key={highlight.id}>
-            <button
-              type="button"
-              data-testid={`highlight-${highlight.id}`}
-              data-active={String(activeId === highlight.id)}
-              className={
-                resolveHighlightStyle({
-                  severity: highlight.severity,
-                  validationStatus: "pending",
-                  isActive: activeId === highlight.id,
-                }).className
-              }
-              onClick={() => {
-                setActiveId(highlight.id);
-                setStatePage(highlight.page);
-                onHighlightClick(highlight.id);
-              }}
-            >
-              {highlight.text}
-            </button>
-            <span>{highlight.clauseId}</span>
-          </div>
-        ))}
+      <div data-testid="pdf-page-state" className="sr-only">
+        Page: {statePage}
       </div>
+      {activeHighlights.length > 0 ? (
+        <div className="border-t p-4">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Cited source text
+          </h3>
+          <div data-testid="highlight-list" className="flex flex-col gap-2">
+            {activeHighlights.map((highlight) => (
+              <div key={highlight.id} className="flex min-w-0 items-start gap-2">
+                <button
+                  type="button"
+                  data-testid={`highlight-${highlight.id}`}
+                  data-active={String(activeId === highlight.id)}
+                  title={highlight.text}
+                  className={`${
+                    resolveHighlightStyle({
+                      severity: highlight.severity,
+                      validationStatus: "pending",
+                      isActive: activeId === highlight.id,
+                    }).className
+                  } min-w-0 flex-1 rounded-md border px-3 py-2 text-left text-sm [overflow-wrap:anywhere] line-clamp-2`}
+                  onClick={() => {
+                    setActiveId(highlight.id);
+                    setStatePage(highlight.page);
+                    onHighlightClick(highlight.id);
+                  }}
+                >
+                  {highlight.text}
+                </button>
+                <span className="shrink-0 whitespace-nowrap pt-2 text-xs text-muted-foreground">
+                  {highlight.clauseId} · p. {highlight.page}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div data-testid="highlight-list" className="sr-only" />
+      )}
     </section>
   );
 }
