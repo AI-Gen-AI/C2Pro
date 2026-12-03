@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,18 +31,21 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
 import type { CoherenceV2Payload } from "./coherenceV2Payload";
+import type { DashboardSummaryProjectedSubScores } from "./dashboardSummaryProjectedSubScores";
+import type { DashboardSummaryProjectionBaselineSubScores } from "./dashboardSummaryProjectionBaselineSubScores";
 import type { DashboardSummaryProjectionScoreVersion } from "./dashboardSummaryProjectionScoreVersion";
 import type { DashboardSummaryProjectionStatus } from "./dashboardSummaryProjectionStatus";
 import type { DashboardSummaryScoreVersion } from "./dashboardSummaryScoreVersion";
 import type { DashboardSummarySubScores } from "./dashboardSummarySubScores";
 import type { DashboardSummaryWeightsUsed } from "./dashboardSummaryWeightsUsed";
+import type { ExposureSummary } from "./exposureSummary";
 
 /**
  * Consolidated view of project coherence for the dashboard.
@@ -60,6 +63,8 @@ export interface DashboardSummary {
   alert_count: number;
   document_count: number;
   methodology_version?: string;
+  evaluation_is_stale?: boolean;
+  exposure?: ExposureSummary | null;
   score_version?: DashboardSummaryScoreVersion;
   score_reason?: string | null;
   score_missing_dimensions?: string[] | null;
@@ -73,6 +78,10 @@ export interface DashboardSummary {
   projection_baseline_score?: number | null;
   /** projected_score - projection_baseline_score (null when either is null). */
   projected_delta?: number | null;
+  /** Canonical six-dimension subscores for the trusted artifact-set evaluation used as the projection baseline. Null when no baseline is available. */
+  projection_baseline_sub_scores?: DashboardSummaryProjectionBaselineSubScores;
+  /** PROVISIONAL six-dimension subscores for the pending scenario. Same evaluator/score_version as projected_score; Unknown dimensions remain null. */
+  projected_sub_scores?: DashboardSummaryProjectedSubScores;
   /** Exact candidate versions currently awaiting human review. */
   pending_review_count?: number;
   projection_score_version?: DashboardSummaryProjectionScoreVersion;
