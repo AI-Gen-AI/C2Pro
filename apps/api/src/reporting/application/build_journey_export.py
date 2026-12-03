@@ -63,6 +63,15 @@ REVIEW_ITEMS_MAX_EXPORT = 5000
 
 
 @dataclass(frozen=True)
+class JourneySourceDocument:
+    """Source document identity for report headers (optional; additive to A19)."""
+
+    label: str | None
+    revision_id: str | None
+    sha256: str | None
+
+
+@dataclass(frozen=True)
 class JourneySummaryData:
     project_id: UUID
     project_name: str
@@ -84,6 +93,7 @@ class JourneySummaryData:
     coverage_source_status: str = "AVAILABLE"
     findings_source_status: str = "AVAILABLE"
     review_rows_read_count: int | None = None
+    source_documents: tuple[JourneySourceDocument, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1337,6 +1347,7 @@ __all__ = [
     "JourneyFindingRow",
     "JourneyGapRow",
     "JourneyReferenceRow",
+    "JourneySourceDocument",
     "JourneySummaryData",
     "SqlAlchemyJourneyExportSources",
     "build_journey_excel_bytes",
