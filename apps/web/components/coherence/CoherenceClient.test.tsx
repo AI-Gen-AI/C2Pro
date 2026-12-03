@@ -275,4 +275,30 @@ describe("CoherenceClient v1 incomplete score UX", () => {
     );
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
   });
+
+  it("withholds a stale backend score instead of presenting it as current", () => {
+    render(
+      <CoherenceClient
+        summary={{
+          project_id: "proj-1",
+          tenant_id: "tenant-1",
+          coherence_score: 82,
+          global_score: 82,
+          sub_scores: { BUDGET: 80 },
+          weights_used: { BUDGET: 1 },
+          alert_count: 1,
+          document_count: 1,
+          methodology_version: "v1",
+          score_version: "coherence-v1",
+          score_reason: "not_evaluated",
+          score_missing_dimensions: [],
+          evaluation_is_stale: true,
+          last_updated: "2026-05-01T00:00:00Z",
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/score withheld/i)).toBeInTheDocument();
+    expect(screen.queryByText(/gauge 82/i)).not.toBeInTheDocument();
+  });
 });

@@ -4,6 +4,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import ANY, AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -151,6 +152,61 @@ async def test_get_project_summary_returns_ranked_open_alerts(monkeypatch) -> No
         "Permit missing",
         "Budget drift detected",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("authoritative_score", [None, 0.0])
+async def test_get_project_summary_uses_authoritative_dashboard_score(
+    monkeypatch, authoritative_score: float | None
+) -> None:
+    """The quick view never turns a legacy project value into a current Score.
+
+    ``ProjectORM.coherence_score`` is historical storage, not evidence that an
+    eligible evaluation still exists.  The response must instead pass through
+    the canonical dashboard value unchanged, including a real accredited zero.
+    """
+    project_id = uuid4()
+    tenant_id = uuid4()
+    now = datetime.now(UTC)
+    project = _FakeProject(
+        id=project_id,
+        tenant_id=tenant_id,
+        name="Atlas Ridge",
+        code="ATR-500",
+        description="Phase one delivery",
+        project_type="engineering",
+        status="active",
+        coherence_score=90.0,
+        estimated_budget=250000.0,
+        currency="USD",
+        metadata_json={"version": 3, "client_name": "Client Corp"},
+        created_at=now - timedelta(days=3),
+        updated_at=now,
+    )
+
+    monkeypatch.setattr(
+        projects_router_module,
+        "get_session_with_tenant",
+        lambda tenant: _FakeSessionContext(_FakeSession(project, [])),
+    )
+    authoritative = AsyncMock(return_value=authoritative_score)
+    monkeypatch.setattr(
+        projects_router_module,
+        "_authoritative_coherence_score",
+        authoritative,
+    )
+
+    response = await projects_router_module.get_project_summary(
+        project_id=project_id,
+        current_user=SimpleNamespace(tenant_id=tenant_id),
+    )
+
+    assert response.coherence_score is authoritative_score
+    authoritative.assert_awaited_once_with(
+        project_id=project_id,
+        current_user=ANY,
+        db=ANY,
+    )
 
 
 @pytest.mark.asyncio
