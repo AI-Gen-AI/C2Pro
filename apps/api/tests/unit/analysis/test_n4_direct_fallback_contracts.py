@@ -89,8 +89,13 @@ async def test_n4_direct_fallback_uses_reserved_uuid_without_second_invoice(monk
         network_calls.append(req.url.host)
         return httpx.Response(200, json={
             "model": "gpt-4.1",
-            "choices": [{"finish_reason": "stop", "message": {
-                "content": '{"window_examined":true,"findings":[],"outstanding_references":[]}'
+            "choices": [{"finish_reason": "tool_calls", "message": {
+                "content": None, "tool_calls": [{"type": "function", "function": {
+                    "name": "record_window_findings", "arguments": json.dumps({
+                        "window_examined": True, "findings": [],
+                        "examined_clauses": [], "outstanding_references": [],
+                    }),
+                }}],
             }}],
             "usage": {"prompt_tokens": 150, "completion_tokens": 50},
         })
@@ -166,3 +171,15 @@ def test_migration_mirror_is_exact_and_additive():
     spec.loader.exec_module(module)
     assert (root.parent.parent / "supabase/migrations" / module.SUPABASE_MIRROR).read_text() == module.supabase_sql()
     assert all("ALTER TABLE" in x for x in module.UPGRADE_STATEMENTS)
+
+
+def test_n4_openai_estimate_includes_forced_tool_schema():
+    from src.core.ai.direct_provider_fallback import _estimate_max_charge, _n4_openai_tool_config
+
+    request = LLMRequest(model="gpt-4.1", messages=[{"role": "user", "content": "synthetic"}],
+                         max_tokens=1024)
+    legacy = _estimate_max_charge(route(), request)
+    request.metadata = {"n4_incremental_window": True}
+    forced = _estimate_max_charge(route(), request)
+    schema_bytes = len(json.dumps(_n4_openai_tool_config(), ensure_ascii=True).encode("utf-8"))
+    assert forced - legacy == Decimal(schema_bytes) * route().input_usd_m / Decimal(1_000_000) * Decimal("1.25")

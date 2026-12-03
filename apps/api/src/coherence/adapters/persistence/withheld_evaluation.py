@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -32,6 +32,7 @@ class WithheldEvaluation:
     score_version: Literal["coherence-v1", "coherence-v2"] | None
     alert_count: int
     evaluated_at: datetime
+    exposure: object = None
 
 
 async def record_withheld_evaluation(
@@ -44,7 +45,7 @@ async def record_withheld_evaluation(
     missing_dimensions: list[str] | None,
     score_version: str | None,
     alert_count: int,
-    approval_metadata: dict[str, str] | None = None,
+    approval_metadata: dict[str, Any] | None = None,
 ) -> None:
     """Append the withheld evaluation. A scoreless result without a reason is not recorded (nothing to say)."""
     if not reason:
@@ -100,6 +101,7 @@ async def latest_withheld_evaluation(
         score_version=version if version in ("coherence-v1", "coherence-v2") else None,
         alert_count=int(count) if isinstance(count, int) else 0,
         evaluated_at=row.occurred_at,
+        exposure=payload.get("a26_exposure"),
     )
 
 

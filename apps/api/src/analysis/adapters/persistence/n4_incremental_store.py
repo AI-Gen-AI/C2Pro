@@ -728,7 +728,7 @@ async def reserve_call(
         # previous attempt's receipt stays on the ledger and is summed.
         await session.execute(text("""
             UPDATE public.n4_extraction_windows
-               SET status = 'PENDING', blocked_reason = NULL
+               SET status = 'PENDING', blocked_reason = NULL, blocked_detail = NULL
              WHERE tenant_id = CAST(:tenant AS uuid)
                AND run_id = CAST(:run AS uuid) AND ordinal = :ordinal
         """), {
@@ -1075,7 +1075,7 @@ async def commit_window(
     await session.execute(text("""
         UPDATE public.n4_extraction_windows
            SET status = :status, findings_sha256 = :digest,
-               unresolved_refs = CAST(:refs AS jsonb), blocked_reason = :reason,
+               unresolved_refs = CAST(:refs AS jsonb), blocked_reason = :reason, blocked_detail = NULL,
                committed_at = clock_timestamp()
          WHERE tenant_id = CAST(:tenant AS uuid)
            AND run_id = CAST(:run AS uuid) AND ordinal = :ordinal
@@ -1156,11 +1156,15 @@ async def window_statuses(
 
 async def block_window(
     session: AsyncSession, *, authority: ProcessingAuthority,
-    run_id: UUID, window_ordinal: int, reason: str,
+    run_id: UUID, window_ordinal: int, reason: str, detail: str | None = None,
 ) -> None:
     """Persist UNKNOWN or invalid output as blocked without claiming analysis."""
     if not reason or len(reason) > 80:
         raise ValueError("bounded non-sensitive failure kind required")
+    if detail is not None and (
+        reason != "INVALID_PROVIDER_ENVELOPE" or not detail.strip() or len(detail) > 256
+    ):
+        raise ValueError("bounded N4 contract failure detail required")
     await _verify(session, authority)
     run = await _locked_run(
         session, tenant_id=authority.tenant_id, run_id=run_id, authority=authority,
@@ -1179,12 +1183,12 @@ async def block_window(
         raise N4LedgerError("missing or previously examined source window")
     await session.execute(text("""
         UPDATE public.n4_extraction_windows
-           SET status = 'BLOCKED', blocked_reason = :reason
+           SET status = 'BLOCKED', blocked_reason = :reason, blocked_detail = :detail
          WHERE tenant_id = CAST(:tenant AS uuid)
            AND run_id = CAST(:run AS uuid) AND ordinal = :ordinal
     """), {
         "tenant": _uuid(authority.tenant_id), "run": str(run_id),
-        "ordinal": window_ordinal, "reason": reason,
+        "ordinal": window_ordinal, "reason": reason, "detail": detail,
     })
     await session.execute(text("""
         UPDATE public.n4_extraction_runs

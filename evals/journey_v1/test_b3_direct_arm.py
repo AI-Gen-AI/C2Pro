@@ -76,6 +76,7 @@ def test_exact_source_one_call_forced_tool_and_attempt(setup, tmp_path):
     assert body["tool_choice"]["function"]["name"] == arm.TOOL_NAME
     assert body["tools"][0]["function"]["strict"] is True
     assert body["parallel_tool_calls"] is False
+    assert request["trust_env"] is False
     assert result["source_sha256"] == kwargs["source_sha256"]
     assert result["n4_run_id"] == kwargs["n4_run_id"]
     assert result["findings"][0]["page_start"] is None
@@ -225,3 +226,82 @@ def test_uncertain_or_invalid_call_cannot_retry(setup, monkeypatch, case):
     with pytest.raises(arm.B3Refused, match="ATTEMPT_ALREADY"):
         arm.run_direct_arm(**kwargs)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("kind", ["truncated", "invalid_tool", "model_mismatch"])
+@pytest.mark.parametrize("metadata", ["known", "missing", "partial"])
+def test_rejected_functional_result_preserves_provider_observation(
+    setup, monkeypatch, tmp_path, kind, metadata,
+):
+    kwargs, calls = setup
+    raw = reply()
+    if kind == "truncated":
+        raw["choices"][0]["finish_reason"] = "length"
+    elif kind == "invalid_tool":
+        raw["choices"][0]["message"]["tool_calls"][0]["function"]["name"] = "invalid"
+    else:
+        raw["model"] = "gpt-other-2025-01-01"
+    if metadata == "missing":
+        raw.pop("id")
+        raw.pop("usage")
+    elif metadata == "partial":
+        raw["usage"] = {"prompt_tokens": 0, "completion_tokens": None}
+    raw["private_body"] = SOURCE
+
+    def post(url, **_kwargs):
+        calls.append(url)
+        return httpx.Response(200, json=raw, headers={"x-request-id": "req_synthetic"},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(arm.httpx, "post", post)
+    with pytest.raises(arm.B3Refused):
+        arm.run_direct_arm(**kwargs)
+    path = tmp_path / "C1.response.json"
+    assert path.stat().st_mode & 0o777 == 0o600
+    stored = path.read_text(encoding="utf-8")
+    receipt = json.loads(stored)
+    assert receipt["n4_run_id"] == kwargs["n4_run_id"]
+    assert receipt["source_sha256"] == kwargs["source_sha256"]
+    assert receipt["model_requested"] == MODEL
+    assert receipt["model_observed"] == raw["model"]
+    assert receipt["provider_request_id"] == "req_synthetic"
+    assert receipt["completion_id"] == raw.get("id")
+    assert receipt["input_tokens"] == {"known": 123, "missing": None, "partial": 0}[metadata]
+    assert receipt["output_tokens"] == (10 if metadata == "known" else None)
+    assert receipt["cost_usd"] is None
+    assert receipt["billing_status"] == "PROVIDER_RECONCILIATION_REQUIRED"
+    assert "private_body" not in stored and SOURCE not in stored
+    assert "synthetic-credential" not in stored
+    with pytest.raises(arm.B3Refused, match="ATTEMPT_ALREADY"):
+        arm.run_direct_arm(**kwargs)
+    assert len(calls) == 1
+    assert path.read_text(encoding="utf-8") == stored
+
+
+def test_bad_provider_metadata_is_unknown_not_zero():
+    raw = {"model": "bad model\n", "id": 123,
+           "usage": {"prompt_tokens": True, "completion_tokens": -1}}
+    receipt = arm._response_metadata(raw, None, run_id="run", digest="hash",
+                                     project="proj", model=MODEL, alias="C1")
+    assert receipt["model_observed"] is None and receipt["completion_id"] is None
+    assert receipt["input_tokens"] is None and receipt["output_tokens"] is None
+    assert receipt["http_status"] is None and receipt["provider_request_id"] is None
+    assert arm._response_metadata([], None, run_id="run", digest="hash",
+                                 project="proj", model=MODEL, alias="C1")["completion_id"] is None
+
+
+def test_hard_local_call_and_token_ceiling(setup, tmp_path):
+    kwargs, calls = setup
+    assert arm.MAX_CALLS_PER_CONTRACT == 1
+    assert arm.MAX_OUTPUT_TOKENS == 32768
+    with pytest.raises(arm.B3Refused, match="INVALID_OUTPUT_BOUND"):
+        arm.run_direct_arm(**{**kwargs, "max_output_tokens": arm.MAX_OUTPUT_TOKENS + 1})
+    assert not calls and not list(tmp_path.iterdir())
+    arm.run_direct_arm(**{**kwargs, "max_output_tokens": arm.MAX_OUTPUT_TOKENS})
+    assert calls[0][1]["json"]["max_completion_tokens"] == arm.MAX_OUTPUT_TOKENS
+    changed = SOURCE + " changed revision"
+    with pytest.raises(arm.B3Refused, match="ATTEMPT_ALREADY"):
+        arm.run_direct_arm(**{**kwargs, "source": changed,
+                             "source_sha256": sha256(changed.encode()).hexdigest(),
+                             "n4_run_id": str(uuid4())})
+    assert len(calls) == arm.MAX_CALLS_PER_CONTRACT

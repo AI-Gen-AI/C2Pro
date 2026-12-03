@@ -12,7 +12,7 @@ import re
 import sys
 from hashlib import sha256
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -35,6 +35,8 @@ TOOL_NAME = "record_contract_findings"
 TAXONOMY = Path(__file__).with_name("epc_control_taxonomy.yaml")
 ATTEMPT_ROOT = Path.home() / "c2pro-jv1-private" / "b3-attempts"
 CONTROLS = set(range(1, 21))
+MAX_CALLS_PER_CONTRACT = 1
+MAX_OUTPUT_TOKENS = 32768
 
 
 class B3Refused(RuntimeError):
@@ -95,18 +97,58 @@ def build_request(source: str, *, model: str, max_output_tokens: int) -> dict[st
     }
 
 
-def _claim_attempt(alias: str, *, run_id: str, digest: str, project: str) -> None:
-    # Not a spend ledger: an exclusive private marker prevents a second call
-    # for the same contract (even on timeout or malformed response).
+def _write_private_metadata(path: Path, data: dict[str, Any]) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _claim_attempt(alias: str, *, run_id: str, digest: str, project: str) -> Path:
+    # The exclusive marker enforces MAX_CALLS_PER_CONTRACT == 1, even
+    # after rejection or unknown outcomes. This is not a spend ledger.
     root = ATTEMPT_ROOT.resolve(strict=True)
     if root.is_relative_to(REPO_ROOT) or not root.is_dir():
         raise B3Refused("INVALID_PRIVATE_ATTEMPT_ROOT")
     try:
-        fd = os.open(root / alias, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        _write_private_metadata(root / alias, {
+            "run_id": run_id, "source_sha256": digest, "project": project,
+            "max_calls": MAX_CALLS_PER_CONTRACT,
+        })
     except FileExistsError:
         raise B3Refused("ATTEMPT_ALREADY_CLAIMED") from None
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump({"run_id": run_id, "source_sha256": digest, "project": project}, handle)
+    return root / f"{alias}.response.json"
+
+
+def _safe_identifier(value: Any) -> str | None:
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", value) else None
+
+
+def _known_tokens(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _response_metadata(
+    raw: Any, response: httpx.Response | None, *, run_id: str,
+    digest: str, project: str, model: str, alias: str,
+) -> dict[str, Any]:
+    # Only bounded metadata; never persist the body, findings, source or keys.
+    data = raw if isinstance(raw, dict) else {}
+    usage = data.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    return {
+        "schema": "b3-provider-observation-v1",
+        "contract_alias": alias, "n4_run_id": run_id,
+        "source_sha256": digest, "project": project,
+        "model_requested": model, "model_observed": _safe_identifier(data.get("model")),
+        "completion_id": _safe_identifier(data.get("id")),
+        "provider_request_id": _safe_identifier(response.headers.get("x-request-id")) if response is not None else None,
+        "http_status": response.status_code if response is not None else None,
+        "input_tokens": _known_tokens(usage.get("prompt_tokens")),
+        "output_tokens": _known_tokens(usage.get("completion_tokens")),
+        "cost_usd": None, "billing_status": "PROVIDER_RECONCILIATION_REQUIRED",
+    }
 
 
 def _validate_response(raw: dict[str, Any], source: str, model: str) -> tuple[Payload, dict]:
@@ -149,7 +191,7 @@ def run_direct_arm(
     """Only an authorized operator may supply the trusted N4 run pin and GO.
 
     The provider limit is externally verified, not certified by this boolean.
-    This function returns private data to the caller; it never prints/writes it.
+    Only bounded provider metadata is persisted privately; findings are returned to the caller.
     """
     if go is not True or provider_hard_limit_verified is not True:
         raise B3Refused("PROVIDER_GO_REQUIRED")
@@ -163,24 +205,36 @@ def run_direct_arm(
         raise B3Refused("INVALID_ALIAS")
     if not re.fullmatch(r"gpt-[a-zA-Z0-9.-]+-\d{4}-\d{2}-\d{2}", model):
         raise B3Refused("PINNED_OPENAI_MODEL_REQUIRED")
-    if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= 32768:
+    if type(max_output_tokens) is not int or not 1 <= max_output_tokens <= MAX_OUTPUT_TOKENS:
         raise B3Refused("INVALID_OUTPUT_BOUND")
     key = os.getenv("C2PRO_B3_OPENAI_API_KEY", "")
     project = os.getenv("C2PRO_B3_OPENAI_PROJECT_ID", "")
     if not key or key == os.getenv("OPENAI_API_KEY") or not re.fullmatch(r"proj_[A-Za-z0-9_-]+", project):
         raise B3Refused("DEDICATED_OPENAI_PROJECT_REQUIRED")
     body = build_request(source, model=model, max_output_tokens=max_output_tokens)
-    _claim_attempt(contract_alias, run_id=run_id, digest=source_sha256, project=project)
+    receipt_path = _claim_attempt(contract_alias, run_id=run_id, digest=source_sha256, project=project)
+    response = None
+    raw = None
+    failed = False
     try:
         response = httpx.post(
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {key}", "OpenAI-Project": project},
             json=body, timeout=httpx.Timeout(600, connect=15), follow_redirects=False,
+            trust_env=False,
         )
-        response.raise_for_status()
         raw = response.json()
+        response.raise_for_status()
     except (httpx.HTTPError, ValueError):
-        raise B3Refused("PROVIDER_OUTCOME_UNKNOWN_NO_RETRY") from None
+        failed = True
+    # Capture observations before validation. I/O failure leaves the
+    # exclusive attempt claimed: no automatic retry.
+    _write_private_metadata(receipt_path, _response_metadata(
+        raw, response, run_id=run_id, digest=source_sha256, project=project,
+        model=model, alias=contract_alias,
+    ))
+    if failed:
+        raise B3Refused("PROVIDER_OUTCOME_UNKNOWN_NO_RETRY")
     payload, usage = _validate_response(raw, source, model)
     return {
         "schema": "c2pro-jv1-direct-arm-v1", "contract_alias": contract_alias,

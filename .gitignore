@@ -146,3 +146,7 @@ blackboard.json
 
 # Retired one-off / backlog-generator scripts (Phase 0 TASK-V3-P0-02)
 scripts/legacy/
+
+# Local-only private dataset inventories (never commit: private client paths and project names)
+docs/ABENGOA_FILES_MAP.md
+docs/ABENGOA_PROJECTS_DB.json
