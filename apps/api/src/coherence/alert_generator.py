@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from src.alerts.domain.severity_assessment import severity_assessment_metadata
 from src.analysis.application.dtos import AlertCreate
 from src.analysis.domain.risk_categories import normalize_category
 from src.coherence.rules_engine.context_rules import CoherenceRuleResult
@@ -250,6 +251,10 @@ class AlertGenerator:
                         "confidence": confidence,
                         "raw": item,
                         "source_provenance": source_provenance,
+                        # The severity column is NOT NULL: a finding without
+                        # severity is stored with a LOW placeholder. This says
+                        # whether that value is assessed, AI-proposed or absent.
+                        "severity_assessment": severity_assessment_metadata(item),
                     },
                                     recommendation=None,
                     rule_id=None,

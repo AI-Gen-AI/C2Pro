@@ -34,6 +34,7 @@ from src.analysis.domain.n4_failure_kinds import (
     N4FailureKind,
     N4GapResolution,
     derive_n4_coverage_status,
+    n4_proposed_severity,
 )
 from src.analysis.domain.n4_reference_register import build_reference_register
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
@@ -618,11 +619,16 @@ def _candidate_payload(
     ):
         page_status = None
     unresolved = page_status == "PAGE_UNRESOLVED"
+    severity_proposed, severity_status = n4_proposed_severity(claim)
     return {
         "title": title.strip(),
         "description": reason.strip(),
         "category": str(claim.get("category") or "general"),
         "severity": None,  # model has not established a verified legal severity
+        # Preserve only the exact persisted N4 proposal for review. It is not
+        # a validated severity and is intentionally ignored by Score inputs.
+        "severity_proposed": severity_proposed,
+        "severity_status": severity_status,
         "likelihood": None,
         "confidence": None,
         "clause_ref": str(claim.get("clause_ref") or "") or None,

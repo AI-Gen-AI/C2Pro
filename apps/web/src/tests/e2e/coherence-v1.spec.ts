@@ -24,8 +24,10 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     path: path.join(screenshotDir, "phase9-audit-incomplete.png"),
   });
 
-  await page.getByRole("button", { name: /copy message audit-incomplete/i }).click();
-  await expect(page.getByText(/copied/i)).toBeVisible();
+  await page
+    .getByRole("button", { name: /copiar mensaje: audit_incomplete: schedule and budget evidence missing/i })
+    .click();
+  await expect(page.getByText(/^copiado$/i)).toBeVisible();
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-alert-copy.png"),

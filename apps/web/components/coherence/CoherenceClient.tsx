@@ -17,6 +17,11 @@ import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoheren
 import { ExposurePanel } from "@/components/coherence/ExposurePanel";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import type { AlertResponse } from "@/lib/api/generated/models";
+import {
+  alertSeverityPresentation,
+  hasActiveScoreWithheldAlert,
+  SCORE_UNAVAILABLE_LABEL,
+} from "@/lib/alerts/alert-presentation";
 
 const LABELS: Record<string, string> = {
   SCOPE: "Scope",
@@ -41,20 +46,26 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     isLoading: alertsLoading,
     error: alertsError,
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(summary.project_id, undefined);
-  const score = summary.evaluation_is_stale === true
-    ? null
-    : typeof summary.coherence_score === "number"
+  const alerts = alertsResponse?.items ?? [];
+  const alertsAvailable = !alertsLoading && !alertsError;
+  // An active "Coherence Score withheld" alert and a number cannot be shown together.
+  const scoreWithheldByAlert = alertsAvailable && hasActiveScoreWithheldAlert(alerts);
+  const score =
+    summary.evaluation_is_stale !== true && !scoreWithheldByAlert && typeof summary.coherence_score === "number"
       ? summary.coherence_score
       : null;
   const hasScore = score !== null;
   const missingDimensions = summary.score_missing_dimensions ?? [];
-  const alerts = alertsResponse?.items ?? [];
-  const alertsAvailable = !alertsLoading && !alertsError;
   const severityCounts = alerts.reduce(
     (counts: { critical: number; high: number; medium: number; low: number }, alert: AlertResponse) => {
-      const severity = alert.severity.toLowerCase();
-      if (severity === "critical" || severity === "high" || severity === "medium" || severity === "low") {
-        counts[severity] += 1;
+      // Only assessed severities are counted: an unassessed finding's stored placeholder is not "low".
+      const severity = alertSeverityPresentation({
+        severity: alert.severity,
+        severityStatus: alert.severity_status,
+        severityProposed: alert.severity_proposed,
+      });
+      if (severity.status === "ASSESSED" && severity.level) {
+        counts[severity.level] += 1;
       }
       return counts;
     },
@@ -149,7 +160,13 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
         </div>
       </div>
 
-      <ProjectedCoherencePanel summary={summary} />
+      <ProjectedCoherencePanel
+        summary={
+          summary.evaluation_is_stale === true || scoreWithheldByAlert
+            ? { ...summary, trusted_score: null, coherence_score: null }
+            : summary
+        }
+      />
       <ExposurePanel summary={summary} />
 
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
@@ -159,6 +176,17 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             documentsAnalyzed={summary.document_count}
             dataPointsChecked={summary.alert_count}
           />
+        ) : scoreWithheldByAlert ? (
+          <div
+            className="flex min-h-[230px] flex-col items-center justify-center rounded-md border border-dashed bg-card p-6 text-center shadow-sm"
+            data-testid="coherence-score-unavailable"
+          >
+            <div className="text-2xl font-bold text-muted-foreground">{SCORE_UNAVAILABLE_LABEL}</div>
+            <p className="mt-2 text-sm font-medium">Coherence Score retenido</p>
+            <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
+              Hay una alerta activa de auditoría incompleta. Complétala o resuélvela en Alertas para ver el Score.
+            </p>
+          </div>
         ) : (
           <div className="flex min-h-[230px] flex-col items-center justify-center rounded-md border border-dashed bg-card p-6 text-center shadow-sm">
             <div className="font-mono text-[40px] font-bold leading-none text-muted-foreground">
