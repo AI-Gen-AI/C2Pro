@@ -171,7 +171,7 @@ def test_persisted_n4_proposal_flows_through_dedup_hitl_and_alert(
 
     review_risk = _project(frozen_risk)
     assert frozen_risk["severity"] is None
-    assert frozen_risk["severity_proposed"] == proposed
+    assert frozen_risk.get("severity_proposed") == proposed
     assert frozen_risk["severity_status"] == status
     assert review_risk.get("severity_proposed") == proposed
     assert review_risk.get("severity_status") == status

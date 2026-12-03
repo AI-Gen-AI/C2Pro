@@ -75,8 +75,15 @@ class RiskItem(BaseModel):
     severity: Severity | None = None
     # A persisted N4 model proposal. It remains separate from the human- or
     # rule-validated severity and is never a Score input by itself.
-    severity_proposed: Severity | None = None
-    severity_status: Literal["PROPOSED_UNVALIDATED", "UNASSESSED"] = "UNASSESSED"
+    # Keep both fields absent from legacy serialized risks.  The serialized
+    # risk is an identity input for existing HITL memberships, so ``null`` is
+    # not equivalent to a field that pre-dated this additive N4 proposal.
+    # The N4 bridge writes both fields explicitly for every N4 candidate.
+    severity_proposed: Severity | None = Field(default=None, exclude_if=lambda v: v is None)
+    severity_status: Literal["PROPOSED_UNVALIDATED", "UNASSESSED"] | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+    )
     impact: Severity | None = None
     likelihood: Severity | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -107,10 +114,15 @@ class RiskItem(BaseModel):
 
     @model_validator(mode="after")
     def _proposed_severity_status_is_honest(self) -> RiskItem:
-        expected = "PROPOSED_UNVALIDATED" if self.severity_proposed is not None else "UNASSESSED"
-        if self.severity_status == expected:
-            return self
-        return self.model_copy(update={"severity_status": expected})
+        if self.severity_proposed is not None:
+            if self.severity_status == "PROPOSED_UNVALIDATED":
+                return self
+            return self.model_copy(update={"severity_status": "PROPOSED_UNVALIDATED"})
+        # An explicit N4 unknown proposal must remain visible as UNASSESSED,
+        # while a pre-N4 risk that never carried these fields stays unchanged.
+        if self.severity_status == "PROPOSED_UNVALIDATED":
+            return self.model_copy(update={"severity_status": "UNASSESSED"})
+        return self
 
 
 class WbsActivity(BaseModel):
