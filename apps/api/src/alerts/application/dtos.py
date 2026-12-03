@@ -127,6 +127,18 @@ class DetectionEvidenceResponse(BaseModel):
     contract_source: dict[str, str] | None = None
 
 
+class FindingSourceResponse(BaseModel):
+    """Review evidence of a finding-derived (N4 risk) alert; every field is optional and never invented."""
+
+    # Document whose review holds the finding; only from verified provenance.
+    review_document_id: str | None = None
+    clause_ref: str | None = None
+    # Literal source text, only when the finding's quote was verified.
+    quote: str | None = None
+    # Original-document page, only when the page map located the quote.
+    page_number: int | None = None
+
+
 class AlertResponse(BaseModel):
     id: UUID
     project_id: UUID
@@ -134,6 +146,12 @@ class AlertResponse(BaseModel):
     rule_code: str
     category: str
     severity: str
+    # Additive. ASSESSED: ``severity`` is a rule/extractor/human value.
+    # PROPOSED_UNVALIDATED / UNASSESSED (finding-derived alerts only): ``severity``
+    # is a storage placeholder and must not be presented as an assessment.
+    severity_status: Literal["ASSESSED", "PROPOSED_UNVALIDATED", "UNASSESSED"] = "ASSESSED"
+    severity_proposed: Literal["critical", "high", "medium", "low"] | None = None
+    finding_source: FindingSourceResponse | None = None
     message: str
     status: str
     affected_entities: dict[str, Any] = Field(default_factory=dict)

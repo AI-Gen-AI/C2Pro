@@ -215,8 +215,8 @@ describe("WF-04  Alerts — Alert Review Center component", () => {
       <AlertReviewCenter projectId="p1" alerts={DEMO_ALERTS.slice(0, 1)} />,
     );
 
-    expect(screen.getByRole("button", { name: /approve/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /reject/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^aprobar/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^rechazar/i })).toBeInTheDocument();
   });
 
   it("[WF-04-FILTER-STATUS-01] status filter 'approved' hides pending alerts", async () => {

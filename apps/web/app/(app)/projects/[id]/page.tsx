@@ -19,6 +19,11 @@ import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
 import type { AlertResponse } from '@/lib/api/generated/models';
 import {
+  alertSeverityPresentation,
+  hasActiveScoreWithheldAlert,
+  SCORE_UNAVAILABLE_LABEL,
+} from '@/lib/alerts/alert-presentation';
+import {
   ALERTS_NOT_EVALUATED_MESSAGE,
   NOT_EVALUATED_LABEL,
   scoreOrNull,
@@ -119,8 +124,12 @@ export default function ProjectOverviewPage() {
   const alertsUnavailable = Boolean(alertsError);
   
   // null/missing = no coherence evaluation produced a score: never rendered as 0.
-  const coherenceScore = scoreOrNull(dashboard.coherence_score);
+  // An active "Coherence Score withheld" alert and a number cannot be shown together:
+  // while it is open the score is unavailable, whatever the dashboard returned.
+  const scoreWithheldByAlert = !alertsUnavailable && hasActiveScoreWithheldAlert(alerts);
+  const coherenceScore = scoreWithheldByAlert ? null : scoreOrNull(dashboard.coherence_score);
   const coherenceEvaluated = coherenceScore !== null;
+  const coherenceLabel = scoreWithheldByAlert ? SCORE_UNAVAILABLE_LABEL : NOT_EVALUATED_LABEL;
   const documentCount = numberValue(dashboard.document_count);
   const subScores = objectValue((dashboard as DashboardScoreSource).sub_scores);
   const budgetScore =
@@ -133,19 +142,27 @@ export default function ProjectOverviewPage() {
     ? Number(dashboard.alert_count ?? 0)
     : openAlerts.length;
 
-  const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => ({
-    id: alert.id,
-    severity: alert.severity,
-    title: alert.message.split(' — ')[0],
-  }));
+  const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => {
+    const severity = alertSeverityPresentation({
+      severity: alert.severity,
+      severityStatus: alert.severity_status,
+      severityProposed: alert.severity_proposed,
+    });
+    return {
+      id: alert.id,
+      severity: severity.level,
+      severityLabel: severity.label,
+      title: alert.message.split(' — ')[0],
+    };
+  });
 
   // Alerts are produced by evaluation: without one, "0 open alerts" is absence of evaluation, not absence of risk.
-  const alertsNotEvaluated = !coherenceEvaluated && openAlertCount === 0;
+  const alertsNotEvaluated = !coherenceEvaluated && !scoreWithheldByAlert && openAlertCount === 0;
 
   const statCards = [
     {
       label: 'Coherence Score',
-      value: coherenceEvaluated ? String(coherenceScore) : NOT_EVALUATED_LABEL,
+      value: coherenceEvaluated ? String(coherenceScore) : coherenceLabel,
       icon: Gauge,
       color: 'text-primary',
     },
@@ -173,7 +190,7 @@ export default function ProjectOverviewPage() {
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
                   <p
-                    className={`font-mono font-bold ${stat.value === NOT_EVALUATED_LABEL ? 'text-base text-muted-foreground' : 'text-2xl'}`}
+                    className={`font-mono font-bold ${stat.value === NOT_EVALUATED_LABEL || stat.value === SCORE_UNAVAILABLE_LABEL ? 'text-base text-muted-foreground' : 'text-2xl'}`}
                     title={stat.title}
                   >
                     {stat.value}
@@ -214,7 +231,7 @@ export default function ProjectOverviewPage() {
             <div className="flex justify-between">
               <span>Coherence Score</span>
               <span className="font-mono font-medium text-foreground" data-testid="overview-coherence-score">
-                {coherenceEvaluated ? coherenceScore : NOT_EVALUATED_LABEL}
+                {coherenceEvaluated ? coherenceScore : coherenceLabel}
               </span>
             </div>
             {coherenceEvaluated ? <Progress value={coherenceScore} className="h-1.5" /> : null}
@@ -254,7 +271,7 @@ export default function ProjectOverviewPage() {
                   variant={alertBadgeVariant(alert.severity)}
                   className="text-[10px]"
                 >
-                  {alert.severity}
+                  {alert.severityLabel}
                 </Badge>
               </div>
             ))}

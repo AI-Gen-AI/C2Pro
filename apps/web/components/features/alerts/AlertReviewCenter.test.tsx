@@ -33,11 +33,11 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    expect(screen.getByRole("table", { name: /alert review center/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /severity/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /status/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /clause/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /assignee/i })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /alertas del proyecto/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /severidad/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /estado/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /cláusula/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /responsable/i })).toBeInTheDocument();
   });
 
   it("[S4] links an alert to the exact original Budget row / Schedule activity with its locator and SHA-256", () => {
@@ -120,11 +120,11 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /approve a-1/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Aprobar: Delay penalty mismatch" })));
 
-    expect(screen.getByRole("dialog", { name: /approve alert/i })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /aprobar alerta/i })).toBeInTheDocument();
     expect(screen.getByTestId("alert-modal-context")).toHaveTextContent("Delay penalty mismatch");
-    expect(screen.getByRole("button", { name: /confirm approve/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /confirmar aprobación/i })).toBeDisabled();
   });
 
   it("[S3-04-RED-UNIT-03] reject modal requires reason before submit", () => {
@@ -144,13 +144,13 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /reject a-2/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Rechazar: Insurance gap" })));
 
-    const rejectButton = screen.getByRole("button", { name: /confirm reject/i });
+    const rejectButton = screen.getByRole("button", { name: /confirmar rechazo/i });
     expect(rejectButton).toBeDisabled();
 
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/rejection reason/i), {
+      fireEvent.change(screen.getByLabelText(/motivo del rechazo/i), {
         target: { value: "Insufficient evidence and false positive" },
       }),
     );
@@ -175,21 +175,21 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /edit a-3/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Editar: Outdated warranty text" })));
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/title/i), {
+      fireEvent.change(screen.getByLabelText(/título/i), {
         target: { value: "Updated warranty language mismatch" },
       }),
     );
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/severity/i), {
+      fireEvent.change(screen.getByLabelText(/severidad/i), {
         target: { value: "high" },
       }),
     );
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /save changes/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /guardar cambios/i })));
 
     expect(screen.getByRole("row", { name: /updated warranty language mismatch/i })).toHaveTextContent(
-      /high/i,
+      /alta/i,
     );
   });
 
@@ -210,13 +210,13 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /delete a-4/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Eliminar: Bid timeline conflict" })));
 
-    expect(screen.getByRole("dialog", { name: /delete alert/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /confirm delete/i })).toBeEnabled();
+    expect(screen.getByRole("dialog", { name: /eliminar alerta/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /confirmar eliminación/i })).toBeEnabled();
     expect(screen.getByRole("row", { name: /bid timeline conflict/i })).toBeInTheDocument();
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /confirm delete/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /confirmar eliminación/i })));
     expect(screen.queryByRole("row", { name: /bid timeline conflict/i })).not.toBeInTheDocument();
   });
 
@@ -237,15 +237,15 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    const trigger = screen.getByRole("button", { name: /approve a-5/i });
+    const trigger = screen.getByRole("button", { name: "Aprobar: Retention clause ambiguity" });
     trigger.focus();
     fireInAct(() => fireEvent.click(trigger));
 
-    const dialog = screen.getByRole("dialog", { name: /approve alert/i });
+    const dialog = screen.getByRole("dialog", { name: /aprobar alerta/i });
     expect(dialog).toHaveAttribute("aria-modal", "true");
 
     fireInAct(() => fireEvent.keyDown(dialog, { key: "Escape" }));
-    expect(screen.queryByRole("dialog", { name: /approve alert/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /aprobar alerta/i })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
@@ -266,21 +266,21 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /resolve a-6/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Resolver: Missing liquidated damages fallback" })));
 
-    const resolveButton = screen.getByRole("button", { name: /confirm resolve/i });
-    expect(screen.getByLabelText(/root cause/i)).toBeInTheDocument();
+    const resolveButton = screen.getByRole("button", { name: /confirmar resolución/i });
+    expect(screen.getByLabelText(/causa raíz/i)).toBeInTheDocument();
     expect(resolveButton).toBeDisabled();
 
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+      fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
         target: { value: "Contract amendment issued and workflow updated." },
       }),
     );
     expect(resolveButton).toBeDisabled();
 
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/root cause/i), {
+      fireEvent.change(screen.getByLabelText(/causa raíz/i), {
         target: { value: "scope_change" },
       }),
     );
@@ -304,14 +304,14 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /resolve a-7/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Resolver: Clarify payment milestone wording" })));
 
-    expect(screen.queryByLabelText(/root cause/i)).not.toBeInTheDocument();
-    const resolveButton = screen.getByRole("button", { name: /confirm resolve/i });
+    expect(screen.queryByLabelText(/causa raíz/i)).not.toBeInTheDocument();
+    const resolveButton = screen.getByRole("button", { name: /confirmar resolución/i });
     expect(resolveButton).toBeDisabled();
 
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+      fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
         target: { value: "Reviewed with owner and marked resolved." },
       }),
     );
@@ -360,7 +360,7 @@ describe("S3-04 RED - AlertReviewCenter", () => {
     ]);
 
     fireInAct(() =>
-      fireEvent.change(screen.getByLabelText(/status filter/i), {
+      fireEvent.change(screen.getByLabelText(/filtrar por estado/i), {
         target: { value: "pending" },
       }),
     );
@@ -393,13 +393,13 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    expect(screen.queryByRole("button", { name: /new alert/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /edit alert-persist/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /delete alert-persist/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /nueva alerta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar: Schedule mismatch" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Eliminar: Schedule mismatch" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert-persist/i }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /i confirm approval/i }));
-    fireEvent.click(screen.getByRole("button", { name: /confirm approve/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Aprobar: Schedule mismatch" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /confirmo la aprobación/i }));
+    fireEvent.click(screen.getByRole("button", { name: /confirmar aprobación/i }));
 
     await waitFor(() => expect(onApprove).toHaveBeenCalledWith("alert-persist"));
   });
@@ -426,11 +426,11 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /reject alert-review/i }));
-    fireEvent.change(screen.getByLabelText(/rejection reason/i), {
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar: Insurance conflict" }));
+    fireEvent.change(screen.getByLabelText(/motivo del rechazo/i), {
       target: { value: "False positive after source review" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /confirm reject/i }));
+    fireEvent.click(screen.getByRole("button", { name: /confirmar rechazo/i }));
     await waitFor(() =>
       expect(onReject).toHaveBeenCalledWith(
         "alert-review",
@@ -438,14 +438,14 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       ),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /resolve alert-review/i }));
-    fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+    fireEvent.click(screen.getByRole("button", { name: "Resolver: Insurance conflict" }));
+    fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
       target: { value: "Contract wording corrected and source evidence updated." },
     });
-    fireEvent.change(screen.getByLabelText(/root cause/i), {
+    fireEvent.change(screen.getByLabelText(/causa raíz/i), {
       target: { value: "scope_change" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /confirm resolve/i }));
+    fireEvent.click(screen.getByRole("button", { name: /confirmar resolución/i }));
     await waitFor(() =>
       expect(onResolve).toHaveBeenCalledWith(
         "alert-review",
@@ -477,12 +477,12 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
 
-    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: /copy message a-copy/i })));
+    fireInAct(() => fireEvent.click(screen.getByRole("button", { name: "Copiar mensaje: AUDIT_INCOMPLETE: missing schedule and budget" })));
 
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining("AUDIT_INCOMPLETE: missing schedule and budget"),
     );
-    expect(await screen.findByText(/copied/i)).toBeInTheDocument();
+    expect(await screen.findByText(/copiado/i)).toBeInTheDocument();
   });
 });
 
@@ -510,7 +510,7 @@ describe("Line B evidence provenance", () => {
     expect(screen.getByText("Milestone gap detected")).toBeInTheDocument();
     expect(screen.getByText(/Milestone B starts thirty days later/)).toBeInTheDocument();
     const link = screen.getByRole("link", {
-      name: /view evidence for 11111111-1111-4111-8111-111111111111/i,
+      name: /ver evidencia en el documento: schedule gap/i,
     });
     expect(link).toHaveAttribute(
       "href",
@@ -539,7 +539,7 @@ describe("Line B evidence provenance", () => {
     expect(screen.getByText("parsed_deadbeef")).toBeInTheDocument();
     expect(screen.getByText("Parsed evidence only")).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /view evidence/i }),
+      screen.queryByRole("link", { name: /ver evidencia/i }),
     ).not.toBeInTheDocument();
   });
 });
