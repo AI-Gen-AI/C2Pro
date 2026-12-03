@@ -24,6 +24,9 @@ const proposed = (index: number, exact = true) => ({
   dimension: index % 2 === 0 ? "SCHEDULE" : "BUDGET",
   consequences: "Possible contractual consequences " + index,
   page_number: index === 0 ? 12 : null,
+  // Server-positive page location without PDF verification (#1339): a suggested page only.
+  page_verification_status: index === 0 ? "PAGE_LOCATED" : "PAGE_UNRESOLVED",
+  original_pdf_quote_status: "UNVERIFIED",
 });
 const response = (status = "PARTIAL_UNASSESSED") => ({
   status,

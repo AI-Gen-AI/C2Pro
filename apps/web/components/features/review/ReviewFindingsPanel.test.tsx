@@ -211,6 +211,36 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
       expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("No indicada");
     });
+
+    it("GPT-6: the legacy pdf_quote_status and an unaccredited page never become a PDF claim", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        pdf_quote_status: "PDF_EXACT_UNIQUE", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+    });
+
+    it("GPT-6: PAGE_LOCATED with original PDF UNVERIFIED (#1339) is a suggested page only", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "UNVERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado · pág. 8 (sugerida)");
+    });
+
+    it("GPT-6: only original_pdf_quote_status VERIFIED with PAGE_LOCATED claims the PDF", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "VERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita verificada en el PDF · pág. 8");
+    });
   });
 
   describe("derived candidate Vn+1 after a DISMISSED / CORRECTION_PROPOSED decision", () => {
@@ -1097,6 +1127,8 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
           title: "Synthetic schedule exposure", description: "Contractual delay",
           category: "SCHEDULE", severity: "UNASSESSED", source_quote_status: "VERIFIED",
           source_quote: "Synthetic clause on milestone timing.", page_number: 9,
+          // A page is shown only on the server's positive location; the PDF stays unverified.
+          page_verification_status: "PAGE_LOCATED", original_pdf_quote_status: "UNVERIFIED",
         } }),
         finding(1, { risk: {
           title: "Synthetic cost exposure", description: "Retention impact",
@@ -1123,6 +1155,7 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("pág. 9");
+    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita literal verificada en el texto analizado · pág. 9 (sugerida)");
     expect(screen.getByTestId("finding-evidence-badge-0")).toHaveAttribute("title", expect.stringContaining("no se ha comprobado"));
     expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();

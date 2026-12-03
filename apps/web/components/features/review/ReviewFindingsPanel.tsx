@@ -171,7 +171,7 @@ function ContractTrace({ ordinal, risk }: { ordinal: number; risk: Record<string
       </p>
       <div className="mt-1" data-testid={`finding-original-location-${ordinal}`}>
         <FindingEvidenceBadge testId={`finding-evidence-badge-${ordinal}`} exact={verified}
-          pdfStatus={risk.original_pdf_quote_status ?? risk.pdf_quote_status}
+          pdfStatus={risk.original_pdf_quote_status}
           pageStatus={risk.page_verification_status} page={risk.page_number} locator={risk.source_locator} />
       </div>
       {verified ? (
