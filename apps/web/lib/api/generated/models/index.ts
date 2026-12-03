@@ -315,6 +315,7 @@ export * from "./livenessCheckHealthLiveGet200";
 export * from "./loginRequest";
 export * from "./loginResponse";
 export * from "./materializationStatus";
+export * from "./materializationStatusAlertReconciliation";
 export * from "./materializationStatusDeferredEffects";
 export * from "./mCPExecuteRequest";
 export * from "./mCPExecuteRequestParams";
