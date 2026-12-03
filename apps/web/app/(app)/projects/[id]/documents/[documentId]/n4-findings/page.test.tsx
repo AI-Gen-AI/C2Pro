@@ -23,7 +23,11 @@ const proposed = (index: number, exact = true) => ({
   review_state: "PROPOSED",
   dimension: index % 2 === 0 ? "SCHEDULE" : "BUDGET",
   consequences: "Possible contractual consequences " + index,
-  page_number: index === 0 ? 12 : null,
+  // #1339 projection: a source-bound physical page only with PAGE_LOCATED; the PDF stays UNVERIFIED.
+  page_start: index === 0 ? 12 : null,
+  page_end: index === 0 ? 12 : null,
+  page_status: index === 0 ? "PAGE_LOCATED" : "PAGE_UNRESOLVED",
+  original_pdf_quote_status: "UNVERIFIED",
 });
 const response = (status = "PARTIAL_UNASSESSED") => ({
   status,
@@ -53,7 +57,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(await screen.findAllByTestId("n4-proposed-finding")).toHaveLength(4);
     expect(screen.getByRole("heading", { name: /schedule/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /budget/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/severity not evaluated/i)).toHaveLength(4);
+    expect(screen.getAllByText(/Pendiente de evaluar/i)).toHaveLength(4);
     expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
     expect(apiGet).toHaveBeenCalledWith(
       "/projects/project-synthetic/documents/document-synthetic/n4-findings",
@@ -66,7 +70,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     render(<N4FindingsPage />);
     const banner = await screen.findByTestId("n4-coverage");
     expect(banner).toHaveTextContent(/1 section.*blocked/i);
-    expect(screen.getByTestId("n4-unresolved")).toHaveTextContent("Synthetic Annex C");
+    expect(screen.getByTestId("n4-unresolved-refs")).toHaveTextContent("Synthetic Annex C");
     expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
     expect(screen.getByText(/these actions require a verified server workflow/i)).toBeInTheDocument();
@@ -86,8 +90,8 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(banner).toHaveTextContent(/1 section.*blocked/i);
     const pending = screen.getAllByTestId("n4-unresolved");
     expect(pending).toHaveLength(1);
-    expect(pending[0]).toHaveTextContent("Section 1: Analysis blocked");
-    expect(pending[0]).toHaveTextContent(/details not available/i);
+    expect(pending[0]).toHaveTextContent("Sección 1 de 2. Sección no analizada: Motivo no informado");
+    expect(pending[0]).toHaveTextContent(/Reintento pendiente del flujo autorizado/i);
     expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
   });
@@ -101,10 +105,10 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     apiGet.mockResolvedValue({ data: result });
     render(<N4FindingsPage />);
     const waiver = await screen.findByTestId("n4-human-waiver-summary");
-    expect(waiver).toHaveTextContent(/Human waiver reported by the ledger — not AI-examined/i);
-    expect(waiver).toHaveTextContent(/authorized HITL review/i);
+    expect(waiver).toHaveTextContent(/Dispensada por una persona; no examinada por la IA/i);
+    expect(waiver).toHaveTextContent(/revisión autorizada/i);
     expect(screen.getByTestId("n4-coverage")).toHaveTextContent(/1 section.*blocked/i);
-    expect(screen.queryByRole("button", { name: /section 1 of 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /retry section 1 of 2/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
     expect(apiGet).toHaveBeenCalledTimes(1);
@@ -117,10 +121,10 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     // Group order is alphabetical; locate by synthetic title rather than relying on response order.
     const scheduled = cards.find((card) => card.textContent?.includes("Risk 0"))!;
     const budget = cards.find((card) => card.textContent?.includes("Risk 1"))!;
-    expect(scheduled).toHaveTextContent("Page 12");
-    expect(scheduled).toHaveTextContent(/not independently verified/i);
-    expect(budget).toHaveTextContent(/page not established/i);
-    expect(budget).toHaveTextContent(/consequences/i);
+    expect(scheduled).toHaveTextContent("pág. 12");
+    expect(scheduled).toHaveTextContent(/sugerida/i);
+    expect(budget).toHaveTextContent(/Cita no localizada/i);
+    expect(budget).toHaveTextContent(/Consecuencias/i);
     const evidence = scheduled.querySelector("details")!;
     expect(evidence).not.toHaveAttribute("open");
     fireEvent.click(evidence.querySelector("summary")!);
@@ -128,7 +132,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(screen.getByText("Exact N2 evidence 0")).toBeInTheDocument();
     fireEvent.click(budget.querySelector("summary")!);
     expect(screen.queryByText("Unverified candidate text")).not.toBeInTheDocument();
-    expect(budget).toHaveTextContent(/quotation not verified/i);
+    expect(budget).toHaveTextContent(/Cita no localizada/i);
   });
 
   it("shows reserved and observed models separately, including unknown usage", async () => {
@@ -179,8 +183,8 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     result.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
     apiGet.mockResolvedValue({ data: result });
     render(<N4FindingsPage />);
-    expect(await screen.findByRole("button", { name: /section 1 of 2 not analyzed.*retry/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /section 2 of 2 not analyzed.*retry/i })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /retry section 1 of 2/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /retry section 2 of 2/i })).toBeDisabled();
     expect(apiGet).toHaveBeenCalledTimes(1);
   });
 
@@ -189,8 +193,36 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     render(<N4FindingsPage />);
     const cards = await screen.findAllByTestId("n4-proposed-finding");
     const card = cards.find(c => c.textContent?.includes("Risk 0"))!;
-    expect(card).toHaveTextContent("VERIFIED_N2_ONLY");
-    expect(card).not.toHaveTextContent("VERIFIED_PDF");
+    expect(card).toHaveTextContent("Cita literal verificada en el texto analizado");
+    expect(card).not.toHaveTextContent("Cita verificada en el PDF");
+  });
+
+  it("#1339 fields: shows a located physical page (or range) as suggested, never as PDF verification", async () => {
+    const result = response();
+    result.findings[0] = { ...proposed(0), page_start: 12, page_end: 13, page_status: "PAGE_LOCATED" };
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    const badges = await screen.findAllByTestId("n4-evidence-badge");
+    expect(badges.map((badge) => badge.textContent)).toContain("Cita literal verificada en el texto analizado · pág. 12–13 (sugerida)");
+    expect(badges.some((badge) => badge.textContent?.includes("Cita verificada en el PDF"))).toBe(false);
+  });
+
+  it("#1339 fields: a page number without PAGE_LOCATED, or only legacy page fields, is never shown", async () => {
+    const result = response();
+    const withoutPageStatus = (index: number, extra: object) => {
+      const { page_status: _omitted, ...rest } = { ...proposed(index), ...extra };
+      return rest as unknown as ReturnType<typeof proposed>;
+    };
+    result.findings = [
+      { ...proposed(0), page_start: 12, page_end: 12, page_status: "PAGE_UNRESOLVED" },
+      withoutPageStatus(2, { page_start: 7, page_end: 7 }),
+      withoutPageStatus(3, { page_start: null, page_end: null, page_number: 9, page_verification_status: "PAGE_LOCATED" }),
+    ];
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    const badges = await screen.findAllByTestId("n4-evidence-badge");
+    expect(badges).toHaveLength(3);
+    for (const badge of badges) expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
   });
 
 });

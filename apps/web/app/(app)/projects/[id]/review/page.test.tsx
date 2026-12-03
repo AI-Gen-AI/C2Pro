@@ -22,7 +22,9 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
   useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
 }));
 
+const { mockOrgRole } = vi.hoisted(() => ({ mockOrgRole: { current: 'org:member' } }));
 vi.mock('@clerk/nextjs', () => ({
+  useOrganization: () => ({ isLoaded: true, membership: { role: mockOrgRole.current } }),
   useUser: () => ({
     isLoaded: true,
     user: {
@@ -145,6 +147,7 @@ describe('ReviewPage', () => {
     vi.clearAllMocks();
     mockSearchParams.mockReturnValue(new URLSearchParams());
     mockCapabilities.mockReturnValue(undefined);
+    mockOrgRole.current = 'org:member';
   });
 
   it('labels the queue as project-scoped because the API now supports project filtering', () => {
@@ -232,7 +235,7 @@ describe('ReviewPage', () => {
     });
     render(<ReviewPage />);
     expect(screen.getByTestId('findings-panel-row-1')).toBeInTheDocument();
-    expect(screen.getByTestId('approve-item-1')).toHaveTextContent('Approve all');
+    expect(screen.getByTestId('approve-item-1')).toHaveTextContent('Cerrar revisión y aprobar análisis');
     expect(screen.getByTestId('approve-item-1')).toBeDisabled();
     expect(screen.getByTestId('reject-item-1')).toBeEnabled();
   });
@@ -271,7 +274,43 @@ describe('ReviewPage', () => {
     expect(screen.getByTestId('approve-item-1')).toBeEnabled();
   });
 
+  it('hides technical details (row IDs, raw data) from a non-admin reviewer', () => {
+    mockOrgRole.current = 'org:member';
+    setupMock();
+    render(<ReviewPage />);
+    expect(screen.queryByTestId('expand-item-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('detail-item-1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Technical details')).not.toBeInTheDocument();
+    expect(screen.queryByText('Raw data')).not.toBeInTheDocument();
+    // The decision surface is unaffected.
+    expect(screen.getByTestId('approve-item-1')).toBeEnabled();
+  });
+
+  it('final approval dialog says "No evaluada" instead of 0.0% for unevaluated confidence', async () => {
+    setupMock({ data: { items: [{ ...MOCK_ITEMS[0], confidence: 0 }], total: 1 } });
+    render(<ReviewPage />);
+    await userEvent.click(screen.getByTestId('approve-item-1'));
+    expect(screen.getByTestId('approve-dialog-confidence')).toHaveTextContent('No evaluada');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('0.0%');
+  });
+
+  it('final approval dialog says "No evaluada" when confidence is null', async () => {
+    setupMock({ data: { items: [{ ...MOCK_ITEMS[0], confidence: null }], total: 1 } });
+    render(<ReviewPage />);
+    await userEvent.click(screen.getByTestId('approve-item-1'));
+    expect(screen.getByTestId('approve-dialog-confidence')).toHaveTextContent('No evaluada');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('NaN');
+  });
+
+  it('final approval dialog keeps an evaluated confidence score', async () => {
+    setupMock();
+    render(<ReviewPage />);
+    await userEvent.click(screen.getByTestId('approve-item-1'));
+    expect(screen.getByTestId('approve-dialog-confidence')).toHaveTextContent('85.0%');
+  });
+
   it('expands item detail on click', async () => {
+    mockOrgRole.current = 'org:admin';
     setupMock();
     render(<ReviewPage />);
     const expandBtn = screen.getByTestId('expand-item-1');
@@ -766,6 +805,7 @@ describe('ReviewPage', () => {
 
   it('S5 — a new review row with the same item_id remounts a fresh decision card', async () => {
     const original = { ...MOCK_ITEMS[0], row_id: 'revision-a-row' };
+    mockOrgRole.current = 'org:admin';
     setupMock({ data: { items: [original], total: 1 } });
     const { rerender } = render(<ReviewPage />);
     await userEvent.click(screen.getByTestId('expand-item-1'));
