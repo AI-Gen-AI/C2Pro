@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, renderWithProviders, screen } from "@/src/tests/test-utils";
 import type { WBSTreeItem } from "@/hooks/useWBSTree";
 import type { ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import type { GovernedWBSLegacyNode } from "@/components/features/wbs/legacyWbsAdoption";
 import type {
   ProjectWBSAuthority,
   ProjectWBSCoverage,
@@ -107,12 +108,13 @@ vi.mock("@/components/features/wbs/GovernedWBSChangeSetsPanel", () => ({
     legacyNodes,
   }: {
     projectId: string;
-    legacyNodes: Array<{ code: string; name: string }>;
+    legacyNodes: GovernedWBSLegacyNode[];
   }) => (
     <div
       data-testid="governed-wbs-change-sets-mock"
       data-project-id={projectId}
       data-legacy-nodes={legacyNodes.map((node) => `${node.code}:${node.name}`).join(",")}
+      data-legacy-hierarchy={JSON.stringify(legacyNodes.map(({ id, parentId, position }) => ({ id, parentId, position })))}
     />
   ),
 }));
@@ -214,9 +216,12 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByText(/no wbs items recorded for this project/i)).toBeInTheDocument();
   });
 
-  it("keeps the canonical tree read-only while mounting separately governed change sets", () => {
-    hookState.items = [root];
-    hookState.totalItems = 2;
+  it("keeps the canonical tree read-only while passing actual legacy parents and sibling positions to the governed candidate", () => {
+    hookState.items = [{
+      ...root,
+      children: [child, { ...child, id: "child-two", code: "Z", name: "Second child" }],
+    }];
+    hookState.totalItems = 3;
     hookState.expanded = new Set(["root"]);
     renderWithProviders(<ProjectWBSPage />);
 
@@ -226,7 +231,15 @@ describe("ProjectWBSPage", () => {
     expect(screen.queryByTestId("wbs-item-root-completion")).not.toBeInTheDocument();
     expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute(
       "data-legacy-nodes",
-      "1:Harbour Extension,1.1:Quay wall",
+      "1:Harbour Extension,1.1:Quay wall,Z:Second child",
+    );
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute(
+      "data-legacy-hierarchy",
+      JSON.stringify([
+        { id: "root", parentId: null, position: 1 },
+        { id: "child", parentId: "root", position: 1 },
+        { id: "child-two", parentId: "root", position: 2 },
+      ]),
     );
   });
 

@@ -202,10 +202,13 @@ function plannedWindow(item: WBSTreeItem): string {
   return `${start ?? "?"} → ${end ?? "?"}`;
 }
 
-function legacyNodeChoices(items: WBSTreeItem[]): GovernedWBSLegacyNode[] {
-  return items.flatMap((item) => [
-    { id: item.id, code: item.code, name: item.name },
-    ...legacyNodeChoices(item.children),
+function legacyNodeChoices(
+  items: WBSTreeItem[],
+  parentId: string | null = null,
+): GovernedWBSLegacyNode[] {
+  return items.flatMap((item, index) => [
+    { id: item.id, code: item.code, name: item.name, parentId, position: index + 1 },
+    ...legacyNodeChoices(item.children, item.id),
   ]);
 }
 

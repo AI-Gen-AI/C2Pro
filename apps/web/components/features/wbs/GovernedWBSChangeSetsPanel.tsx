@@ -37,18 +37,16 @@ import type {
   WBSChangeSetSummary,
 } from "@/lib/api/generated/models";
 import { canonicalBaselinesQueryKey } from "./CanonicalWBSBaselinePanel";
+import { LegacyWBSAdoptionControls } from "./LegacyWBSAdoptionControls";
+import { adoptLegacyStructure, type GovernedWBSLegacyNode } from "./legacyWbsAdoption";
+
+export type { GovernedWBSLegacyNode } from "./legacyWbsAdoption";
 
 type SessionUser = Pick<MeResponse["user"], "role" | "is_active">;
 
 type OperationState = {
   kind: "success" | "error" | "conflict";
   message: string;
-};
-
-export type GovernedWBSLegacyNode = {
-  id: string;
-  code: string;
-  name: string;
 };
 
 export function governedWbsChangeSetsQueryKey(
@@ -187,6 +185,10 @@ export function GovernedWBSChangeSetsPanel({
     setSubmittedMaterial(null);
     setSnapshotPending(false);
     setOperation(null);
+    return () => {
+      contextGeneration.current += 1;
+      activeOperationId.current = null;
+    };
   }, [scopeKey]);
 
   useEffect(() => {
@@ -249,8 +251,9 @@ export function GovernedWBSChangeSetsPanel({
 
   async function runOperation<T>(
     successMessage: string,
-    request: () => Promise<T>,
+    request: (isCurrentOwner: () => boolean) => Promise<T>,
     afterSuccess?: (result: T) => OperationState | void,
+    refreshOnError = false,
   ) {
     if (activeOperationId.current !== null) return;
     const operationId = ++nextOperationId.current;
@@ -261,24 +264,31 @@ export function GovernedWBSChangeSetsPanel({
     setBusy(true);
     setOperation(null);
     try {
-      const result = await request();
+      const result = await request(isCurrentOwner);
       if (!isCurrentOwner()) return;
       await invalidateGovernedState();
       if (!isCurrentOwner()) return;
       setOperation(afterSuccess?.(result) ?? { kind: "success", message: successMessage });
     } catch (error) {
       if (!isCurrentOwner()) return;
+      if (refreshOnError) {
+        await Promise.allSettled([invalidateGovernedState()]);
+        if (!isCurrentOwner()) return;
+      }
+      const partialMessage = refreshOnError
+        ? " Any nodes accepted by the server remain in the candidate. Review it before continuing."
+        : "";
       if (responseStatus(error) === 409) {
         setOperation({
           kind: "conflict",
-          message: "This change set changed on the server. Refresh and review it; no action was retried.",
+          message: "This change set changed on the server. Refresh and review it; no action was retried." + partialMessage,
         });
       } else {
         setOperation({
           kind: "error",
-          message: responseStatus(error) === 403
+          message: (responseStatus(error) === 403
             ? forbiddenMessage(error)
-            : "The governed WBS action did not complete. Review the current change set before trying again.",
+            : "The governed WBS action did not complete. Review the current change set before trying again.") + partialMessage,
         });
       }
     } finally {
@@ -308,6 +318,25 @@ export function GovernedWBSChangeSetsPanel({
         { expected_revision: currentRevision, command },
       ),
       (result) => setKnownRevision(result.revision),
+    );
+  }
+
+  function adoptExistingLegacyStructure() {
+    if (!selected || !writableDraft || selected.base_baseline_id !== null || currentRevision === null) return;
+    void runOperation(
+      "Legacy structure adopted into this candidate only. Review it before submitting for human approval.",
+      (isCurrent) => adoptLegacyStructure({
+        legacyNodes,
+        candidateNodeIds: selected.nodes.map((node) => node.node_id),
+        revision: currentRevision,
+        isCurrent,
+        execute: (request) =>
+          executeWbsChangeSetCommandApiV1ProjectsProjectIdWbsGovernanceChangeSetsChangeSetIdCommandsPost(
+            projectId, selected.id, request,
+          ),
+      }),
+      (result) => { if (result) setKnownRevision(result.revision); },
+      true,
     );
   }
 
@@ -461,6 +490,7 @@ export function GovernedWBSChangeSetsPanel({
             ) : null}
           </div>
         ) : null}
+        {busy ? <p role="status">Applying the requested WBS action…</p> : null}
         {snapshotPending ? (
           <p role="status" data-testid="governed-wbs-snapshot-pending" className="text-muted-foreground">
             Baseline applied; project snapshot pending. Snapshot completion was not claimed.
@@ -578,35 +608,17 @@ export function GovernedWBSChangeSetsPanel({
                   <Button type="button" variant="secondary" onClick={submitDraft}>Submit for review</Button>
                 </div>
                 {selected.base_baseline_id === null ? (
-                  <div className="grid gap-2 border-t pt-3" data-testid="governed-wbs-legacy-adoption">
-                    <Label htmlFor="governed-wbs-legacy-node">Existing legacy WBS node to adopt</Label>
-                    <select
-                      id="governed-wbs-legacy-node"
-                      aria-label="Existing legacy WBS node to adopt"
-                      className="h-9 rounded-md border bg-background px-2 text-sm"
-                      value={legacyNodeId}
-                      onChange={(event) => setLegacyNodeId(event.target.value)}
-                    >
-                      <option value="">Select an existing live WBS node</option>
-                      {legacyNodes.map((node) => (
-                        <option key={node.id} value={node.id}>{node.code} — {node.name}</option>
-                      ))}
-                    </select>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!legacyNodeId}
-                      onClick={() => executeCommand(
-                        { type: "ADOPT_LEGACY_NODE", legacy_node_id: legacyNodeId, parent_id: parentId || null },
-                        "Legacy node adopted into this candidate only. It remains live and unchanged until approval.",
-                      )}
-                    >
-                      Adopt selected legacy node
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
-                      Adoption is explicit per node. Nodes omitted from a first-baseline candidate would be proposed for retirement only when that candidate is approved; nothing live changes now.
-                    </p>
-                  </div>
+                  <LegacyWBSAdoptionControls
+                    legacyNodes={legacyNodes}
+                    candidateNodeIds={selected.nodes.map((node) => node.node_id)}
+                    selectedLegacyNodeId={legacyNodeId}
+                    onSelect={setLegacyNodeId}
+                    onAdoptStructure={adoptExistingLegacyStructure}
+                    onAdoptNode={() => executeCommand(
+                      { type: "ADOPT_LEGACY_NODE", legacy_node_id: legacyNodeId, parent_id: parentId || null },
+                      "Legacy node adopted into this candidate only. It remains live and unchanged until approval.",
+                    )}
+                  />
                 ) : null}
               </div>
             ) : null}

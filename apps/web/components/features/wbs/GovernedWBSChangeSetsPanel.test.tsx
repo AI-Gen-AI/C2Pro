@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
+import {
+  act, createTestQueryClient, createTestWrapper, fireEvent,
+  renderWithProviders, screen, waitFor, within,
+} from "@/src/tests/test-utils";
 import {
   GovernedWBSChangeSetsPanel,
   governedWbsChangeSetsQueryKey,
+  type GovernedWBSLegacyNode,
 } from "./GovernedWBSChangeSetsPanel";
 
 const { api, authState, sessionState } = vi.hoisted(() => ({
@@ -114,7 +118,22 @@ function detailFor(changeSet: typeof draft | typeof submitted) {
   };
 }
 
-function renderPanel(legacyNodes: Array<{ id: string; code: string; name: string }> = []) {
+const legacyTree: GovernedWBSLegacyNode[] = [
+  { id: "legacy-parent", code: "L", name: "Legacy parent", parentId: null, position: 1 },
+  { id: "legacy-child", code: "L.1", name: "Legacy child", parentId: "legacy-parent", position: 1 },
+  { id: "legacy-grandchild", code: "L.1.1", name: "Legacy grandchild", parentId: "legacy-child", position: 1 },
+];
+const emptyFirstBaseline = { ...detailFor(draft), base_baseline_id: null, nodes: [] };
+const serverParent = {
+  ...detailFor(draft).nodes[0],
+  node_id: "legacy-parent", code: "L", name: "Server candidate parent", origin_kind: "adopted_legacy",
+};
+const serverChild = {
+  ...serverParent,
+  node_id: "legacy-child", parent_id: "legacy-parent", code: "L.1", name: "Server candidate child",
+};
+
+function renderPanel(legacyNodes: GovernedWBSLegacyNode[] = []) {
   return renderWithProviders(
     <GovernedWBSChangeSetsPanel projectId="project-a" legacyNodes={legacyNodes} />,
   );
@@ -231,7 +250,7 @@ describe("GovernedWBSChangeSetsPanel", () => {
 
   it("offers explicit per-node legacy adoption only for a first-baseline candidate", async () => {
     api.detail.mockResolvedValue({ ...detailFor(draft), base_baseline_id: null });
-    renderPanel([{ id: "legacy-node", code: "L.1", name: "Existing legacy work" }]);
+    renderPanel([{ id: "legacy-node", code: "L.1", name: "Existing legacy work", parentId: null, position: 1 }]);
 
     await screen.findByTestId("governed-wbs-legacy-adoption");
     expect(screen.getByRole("option", { name: "L.1 — Existing legacy work" })).toBeInTheDocument();
@@ -296,5 +315,161 @@ describe("GovernedWBSChangeSetsPanel", () => {
     expect(screen.getByTestId("governed-wbs-candidate-tree")).toHaveTextContent("Revision 3");
     expect(screen.queryByText(/candidate node added/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add candidate node" })).not.toBeDisabled();
+  });
+
+  it("never imports legacy nodes automatically when a first-baseline draft is created", async () => {
+    api.detail.mockResolvedValue(emptyFirstBaseline);
+    renderPanel(legacyTree);
+    await screen.findByTestId("governed-wbs-legacy-adoption");
+
+    fireEvent.change(screen.getByLabelText("New change set title"), {
+      target: { value: "First baseline" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    await screen.findByText(/draft created/i);
+
+    expect(api.command).not.toHaveBeenCalled();
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(api.approve).not.toHaveBeenCalled();
+    expect(screen.getByText(/submit records proposed retirements/i)).toHaveTextContent(
+      /will be retired only if an administrator approves the first baseline/i,
+    );
+  });
+
+  it("adopts the existing structure only on request and shows the server candidate without submitting it", async () => {
+    api.detail.mockResolvedValue(emptyFirstBaseline);
+    renderPanel(legacyTree.slice(0, 2));
+    await screen.findByTestId("governed-wbs-legacy-adoption");
+    expect(api.command).not.toHaveBeenCalled();
+    api.command
+      .mockResolvedValueOnce({ revision: 8, node_ids: ["legacy-parent"] })
+      .mockResolvedValueOnce({ revision: 21, node_ids: ["legacy-child"] });
+    api.detail.mockResolvedValue({
+      ...emptyFirstBaseline, revision: 21, nodes: [serverParent, serverChild],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Adopt existing legacy structure" }));
+
+    await waitFor(() => expect(screen.getByTestId("governed-wbs-candidate-tree")).toHaveTextContent("Revision 21"));
+    expect(api.command.mock.calls.map((call) => call[2])).toEqual([
+      {
+        expected_revision: 3,
+        command: { type: "ADOPT_LEGACY_NODE", legacy_node_id: "legacy-parent", parent_id: null, position: 1 },
+      },
+      {
+        expected_revision: 8,
+        command: { type: "ADOPT_LEGACY_NODE", legacy_node_id: "legacy-child", parent_id: "legacy-parent", position: 1 },
+      },
+    ]);
+    expect(within(screen.getByTestId("governed-wbs-candidate-tree")).getByText(/server candidate child/i)).toBeInTheDocument();
+    expect(screen.getByText(/candidate only — not the approved baseline/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adopt existing legacy structure" })).toBeDisabled();
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(api.approve).not.toHaveBeenCalled();
+  });
+
+  it.each([409, 500])("refreshes the real partial candidate after adoption stops on %s", async (status) => {
+    api.detail.mockResolvedValue(emptyFirstBaseline);
+    renderPanel(legacyTree);
+    await screen.findByTestId("governed-wbs-legacy-adoption");
+    api.command
+      .mockResolvedValueOnce({ revision: 8, node_ids: ["legacy-parent"] })
+      .mockRejectedValueOnce({ response: { status } });
+    api.detail.mockResolvedValue({
+      ...emptyFirstBaseline, revision: 8, nodes: [serverParent],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Adopt existing legacy structure" }));
+
+    await screen.findByText(/any nodes accepted by the server remain in the candidate/i);
+    const candidate = screen.getByTestId("governed-wbs-candidate-tree");
+    expect(candidate).toHaveTextContent("Revision 8");
+    expect(candidate).toHaveTextContent("Server candidate parent");
+    expect(candidate).not.toHaveTextContent("Server candidate child");
+    expect(api.command).toHaveBeenCalledTimes(2);
+    expect(api.command.mock.calls[1][2].expected_revision).toBe(8);
+    expect(api.detail).toHaveBeenCalledTimes(2);
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(api.approve).not.toHaveBeenCalled();
+  });
+
+  it.each(["organization", "user", "project", "unmount"] as const)(
+    "stops deferred adoption when the %s context ends without processing its old result",
+    async (change) => {
+      let finish!: (result: { revision: number; node_ids: string[] }) => void;
+      const response = new Promise<{ revision: number; node_ids: string[] }>((resolve) => {
+        finish = resolve;
+      });
+      api.command.mockReturnValueOnce(response);
+      api.detail.mockResolvedValue(emptyFirstBaseline);
+      const queryClient = createTestQueryClient();
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      const view = renderWithProviders(
+        <GovernedWBSChangeSetsPanel projectId="project-a" legacyNodes={legacyTree} />,
+        { wrapper: createTestWrapper({ queryClient }) },
+      );
+      await screen.findByTestId("governed-wbs-legacy-adoption");
+      fireEvent.click(screen.getByRole("button", { name: "Adopt existing legacy structure" }));
+      await waitFor(() => expect(api.command).toHaveBeenCalledTimes(1));
+
+      if (change === "unmount") {
+        view.unmount();
+      } else {
+        if (change === "organization") sessionState.orgId = "org-b";
+        if (change === "user") {
+          sessionState.userId = "user-b";
+          authState.data = { user: { id: "user-b", role: "user", is_active: true } };
+        }
+        api.detail.mockResolvedValue({ ...emptyFirstBaseline, revision: 30 });
+        view.rerender(
+          <GovernedWBSChangeSetsPanel
+            projectId={change === "project" ? "project-b" : "project-a"}
+            legacyNodes={legacyTree}
+          />,
+        );
+      }
+      await act(async () => {
+        finish({ revision: 99, node_ids: ["legacy-parent"] });
+        await response;
+      });
+
+      expect(api.command).toHaveBeenCalledTimes(1);
+      expect(invalidate).not.toHaveBeenCalled();
+      expect(api.submit).not.toHaveBeenCalled();
+      expect(api.approve).not.toHaveBeenCalled();
+      if (change !== "unmount") {
+        await waitFor(() => expect(screen.getByTestId("governed-wbs-candidate-tree")).toHaveTextContent("Revision 30"));
+        expect(screen.queryByText(/legacy structure adopted into this candidate only/i)).not.toBeInTheDocument();
+      }
+    },
+  );
+
+  it("discards a deferred approval response after unmount before invalidation or success callbacks", async () => {
+    let finish!: (result: { snapshot_enqueued: boolean }) => void;
+    const response = new Promise<{ snapshot_enqueued: boolean }>((resolve) => {
+      finish = resolve;
+    });
+    authState.data = { user: { id: "admin-a", role: "admin", is_active: true } };
+    api.list.mockResolvedValue([submitted]);
+    api.detail.mockResolvedValue(detailFor(submitted));
+    api.approve.mockReturnValueOnce(response);
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const view = renderWithProviders(
+      <GovernedWBSChangeSetsPanel projectId="project-a" />,
+      { wrapper: createTestWrapper({ queryClient }) },
+    );
+    await screen.findByTestId("governed-wbs-decision-panel");
+    fireEvent.click(screen.getByRole("button", { name: "Approve submitted change set" }));
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    await act(async () => {
+      finish({ snapshot_enqueued: false });
+      await response;
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(api.approve).toHaveBeenCalledTimes(1);
   });
 });
