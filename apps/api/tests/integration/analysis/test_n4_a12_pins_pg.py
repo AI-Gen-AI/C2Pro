@@ -131,6 +131,14 @@ async def test_a12_reviewable_pins_and_gap_read(monkeypatch, case):
             assert data["coverage"]["gap_windows"] == [0]
             assert data["coverage"]["examined"] + len(data["coverage"]["gap_windows"]) == outcome.total_windows
             assert data["approvable"] is False
+            # The synthetic provider proposes no severity: nothing is invented
+            # and the validated severity stays UNASSESSED on the migrated ledger.
+            assert all(
+                finding["severity"] == "UNASSESSED"
+                and finding["severity_proposed"] is None
+                and finding["severity_status"] == "UNASSESSED"
+                for finding in data["findings"]
+            )
         if case.startswith("waive"):
             await _exercise_gap_waiver(engine, authority, project, outcome.run_id, coverage, case)
     finally:

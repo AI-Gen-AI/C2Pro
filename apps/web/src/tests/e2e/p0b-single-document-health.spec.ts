@@ -124,19 +124,25 @@ async function approveP0bReview(page: Page, projectId: string, reviewItemId: str
   await expect(findings.getByText('1 finding in this analysis')).toBeVisible();
   await expect(findings.getByTestId('finding-quote-0')).toBeVisible();
   const reviewed = findings.getByTestId('finding-source-reviewed-0');
+  const confirmFinding = findings.getByTestId('finding-action-0-CONFIRMED');
+  await expect(confirmFinding).toHaveText('Confirmar hallazgo');
+  await expect(confirmFinding).toBeDisabled();
+  const evidence = findings.getByTestId('finding-evidence-badge-0');
+  await expect(evidence).toContainText('Cita literal verificada en el texto analizado');
+  await expect(evidence).toHaveAttribute('title', /no se ha comprobado de forma independiente en el PDF original/);
   await expect(reviewed).toBeEnabled();
   await reviewed.check();
-  const confirmFinding = findings.getByTestId('finding-action-0-CONFIRMED');
   await expect(confirmFinding).toBeEnabled();
   await confirmFinding.click();
   await expect(card.getByTestId(`review-findings-progress-${reviewRowId}`))
-    .toContainText('1/1 reviewer confirmations recorded.', { timeout: 30_000 });
+    .toContainText('1/1 confirmados.', { timeout: 30_000 });
   await expect(card.getByTestId(`review-findings-progress-${reviewRowId}`))
-    .toContainText('1/1 presently source-eligible; original PDF/page not independently verified.', { timeout: 30_000 });
+    .toContainText('1/1 con evidencia válida para confirmar.', { timeout: 30_000 });
   const approveAll = card.getByTestId(`approve-${reviewItemId}`);
+  await expect(approveAll).toHaveText('Cerrar revisión y aprobar análisis');
   await expect(approveAll).toBeEnabled({ timeout: 30_000 });
   await approveAll.click();
-  const dialog = page.getByRole("dialog", { name: /approve all reviewed findings|approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /cerrar revisión y aprobar análisis|approve review item/i });
   await expect(dialog).toBeVisible();
   // The review row may become visible before LangGraph has durably bound its
   // resumable checkpoint. Retry only that explicitly transient failure; all

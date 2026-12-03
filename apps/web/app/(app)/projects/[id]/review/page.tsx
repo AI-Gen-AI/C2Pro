@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useUser } from '@clerk/nextjs';
+import { useOrganization, useUser } from '@clerk/nextjs';
 import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { ReviewFindingsPanel } from '@/components/features/review/ReviewFindingsPanel';
 import { useReviewCapabilities } from '@/components/features/review/useReviewCapabilities';
 import { ReviewItemCard } from '@/components/features/review/ReviewItemCard';
+import { REVIEW_COPY, evaluatedReviewConfidence } from '@/components/features/review/review-copy';
 import {
   Dialog,
   DialogContent,
@@ -159,6 +160,9 @@ export default function ReviewPage() {
   const { isLoaded: isUserLoaded, user } = useUser();
   const reviewerName = user?.primaryEmailAddress?.emailAddress ?? user?.id;
   const reviewerIdentityReady = isUserLoaded && Boolean(reviewerName);
+  // Internal review identifiers and raw data are an administrator aid, never part of the end-user view.
+  const { membership } = useOrganization();
+  const isAdmin = membership?.role === 'org:admin';
   const { data: project } = useProject(projectId);
   const projectName = project?.name?.trim();
 
@@ -608,6 +612,7 @@ export default function ReviewPage() {
               projectId={projectId}
               reviewerIdentityReady={reviewerIdentityReady}
               actionsLocked={decidedKeys.has(decisionKey(item))}
+              showTechnicalDetails={isAdmin}
               onApprove={(reviewItem) => {
                 setActionError(null);
                 setModal({ kind: 'approve', item: reviewItem });
@@ -640,7 +645,7 @@ export default function ReviewPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-               {modal.kind === 'approve' && modal.item.resumable ? 'Approve all reviewed findings' : 'Approve Review Item'}
+               {modal.kind === 'approve' && modal.item.resumable ? REVIEW_COPY.final : 'Approve Review Item'}
              </DialogTitle>
             <DialogDescription>
               Confirm approval for this {modal.kind === 'approve' ? modal.item.item_type : ''} item.
@@ -658,8 +663,15 @@ export default function ReviewPage() {
                 </Badge>
               </div>
               <div>
-                <span className="font-medium">Confidence:</span>{' '}
-                {(modal.item.confidence * 100).toFixed(1)}%
+                <span className="font-medium">Confianza:</span>{' '}
+                <span data-testid="approve-dialog-confidence">
+                  {(() => {
+                    const confidence = evaluatedReviewConfidence(modal.item);
+                    return confidence === null
+                      ? REVIEW_COPY.confidenceNotEvaluated
+                      : `${(confidence * 100).toFixed(1)}%`;
+                  })()}
+                </span>
               </div>
             </div>
           )}

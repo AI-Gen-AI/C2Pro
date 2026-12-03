@@ -33,6 +33,7 @@ async def _apply_scratch_migrations(engine):
         "20261116_0002_n4_window_blocked_provenance.py",
         "20261117_0001_n4_shared_tenant_reserved_budget.py",
         "20261118_0001_n4_actual_provider_provenance.py",
+        "20261202_0001_n4_blocked_detail.py",
     )
     async with engine.begin() as conn:
         existing_reserved_column = bool((await conn.execute(text("""

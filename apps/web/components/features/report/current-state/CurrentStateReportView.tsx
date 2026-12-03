@@ -13,7 +13,13 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import type { CurrentStateReport } from "@/lib/api/generated/models";
+import type {
+  CurrentStateReport,
+  DecisionProposalsSection,
+  SourceDiscrepanciesSection,
+  SourceDiscrepancyEvidence,
+  SourceDiscrepancyItem,
+} from "@/lib/api/generated/models";
 import {
   LEVEL_CLASSES,
   LEVEL_LABELS,
@@ -32,58 +38,18 @@ import {
   tierLabel,
 } from "./current-state-format";
 
-type DecisionProposal = {
-  analysis_id: string;
-  document_id: string;
-  revision_id: string;
-  source_document_id: string;
-  source_revision_id: string;
-  title: string;
-  proposed_action: string;
-  priority_proposal: string;
-  risk_impact?: string | null;
-  clause_ref?: string | null;
-  source_quote?: string | null;
-  source_verification: "REQUIRES_SOURCE_VALIDATION";
-  status: "PROPOSED_REQUIRES_HUMAN_REVIEW";
-};
 type ReportSections = CurrentStateReport["sections"];
-type DecisionProposalsEnvelope = Pick<
-  ReportSections["documents"],
-  "status" | "status_reason" | "source_domain" | "source_as_of" | "source_ref" | "evidence_tier" | "evidence_note"
-> & {
-  data?: { items: DecisionProposal[] } | null;
-};
-type DiscrepancySource = {
-  role: "verified_document_quote" | "original_source_row";
+// `decision_proposals` and `source_discrepancies` are optional in the generated contract:
+// an older backend omits them and the view then renders nothing for them.
+type Sections = ReportSections;
+/**
+ * The generated contract promises two complete sources, but the report is external data:
+ * read the identity fields defensively so a partial pair is never linked as evidence.
+ */
+type DiscrepancySource = Omit<SourceDiscrepancyEvidence, "document_id" | "revision_id" | "source_locator"> & {
   document_id?: string | null;
   revision_id?: string | null;
   source_locator?: string | null;
-  family?: "budget" | "schedule" | null;
-  source_quote?: string | null;
-  source_quote_sha256?: string | null;
-  blob_sha256?: string | null;
-  unit_sha256?: string | null;
-};
-type SourceDiscrepancy = {
-  rule_id: string;
-  summary: string;
-  state: "PROVISIONAL";
-  scored: false;
-  requires_human_review: true;
-  compared_values: Record<string, string | number>;
-  /** The report normally supplies a pair. Treat it as external data so a partial pair is never linked as evidence. */
-  sources: DiscrepancySource[];
-};
-type SourceDiscrepanciesEnvelope = Pick<
-  ReportSections["documents"],
-  "status" | "status_reason" | "source_domain" | "source_as_of" | "source_ref" | "evidence_tier" | "evidence_note"
-> & {
-  data?: { items: SourceDiscrepancy[] } | null;
-};
-type Sections = ReportSections & {
-  decision_proposals?: DecisionProposalsEnvelope;
-  source_discrepancies?: SourceDiscrepanciesEnvelope;
 };
 
 type SectionEnvelope = Pick<
@@ -114,7 +80,7 @@ type ContentSectionKey = (typeof CONTENT_SECTION_ORDER)[number];
 const HEADING_CLASS = "text-base font-semibold leading-none tracking-tight";
 
 export function CurrentStateReportView({ report }: { report: CurrentStateReport }) {
-  const sections = report.sections as Sections;
+  const sections: Sections = report.sections;
 
   return (
     <div className="space-y-6">
@@ -373,9 +339,10 @@ function discrepancyEvidenceHref(projectId: string, source: RevisionBoundDiscrep
   return `${base}&locator=${encodeURIComponent(source.source_locator)}&expectedHash=${encodeURIComponent(source.blob_sha256)}`;
 }
 
-function DiscrepancyEvidence({ finding, projectId }: { finding: SourceDiscrepancy; projectId: string }) {
-  const evidenceSources = finding.sources.filter(isRevisionBoundSource);
-  const hasCompleteComparison = finding.sources.length === 2 && evidenceSources.length === 2;
+function DiscrepancyEvidence({ finding, projectId }: { finding: SourceDiscrepancyItem; projectId: string }) {
+  const sources: readonly DiscrepancySource[] = finding.sources ?? [];
+  const evidenceSources = sources.filter(isRevisionBoundSource);
+  const hasCompleteComparison = sources.length === 2 && evidenceSources.length === 2;
   const displayedSources = hasCompleteComparison ? evidenceSources : evidenceSources.slice(0, 1);
 
   return (
@@ -415,7 +382,7 @@ function DiscrepancyEvidence({ finding, projectId }: { finding: SourceDiscrepanc
 
 function SourceDiscrepanciesBody({
   data, projectId,
-}: { data: SourceDiscrepanciesEnvelope["data"]; projectId: string }) {
+}: { data: SourceDiscrepanciesSection["data"]; projectId: string }) {
   if (!data) return null;
   return (
     <div data-testid="current-state-source-discrepancies" className="space-y-3">
@@ -447,7 +414,7 @@ function SourceDiscrepanciesBody({
   );
 }
 
-function DecisionProposalsBody({ data, projectId }: { data: DecisionProposalsEnvelope["data"]; projectId: string }) {
+function DecisionProposalsBody({ data, projectId }: { data: DecisionProposalsSection["data"]; projectId: string }) {
   if (!data) return null;
   return (
     <ul data-testid="current-state-decision-proposals" className="space-y-3">
@@ -512,7 +479,7 @@ function Note({ testId, children }: { testId?: string; children: ReactNode }) {
 // Section bodies
 // ---------------------------------------------------------------------------
 
-type SectionData<K extends keyof ReportSections> = ReportSections[K]["data"];
+type SectionData<K extends keyof ReportSections> = NonNullable<ReportSections[K]>["data"];
 
 function DocumentsBody({ data }: { data: SectionData<"documents"> }) {
   if (!data) return null;

@@ -71,23 +71,41 @@ describe("ReviewFindingsPanel", () => {
     record.mockResolvedValue({ event_id: "e", ledger_revision: 1, replayed: false });
   });
 
+  it("hides empty impact and action placeholders while preserving clause and literal quote", async () => {
+    const original = finding(0);
+    list.mockResolvedValue(view({ findings: [{ ...original, risk: {
+      ...original.risk, clause_ref: "Clause 8", source_quote: "8.1 Contractor shall comply.",
+      consequences: "Not assessed", financial_impact: "Not quantified",
+      schedule_impact: " ", suggested_action: "No specific mitigation",
+    } }] }));
+    renderPanel();
+    await screen.findByTestId("finding-0");
+    expect(screen.getByText("Clause 8", { exact: false })).toBeInTheDocument();
+    expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("8.1 Contractor shall comply.");
+    expect(screen.queryByText(/Consecuencias \(estimación de IA\)/i)).toBeNull();
+    expect(screen.queryByText(/Impacto financiero \(estimación de IA\)/i)).toBeNull();
+    expect(screen.queryByText(/Impacto en plazo \(estimación de IA\)/i)).toBeNull();
+    expect(screen.queryByText(/Acción sugerida/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+  });
+
   it("provides unique accessible names and keyboard decisions for multiple findings", async () => {
     renderPanel();
     await screen.findByTestId("finding-0");
 
     for (const [ordinal, title] of [[0, "Risk 0"], [1, "Risk 1"]] as const) {
       const context = `Finding ${ordinal + 1}: ${title}`;
-      expect(screen.getByRole("button", { name: `Approve finding — ${context}` })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: `Reject finding — ${context}` })).toBeEnabled();
-      expect(screen.getByRole("button", { name: `Needs info — ${context}` })).toBeEnabled();
-      expect(screen.getByRole("button", { name: `Propose correction — ${context}` })).toBeEnabled();
+      expect(screen.getByRole("button", { name: `Confirmar hallazgo — ${context}` })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: `Descartar — ${context}` })).toBeEnabled();
+      expect(screen.getByRole("button", { name: `Pedir información — ${context}` })).toBeEnabled();
+      expect(screen.getByRole("button", { name: `Corregir — ${context}` })).toBeEnabled();
       expect(screen.getByRole("checkbox", {
         name: `Source quotation compared — ${context}`,
       })).toBeInTheDocument();
     }
 
     const rejectFirst = screen.getByRole("button", {
-      name: "Reject finding — Finding 1: Risk 0",
+      name: "Descartar — Finding 1: Risk 0",
     });
     const quoteCompared = screen.getByRole("checkbox", {
       name: "Source quotation compared — Finding 1: Risk 0",
@@ -98,7 +116,7 @@ describe("ReviewFindingsPanel", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByTestId("finding-reason-0")).toBeInTheDocument();
     expect(screen.getByRole("button", {
-      name: "Record provisional decision — Finding 1: Risk 0",
+      name: "Registrar decisión — Finding 1: Risk 0",
     })).toBeDisabled();
     expect(screen.queryByTestId("finding-reason-1")).not.toBeInTheDocument();
     expect(record).not.toHaveBeenCalled();
@@ -111,7 +129,7 @@ describe("ReviewFindingsPanel", () => {
     renderPanel(onReady);
     expect(await screen.findByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("1/2");
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
-    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent(/final approval remains blocked/i);
+    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent(/Aprobación final bloqueada/i);
   });
 
   it("does not silently hide the findings when their API request fails", async () => {
@@ -153,9 +171,9 @@ describe("ReviewFindingsPanel", () => {
   it("lists the findings and says every decision is provisional and separate from the final approval", async () => {
     renderPanel();
     expect(await screen.findByTestId(`review-findings-${ROW}`)).toHaveTextContent("2 findings in this analysis");
-    expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/do not approve, reject or trust the analysis/i);
+    expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/aprobación del análisis es una acción independiente/i);
     expect(screen.getByTestId("finding-0")).toHaveTextContent("Risk 0");
-    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("No decision yet");
+    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Sin decisión");
   });
 
   describe("contract traceability (clause reference and quoted text, apart from the generated description)", () => {
@@ -166,11 +184,11 @@ describe("ReviewFindingsPanel", () => {
       list.mockResolvedValue(traced({ clause_ref: "3.2", source_quote: QUOTE, source_quote_status: "VERIFIED" }));
       renderPanel();
       await screen.findByTestId("finding-0");
-      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("Contract reference: Clause 3.2");
+      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("Referencia contractual: 3.2");
       expect(screen.getByTestId("finding-quote-0")).toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Analysis (AI-generated): A generated summary.");
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
-      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/literal match in the analyzed text/i);
+      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita literal verificada en el texto analizado/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
     });
 
@@ -181,7 +199,7 @@ describe("ReviewFindingsPanel", () => {
       renderPanel();
       await screen.findByTestId("finding-0");
       expect(screen.queryByTestId("finding-quote-0")).toBeNull();
-      expect(screen.getByTestId("finding-quote-missing-0")).toHaveTextContent(/not found verbatim in the document/i);
+      expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
       expect(screen.getByTestId("finding-trace-0")).not.toHaveTextContent("Sneaked in by a client bug");
     });
 
@@ -190,8 +208,38 @@ describe("ReviewFindingsPanel", () => {
       renderPanel();
       await screen.findByTestId("finding-0");
       expect(screen.queryByTestId("finding-quote-0")).toBeNull();
-      expect(screen.getByTestId("finding-quote-missing-0")).toHaveTextContent("No quote available for this finding.");
-      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("none given by the analysis");
+      expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
+      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("No indicada");
+    });
+
+    it("GPT-6: the legacy pdf_quote_status and an unaccredited page never become a PDF claim", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        pdf_quote_status: "PDF_EXACT_UNIQUE", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+    });
+
+    it("GPT-6: PAGE_LOCATED with original PDF UNVERIFIED (#1339) is a suggested page only", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "UNVERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado · pág. 8 (sugerida)");
+    });
+
+    it("GPT-6: only original_pdf_quote_status VERIFIED with PAGE_LOCATED claims the PDF", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "VERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita verificada en el PDF · pág. 8");
     });
   });
 
@@ -240,7 +288,7 @@ describe("ReviewFindingsPanel", () => {
       await userEvent.click(screen.getByTestId(`derive-confirm-${ROW}`));
       await waitFor(() => expect(derive).toHaveBeenCalledTimes(1));
       expect(derive).toHaveBeenCalledWith(ROW, { source_artifact_hash: "a".repeat(64), expected_ledger_revision: 3 });
-      expect(await screen.findByTestId(`derived-result-${ROW}`)).toHaveTextContent("version 3 (PROPOSED)");
+      expect(await screen.findByTestId(`derived-result-${ROW}`)).toHaveTextContent("version 3 (pendiente de revisión)");
       expect(screen.getByTestId(`derived-counts-${ROW}`)).toHaveTextContent("Kept 1, excluded 1, corrected 0");
       expect(screen.getByTestId(`derived-result-${ROW}`)).toHaveTextContent(/nothing was approved or trusted/i);
     });
@@ -424,7 +472,7 @@ describe("ReviewFindingsPanel", () => {
       }),
     );
     renderPanel();
-    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Dismissed (provisional)");
+    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Descartado");
     expect(screen.getByTestId("finding-0")).toHaveTextContent("Reason: not applicable");
     expect(screen.getByTestId("finding-0")).toHaveTextContent("2 decisions recorded; the latest stands.");
   });
@@ -442,6 +490,52 @@ describe("ReviewFindingsPanel", () => {
     await client.invalidateQueries({ queryKey: reviewFindingsKey(auth.orgId, auth.userId, ROW) });
     expect(await screen.findByTestId(`review-findings-error-${ROW}`)).toBeInTheDocument();
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
+  });
+
+  it("A30a: after a server-accepted confirmation shows a visible success notice and a decided state", async () => {
+    const confirmed = { event_id: "e1", ledger_revision: 1, action: "CONFIRMED", reason: null, reviewer_id: "u" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: confirmed, history: [confirmed] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    const notice = await screen.findByTestId("finding-recorded-0");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).toHaveTextContent("Hallazgo confirmado ✓");
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado"));
+    expect(screen.getByTestId("finding-recorded-0")).toHaveTextContent("Hallazgo confirmado ✓");
+    // Decided: a second confirmation needs a fresh, deliberate source comparison.
+    expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
+    expect(screen.getByTestId("finding-source-reviewed-0")).not.toBeChecked();
+    expect(record).toHaveBeenCalledTimes(1);
+    // Only the decided finding carries the notice.
+    expect(screen.queryByTestId("finding-recorded-1")).not.toBeInTheDocument();
+  });
+
+  it("A30a: never shows the success notice for a refused confirmation", async () => {
+    record.mockRejectedValue(new AxiosError("conflict", "409", undefined, undefined, {
+      status: 409, data: { detail: { code: "stale_ledger_revision" } },
+    } as never));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Sin decisión");
+  });
+
+  it("A30a: hides the notice if the refreshed server state contradicts it", async () => {
+    const other = { event_id: "e9", ledger_revision: 1, action: "NEEDS_INFO", reason: "x", reviewer_id: "u2" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: other, history: [other] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Información solicitada"));
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
   });
 
   it("says plainly what a refusal means and refreshes instead of guessing", async () => {
@@ -462,7 +556,7 @@ describe("ReviewFindingsPanel", () => {
     renderPanel();
     const error = await screen.findByTestId(`review-findings-error-${ROW}`);
     expect(error).toHaveTextContent(/findings are unavailable/i);
-    expect(error).toHaveTextContent(/final approval is unavailable/i);
+    expect(error).toHaveTextContent(/aprobación final no está disponible/i);
     expect(screen.getByRole("button", { name: /retry loading findings/i })).toBeInTheDocument();
   });
 
@@ -470,9 +564,9 @@ describe("ReviewFindingsPanel", () => {
     const onReady = vi.fn();
     list.mockResolvedValue(view({ findings: [] }));
     renderPanel(onReady);
-    expect(await screen.findByTestId(`review-findings-empty-${ROW}`)).toHaveTextContent(/lists no individual findings/i);
+    expect(await screen.findByTestId(`review-findings-empty-${ROW}`)).toHaveTextContent(/No hay hallazgos individuales/i);
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
-    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent(/final approval remains blocked/i);
+    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent(/Aprobación final bloqueada/i);
   });
 
   it("S5 runner race: a card mounted before the candidate was replaced first paints the CACHED empty read, then the fresh findings", async () => {
@@ -523,14 +617,14 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     expect(screen.getByTestId("finding-action-summary-0")).toHaveTextContent("Negotiate a release deadline");
     expect(screen.getByTestId("finding-consequences-0")).toHaveTextContent("Retention may stay outstanding");
     expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("amount not quantified");
-    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Suggested source location (not independently verified): Section 2.3");
+    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita literal verificada en el texto analizado · Section 2.3 (sugerida)");
     expect(screen.getByTestId("finding-evidence-0")).not.toHaveAttribute("open");
     await userEvent.click(screen.getByText("View evidence and full AI analysis"));
     expect(screen.getByTestId("finding-evidence-0")).toHaveAttribute("open");
     expect(screen.getByTestId("finding-description-0")).toHaveTextContent(full.trim());
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("A retention of 5%");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
-    expect(screen.getByTestId("finding-interpretation-warning-0")).toHaveTextContent(/literal match does not validate/i);
+    expect(screen.getByTestId("finding-interpretation-warning")).toHaveTextContent("La IA puede equivocarse: compara su interpretación con la cita antes de decidir.");
     await userEvent.click(screen.getByTestId("finding-source-reviewed-0"));
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeEnabled();
   });
@@ -549,7 +643,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("within fourteen (14) days");
     expect(screen.getByTestId("finding-brief-0")).toHaveTextContent("no agreed timeframe");
-    expect(screen.getByTestId("finding-interpretation-warning-0")).toHaveTextContent(/deadlines, exceptions, amounts/);
+    expect(screen.getByTestId("finding-interpretation-warning")).toHaveTextContent("La IA puede equivocarse: compara su interpretación con la cita antes de decidir.");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-action-0-CORRECTION_PROPOSED")).toBeEnabled();
     expect(record).not.toHaveBeenCalled();
@@ -567,7 +661,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.queryByTestId("finding-source-conflict-0")).toBeNull();
-    expect(screen.getByTestId("finding-interpretation-warning-0")).toHaveTextContent(/not an automated legal determination/i);
+    expect(screen.getByTestId("finding-interpretation-warning")).toHaveTextContent("La IA puede equivocarse: compara su interpretación con la cita antes de decidir.");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     await userEvent.click(screen.getByTestId("finding-source-reviewed-0"));
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeEnabled();
@@ -580,9 +674,9 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     })] }));
     renderPanel();
     await screen.findByTestId("finding-0");
-    expect(screen.getByTestId("finding-financial-impact-0")).toHaveTextContent("120000 (unit/currency not supplied)");
+    expect(screen.getByTestId("finding-financial-impact-0")).toHaveTextContent("120000 (unidad o moneda no indicada)");
     expect(screen.getByTestId("finding-schedule-impact-0")).toHaveTextContent("21 days, unverified");
-    expect(screen.getByTestId("finding-impact-0")).toHaveTextContent(/AI claim, unverified/i);
+    expect(screen.getByTestId("finding-impact-0")).toHaveTextContent(/estimación de IA/i);
   });
 
   it("does not confuse legacy impact severity with quantified commercial impact", async () => {
@@ -591,9 +685,9 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     })] }));
     renderPanel();
     await screen.findByTestId("finding-0");
-    expect(screen.getByTestId("finding-0")).toHaveTextContent("HIGH");
-    expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("Not quantified in the candidate");
-    expect(screen.getByTestId("finding-consequences-0")).toHaveTextContent("Not assessed in the candidate");
+    expect(screen.getByTestId("finding-0")).toHaveTextContent("Alta");
+    expect(screen.queryByTestId("finding-impact-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("finding-consequences-0")).not.toBeInTheDocument();
   });
 
   it("does not invent a source contradiction when the purported quote is unverified", async () => {
@@ -609,7 +703,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     await screen.findByTestId("finding-0");
     expect(screen.queryByTestId("finding-source-conflict-0")).toBeNull();
     expect(screen.queryByTestId("finding-quote-0")).toBeNull();
-    expect(screen.getByTestId("finding-no-verified-source-0")).toHaveTextContent(/no server-verified literal quotation/i);
+    expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-action-0-NEEDS_INFO")).toBeEnabled();
     expect(screen.getByTestId("finding-action-0-CORRECTION_PROPOSED")).toBeEnabled();
@@ -731,7 +825,7 @@ describe("UX-REG-04 source comparison identity and stale responses", () => {
   ])("fails closed when %s is unavailable or inconsistent", async (_name, change) => {
     list.mockResolvedValue(candidate(change));
     mount();
-    expect(await screen.findByTestId("finding-invalid-source-0")).toHaveTextContent(/identity is incomplete/i);
+    expect(await screen.findByTestId("finding-invalid-source-0")).toHaveTextContent(/no se ha podido comprobar la identidad/i);
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-source-reviewed-0")).toBeDisabled();
     expect(record).not.toHaveBeenCalled();
@@ -810,8 +904,8 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     const onReady = vi.fn();
     list.mockResolvedValue(complete(badPin));
     renderPanel(onReady);
-    expect(await screen.findByTestId("finding-0")).toHaveTextContent("Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)");
-    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)");
+    expect(await screen.findByTestId("finding-0")).toHaveTextContent("Confirmación anterior: evidencia incompleta; aprobación final bloqueada");
+    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Confirmación anterior: evidencia incompleta; aprobación final bloqueada");
     expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("2/2");
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
     expect(record).not.toHaveBeenCalled();
@@ -832,15 +926,15 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     }));
     renderPanel(onReady);
     expect(await screen.findByTestId("finding-current-0")).toHaveTextContent(
-      "Reviewer confirmation recorded (provisional; original PDF/page unverified)",
+      "Hallazgo confirmado",
     );
     expect(screen.getByTestId("finding-current-1")).toHaveTextContent(
-      "Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)",
+      "Confirmación anterior: evidencia incompleta; aprobación final bloqueada",
     );
     const summary = screen.getByTestId(`review-findings-progress-${ROW}`);
-    expect(summary).toHaveTextContent("2/2 reviewer confirmations recorded");
-    expect(summary).toHaveTextContent("1/2 presently source-eligible");
-    expect(screen.getByTestId("finding-original-location-1")).toHaveTextContent(/not independently verified/i);
+    expect(summary).toHaveTextContent("2/2 confirmados");
+    expect(summary).toHaveTextContent("1/2 con evidencia válida para confirmar");
+    expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.getByTestId("finding-action-1-CONFIRMED")).toBeDisabled();
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
     expect(record).not.toHaveBeenCalled();
@@ -858,7 +952,7 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
       ],
     }));
     renderPanel(onReady);
-    expect(await screen.findByTestId("finding-current-1")).toHaveTextContent("Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)");
+    expect(await screen.findByTestId("finding-current-1")).toHaveTextContent("Confirmación anterior: evidencia incompleta; aprobación final bloqueada");
     expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("2/2");
     expect(screen.getByTestId("finding-action-1-CONFIRMED")).toBeDisabled();
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
@@ -868,7 +962,7 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
   it("allows readiness with nonempty VERIFIED quotations, complete pins and individually CONFIRMED findings", async () => {
     const onReady = vi.fn();
     renderPanel(onReady);
-    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Reviewer confirmation recorded (provisional; original PDF/page unverified)");
+    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado");
     expect(screen.getByTestId("finding-quote-1")).toHaveTextContent("Contract clause 1");
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(true));
     expect(record).not.toHaveBeenCalled();
@@ -888,7 +982,7 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     const confirm = screen.getByTestId("finding-action-0-CONFIRMED");
     expect(confirm).toBeDisabled();
     expect(screen.queryByTestId("finding-source-reviewed-0")).toBeNull();
-    expect(screen.getByTestId("finding-no-verified-source-0")).toHaveTextContent(/confirmation is blocked/i);
+    expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
     expect(screen.getByTestId("finding-action-0-NEEDS_INFO")).toBeEnabled();
     expect(screen.getByTestId("finding-action-0-CORRECTION_PROPOSED")).toBeEnabled();
     await userEvent.click(confirm);
@@ -933,8 +1027,8 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     list.mockResolvedValue(complete(invalid));
     renderPanel(onReady);
     await screen.findByTestId("finding-0");
-    expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)");
-    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)");
+    expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Confirmación anterior: evidencia incompleta; aprobación final bloqueada");
+    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Confirmación anterior: evidencia incompleta; aprobación final bloqueada");
     expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("2/2");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-action-0-NEEDS_INFO")).toBeEnabled();
@@ -954,7 +1048,7 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("Contract clause 0");
-    expect(screen.getByTestId("finding-invalid-source-0")).toHaveTextContent(/identity is incomplete/i);
+    expect(screen.getByTestId("finding-invalid-source-0")).toHaveTextContent(/no se ha podido comprobar la identidad/i);
     expect(screen.getByTestId("finding-source-reviewed-0")).toBeDisabled();
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-action-0-NEEDS_INFO")).toBeEnabled();
@@ -983,7 +1077,7 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
     const onReady = vi.fn();
     list.mockResolvedValue(complete(good));
     renderPanel(onReady);
-    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Reviewer confirmation recorded (provisional; original PDF/page unverified)");
+    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado");
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(true));
     expect(record).not.toHaveBeenCalled();
   });
@@ -1012,8 +1106,8 @@ describe("CORE evidence policy — validated confirmation and final readiness", 
       })],
     }));
     renderPanel(onReady);
-    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Reviewer confirmation recorded (provisional; original PDF/page unverified)");
-    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("No decision yet");
+    expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado");
+    expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Sin decisión");
     expect(screen.getByTestId("finding-action-1-CONFIRMED")).toBeDisabled();
     expect(screen.getByTestId("finding-action-1-NEEDS_INFO")).toBeEnabled();
     expect(screen.getByTestId("finding-action-1-CORRECTION_PROPOSED")).toBeEnabled();
@@ -1033,6 +1127,8 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
           title: "Synthetic schedule exposure", description: "Contractual delay",
           category: "SCHEDULE", severity: "UNASSESSED", source_quote_status: "VERIFIED",
           source_quote: "Synthetic clause on milestone timing.", page_number: 9,
+          // A page is shown only on the server's positive location; the PDF stays unverified.
+          page_verification_status: "PAGE_LOCATED", original_pdf_quote_status: "UNVERIFIED",
         } }),
         finding(1, { risk: {
           title: "Synthetic cost exposure", description: "Retention impact",
@@ -1058,9 +1154,133 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
   it("preserves proposed page as unverified and never promotes a missing quote", async () => {
     renderPanel();
     await screen.findByTestId("finding-0");
-    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("page 9");
-    expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/original PDF\/page provenance still requires verification/i);
-    expect(screen.getByTestId("finding-quote-missing-1")).toBeInTheDocument();
+    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("pág. 9");
+    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita literal verificada en el texto analizado · pág. 9 (sugerida)");
+    expect(screen.getByTestId("finding-evidence-badge-0")).toHaveAttribute("title", expect.stringContaining("no se ha comprobado"));
+    expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();
+  });
+});
+
+
+describe("A30b compact review for C1", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.orgId = "o";
+    auth.userId = "u";
+    auth.isLoaded = true;
+    record.mockResolvedValue({ event_id: "e", ledger_revision: 1, replayed: false });
+  });
+
+  const syntheticFindings = (count: number) => Array.from({ length: count }, (_, ordinal) => {
+    const original = finding(ordinal);
+    return {
+      ...original,
+      finding_id: ordinal.toString(16).padStart(64, "0"),
+      source_item_id: `risk-sha256:${ordinal.toString(16).padStart(64, "0")}`,
+      risk: {
+        ...original.risk,
+        severity: null,
+        severity_proposed: ordinal % 2 === 0 ? "HIGH" : null,
+        category: ordinal % 3 === 0 ? "COST" : "TIME",
+        page_number: ordinal + 1,
+      },
+    };
+  });
+
+  it.each([40, 142])("mounts a bounded list and only one detail for %i findings", async (count) => {
+    list.mockResolvedValue(view({ findings: syntheticFindings(count) }));
+    renderPanel();
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent(`0 de ${count} decididos`);
+    expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(25);
+    expect(screen.queryAllByTestId("compact-expanded-detail")).toHaveLength(0);
+    const first = screen.getAllByTestId(/^compact-open-/)[0];
+    await userEvent.click(first);
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getAllByTestId(/^finding-source-comparison-/)).toHaveLength(1);
+    const action = screen.getByRole("button", { name: /Confirmar hallazgo/i });
+    expect(action).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Source quotation compared/i }));
+    expect(action).toBeEnabled();
+    // Keyboard navigation is scoped to the row button, not the reviewer checkbox.
+    first.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getAllByTestId(/^compact-open-/)[1]).toHaveFocus();
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente página" }));
+    expect(screen.getAllByTestId(/^compact-open-/).length).toBeLessThanOrEqual(25);
+    expect(screen.queryAllByTestId("compact-expanded-detail")).toHaveLength(0);
+  });
+
+  it("filters by proposed severity and area without changing the full decision count or final gate", async () => {
+    const findings = syntheticFindings(142);
+    findings[0] = {
+      ...findings[0],
+      current: { action: "CONFIRMED", reason: null } as unknown as typeof findings[0]["current"],
+    };
+    list.mockResolvedValue(view({ findings }));
+    const readiness = vi.fn();
+    renderPanel(readiness);
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
+    // Odd synthetic findings carry no proposal: they read "Sin evaluar", never a severity.
+    const rows = screen.getAllByTestId(/^compact-open-/);
+    const unassessed = rows.filter((row) => row.textContent?.includes("Sin evaluar"));
+    const proposedHigh = rows.filter((row) => row.textContent?.includes("Severidad propuesta (IA): ALTA"));
+    expect(unassessed.length).toBeGreaterThan(0);
+    expect(proposedHigh.length).toBeGreaterThan(0);
+    expect(unassessed.length + proposedHigh.length).toBe(rows.length);
+    for (const row of unassessed) expect(row).not.toHaveTextContent(/Severidad propuesta|Severidad informada/);
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por severidad"), "ALTA");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por área"), "Budget");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por decisión"), "CONFIRMED");
+    expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(1);
+    expect(screen.getByTestId("compact-open-0")).toHaveTextContent("Severidad propuesta (IA): ALTA");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
+    expect(readiness).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente pendiente" }));
+    expect(screen.getByLabelText("Filtrar por decisión")).toHaveValue("ALL");
+    expect(screen.getAllByTestId("compact-expanded-detail")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(readiness).toHaveBeenLastCalledWith(false);
+  });
+
+  it("finds the first undecided item outside the first page without approving anything", async () => {
+    const findings = syntheticFindings(142).map((entry, ordinal) => ({
+      ...entry,
+      risk: { ...entry.risk, category: "TIME" },
+      current: ordinal < 26 ? { action: "CONFIRMED", reason: null } : null,
+    }));
+    list.mockResolvedValue(view({ findings }));
+    const readiness = vi.fn();
+    renderPanel(readiness);
+    await screen.findByTestId("compact-findings");
+    expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("26 de 142 decididos");
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente pendiente" }));
+    expect(screen.getByTestId("compact-open-26")).toHaveFocus();
+    expect(screen.getByTestId("compact-open-26")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(readiness).toHaveBeenLastCalledWith(false);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("crosses page boundaries by keyboard and never enables confirmation without a literal citation", async () => {
+    const findings = syntheticFindings(142).map((entry) => ({
+      ...entry, risk: { ...entry.risk, category: "TIME", source_quote_status: "NOT_FOUND_IN_DOCUMENT" },
+    }));
+    list.mockResolvedValue(view({ findings }));
+    renderPanel();
+    await screen.findByTestId("compact-findings");
+    const last = screen.getByTestId("compact-open-24");
+    last.focus();
+    await userEvent.keyboard("j");
+    expect(screen.getByTestId("compact-open-25")).toHaveFocus();
+    expect(screen.getByTestId("compact-evidence-25")).toHaveTextContent("Cita no localizada");
+    expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
+    expect(screen.queryByRole("checkbox", { name: /Source quotation compared/i })).not.toBeInTheDocument();
+    await userEvent.keyboard("k");
+    expect(screen.getByTestId("compact-open-24")).toHaveFocus();
   });
 });

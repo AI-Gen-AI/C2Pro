@@ -26,6 +26,9 @@ import type {
 } from "@/lib/api/generated/models";
 import type { FindingDecisionAction } from "@/lib/api/generated/models/findingDecisionAction";
 import { reviewFindingsKey } from "./useReviewCapabilities";
+import { FindingEvidenceBadge } from "./FindingEvidenceBadge";
+import { REVIEW_COPY, optionalReviewText } from "./review-copy";
+import { CompactReviewFindings, type CompactFindingRow, findingSeverityPresentation } from "./CompactReviewFindings";
 
 /** Present category as an AI-proposed business area, never as a validated classification. */
 function findingBusinessArea(finding: ReviewFindingResponse): string {
@@ -40,20 +43,6 @@ function findingBusinessArea(finding: ReviewFindingResponse): string {
   };
   return labels[code] ?? "Area not evaluated";
 }
-
-const ACTION_LABEL: Record<FindingDecisionAction, string> = {
-  CONFIRMED: "Approve finding",
-  DISMISSED: "Reject finding",
-  NEEDS_INFO: "Needs info",
-  CORRECTION_PROPOSED: "Propose correction",
-};
-
-const RECORDED_LABEL: Record<FindingDecisionAction, string> = {
-  CONFIRMED: "Confirmed",
-  DISMISSED: "Dismissed",
-  NEEDS_INFO: "Needs more information",
-  CORRECTION_PROPOSED: "Correction proposed",
-};
 
 const REFUSAL: Record<string, string> = {
   stale_ledger_revision: "Another decision was recorded meanwhile. The list was refreshed; decide again.",
@@ -73,7 +62,7 @@ function derivationRefusalFrom(error: unknown): string {
     if (detail?.code && REFUSAL[detail.code]) return REFUSAL[detail.code];
     if (detail?.message) return `${detail.message} Nothing was derived.`;
   }
-  return "The corrected candidate could not be derived. Nothing was changed.";
+  return "No se pudo crear la versión corregida. No se ha modificado nada.";
 }
 
 function refusalFrom(error: unknown): string {
@@ -97,17 +86,10 @@ function shortAnalysis(value: unknown): string {
   return `${normalized.slice(0, Math.max(100, lastSpace)).trimEnd()}…`;
 }
 
-/** A presentation-only scalar. Never assume that an untyped number has units/currency. */
-function readable(value: unknown): string | null {
-  if (typeof value === "string" && value.trim()) return value.trim();
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
-}
-
-function proposedImpact(value: unknown): string {
-  const claim = readable(value);
-  if (claim === null) return "Not quantified in the candidate.";
-  return typeof value === "number" ? `${claim} (unit/currency not supplied)` : claim;
+function proposedImpact(value: unknown): string | null {
+  const claim = optionalReviewText(value);
+  if (claim === null) return null;
+  return typeof value === "number" ? `${claim} (unidad o moneda no indicada)` : claim;
 }
 
 /** Manual comparison is bound to the reviewer, pinned revision, processing lease and exact finding.
@@ -179,38 +161,27 @@ type PendingSubmission = {
  * assigned and the contract text it rests on. The quote is shown only when the server verified it verbatim against the document;
  * otherwise the reviewer is told there is none and why, never a paraphrase presented as a citation.
  */
-function ContractTrace({ ordinal, risk }: { ordinal: number; risk: Record<string, unknown> }) {
+function ContractTrace({ ordinal, risk, showBadge = true }: {
+  ordinal: number; risk: Record<string, unknown>; showBadge?: boolean;
+}) {
   const clause = typeof risk.clause_ref === "string" ? risk.clause_ref.trim() : "";
   const quote = typeof risk.source_quote === "string" ? risk.source_quote.trim() : "";
-  const status = typeof risk.source_quote_status === "string" ? risk.source_quote_status : "";
-  const proposedLocator = readable(risk.source_locator);
-  const proposedPage = readable(risk.page_number);
-  const verified = status === "VERIFIED" && quote.length > 0;
+  const verified = risk.source_quote_status === "VERIFIED" && quote.length > 0;
   return (
     <div className="mt-2 rounded border border-dashed p-2 text-xs" data-testid={`finding-trace-${ordinal}`}>
       <p data-testid={`finding-clause-${ordinal}`}>
-        <span className="font-medium">Contract reference:</span> {clause ? `Clause ${clause}` : "none given by the analysis"}
+        <span className="font-medium">Referencia contractual:</span> {clause || "No indicada"}
       </p>
-      <p className="mt-1 font-medium">{verified ? "VERIFIED_N2_ONLY" : "UNVERIFIED"}</p>
+      {showBadge ? (
+        <div className="mt-1" data-testid={`finding-original-location-${ordinal}`}>
+          <FindingEvidenceBadge testId={`finding-evidence-badge-${ordinal}`} exact={verified}
+            pdfStatus={risk.original_pdf_quote_status}
+            pageStatus={risk.page_verification_status} page={risk.page_number} locator={risk.source_locator} />
+        </div>
+      ) : null}
       {verified ? (
-        <figure className="mt-1">
-          <blockquote className="border-l-2 pl-2 italic" data-testid={`finding-quote-${ordinal}`}>
-            {quote}
-          </blockquote>
-          <figcaption className="mt-0.5 text-muted-foreground">Literal match in the analyzed text; original PDF/page provenance still requires verification.</figcaption>
-        </figure>
-      ) : (
-        <p className="mt-1 text-muted-foreground" data-testid={`finding-quote-missing-${ordinal}`}>
-          {status === "NOT_FOUND_IN_DOCUMENT"
-            ? "No verified quote: the text the analysis proposed was not found verbatim in the document, so it is not shown."
-            : "No quote available for this finding."}
-        </p>
-      )}
-      <p className="mt-1 text-muted-foreground" data-testid={`finding-original-location-${ordinal}`}>
-        {proposedLocator || proposedPage
-          ? `Suggested source location (not independently verified): ${[proposedLocator, proposedPage ? `page ${proposedPage}` : null].filter(Boolean).join(", ")}`
-          : "Original page location not verified; check the source document and revision."}
-      </p>
+        <blockquote className="mt-1 border-l-2 pl-2 italic" data-testid={`finding-quote-${ordinal}`}>{quote}</blockquote>
+      ) : null}
     </div>
   );
 }
@@ -250,8 +221,12 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     setDrafts({});
     setSourceReviewed({});
     setRefusal(null);
+    setRecorded({});
   }, [reviewRowId, orgId, userId, currentCandidateKey, query.isError]);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Receipt of a decision the server accepted in this session, keyed by finding_id, so the
+  // reviewer sees it registered and does not click again. Never shown for a refused request.
+  const [recorded, setRecorded] = useState<Record<string, FindingDecisionAction | undefined>>({});
   const [confirmingDerive, setConfirmingDerive] = useState(false);
   const [derived, setDerived] = useState<DerivedCandidateResponse | null>(null);
   const [deriveRefusal, setDeriveRefusal] = useState<string | null>(null);
@@ -293,16 +268,18 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         reason: needsReason(draft.action) ? draft.reason.trim() : null,
         proposed_text: draft.action === "CORRECTION_PROPOSED" ? draft.proposedText.trim() : null,
       }),
-    onSuccess: (_receipt, { view, finding }) => {
+    onSuccess: (_receipt, { view, finding, draft }) => {
       const comparedKey = sourceComparisonIdentity(view, finding, { orgId, userId, reviewRowId });
       if (comparedKey) setSourceReviewed((current) => ({ ...current, [comparedKey]: false }));
       delete pendingConfirmations.current[finding.ordinal];
       delete pendingDraftSubmissions.current[finding.ordinal];
       setRefusal(null);
       setDrafts((current) => ({ ...current, [finding.ordinal]: undefined }));
+      setRecorded((current) => ({ ...current, [finding.finding_id]: draft.action }));
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (error, { finding }) => {
+      setRecorded((current) => ({ ...current, [finding.finding_id]: undefined }));
       const detail = isAxiosError(error)
         ? (error.response?.data as { detail?: { code?: string } } | undefined)?.detail
         : undefined;
@@ -350,7 +327,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
   if (query.isError || !query.data) {
     return (
       <div className="mt-3 rounded border border-destructive/40 p-3 text-sm" role="alert" data-testid={`review-findings-error-${reviewRowId}`}>
-        <p>Findings are unavailable for this review. It may have no eligible analysis candidate, have changed, or be outside your access. Final approval is unavailable; ask the project administrator to verify the source and candidate binding.</p>
+        <p>Findings are unavailable for this review. El análisis puede haber cambiado o no estar accesible. La aprobación final no está disponible; solicita al administrador que compruebe la revisión y su fuente.</p>
         <Button size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Retry loading findings</Button>
       </div>
     );
@@ -371,6 +348,294 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     (finding) => isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }),
   ).length;
 
+  // Presentation only. Readiness, identity and mutation gates above always use every finding.
+  const compactRows: CompactFindingRow[] = groupedFindings.length >= 20 ? groupedFindings.map((finding) => {
+    const action = finding.current?.action;
+    const stale = action === "CONFIRMED" &&
+      !isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId });
+    return {
+      finding,
+      title: String(finding.risk.title ?? `Finding ${finding.ordinal + 1}`),
+      area: findingBusinessArea(finding),
+      severity: findingSeverityPresentation(finding.risk),
+      decision: stale ? "CONFIRMATION_INVALID" : action ?? "PENDING",
+      decisionLabel: stale ? "Confirmación anterior: evidencia incompleta; aprobación final bloqueada"
+        : action ? REVIEW_COPY.actions[action].state : REVIEW_COPY.undecided,
+      exact: hasVerifiedLiteralSource(finding),
+    };
+  }) : [];
+
+  const renderFinding = (finding: ReviewFindingResponse, index: number, compact = false) => {
+    const draft = drafts[finding.ordinal];
+    const title = String(finding.risk.title ?? `Finding ${finding.ordinal + 1}`);
+    const accessibleFinding = `Finding ${finding.ordinal + 1}: ${title}`;
+    const brief = shortAnalysis(finding.risk.description);
+    const consequence = [finding.risk.consequences, finding.risk.consequence].map(optionalReviewText).find(Boolean);
+    // RiskItem.impact is a legacy severity label: do not report it as quantified business impact.
+    const financialImpact = proposedImpact(finding.risk.financial_impact);
+    const scheduleImpact = proposedImpact(finding.risk.schedule_impact);
+    const sourceComparisonKey = sourceComparisonIdentity(view, finding, { orgId, userId, reviewRowId });
+    const quotedSource = hasVerifiedLiteralSource(finding);
+    const sourceWasReviewed = sourceComparisonKey !== null && sourceReviewed[sourceComparisonKey] === true;
+    // Never confirm from stale cached data during an in-flight refetch.
+    const mayConfirmFinding = sourceComparisonKey !== null && !query.isFetching &&
+      quotedSource && sourceWasReviewed;
+    const suggestion = [finding.risk.mitigation_suggestion, finding.risk.recommended_action, finding.risk.mitigation]
+      .map(optionalReviewText).find((value): value is string => value !== null);
+    const severity = findingSeverityPresentation(finding.risk);
+    const valid =
+      draft !== undefined &&
+      (!needsReason(draft.action) || draft.reason.trim().length > 0) &&
+      (draft.action !== "CORRECTION_PROPOSED" || draft.proposedText.trim().length > 0);
+    // Show the receipt only while the read model has not contradicted it.
+    const recordedAction = recorded[finding.finding_id];
+    const justRecorded = recordedAction &&
+      (finding.current?.action === recordedAction || (query.isFetching && !finding.current)) &&
+      (recordedAction !== "CONFIRMED" || !finding.current ||
+        isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }))
+      ? recordedAction : null;
+    const area = findingBusinessArea(finding);
+    const newArea = !compact && (index === 0 || findingBusinessArea(groupedFindings[index - 1]) !== area);
+    return (
+      <Fragment key={finding.finding_id}>
+        {newArea ? (
+          <li role="presentation" className="pt-2">
+            <h3 className="font-semibold">{area}</h3>
+            <p className="text-xs text-muted-foreground">Business area proposed by AI, not yet validated.</p>
+          </li>
+        ) : null}
+        <li className="rounded border bg-background p-2" data-testid={ `finding-${finding.ordinal}` }>
+        {!compact ? <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{title}</span>
+          <Badge variant="outline">{severity.label}</Badge>
+          {finding.current ? (
+            <Badge
+              data-testid={`finding-current-${finding.ordinal}`}
+              className={finding.current.action === "CONFIRMED" &&
+                isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId })
+                ? "bg-emerald-600 text-white hover:bg-emerald-600" : undefined}
+            >
+              {finding.current.action === "CONFIRMED"
+                ? isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId })
+                  ? REVIEW_COPY.actions.CONFIRMED.state
+                  : "Confirmación anterior: evidencia incompleta; aprobación final bloqueada"
+                : REVIEW_COPY.actions[finding.current.action].state}
+            </Badge>
+          ) : (
+            <Badge variant="outline" data-testid={`finding-current-${finding.ordinal}`}>
+              {REVIEW_COPY.undecided}
+            </Badge>
+          )}
+        </div> : null}
+        {justRecorded ? (
+          <p
+            role="status"
+            className="mt-2 rounded border border-emerald-500 bg-emerald-50 px-2 py-1 text-sm font-medium text-emerald-800"
+            data-testid={`finding-recorded-${finding.ordinal}`}
+          >
+            {REVIEW_COPY.actions[justRecorded].state} ✓
+          </p>
+        ) : null}
+        {brief ? (
+          <p className="mt-2 text-sm text-foreground" data-testid={`finding-brief-${finding.ordinal}`}>
+            {brief}
+          </p>
+        ) : null}
+        {consequence ? <p className="mt-2 text-sm" data-testid={`finding-consequences-${finding.ordinal}`}>
+          <span className="font-medium">Consecuencias (estimación de IA): </span>{consequence}
+        </p> : null}
+        {financialImpact || scheduleImpact ? <div className="mt-1 space-y-1 text-sm" data-testid={`finding-impact-${finding.ordinal}`}>
+          {financialImpact ? <p data-testid={`finding-financial-impact-${finding.ordinal}`}>
+            <span className="font-medium">Impacto financiero (estimación de IA): </span>{financialImpact}
+          </p> : null}
+          {scheduleImpact ? <p data-testid={`finding-schedule-impact-${finding.ordinal}`}>
+            <span className="font-medium">Impacto en plazo (estimación de IA): </span>{scheduleImpact}
+          </p> : null}
+        </div> : null}
+        {suggestion ? <p className="mt-2 text-sm" data-testid={`finding-action-summary-${finding.ordinal}`}>
+          <span className="font-medium">Acción sugerida: </span>{shortAnalysis(suggestion)}
+        </p> : null}
+        <details className="mt-2 rounded border border-dashed p-2" data-testid={`finding-evidence-${finding.ordinal}`}>
+          <summary className="cursor-pointer text-sm font-medium" aria-label={`View evidence and full AI analysis — ${accessibleFinding}`}>View evidence and full AI analysis</summary>
+          {finding.risk.description ? (
+            <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-description-${finding.ordinal}`}>
+              <span className="mr-1 text-xs font-medium uppercase tracking-wide">Analysis (AI-generated):</span>{" "}
+              {String(finding.risk.description)}
+            </p>
+          ) : null}
+          {typeof suggestion === "string" && shortAnalysis(suggestion) !== suggestion.trim() ? (
+            <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-action-detail-${finding.ordinal}`}>
+              <span className="font-medium">Full suggested action: </span>{suggestion}
+            </p>
+          ) : null}
+        </details>
+        <div className="mt-2" data-testid={`finding-source-comparison-${finding.ordinal}`}>
+          <ContractTrace ordinal={finding.ordinal} risk={finding.risk} showBadge={!compact} />
+          {quotedSource ? (
+            <div className="mt-2 space-y-2 text-xs">
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={sourceWasReviewed}
+                  disabled={sourceComparisonKey === null || query.isFetching}
+                  onChange={(event) => {
+                    if (!sourceComparisonKey || query.isFetching) return;
+                    setSourceReviewed((current) => ({ ...current, [sourceComparisonKey]: event.target.checked }));
+                  }}
+                  data-testid={`finding-source-reviewed-${finding.ordinal}`}
+                  aria-label={`Source quotation compared — ${accessibleFinding}`}
+                />
+                He comparado la interpretación de la IA con la cita literal visible.
+              </label>
+            </div>
+          ) : null}
+          {!sourceComparisonKey ? (
+            <p role="alert" className="mt-1 text-xs text-destructive" data-testid={`finding-invalid-source-${finding.ordinal}`}>
+              No se ha podido comprobar la identidad de la fuente o del revisor. La confirmación permanece bloqueada.
+            </p>
+          ) : null}
+        </div>
+        {finding.current?.reason ? (
+          <p className="mt-1 text-xs">Reason: {finding.current.reason}</p>
+        ) : null}
+        {finding.current?.proposed_text ? (
+          <p className="mt-1 text-xs">Proposed text: {finding.current.proposed_text}</p>
+        ) : null}
+        {finding.history.length > 1 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {finding.history.length} decisions recorded; the latest stands.
+          </p>
+        ) : null}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(Object.keys(REVIEW_COPY.actions) as FindingDecisionAction[]).map((action) => (
+            <Button
+              key={action}
+              size="sm"
+              variant={draft?.action === action ? "default" : "outline"}
+              disabled={record.isPending || query.isFetching || !mayReview || (action === "CONFIRMED" && !mayConfirmFinding)}
+              title={action === "CONFIRMED" && !mayConfirmFinding ? "Para confirmar, hace falta una cita literal comprobada, la identidad de la fuente y tu comparación. Puedes pedir información o corregir." : undefined}
+              data-testid={`finding-action-${finding.ordinal}-${action}`}
+              aria-label={`${REVIEW_COPY.actions[action].button} — ${accessibleFinding}`}
+              onClick={() => {
+                setRefusal(null);
+                if (action === "CONFIRMED") {
+                  if (!mayConfirmFinding || !query.isSuccess) return;
+                  const previous = pendingConfirmations.current[finding.ordinal];
+                  // The same revision may have been refreshed after a lost response.
+                  // Replay the exact original request; clear only on success or a
+                  // definitive conflict response from the server.
+                  const attempt: { view: ReviewFindingsResponse; finding: ReviewFindingResponse; draft: Draft } = previous &&
+                    previous.view.review_row_id === reviewRowId &&
+                    previous.view.artifact_id === view.artifact_id &&
+                    previous.view.artifact_version === view.artifact_version &&
+                    previous.view.artifact_hash === view.artifact_hash &&
+                    previous.view.document_revision_id === view.document_revision_id &&
+                    previous.view.generation === view.generation &&
+                    previous.view.fencing_token === view.fencing_token &&
+                    previous.finding.finding_id === finding.finding_id
+                    ? previous
+                    : { view, finding, draft: { action, reason: "", proposedText: "", key: newKey() } };
+                  pendingConfirmations.current[finding.ordinal] = attempt;
+                  record.mutate(attempt);
+                } else {
+                  delete pendingConfirmations.current[finding.ordinal];
+                  delete pendingDraftSubmissions.current[finding.ordinal];
+                  setDrafts((current) => ({
+                    ...current,
+                    [finding.ordinal]: { action, reason: "", proposedText: "", key: newKey() },
+                  }));
+                }
+              }}
+            >
+              {REVIEW_COPY.actions[action].button}
+            </Button>
+          ))}
+        </div>
+        {draft ? (
+          <div className="mt-2 space-y-2">
+            <label className="block text-xs font-medium" htmlFor={`finding-reason-${finding.ordinal}`}>
+              Reason ({REVIEW_COPY.actions[draft.action].button})
+            </label>
+            <textarea
+              id={`finding-reason-${finding.ordinal}`}
+              data-testid={`finding-reason-${finding.ordinal}`}
+              className="w-full rounded border bg-background p-2"
+              rows={2}
+              aria-label={`Reason for ${REVIEW_COPY.actions[draft.action].button} — ${accessibleFinding}`}
+              value={draft.reason}
+              disabled={record.isPending}
+              onChange={(event) => {
+                const wasPending = Boolean(pendingDraftSubmissions.current[finding.ordinal]);
+                delete pendingDraftSubmissions.current[finding.ordinal];
+                setDrafts((current) => ({
+                  ...current,
+                  [finding.ordinal]: {
+                    ...draft,
+                    reason: event.target.value,
+                    key: wasPending ? newKey() : draft.key,
+                  },
+                }));
+              }}
+            />
+            {draft.action === "CORRECTION_PROPOSED" ? (
+              <>
+                <label className="block text-xs font-medium" htmlFor={`finding-text-${finding.ordinal}`}>
+                  Proposed replacement text
+                </label>
+                <textarea
+                  id={`finding-text-${finding.ordinal}`}
+                  data-testid={`finding-text-${finding.ordinal}`}
+                  className="w-full rounded border bg-background p-2"
+                  rows={2}
+                  aria-label={`Proposed replacement text — ${accessibleFinding}`}
+                  value={draft.proposedText}
+                  disabled={record.isPending}
+                  onChange={(event) => {
+                    const wasPending = Boolean(pendingDraftSubmissions.current[finding.ordinal]);
+                    delete pendingDraftSubmissions.current[finding.ordinal];
+                    setDrafts((current) => ({
+                      ...current,
+                      [finding.ordinal]: {
+                        ...draft,
+                        proposedText: event.target.value,
+                        key: wasPending ? newKey() : draft.key,
+                      },
+                    }));
+                  }}
+                />
+              </>
+            ) : null}
+            <Button
+              size="sm"
+              disabled={!valid || record.isPending}
+              data-testid={`finding-submit-${finding.ordinal}`}
+              aria-label={`${REVIEW_COPY.saveDecision} — ${accessibleFinding}`}
+              onClick={() => {
+                // A background refetch may have advanced the visible ledger after an
+                // ambiguous response. Replaying with new CAS but old key is invalid.
+                const previous = pendingDraftSubmissions.current[finding.ordinal];
+                const attempt: PendingSubmission = previous &&
+                  previous.view.review_row_id === reviewRowId &&
+                  previous.draft.key === draft.key &&
+                  previous.draft.action === draft.action &&
+                  previous.draft.reason === draft.reason &&
+                  previous.draft.proposedText === draft.proposedText
+                  ? previous : { view, finding, draft };
+                pendingDraftSubmissions.current[finding.ordinal] = attempt;
+                record.mutate(attempt);
+              }}
+            >
+              {REVIEW_COPY.saveDecision}
+            </Button>
+          </div>
+        ) : null}
+        </li>
+      </Fragment>
+    );
+
+  };
+
   return (
     <section
       className="mt-3 rounded-md border bg-muted/30 p-3 text-sm"
@@ -381,17 +646,17 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         {view.findings.length} finding{view.findings.length === 1 ? "" : "s"} in this analysis
       </p>
       <p className="mt-1 text-xs text-muted-foreground" data-testid={`review-findings-scope-${reviewRowId}`}>
-        Review every risk separately. Decisions here are provisional notes by you. They do not approve, reject or trust the analysis: that remains the
-        separate final Approve all / Reject decision at the bottom. Approving a finding does not mean accepting the project risk.
+        Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión.
       </p>
       <p className="mt-2 text-xs font-medium" role="status" data-testid={`review-findings-progress-${reviewRowId}`}>
-        {recordedConfirmations}/{view.findings.length} reviewer confirmations recorded.
-        {" "}{sourceEligibleConfirmations}/{view.findings.length} presently source-eligible; original PDF/page not independently verified.
-        {readyForFinalApproval ? " Eligible for separate final-approval checks, not a certification of the original source." : " Final approval remains blocked: each finding needs a current source identity and a VERIFIED literal quotation; rejected findings require a corrected candidate."}
+        {recordedConfirmations}/{view.findings.length} confirmados.
+        {" "}{sourceEligibleConfirmations}/{view.findings.length} con evidencia válida para confirmar.
+        {readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
       </p>
+      <p role="note" className="mt-2 text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
       {view.findings.length === 0 ? (
         <p className="mt-2 text-muted-foreground" data-testid={`review-findings-empty-${reviewRowId}`}>
-          This candidate lists no individual findings. Final approval is blocked until the candidate and its analysis coverage can be verified.
+          No hay hallazgos individuales en esta versión. La aprobación final permanece bloqueada hasta comprobar el análisis y su cobertura.
         </p>
       ) : null}
       {!mayReview ? (
@@ -404,276 +669,22 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
           {refusal}
         </p>
       ) : null}
-      <ul className="mt-2 space-y-3">
-        {groupedFindings.map((finding, index) => {
-          const draft = drafts[finding.ordinal];
-          const title = String(finding.risk.title ?? `Finding ${finding.ordinal + 1}`);
-          const accessibleFinding = `Finding ${finding.ordinal + 1}: ${title}`;
-          const brief = shortAnalysis(finding.risk.description);
-          const consequence = [finding.risk.consequences, finding.risk.consequence].map(readable).find(Boolean);
-          // RiskItem.impact is a legacy severity label: do not report it as quantified business impact.
-          const financialImpact = proposedImpact(finding.risk.financial_impact);
-          const scheduleImpact = proposedImpact(finding.risk.schedule_impact);
-          const sourceComparisonKey = sourceComparisonIdentity(view, finding, { orgId, userId, reviewRowId });
-          const quotedSource = hasVerifiedLiteralSource(finding);
-          const sourceWasReviewed = sourceComparisonKey !== null && sourceReviewed[sourceComparisonKey] === true;
-          // Never confirm from stale cached data during an in-flight refetch.
-          const mayConfirmFinding = sourceComparisonKey !== null && !query.isFetching &&
-            quotedSource && sourceWasReviewed;
-          const suggestion = [finding.risk.mitigation_suggestion, finding.risk.recommended_action, finding.risk.mitigation]
-            .find((value) => typeof value === "string" && value.trim().length > 0);
-          const clause = typeof finding.risk.clause_ref === "string" ? finding.risk.clause_ref.trim() : "";
-          const valid =
-            draft !== undefined &&
-            (!needsReason(draft.action) || draft.reason.trim().length > 0) &&
-            (draft.action !== "CORRECTION_PROPOSED" || draft.proposedText.trim().length > 0);
-          const area = findingBusinessArea(finding);
-          const newArea = index === 0 || findingBusinessArea(groupedFindings[index - 1]) !== area;
-          return (
-            <Fragment key={finding.finding_id}>
-              {newArea ? (
-                <li role="presentation" className="pt-2">
-                  <h3 className="font-semibold">{area}</h3>
-                  <p className="text-xs text-muted-foreground">Business area proposed by AI, not yet validated.</p>
-                </li>
-              ) : null}
-              <li className="rounded border bg-background p-2" data-testid={ `finding-${finding.ordinal}` }>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{title}</span>
-                {finding.risk.category ? <Badge variant="outline">{String(finding.risk.category)}</Badge> : null}
-                {finding.risk.severity ? <Badge variant="outline">{String(finding.risk.severity)}</Badge> : null}
-                {finding.current ? (
-                  <Badge data-testid={`finding-current-${finding.ordinal}`}>
-                    {finding.current.action === "CONFIRMED"
-                      ? isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId })
-                        ? "Reviewer confirmation recorded (provisional; original PDF/page unverified)"
-                        : "Earlier reviewer confirmation recorded (evidence incomplete; final approval blocked)"
-                      : `${RECORDED_LABEL[finding.current.action]} (provisional)`}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" data-testid={`finding-current-${finding.ordinal}`}>
-                    No decision yet
-                  </Badge>
-                )}
-              </div>
-              {brief ? (
-                <p className="mt-2 text-sm text-foreground" data-testid={`finding-brief-${finding.ordinal}`}>
-                  {brief}
-                </p>
-              ) : null}
-              {clause ? <p className="mt-1 text-xs text-muted-foreground">Contract clause {clause} (reference proposed by analysis)</p> : null}
-              <p className="mt-2 text-sm" data-testid={`finding-consequences-${finding.ordinal}`}>
-                <span className="font-medium">Consequences (AI proposal, unverified): </span>{consequence ?? "Not assessed in the candidate."}
-              </p>
-              <div className="mt-1 space-y-1 text-sm" data-testid={`finding-impact-${finding.ordinal}`}>
-                <p data-testid={`finding-financial-impact-${finding.ordinal}`}>
-                  <span className="font-medium">Financial impact (AI claim, unverified): </span>{financialImpact}
-                </p>
-                <p data-testid={`finding-schedule-impact-${finding.ordinal}`}>
-                  <span className="font-medium">Schedule impact (AI claim, unverified): </span>{scheduleImpact}
-                </p>
-              </div>
-              <p className="mt-2 text-sm" data-testid={`finding-action-summary-${finding.ordinal}`}>
-                <span className="font-medium">Suggested action: </span>
-                {typeof suggestion === "string"
-                  ? shortAnalysis(suggestion)
-                  : "No specific mitigation supplied. Verify the contractual basis before deciding."}
-              </p>
-              <details className="mt-2 rounded border border-dashed p-2" data-testid={`finding-evidence-${finding.ordinal}`}>
-                <summary className="cursor-pointer text-sm font-medium" aria-label={`View evidence and full AI analysis — ${accessibleFinding}`}>View evidence and full AI analysis</summary>
-                {finding.risk.description ? (
-                  <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-description-${finding.ordinal}`}>
-                    <span className="mr-1 text-xs font-medium uppercase tracking-wide">Analysis (AI-generated):</span>{" "}
-                    {String(finding.risk.description)}
-                  </p>
-                ) : null}
-                {typeof suggestion === "string" && shortAnalysis(suggestion) !== suggestion.trim() ? (
-                  <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-action-detail-${finding.ordinal}`}>
-                    <span className="font-medium">Full suggested action: </span>{suggestion}
-                  </p>
-                ) : null}
-              </details>
-              <div className="mt-2" data-testid={`finding-source-comparison-${finding.ordinal}`}>
-                <p className="text-xs font-medium">Compare the model interpretation with the source evidence before deciding.</p>
-                <ContractTrace ordinal={finding.ordinal} risk={finding.risk} />
-                {quotedSource ? (
-                  <div className="mt-2 space-y-2 rounded border border-amber-400 p-2 text-xs" data-testid={`finding-interpretation-warning-${finding.ordinal}`}>
-                    <p role="note">
-                      A literal match does not validate the AI interpretation. Check deadlines, exceptions, amounts and
-                      conditions against the full clause before confirming. If the model claim conflicts with its quotation,
-                      choose Propose correction or Needs info. This is not an automated legal determination.
-                    </p>
-                    <label className="flex cursor-pointer items-start gap-2">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={sourceWasReviewed}
-                        disabled={sourceComparisonKey === null || query.isFetching}
-                        onChange={(event) => {
-                          if (!sourceComparisonKey || query.isFetching) return;
-                          setSourceReviewed((current) => ({ ...current, [sourceComparisonKey]: event.target.checked }));
-                        }}
-                        data-testid={`finding-source-reviewed-${finding.ordinal}`}
-                        aria-label={`Source quotation compared — ${accessibleFinding}`}
-                      />
-                      I have compared the AI claim with the full visible quote for this candidate; confirmation records provisional intent only.
-                    </label>
-                  </div>
-                ) : (
-                  <p className="mt-1 text-xs text-muted-foreground" data-testid={`finding-no-verified-source-${finding.ordinal}`}>
-                    No server-verified literal quotation is available. Confirmation is blocked until there is a VERIFIED literal quote and you compare it with the AI claim. Choose Needs info or Propose correction; never invent evidence.
-                  </p>
-                )}
-                {!sourceComparisonKey ? (
-                  <p role="alert" className="mt-1 text-xs text-destructive" data-testid={`finding-invalid-source-${finding.ordinal}`}>
-                    Source or reviewer identity is incomplete. Confirmation is blocked until the exact candidate can be verified.
-                  </p>
-                ) : null}
-              </div>
-              {finding.current?.reason ? (
-                <p className="mt-1 text-xs">Reason: {finding.current.reason}</p>
-              ) : null}
-              {finding.current?.proposed_text ? (
-                <p className="mt-1 text-xs">Proposed text: {finding.current.proposed_text}</p>
-              ) : null}
-              {finding.history.length > 1 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {finding.history.length} decisions recorded; the latest stands.
-                </p>
-              ) : null}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {(Object.keys(ACTION_LABEL) as FindingDecisionAction[]).map((action) => (
-                  <Button
-                    key={action}
-                    size="sm"
-                    variant={draft?.action === action ? "default" : "outline"}
-                    disabled={record.isPending || query.isFetching || !mayReview || (action === "CONFIRMED" && !mayConfirmFinding)}
-                    title={action === "CONFIRMED" && !mayConfirmFinding ? "VERIFIED literal evidence, complete source identity and your comparison are required; otherwise choose Needs info or Propose correction." : undefined}
-                    data-testid={`finding-action-${finding.ordinal}-${action}`}
-                    aria-label={`${ACTION_LABEL[action]} — ${accessibleFinding}`}
-                    onClick={() => {
-                      setRefusal(null);
-                      if (action === "CONFIRMED") {
-                        if (!mayConfirmFinding || !query.isSuccess) return;
-                        const previous = pendingConfirmations.current[finding.ordinal];
-                        // The same revision may have been refreshed after a lost response.
-                        // Replay the exact original request; clear only on success or a
-                        // definitive conflict response from the server.
-                        const attempt: { view: ReviewFindingsResponse; finding: ReviewFindingResponse; draft: Draft } = previous &&
-                          previous.view.review_row_id === reviewRowId &&
-                          previous.view.artifact_id === view.artifact_id &&
-                          previous.view.artifact_version === view.artifact_version &&
-                          previous.view.artifact_hash === view.artifact_hash &&
-                          previous.view.document_revision_id === view.document_revision_id &&
-                          previous.view.generation === view.generation &&
-                          previous.view.fencing_token === view.fencing_token &&
-                          previous.finding.finding_id === finding.finding_id
-                          ? previous
-                          : { view, finding, draft: { action, reason: "", proposedText: "", key: newKey() } };
-                        pendingConfirmations.current[finding.ordinal] = attempt;
-                        record.mutate(attempt);
-                      } else {
-                        delete pendingConfirmations.current[finding.ordinal];
-                        delete pendingDraftSubmissions.current[finding.ordinal];
-                        setDrafts((current) => ({
-                          ...current,
-                          [finding.ordinal]: { action, reason: "", proposedText: "", key: newKey() },
-                        }));
-                      }
-                    }}
-                  >
-                    {ACTION_LABEL[action]}
-                  </Button>
-                ))}
-              </div>
-              {draft ? (
-                <div className="mt-2 space-y-2">
-                  <label className="block text-xs font-medium" htmlFor={`finding-reason-${finding.ordinal}`}>
-                    Reason ({ACTION_LABEL[draft.action]})
-                  </label>
-                  <textarea
-                    id={`finding-reason-${finding.ordinal}`}
-                    data-testid={`finding-reason-${finding.ordinal}`}
-                    className="w-full rounded border bg-background p-2"
-                    rows={2}
-                    aria-label={`Reason for ${ACTION_LABEL[draft.action]} — ${accessibleFinding}`}
-                    value={draft.reason}
-                    disabled={record.isPending}
-                    onChange={(event) => {
-                      const wasPending = Boolean(pendingDraftSubmissions.current[finding.ordinal]);
-                      delete pendingDraftSubmissions.current[finding.ordinal];
-                      setDrafts((current) => ({
-                        ...current,
-                        [finding.ordinal]: {
-                          ...draft,
-                          reason: event.target.value,
-                          key: wasPending ? newKey() : draft.key,
-                        },
-                      }));
-                    }}
-                  />
-                  {draft.action === "CORRECTION_PROPOSED" ? (
-                    <>
-                      <label className="block text-xs font-medium" htmlFor={`finding-text-${finding.ordinal}`}>
-                        Proposed replacement text
-                      </label>
-                      <textarea
-                        id={`finding-text-${finding.ordinal}`}
-                        data-testid={`finding-text-${finding.ordinal}`}
-                        className="w-full rounded border bg-background p-2"
-                        rows={2}
-                        aria-label={`Proposed replacement text — ${accessibleFinding}`}
-                        value={draft.proposedText}
-                        disabled={record.isPending}
-                        onChange={(event) => {
-                          const wasPending = Boolean(pendingDraftSubmissions.current[finding.ordinal]);
-                          delete pendingDraftSubmissions.current[finding.ordinal];
-                          setDrafts((current) => ({
-                            ...current,
-                            [finding.ordinal]: {
-                              ...draft,
-                              proposedText: event.target.value,
-                              key: wasPending ? newKey() : draft.key,
-                            },
-                          }));
-                        }}
-                      />
-                    </>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    disabled={!valid || record.isPending}
-                    data-testid={`finding-submit-${finding.ordinal}`}
-                    aria-label={`Record provisional decision — ${accessibleFinding}`}
-                    onClick={() => {
-                      // A background refetch may have advanced the visible ledger after an
-                      // ambiguous response. Replaying with new CAS but old key is invalid.
-                      const previous = pendingDraftSubmissions.current[finding.ordinal];
-                      const attempt: PendingSubmission = previous &&
-                        previous.view.review_row_id === reviewRowId &&
-                        previous.draft.key === draft.key &&
-                        previous.draft.action === draft.action &&
-                        previous.draft.reason === draft.reason &&
-                        previous.draft.proposedText === draft.proposedText
-                        ? previous : { view, finding, draft };
-                      pendingDraftSubmissions.current[finding.ordinal] = attempt;
-                      record.mutate(attempt);
-                    }}
-                  >
-                    Record provisional decision
-                  </Button>
-                </div>
-              ) : null}
-              </li>
-            </Fragment>
-          );
-        })}
-      </ul>
+      {groupedFindings.length >= 20 ? (
+        <CompactReviewFindings
+          key={currentCandidateKey ?? reviewRowId}
+          rows={compactRows}
+          renderDetail={(finding) => renderFinding(finding, 0, true)}
+        />
+      ) : (
+        <ul className="mt-2 space-y-3">
+          {groupedFindings.map((finding, index) => renderFinding(finding, index))}
+        </ul>
+      )}
       {derived ? (
         <div className="mt-3 rounded border border-emerald-500 p-2" role="status" data-testid={`derived-result-${reviewRowId}`}>
           <p className="font-medium">
-            {derived.replayed ? "Corrected candidate already derived" : "Corrected candidate derived"}: version{" "}
-            {derived.derived_artifact_version} (PROPOSED)
+            {derived.replayed ? "Versión corregida ya creada" : "Versión corregida creada"}: version{" "}
+            {derived.derived_artifact_version} (pendiente de revisión)
           </p>
           <p className="mt-1 text-xs" data-testid={`derived-counts-${reviewRowId}`}>
             Kept {derived.retained}, excluded {derived.excluded}, corrected {derived.corrected}. Derived from version{" "}
@@ -699,7 +710,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
           {confirmingDerive ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-xs">
-                This creates a new version as PROPOSED. It approves nothing and your current decisions are not carried
+                This creates a new version pending review. It approves nothing and your current decisions are not carried
                 over.
               </span>
               <Button
@@ -709,7 +720,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                 data-testid={`derive-confirm-${reviewRowId}`}
                 onClick={() => derive.mutate(view)}
               >
-                Confirm: create corrected candidate
+                Confirmar creación de versión corregida
               </Button>
               <Button size="sm" variant="outline" disabled={derive.isPending} onClick={() => setConfirmingDerive(false)}>
                 Cancel
@@ -725,7 +736,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                 setConfirmingDerive(true);
               }}
             >
-              Create corrected candidate from my decisions
+              Crear versión corregida a partir de mis decisiones
             </Button>
           )}
         </div>

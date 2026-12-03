@@ -12,6 +12,7 @@ reviewable but never masquerade as source coverage or approved risks.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
@@ -51,6 +52,8 @@ from src.analysis.domain.n4_source_windows import (
 )
 from src.core.ai.llm_client import LLMPartialGenerationError
 from src.core.processing_authority import ProcessingAuthority
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -358,6 +361,7 @@ class N4IncrementalRunner:
         actual_provider: str | None = None,
         input_tokens: int | None = None, output_tokens: int | None = None,
         provider_request_id: str | None = None,
+        blocked_detail: str | None = None,
     ) -> None:
         async with self.sessions() as session, session.begin():
             await self._tenant_context(session, authority.tenant_id)
@@ -372,6 +376,12 @@ class N4IncrementalRunner:
             await block_window(
                 session, authority=authority, run_id=run_id,
                 window_ordinal=ordinal, reason="UNCERTAIN_HOLD" if cost is None else reason,
+                detail=blocked_detail,
+            )
+        if reason == "INVALID_PROVIDER_ENVELOPE" and blocked_detail is not None:
+            _log.warning(
+                "N4 INVALID_PROVIDER_ENVELOPE: %s", blocked_detail,
+                extra={"run_id": str(run_id), "window_ordinal": ordinal},
             )
 
     async def run(
@@ -595,6 +605,9 @@ class N4IncrementalRunner:
                     MODEL_REVIEW_REQUIRED if cost is not None and billable_provider is None
                     else "PROVIDER_RESULT_UNCERTAIN"
                 )
+                if (cost is not None and billable_provider is not None
+                        and isinstance(exc, N4WindowContractError)):
+                    reason = "INVALID_PROVIDER_ENVELOPE"
                 if cost is not None and cost > attempt_reservation:
                     reason = ESCROW_REVIEW_REQUIRED
                 if cost is not None and not (
@@ -611,6 +624,7 @@ class N4IncrementalRunner:
                     input_tokens=getattr(exc, "input_tokens", None),
                     output_tokens=getattr(exc, "output_tokens", None),
                     provider_request_id=getattr(exc, "provider_request_id", None),
+                    blocked_detail=str(exc) if reason == "INVALID_PROVIDER_ENVELOPE" else None,
                 )
                 return await self._outcome(
                     authority, run_id, reason,
@@ -700,7 +714,7 @@ class N4IncrementalRunner:
                 parsed = parse_n4_window_output(
                     response.content, window=window,
                 )
-            except N4WindowContractError:
+            except N4WindowContractError as exc:
                 await self._account_and_block(
                     authority=authority, run_id=run_id,
                     ordinal=window.ordinal,
@@ -710,6 +724,8 @@ class N4IncrementalRunner:
                     actual_provider=actual_provider,
                     input_tokens=response.input_tokens,
                     output_tokens=response.output_tokens,
+                    provider_request_id=response.provider_request_id,
+                    blocked_detail=str(exc),
                 )
                 return await self._outcome(
                     authority, run_id, "INVALID_PROVIDER_ENVELOPE",

@@ -1,4 +1,5 @@
 """A5 guards against the migrated disposable PG CI database; no paid calls."""
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -46,7 +47,7 @@ async def _receipt(tenant):
     try:
         rows = await conn.fetch("""
             SELECT u.reservation_id, u.run_id, u.status, u.spent_usd, u.reserved_usd,
-                   u.model_name, u.actual_model_name, u.actual_provider, w.blocked_reason
+                   u.model_name, u.actual_model_name, u.actual_provider, w.blocked_reason, w.blocked_detail
             FROM public.n4_usage_reservations u
             JOIN public.n4_extraction_windows w
               ON w.tenant_id=u.tenant_id AND w.run_id=u.run_id AND w.ordinal=u.window_ordinal
@@ -633,6 +634,114 @@ async def test_a6b_alias_snapshot_unknown_operator_settlement(monkeypatch, capsy
         status, replay = await invoke_cli([*args, "--apply"])
         assert status == 1 and "UNKNOWN" in replay["reason"]
         assert await read_state() == (after, op_after, document_after)
+        assert len(calls) == 1
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(("case", "detail"), [
+    ("stop", None), ("tool_calls", None),
+    ("free", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("inventory_missing", "N4 v2 missing examined clause references: 1"),
+    ("plain_json", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("fenced_content", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("missing", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("length", "N4 OpenAI finish_reason=length: truncated tool arguments"),
+    ("wrong_name", "N4 OpenAI tool name/type mismatch"),
+    ("multiple", "N4 OpenAI requires exactly one record_window_findings tool call"),
+    ("fenced_args", "N4 returned incomplete or invalid JSON"),
+    ("domain_shape", "N4 v2 requires examined_clauses array"),
+])
+async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
+    from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
+
+    authority, project, engine = await _prepare()
+    model = "gpt-4.1-2025-04-14"
+    monkeypatch.setenv("C2PRO_N4_DIRECT_OPENAI_ROUTE", json.dumps({
+        "provider": "openai", "model": model, "context_tokens": 100000,
+        "output_tokens": 8192, "input_usd_m": "1", "output_usd_m": "8",
+    }))
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-real-api-key")
+    calls = []
+    secret = "SYNTHETIC_SOURCE_MUST_NOT_BE_LOGGED"
+    source = "Clause 5.1 Delivery obligation.\nDelivery is due within 30 days. " + secret
+    quote = "Delivery is due within 30 days."
+
+    def transport(request):
+        calls.append(request)
+        body = json.loads(request.content)
+        tool = RECORD_WINDOW_FINDINGS_TOOL
+        assert body["tools"] == [{"type": "function", "function": {
+            "name": tool["name"], "description": tool["description"], "parameters": tool["input_schema"],
+        }}]
+        assert body["tool_choice"] == {"type": "function", "function": {"name": tool["name"]}}
+        assert body["parallel_tool_calls"] is False
+        assert body["model"] == model
+        assert "5.1 | Delivery obligation." in body["messages"][-1]["content"]
+        assert source in body["messages"][-1]["content"]
+        arguments = {
+            "window_examined": True, "outstanding_references": [],
+            "findings": [{
+                "title": "Delivery deadline", "category": "TIME", "risk_reason": "Delivery is due within 30 days.",
+                "source_quote": quote, "supporting_quotes": [], "severity_proposed": "MEDIUM",
+                "epc_control_id": "EPC-04", "clause_ref": "5.1",
+            }],
+            "examined_clauses": [{"clause_ref": "5.1", "examined": True, "has_risk": True}],
+        }
+        if case == "inventory_missing":
+            arguments["examined_clauses"] = []
+        if case == "domain_shape":
+            arguments.pop("examined_clauses")
+        encoded = json.dumps(arguments)
+        tool_call = {"type": "function", "function": {"name": tool["name"], "arguments": encoded}}
+        message = {"content": None, "tool_calls": [tool_call]}
+        finish = case if case in ("stop", "tool_calls", "length") else "stop"
+        if case in ("free", "plain_json", "fenced_content", "missing"):
+            message = {"content": {"free": secret, "plain_json": encoded, "fenced_content": "```json\\n" + encoded + "\\n```", "missing": None}[case]}
+        elif case == "wrong_name":
+            tool_call["function"]["name"] = secret
+        elif case == "multiple":
+            message["tool_calls"].append(tool_call)
+        elif case == "fenced_args":
+            tool_call["function"]["arguments"] = "```json\\n" + encoded + "\\n```"
+        return httpx.Response(200, json={
+            "model": model, "choices": [{"finish_reason": finish, "message": message}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+        })
+
+    async def invoke(route, request, *, key, client):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as synthetic:
+            return await _invoke(route, request, key=key, client=synthetic)
+
+    monkeypatch.setattr(direct, "_invoke", invoke)
+    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=2048, reservation_usd=Decimal("0.04"))
+    runner = _runner(engine, provider)
+    args = {"authority": authority, "project_id": project, "model_safe_text": source,
+            "n2_projection_attested": True}
+    try:
+        outcome = await runner.run(**args)
+        row = await _receipt(authority.tenant_id)
+        assert row["status"] == "SETTLED"
+        assert row["spent_usd"] == Decimal("0.000500")
+        assert row["actual_model_name"] == model and row["actual_provider"] == "openai"
+        assert row["blocked_detail"] == detail
+        if detail is None:
+            assert outcome.status == "COMPLETE" and outcome.examined_windows == 1
+            async with AsyncSession(engine) as session, session.begin():
+                await session.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                      {"t": str(authority.tenant_id)})
+                claim = await session.scalar(text(
+                    "SELECT claim FROM public.n4_candidate_findings WHERE run_id=:r"
+                ), {"r": row["run_id"]})
+                assert claim["source_quote"] == quote
+                assert claim["epc_control_id"] == "EPC-04"
+                assert claim["source_evidence_status"] == "EXACT_MODEL_SAFE_MATCH"
+        else:
+            assert outcome.status == "PARTIAL" and outcome.examined_windows == 0
+            assert outcome.persisted_result_windows == 0
+            assert outcome.stopped_reason == row["blocked_reason"] == "INVALID_PROVIDER_ENVELOPE"
+            assert detail in caplog.text and secret not in caplog.text
+            await runner.run(**args)
         assert len(calls) == 1
     finally:
         await engine.dispose()
