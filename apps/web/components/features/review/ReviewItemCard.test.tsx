@@ -54,6 +54,7 @@ describe('ReviewItemCard', () => {
         item={item}
         projectId="project-1"
         reviewerIdentityReady
+        showTechnicalDetails
         onApprove={vi.fn()}
         onReject={vi.fn()}
       />,
@@ -163,6 +164,7 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
         item={graphGatedItem}
         projectId="project-1"
         reviewerIdentityReady
+        showTechnicalDetails
         onApprove={vi.fn()}
         onReject={vi.fn()}
       />,
@@ -645,5 +647,29 @@ describe('A21 final approval with N4 coverage', () => {
     expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
     expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
+});
+
+
+describe('A30a end-user view hides technical internals', () => {
+  it('does not offer Technical details, Raw data, row IDs or the N12 mode flag by default', () => {
+    const item = { ...graphGatedItem, item_data: {
+      ...graphGatedItem.item_data,
+      critique_notes: 'N12 critique disabled (C2PRO_N12_MODE=off): not assessed; human review required.',
+    } };
+    render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    const card = screen.getByTestId('review-item-doc-456');
+    expect(screen.queryByTestId('expand-doc-456')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('detail-doc-456')).not.toBeInTheDocument();
+    for (const internal of ['Technical details', 'Raw data', 'Review row ID', 'Resumable workflow', 'row-789', 'C2PRO_N12_MODE', 'N12 critique disabled']) {
+      expect(card).not.toHaveTextContent(internal);
+    }
+  });
+
+  it('presents a null confidence as not evaluated, never as a score', () => {
+    const item = { ...graphGatedItem, confidence: null as unknown as number };
+    render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    expect(screen.getByText('Confidence: not evaluated')).toBeInTheDocument();
+    expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent(/NaN|Confidence 0%/);
   });
 });

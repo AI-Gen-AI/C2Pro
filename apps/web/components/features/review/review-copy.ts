@@ -13,7 +13,23 @@ export const REVIEW_COPY = {
   severityNote: "La severidad individual está pendiente de la evaluación del servidor.",
   undecided: "Sin decisión",
   saveDecision: "Registrar decisión",
+  confidenceNotEvaluated: "No evaluada",
 } as const;
+
+/**
+ * The review confidence as a 0..1 score, or null when it was not evaluated.
+ * A literal 0 is an "unknown" routing sentinel unless the backend marks it as assessed;
+ * a null, missing or non-finite value is never presented as a score.
+ */
+export function evaluatedReviewConfidence(item: {
+  confidence?: number | null;
+  item_data?: Record<string, unknown> | null;
+}): number | null {
+  const value = item.confidence;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const assessed = item.item_data?.["confidence_assessed"];
+  return assessed === true || (assessed !== false && value > 0) ? value : null;
+}
 
 export function optionalReviewText(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);

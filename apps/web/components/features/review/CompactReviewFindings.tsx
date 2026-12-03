@@ -196,7 +196,7 @@ export function CompactReviewFindings({
                 </button>
                 <FindingEvidenceBadge exact={row.exact}
                   testId={`compact-evidence-${finding.ordinal}`}
-                  pdfStatus={finding.risk.original_pdf_quote_status ?? finding.risk.pdf_quote_status}
+                  pdfStatus={finding.risk.original_pdf_quote_status}
                   pageStatus={finding.risk.page_verification_status}
                   page={finding.risk.page_number}
                   locator={finding.risk.source_locator} />

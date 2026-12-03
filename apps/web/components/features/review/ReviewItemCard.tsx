@@ -21,7 +21,7 @@ import type { ReviewItemResponse } from '@/lib/api/generated/models';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
-import { REVIEW_COPY } from './review-copy';
+import { REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
 
 type ReviewItemCardProps = {
   item: ReviewItemResponse;
@@ -40,6 +40,11 @@ type ReviewItemCardProps = {
   onReject: (item: ReviewItemResponse) => void;
   /** S5: the per-finding decision surface of a pending analysis review (provided by the page). */
   renderFindings?: (item: ReviewItemResponse) => ReactNode;
+  /**
+   * Internal identifiers, workflow flags and raw item_data are for administrators only.
+   * Default off: end users never see them. Presentation only, not an access boundary.
+   */
+  showTechnicalDetails?: boolean;
 };
 
 function statusLabel(status: string): string {
@@ -240,6 +245,7 @@ export function ReviewItemCard({
   onApprove,
   onReject,
   renderFindings,
+  showTechnicalDetails = false,
 }: ReviewItemCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
@@ -336,9 +342,7 @@ export function ReviewItemCard({
   // Legacy reviews lack a measured flag, so preserve their conservative
   // "not evaluated" presentation at zero. New exact-candidate reviews
   // distinguish an assessed 0.0 from an unknown routing sentinel.
-  const confidenceIsMeaningful =
-    item.item_data?.['confidence_assessed'] === true ||
-    (item.item_data?.['confidence_assessed'] !== false && item.confidence > 0);
+  const confidenceIsMeaningful = evaluatedReviewConfidence(item) !== null;
 
   const exactIdentityMissing = !item.row_id;
   const actionsDisabled =
@@ -593,19 +597,21 @@ export function ReviewItemCard({
               ) : null}
             </>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setExpanded((current) => !current)}
-            data-testid={`expand-${item.item_id}`}
-            aria-label={expanded ? 'Collapse review item' : 'Expand review item'}
-          >
-            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </Button>
+          {showTechnicalDetails ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setExpanded((current) => !current)}
+              data-testid={`expand-${item.item_id}`}
+              aria-label={expanded ? 'Collapse technical details' : 'Expand technical details'}
+            >
+              {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      {expanded ? (
+      {showTechnicalDetails && expanded ? (
         <div className="border-t px-4 py-3 text-sm" data-testid={`detail-${item.item_id}`}>
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             Technical details

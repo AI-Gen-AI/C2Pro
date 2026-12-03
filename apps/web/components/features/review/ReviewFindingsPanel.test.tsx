@@ -211,6 +211,36 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-evidence-badge-0")).toHaveTextContent("Cita no localizada");
       expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("No indicada");
     });
+
+    it("GPT-6: the legacy pdf_quote_status and an unaccredited page never become a PDF claim", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        pdf_quote_status: "PDF_EXACT_UNIQUE", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+    });
+
+    it("GPT-6: PAGE_LOCATED with original PDF UNVERIFIED (#1339) is a suggested page only", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "UNVERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado · pág. 8 (sugerida)");
+    });
+
+    it("GPT-6: only original_pdf_quote_status VERIFIED with PAGE_LOCATED claims the PDF", async () => {
+      list.mockResolvedValue(traced({
+        source_quote: QUOTE, source_quote_status: "VERIFIED",
+        original_pdf_quote_status: "VERIFIED", page_verification_status: "PAGE_LOCATED", page_number: 8,
+      }));
+      renderPanel();
+      const badge = await screen.findByTestId("finding-evidence-badge-0");
+      expect(badge.textContent).toBe("Cita verificada en el PDF · pág. 8");
+    });
   });
 
   describe("derived candidate Vn+1 after a DISMISSED / CORRECTION_PROPOSED decision", () => {
@@ -460,6 +490,52 @@ describe("ReviewFindingsPanel", () => {
     await client.invalidateQueries({ queryKey: reviewFindingsKey(auth.orgId, auth.userId, ROW) });
     expect(await screen.findByTestId(`review-findings-error-${ROW}`)).toBeInTheDocument();
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
+  });
+
+  it("A30a: after a server-accepted confirmation shows a visible success notice and a decided state", async () => {
+    const confirmed = { event_id: "e1", ledger_revision: 1, action: "CONFIRMED", reason: null, reviewer_id: "u" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: confirmed, history: [confirmed] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    const notice = await screen.findByTestId("finding-recorded-0");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).toHaveTextContent("Hallazgo confirmado ✓");
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado"));
+    expect(screen.getByTestId("finding-recorded-0")).toHaveTextContent("Hallazgo confirmado ✓");
+    // Decided: a second confirmation needs a fresh, deliberate source comparison.
+    expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
+    expect(screen.getByTestId("finding-source-reviewed-0")).not.toBeChecked();
+    expect(record).toHaveBeenCalledTimes(1);
+    // Only the decided finding carries the notice.
+    expect(screen.queryByTestId("finding-recorded-1")).not.toBeInTheDocument();
+  });
+
+  it("A30a: never shows the success notice for a refused confirmation", async () => {
+    record.mockRejectedValue(new AxiosError("conflict", "409", undefined, undefined, {
+      status: 409, data: { detail: { code: "stale_ledger_revision" } },
+    } as never));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Sin decisión");
+  });
+
+  it("A30a: hides the notice if the refreshed server state contradicts it", async () => {
+    const other = { event_id: "e9", ledger_revision: 1, action: "NEEDS_INFO", reason: "x", reviewer_id: "u2" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: other, history: [other] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Información solicitada"));
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
   });
 
   it("says plainly what a refusal means and refreshes instead of guessing", async () => {
@@ -1051,6 +1127,8 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
           title: "Synthetic schedule exposure", description: "Contractual delay",
           category: "SCHEDULE", severity: "UNASSESSED", source_quote_status: "VERIFIED",
           source_quote: "Synthetic clause on milestone timing.", page_number: 9,
+          // A page is shown only on the server's positive location; the PDF stays unverified.
+          page_verification_status: "PAGE_LOCATED", original_pdf_quote_status: "UNVERIFIED",
         } }),
         finding(1, { risk: {
           title: "Synthetic cost exposure", description: "Retention impact",
@@ -1077,6 +1155,7 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("pág. 9");
+    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita literal verificada en el texto analizado · pág. 9 (sugerida)");
     expect(screen.getByTestId("finding-evidence-badge-0")).toHaveAttribute("title", expect.stringContaining("no se ha comprobado"));
     expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();

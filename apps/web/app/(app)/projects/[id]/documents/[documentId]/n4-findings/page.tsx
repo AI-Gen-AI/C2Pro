@@ -19,12 +19,12 @@ type Finding = {
   source_quote: string | null;
   n2_quote_status: string;
   original_pdf_quote_status?: string | null;
-  page_verification_status?: string | null;
+  /** #1339: PAGE_LOCATED only for a source-bound physical page; otherwise PAGE_UNRESOLVED. */
+  page_status?: string | null;
   severity: string;
   review_state: string;
   dimension?: string | null;
   category?: string | null;
-  page_number?: number | null;
   page_start?: number | null;
   page_end?: number | null;
   consequences?: string | null;
@@ -227,7 +227,7 @@ export default function N4FindingsPage() {
                             <Badge variant="outline">Proposed, not approved</Badge>
                             <Badge variant="outline">{findingSeverity(finding.severity) ?? REVIEW_COPY.pendingSeverity}</Badge>
                             <FindingEvidenceBadge exact={exact} pdfStatus={finding.original_pdf_quote_status}
-                              pageStatus={finding.page_verification_status} page={finding.page_start ?? finding.page_number}
+                              pageStatus={finding.page_status} page={finding.page_start}
                               pageEnd={finding.page_end} testId="n4-evidence-badge" />
                           </div>
                           <h4 className="font-semibold">{finding.title}</h4>
