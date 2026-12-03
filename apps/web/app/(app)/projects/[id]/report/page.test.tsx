@@ -56,6 +56,12 @@ vi.mock("@/components/features/report/AuditReportMode", () => ({
   ),
 }));
 
+vi.mock("@/components/features/report/JourneyExcelDownloadButton", () => ({
+  JourneyExcelDownloadButton: ({ projectId }: { projectId: string }) => (
+    <button type="button">Descargar Excel {projectId}</button>
+  ),
+}));
+
 function openWithQuery(query: string) {
   url.set(query);
   renderWithProviders(<ProjectReportPage />);
@@ -74,6 +80,7 @@ describe("ProjectReportPage", () => {
     openWithQuery("");
     expect(screen.getByRole("tab", { name: "Current state" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("current-state-mode")).toHaveTextContent("current state for proj-report-9");
+    expect(screen.getByRole("button", { name: "Descargar Excel proj-report-9" })).toBeInTheDocument();
     expect(screen.queryByTestId("audit-mode")).toBeNull();
     expect(replaceMock).not.toHaveBeenCalled();
   });
@@ -84,6 +91,7 @@ describe("ProjectReportPage", () => {
     await user.click(screen.getByRole("tab", { name: "Audit export" }));
     expect(replaceMock).toHaveBeenLastCalledWith(`${PATHNAME}?mode=audit`, { scroll: false });
     expect(screen.getByTestId("audit-mode")).toHaveTextContent("audit for proj-report-9");
+    expect(screen.getByRole("button", { name: "Descargar Excel proj-report-9" })).toBeInTheDocument();
     expect(screen.queryByTestId("current-state-mode")).toBeNull();
   });
 
