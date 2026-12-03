@@ -398,19 +398,33 @@ async def risk_extractor_node(state: ProjectState) -> ProjectState:
             _append_risk_extraction_summary(state)
             return state
     if os.getenv("C2PRO_AI_MOCK", "0") == "1":
-        # Explicit test-only seam for the public 2-page P0b PDF. It exercises
-        # the real asynchronous pipeline and source-citation checks without
-        # claiming any measured LLM accuracy. Never available in production:
-        # the runtime image excludes tests/ and both switches must be set.
-        if (
-            os.getenv("ENVIRONMENT", "").lower() == "test"
-            and os.getenv("C2PRO_P0B_SYNTHETIC_N4_FIXTURE") == "1"
-        ):
-            from tests.e2e_seed.p0b_synthetic_n4 import proposed_fixture_risks
+        # Explicit test-only seams exercise the real asynchronous pipeline and
+        # source-citation checks without claiming model accuracy.  Each adapter
+        # recognises only its committed test corpus.  Neither is available in
+        # production: the runtime image excludes tests/ and every switch must
+        # be set deliberately by a CI harness.
+        if os.getenv("ENVIRONMENT", "").lower() == "test":
+            proposals: list[dict[str, str]] = []
+            if os.getenv("C2PRO_P0B_SYNTHETIC_N4_FIXTURE") == "1":
+                from tests.e2e_seed.p0b_synthetic_n4 import proposed_fixture_risks
 
-            source_text = llm_document_text(state)
-            proposals = proposed_fixture_risks(source_text)
+                proposals = proposed_fixture_risks(llm_document_text(state))
+            elif os.getenv("C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE") == "1":
+                from tests.e2e_seed.nightly_synthetic_n4 import (
+                    proposed_nightly_fixture_risks,
+                )
+
+                proposals = proposed_nightly_fixture_risks(
+                    llm_document_text(state),
+                    document_type=state.get("doc_type"),
+                    source_blob_sha256=(
+                        state.get("n4_source_identity", {}).get("blob_hash")
+                        if isinstance(state.get("n4_source_identity"), dict)
+                        else None
+                    ),
+                )
             if proposals:
+                source_text = llm_document_text(state)
                 state["extracted_risks"] = [
                     _risk_contract_payload(item, source_text) for item in proposals
                 ]

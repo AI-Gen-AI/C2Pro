@@ -74,6 +74,23 @@ describe("evaluateProcessingTimeline", () => {
     expect(codes(result)).toContain("HIDDEN_ERROR");
   });
 
+  it("reports a retry-needed lifecycle as a recoverable failure, not a spinner or success", () => {
+    const result = evaluateProcessingTimeline(
+      timeline({
+        polls: [
+          { atMs: 5_000, stage: "processing" },
+          { atMs: 10_000, stage: "error" },
+        ],
+        uiSamples: [{ atMs: 11_000, label: "Retry needed" }],
+        timedOut: true,
+      }),
+    );
+
+    expect(result.outcome).toBe("error");
+    expect(codes(result)).not.toContain("INDEFINITE_SPINNER");
+    expect(codes(result)).not.toContain("FALSE_SUCCESS");
+  });
+
   it("flags MANUAL_REFRESH_REQUIRED when the backend finished but the label never caught up", () => {
     const result = evaluateProcessingTimeline(
       timeline({

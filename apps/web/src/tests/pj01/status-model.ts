@@ -29,7 +29,7 @@ export interface PolledDocument {
 const SUCCESS_LABEL = /^analy[sz]ed$/i;
 // "Parsed" (honest lifecycle labels) is not finished: analysis has not completed yet.
 const IN_FLIGHT_LABEL = /^(uploaded|queued|processing|parsing|parsed|awaiting analysis|analysis pending)$/i;
-const ERROR_LABEL = /^(error|failed)$/i;
+const ERROR_LABEL = /^(error|failed|retry needed)$/i;
 // A durable attention state (#712): the analysis finished and waits for a human decision. It is
 // neither progress nor success, and the Documents page stops polling on it.
 const REVIEW_LABEL = /^review required$/i;
@@ -46,6 +46,7 @@ const KNOWN_STATUS_LABELS = [
   "Parsing",
   "Queued",
   "Parsed",
+  "Retry needed",
   "Failed",
   "Error",
 ].sort((a, b) => b.length - a.length);
@@ -78,6 +79,7 @@ const LIFECYCLE_STAGE: Record<string, BackendDocumentStage> = {
   analysis_pending: "parsed_pending_analysis",
   review_required: "review_required",
   analyzed: "analyzed",
+  failed_retryable: "error",
   error: "error",
 };
 

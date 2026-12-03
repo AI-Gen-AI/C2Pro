@@ -44,6 +44,7 @@ describe("classifyUiDocumentLabel", () => {
     ["Parsed", "in_flight"],
     ["Error", "error"],
     ["Failed", "error"],
+    ["Retry needed", "error"],
     ["", "unknown"],
     ["Something new", "unknown"],
   ] as const)("%j is %s", (label, expected) => {
@@ -76,6 +77,7 @@ describe("classifyBackendDocument", () => {
     expect(classifyBackendDocument({ id: "d", status: "queued" })).toBe("queued");
     expect(classifyBackendDocument({ id: "d", status: "processing" })).toBe("processing");
     expect(classifyBackendDocument({ id: "d", status: "error" })).toBe("error");
+    expect(classifyBackendDocument({ id: "d", status: "parsed", lifecycle_status: "failed_retryable" })).toBe("error");
     expect(classifyBackendDocument({ id: "d", status: "weird" })).toBe("unknown");
   });
 

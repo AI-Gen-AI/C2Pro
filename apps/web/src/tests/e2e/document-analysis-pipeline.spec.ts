@@ -50,10 +50,10 @@ async function goToProjectDocuments(page: Page) {
  * demo id above.
  */
 const SEEDED_ALERTS_PROJECT_ID = "00000000-0000-0000-0000-00000000c303";
-// The alert tests/e2e_seed/seed_wedge.py creates (severity MEDIUM, status OPEN -> shown as "pending").
+// The alert tests/e2e_seed/seed_wedge.py creates (severity MEDIUM, status OPEN -> S2 labels "Media" / "Pendiente").
 const SEEDED_ALERT_TITLE = "Budget deviation has supporting evidence";
-const SEEDED_ALERT_SEVERITY = "medium";
-const SEEDED_ALERT_STATUS = "pending";
+const SEEDED_ALERT_SEVERITY = "Media";
+const SEEDED_ALERT_STATUS = "Pendiente";
 
 async function goToProjectAlerts(page: Page) {
   await page.goto(`/projects/${SEEDED_ALERTS_PROJECT_ID}/alerts`);
