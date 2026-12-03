@@ -485,6 +485,46 @@ describe("CurrentStateReportView", () => {
     expect(screen.queryByTestId("section-source_discrepancies")).not.toBeInTheDocument();
   });
 
+  it("does not invent decision proposals when an older backend omits the section", () => {
+    const report = buildCurrentStateReport();
+    expect(report.sections.decision_proposals).toBeUndefined();
+    renderReport(report);
+    expect(screen.queryByTestId("section-decision_proposals")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("current-state-decision-proposals")).not.toBeInTheDocument();
+  });
+
+  it("renders a decision proposal whose optional status is absent without inventing one", () => {
+    const report = buildCurrentStateReport();
+    const sourceDocumentId = "55555555-5555-4555-8555-555555555555";
+    const sourceRevisionId = "66666666-6666-4666-8666-666666666666";
+    const withDecision: CurrentStateReport = {
+      ...report,
+      sections: {
+        ...report.sections,
+        decision_proposals: {
+          status: "available", status_reason: null, source_domain: "analysis",
+          source_as_of: null, evidence_tier: "weak_linked", evidence_note: null,
+          data: { items: [{
+            analysis_id: "77777777-7777-4777-8777-777777777777",
+            document_id: sourceDocumentId, revision_id: sourceRevisionId,
+            source_document_id: sourceDocumentId, source_revision_id: sourceRevisionId,
+            title: "Clarify liquidated damages cap",
+            proposed_action: "Request a capped LD clause",
+            priority_proposal: "high",
+          }] },
+        },
+      },
+    };
+    renderReport(withDecision);
+    const card = section("decision_proposals");
+    const list = within(card).getByTestId("current-state-decision-proposals");
+    expect(list).toHaveTextContent("Clarify liquidated damages cap · high");
+    expect(list).toHaveTextContent("Request a capped LD clause");
+    expect(list).toHaveTextContent(`Source document ${sourceDocumentId} · revision ${sourceRevisionId}`);
+    expect(list).not.toHaveTextContent("PROPOSED_REQUIRES_HUMAN_REVIEW");
+    expect(list).not.toHaveTextContent("undefined");
+  });
+
   it("renders an empty section with its reason", () => {
     const report = buildCurrentStateReport();
     const emptyAlerts: CurrentStateReport = {
