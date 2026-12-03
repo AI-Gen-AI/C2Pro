@@ -107,6 +107,11 @@ export async function getDashboardSummary(
     score_reason:
       typeof summary.score_reason === "string" ? summary.score_reason : null,
     score_missing_dimensions: normalizeStringList(summary.score_missing_dimensions),
+    // Exposure is an optional wire member. Preserve nulls and do not infer freshness.
+    ...("exposure" in summary ? { exposure: summary.exposure } : {}),
+    ...(typeof summary.evaluation_is_stale === "boolean"
+      ? { evaluation_is_stale: summary.evaluation_is_stale }
+      : {}),
     ...("categories_v2" in summary
       ? { categories_v2: summary.categories_v2 ?? null }
       : {}),
@@ -132,7 +137,8 @@ export async function getProjectQuickViewSummary(
     description: summary.description ? String(summary.description) : null,
     project_type: String(summary.project_type ?? "construction"),
     status: String(summary.status ?? "draft"),
-    coherence_score: Number(summary.coherence_score ?? 0),
+    coherence_score:
+      summary.coherence_score == null ? null : Number(summary.coherence_score),
     client_name: summary.client_name ? String(summary.client_name) : null,
     open_alert_count: Number(summary.open_alert_count ?? 0),
     critical_alert_count: Number(summary.critical_alert_count ?? 0),

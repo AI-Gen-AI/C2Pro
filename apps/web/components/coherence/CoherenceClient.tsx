@@ -14,6 +14,7 @@ import { CategoryV2Panel } from "@/components/coherence/CategoryV2Panel";
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
+import { ExposurePanel } from "@/components/coherence/ExposurePanel";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import type { AlertResponse } from "@/lib/api/generated/models";
 import {
@@ -50,7 +51,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
   // An active "Coherence Score withheld" alert and a number cannot be shown together.
   const scoreWithheldByAlert = alertsAvailable && hasActiveScoreWithheldAlert(alerts);
   const score =
-    !scoreWithheldByAlert && typeof summary.coherence_score === "number"
+    summary.evaluation_is_stale !== true && !scoreWithheldByAlert && typeof summary.coherence_score === "number"
       ? summary.coherence_score
       : null;
   const hasScore = score !== null;
@@ -161,9 +162,12 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
 
       <ProjectedCoherencePanel
         summary={
-          scoreWithheldByAlert ? { ...summary, trusted_score: null, coherence_score: null } : summary
+          summary.evaluation_is_stale === true || scoreWithheldByAlert
+            ? { ...summary, trusted_score: null, coherence_score: null }
+            : summary
         }
       />
+      <ExposurePanel summary={summary} />
 
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
         {hasScore ? (

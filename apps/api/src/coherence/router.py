@@ -1870,8 +1870,6 @@ async def get_coherence_dashboard(
     elif snapshot == "result" and coherence_result is not None:
         global_score = coherence_result.global_score
         sub_scores = _normalized_sub_scores(coherence_result.category_scores)
-    elif project.coherence_score is not None:
-        global_score = float(project.coherence_score)
 
     # Counts are never read as zero when unknown: an Analysis count is a stored integer, a result's
     # count is its alert list; an /evaluate with insufficient evidence that reported no alerts says
@@ -1996,21 +1994,6 @@ async def get_coherence_dashboard(
     approval, evaluated, withheld_approval = await dashboard_evaluation(db, project_id, tenant_id)
     if approval is not None:
         stale = evaluated is None and withheld_approval is None
-        # Preserve a previously published N8 score only if it was computed
-        # from this very artifact, never from an older revision or baseline.
-        if (stale and contract_reason is None and latest_analysis is not None
-                and latest_analysis.source_artifact_id == approval.artifact_id
-                and latest_analysis.coherence_score is not None):
-            score = latest_analysis.coherence_score
-            summary = summary.model_copy(update={
-                "evaluation_is_stale": True, "global_score": score,
-                "coherence_score": score, "trusted_score": score,
-                "sub_scores": _normalized_sub_scores(latest_analysis.coherence_breakdown),
-                "score_reason": None, "score_version": None, "score_missing_dimensions": None,
-                "alert_count": latest_analysis.alerts_count if latest_analysis.alerts_count is not None else summary.alert_count,
-            })
-            summary = await attach_exposure(summary, db, project_id, tenant_id, approved=True)
-            return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
         score = evaluated.global_score if evaluated is not None and contract_reason is None else None
         summary = summary.model_copy(update={
             "evaluation_is_stale": stale,
