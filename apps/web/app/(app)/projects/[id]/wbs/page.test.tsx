@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, renderWithProviders, screen } from "@/src/tests/test-utils";
 import type { WBSTreeItem } from "@/hooks/useWBSTree";
 import type { ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import type { GovernedWBSLegacyNode } from "@/components/features/wbs/legacyWbsAdoption";
 import type {
   ProjectWBSAuthority,
   ProjectWBSCoverage,
@@ -99,6 +100,22 @@ vi.mock("@/components/features/wbs/CanonicalStructuredWBSLinksPanel", () => ({
 vi.mock("@/components/features/wbs/CanonicalWBSBaselinePanel", () => ({
   CanonicalWBSBaselinePanel: ({ projectId }: { projectId: string }) => (
     <div data-testid="baseline-panel-mock" data-project-id={projectId} />
+  ),
+}));
+vi.mock("@/components/features/wbs/GovernedWBSChangeSetsPanel", () => ({
+  GovernedWBSChangeSetsPanel: ({
+    projectId,
+    legacyNodes,
+  }: {
+    projectId: string;
+    legacyNodes: GovernedWBSLegacyNode[];
+  }) => (
+    <div
+      data-testid="governed-wbs-change-sets-mock"
+      data-project-id={projectId}
+      data-legacy-nodes={legacyNodes.map((node) => `${node.code}:${node.name}`).join(",")}
+      data-legacy-hierarchy={JSON.stringify(legacyNodes.map(({ id, parentId, position }) => ({ id, parentId, position })))}
+    />
   ),
 }));
 vi.mock("@/components/features/wbs/CanonicalLinksOverview", () => ({
@@ -199,9 +216,12 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByText(/no wbs items recorded for this project/i)).toBeInTheDocument();
   });
 
-  it("is read-only: no add, edit or drag affordances and no invented progress", () => {
-    hookState.items = [root];
-    hookState.totalItems = 2;
+  it("keeps the canonical tree read-only while passing actual legacy parents and sibling positions to the governed candidate", () => {
+    hookState.items = [{
+      ...root,
+      children: [child, { ...child, id: "child-two", code: "Z", name: "Second child" }],
+    }];
+    hookState.totalItems = 3;
     hookState.expanded = new Set(["root"]);
     renderWithProviders(<ProjectWBSPage />);
 
@@ -209,7 +229,18 @@ describe("ProjectWBSPage", () => {
     expect(screen.queryByTestId("wbs-edit-root")).not.toBeInTheDocument();
     expect(screen.getByTestId("wbs-item-root")).not.toHaveAttribute("draggable", "true");
     expect(screen.queryByTestId("wbs-item-root-completion")).not.toBeInTheDocument();
-    expect(screen.queryByText(/click "add item"/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute(
+      "data-legacy-nodes",
+      "1:Harbour Extension,1.1:Quay wall,Z:Second child",
+    );
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute(
+      "data-legacy-hierarchy",
+      JSON.stringify([
+        { id: "root", parentId: null, position: 1 },
+        { id: "child", parentId: "root", position: 1 },
+        { id: "child-two", parentId: "root", position: 2 },
+      ]),
+    );
   });
 
   it("shows nested items with their type and planned window", () => {

@@ -32,6 +32,10 @@ import { CanonicalTechnicalWBSLinksPanel } from "@/components/features/wbs/Canon
 import { CanonicalStructuredWBSLinksPanel } from "@/components/features/wbs/CanonicalStructuredWBSLinksPanel";
 import { CanonicalWBSBaselinePanel } from "@/components/features/wbs/CanonicalWBSBaselinePanel";
 import { CanonicalLinksOverview } from "@/components/features/wbs/CanonicalLinksOverview";
+import {
+  GovernedWBSChangeSetsPanel,
+  type GovernedWBSLegacyNode,
+} from "@/components/features/wbs/GovernedWBSChangeSetsPanel";
 import type { ProjectWBSAuthority } from "@/lib/api/generated/models";
 
 const ALERT_SEVERITY_CLASSES: Record<string, string> = {
@@ -198,6 +202,16 @@ function plannedWindow(item: WBSTreeItem): string {
   return `${start ?? "?"} → ${end ?? "?"}`;
 }
 
+function legacyNodeChoices(
+  items: WBSTreeItem[],
+  parentId: string | null = null,
+): GovernedWBSLegacyNode[] {
+  return items.flatMap((item, index) => [
+    { id: item.id, code: item.code, name: item.name, parentId, position: index + 1 },
+    ...legacyNodeChoices(item.children, item.id),
+  ]);
+}
+
 interface WBSTreeRowProps {
   item: WBSTreeItem;
   level?: number;
@@ -293,6 +307,7 @@ export default function ProjectWBSPage() {
     toggleExpanded,
     expandAll,
   } = useWBSTree({ projectId });
+  const legacyNodes = legacyNodeChoices(items);
 
   if (isLoading) {
     return (
@@ -316,7 +331,7 @@ export default function ProjectWBSPage() {
         <div>
           <h1 className="text-2xl font-bold">Work Breakdown Structure</h1>
           <p className="text-muted-foreground">
-            Read-only view of the WBS items recorded for this project
+            Canonical WBS view with separately governed candidate change sets
           </p>
         </div>
         <Button
@@ -344,6 +359,7 @@ export default function ProjectWBSPage() {
         </p>
       ) : null}
 
+      <GovernedWBSChangeSetsPanel projectId={projectId} legacyNodes={legacyNodes} />
       <CanonicalWBSBaselinePanel projectId={projectId} authority={authority} />
       <CanonicalLinksOverview projectId={projectId} authority={authority} />
       <WBSAlertsPanel projectId={projectId} />
