@@ -21,7 +21,7 @@ const TAB_RULES: Record<ProjectTabKey, { name: RegExp; paths: string[] }> = {
   evidence: { name: /evidence/i, paths: ["evidence"] },
   documents: { name: /documents/i, paths: ["documents"] },
   report: { name: /report/i, paths: ["report"] },
-  changes: { name: /changed|changes/i, paths: ["changes"] },
+  changes: { name: /changed|changes|cambi/i, paths: ["changes"] },
 };
 
 function pathnameOf(href: string): string {
