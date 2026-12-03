@@ -1,8 +1,10 @@
-/**
- * Test Suite ID: TS-QA-337-BUDGET-PAGE-BRANCH-COV
- * Branch coverage tests for budget page component
- */
-import { renderWithProviders, screen, fireEvent, waitFor } from "@/src/tests/test-utils";
+/** Test Suite ID: TS-QA-337-BUDGET-PAGE-BRANCH-COV */
+import {
+  fireEvent,
+  renderWithProviders,
+  screen,
+  waitFor,
+} from "@/src/tests/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectBudgetPage from "./page";
 
@@ -10,401 +12,207 @@ const useParamsMock = vi.fn();
 const useBudgetMock = vi.fn();
 const getDashboardSummaryMock = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  useParams: () => useParamsMock(),
+vi.mock("next/navigation", () => ({ useParams: () => useParamsMock() }));
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({
+    orgId: "org-budget",
+    userId: "user-budget",
+    isLoaded: true,
+  }),
 }));
-
-vi.mock("@/hooks/useBudget", async () => {
-  const actual = await vi.importActual<typeof import("@/hooks/useBudget")>("@/hooks/useBudget");
-  return {
-    useBudget: (...args: unknown[]) => useBudgetMock(...args),
-    calculateCategoryBreakdown: actual.calculateCategoryBreakdown,
-    calculateVarianceData: actual.calculateVarianceData,
-  };
-});
-
+vi.mock("@/hooks/useBudget", () => ({
+  useBudget: (...args: unknown[]) => useBudgetMock(...args),
+}));
 vi.mock("@/lib/api/services/dashboard", () => ({
   getDashboardSummary: (...args: unknown[]) => getDashboardSummaryMock(...args),
 }));
 
-const defaultBudgetMock = {
-  budget: {
-    total_budget: 100000,
-    spent_amount: 40000,
-    utilization_percentage: 40,
-    variance_status: "On Track",
-    currency: "EUR",
-    items: [],
-  },
-  isLoading: false,
-  isError: false,
-  error: null,
-  createItem: vi.fn(),
-  updateItem: vi.fn(),
-  deleteItem: vi.fn(),
-  selectedItem: null,
-  setSelectedItem: vi.fn(),
-};
+function hookResult(overrides: Record<string, unknown> = {}) {
+  return {
+    budget: {
+      project_id: "proj-budget",
+      total_budget: "100000.00",
+      spent_amount: null,
+      remaining_budget: null,
+      spent_amount_status: "UNKNOWN",
+      spent_amount_cost_authority: false,
+      currency: "EUR",
+      items: [],
+      source_line_items: [],
+      declared_totals: [],
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    createItem: vi.fn(),
+    updateItem: vi.fn(),
+    deleteItem: vi.fn(),
+    selectedItem: null,
+    setSelectedItem: vi.fn(),
+    refetch: vi.fn(),
+    ...overrides,
+  };
+}
 
 describe("ProjectBudgetPage branch coverage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useParamsMock.mockReturnValue({ id: "proj-budget" });
-    getDashboardSummaryMock.mockResolvedValue({
-      project_id: "proj-budget",
-      tenant_id: "tenant-1",
-      coherence_score: null,
-      global_score: null,
-      sub_scores: {},
-      weights_used: {},
-      alert_count: 0,
-      document_count: 0,
-      methodology_version: "coherence-v2",
-      last_updated: null,
-      categories_v2: null,
-    });
+    useBudgetMock.mockReturnValue(hookResult());
+    getDashboardSummaryMock.mockResolvedValue({ categories_v2: null });
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
-  it("renders loading spinner when isLoading is true", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: null,
-      isLoading: true,
-    });
-
-    const { container } = renderWithProviders(<ProjectBudgetPage />);
+  it("renders loading and a recoverable error state", () => {
+    useBudgetMock.mockReturnValueOnce(
+      hookResult({ budget: null, isLoading: true }),
+    );
+    const { rerender, container } = renderWithProviders(<ProjectBudgetPage />);
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
+
+    const refetch = vi.fn();
+    useBudgetMock.mockReturnValueOnce(
+      hookResult({
+        budget: null,
+        isError: true,
+        error: new Error("Red caída"),
+        refetch,
+      }),
+    );
+    rerender(<ProjectBudgetPage />);
+    expect(screen.getByText("Red caída")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
-  it("renders error message when isError is true with Error instance", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: null,
-      isError: true,
-      error: new Error("Network timeout"),
-    });
+  it("renders manual rows and leaves source observations separate", () => {
+    useBudgetMock.mockReturnValue(
+      hookResult({
+        budget: {
+          ...hookResult().budget,
+          items: [
+            {
+              id: "item-1",
+              project_id: "proj-budget",
+              name: "Concrete",
+              code: "MAN-001",
+              amount: "50000.00",
+            },
+          ],
+          source_line_items: [
+            {
+              document_id: "doc-1",
+              revision_id: "rev-1",
+              source_locator: "A1",
+              unit_sha256: "a".repeat(64),
+              name: "Observed concrete",
+              amount: "45000.00",
+              currency: "EUR",
+              status: "OBSERVED",
+            },
+          ],
+        },
+      }),
+    );
 
     renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByText("Network timeout")).toBeInTheDocument();
+    expect(screen.getByText("Concrete")).toBeInTheDocument();
+    expect(screen.getByText("MAN-001")).toBeInTheDocument();
+    expect(screen.getByText("Observed concrete")).toBeInTheDocument();
+    expect(screen.getByText("Observada en documento")).toBeInTheDocument();
   });
 
-  it("renders fallback error when error is not an Error instance", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: null,
-      isError: true,
-      error: "string error",
-    });
+  it("does not assign a project currency when the source currency is absent", () => {
+    useBudgetMock.mockReturnValue(
+      hookResult({
+        budget: {
+          ...hookResult().budget,
+          currency: undefined,
+          total_budget: "0",
+        },
+      }),
+    );
 
     renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByText("Failed to load budget")).toBeInTheDocument();
+    expect(screen.getByTestId("total-budget")).toHaveTextContent(
+      "Moneda desconocida",
+    );
+    expect(screen.getByTestId("total-budget")).not.toHaveTextContent("€0");
   });
 
-  it("renders empty state when no budget items", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-    });
-
+  it("opens the manual form and keeps it available for a valid code", async () => {
+    const createItem = vi.fn().mockResolvedValue(null);
+    useBudgetMock.mockReturnValue(hookResult({ createItem }));
     renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByText(/no budget items yet/i)).toBeInTheDocument();
-  });
 
-  it("renders budget items table with items", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-1",
-            name: "Concrete",
-            category: "materials",
-            amount: 50000,
-            actualAmount: 45000,
-            variance: 5000,
-            status: "approved",
-          },
-          {
-            id: "item-2",
-            name: "Labor",
-            category: "labor",
-            amount: 30000,
-            actualAmount: null,
-            variance: null,
-            status: "planned",
-          },
-        ],
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getAllByText("Concrete").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("Labor").length).toBeGreaterThanOrEqual(1);
-  });
-
-  it("export CSV button exists and is clickable", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-1",
-            name: "Concrete",
-            category: "materials",
-            amount: 50000,
-            actualAmount: 45000,
-            variance: 5000,
-            status: "approved",
-          },
-        ],
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByRole("button", { name: /export csv/i })).toBeInTheDocument();
-  });
-
-  it("opens create modal and shows form", async () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      createItem: vi.fn().mockResolvedValue(undefined),
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
     fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-
-    await waitFor(() => {
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^name$/i), {
+      target: { value: "Reserve" },
     });
-    expect(screen.getByText("Create")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^code$/i), {
+      target: { value: "MAN-003" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+
+    await waitFor(() =>
+      expect(createItem).toHaveBeenCalledWith({
+        name: "Reserve",
+        code: "MAN-003",
+        amount: 0,
+      }),
+    );
   });
 
-  it("calls createItem on Create button click", async () => {
-    const createMock = vi.fn().mockResolvedValue(undefined);
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      createItem: createMock,
-    });
-
+  it("deletes only after confirmation", async () => {
+    const deleteItem = vi.fn().mockResolvedValue(true);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    useBudgetMock.mockReturnValue(
+      hookResult({
+        deleteItem,
+        budget: {
+          ...hookResult().budget,
+          items: [
+            {
+              id: "item-delete",
+              project_id: "proj-budget",
+              name: "Delete me",
+              code: "MAN-004",
+              amount: "1",
+            },
+          ],
+        },
+      }),
+    );
     renderWithProviders(<ProjectBudgetPage />);
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    await waitFor(() => {
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByText("Create"));
 
-    await waitFor(() => {
-      expect(createMock).toHaveBeenCalled();
-    });
+    fireEvent.click(screen.getByRole("button", { name: /delete delete me/i }));
+    await waitFor(() => expect(deleteItem).toHaveBeenCalledWith("item-delete"));
   });
 
-  it("calls setSelectedItem when handleEdit is triggered via item row", async () => {
-    const setSelectedMock = vi.fn();
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-1",
-            name: "Concrete",
-            category: "materials",
-            amount: 50000,
-            actualAmount: 45000,
-            variance: 5000,
-            status: "approved",
-            description: "Foundation concrete",
-          },
-        ],
-      },
-      setSelectedItem: setSelectedMock,
-    });
-
-    const { container } = renderWithProviders(<ProjectBudgetPage />);
-    const editBtns = container.querySelectorAll("table button");
-    if (editBtns.length > 0) fireEvent.click(editBtns[0]);
-
-    await waitFor(() => {
-      expect(setSelectedMock).toHaveBeenCalled();
-    });
-  });
-
-  it("calls confirm and deleteItem via table action button", async () => {
-    const deleteMock = vi.fn().mockResolvedValue(undefined);
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-del",
-            name: "To Delete",
-            category: "other",
-            amount: 1000,
-            actualAmount: 0,
-            status: "planned",
-          },
-        ],
-      },
-      deleteItem: deleteMock,
-    });
-
-    const { container } = renderWithProviders(<ProjectBudgetPage />);
-    const tableBtns = container.querySelectorAll("table button");
-    fireEvent.click(tableBtns[tableBtns.length - 1]);
-
-    await waitFor(() => {
-      expect(confirmSpy).toHaveBeenCalled();
-      expect(deleteMock).toHaveBeenCalledWith("item-del");
-    });
-  });
-
-  it("does not call deleteItem when confirm returns false", async () => {
-    const deleteMock = vi.fn();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-keep",
-            name: "Keep",
-            category: "other",
-            amount: 1000,
-            actualAmount: 0,
-            status: "planned",
-          },
-        ],
-      },
-      deleteItem: deleteMock,
-    });
-
-    const { container } = renderWithProviders(<ProjectBudgetPage />);
-    const tableBtns = container.querySelectorAll("table button");
-    fireEvent.click(tableBtns[tableBtns.length - 1]);
-
-    await waitFor(() => {
-      expect(confirmSpy).toHaveBeenCalled();
-    });
-    expect(deleteMock).not.toHaveBeenCalled();
-  });
-
-  it("renders category breakdown when items have categories", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-1",
-            name: "Concrete",
-            category: "materials",
-            amount: 50000,
-            actualAmount: 45000,
-            status: "approved",
-          },
-          {
-            id: "item-2",
-            name: "Steel",
-            category: "labor",
-            amount: 30000,
-            actualAmount: 35000,
-            status: "approved",
-          },
-        ],
-      },
-    });
-
+  it("does not delete when the user cancels confirmation", () => {
+    const deleteItem = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    useBudgetMock.mockReturnValue(
+      hookResult({
+        deleteItem,
+        budget: {
+          ...hookResult().budget,
+          items: [
+            {
+              id: "item-keep",
+              project_id: "proj-budget",
+              name: "Keep me",
+              code: "MAN-005",
+              amount: "1",
+            },
+          ],
+        },
+      }),
+    );
     renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByText("Category Breakdown")).toBeInTheDocument();
-  });
 
-  it("renders variance chart when items have amounts", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        items: [
-          {
-            id: "item-1",
-            name: "Concrete",
-            category: "materials",
-            amount: 50000,
-            actualAmount: 45000,
-            status: "approved",
-          },
-        ],
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByText("Planned vs Actual")).toBeInTheDocument();
-  });
-
-  it("calculates safeUtilization from total when utilization is 0", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        utilization_percentage: 0,
-        total_budget: 100000,
-        spent_amount: 60000,
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByTestId("budget-utilization")).toHaveTextContent("60%");
-  });
-
-  it("shows 0% when both utilization and total are 0", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        utilization_percentage: 0,
-        total_budget: 0,
-        spent_amount: 0,
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByTestId("budget-utilization")).toHaveTextContent("0%");
-  });
-
-  it("defaults currency to EUR when not provided", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        total_budget: 0,
-        spent_amount: 0,
-        currency: undefined,
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByTestId("total-budget")).toHaveTextContent("€0");
-  });
-
-  it("shows Unknown when variance_status is empty", () => {
-    useBudgetMock.mockReturnValue({
-      ...defaultBudgetMock,
-      budget: {
-        ...defaultBudgetMock.budget,
-        variance_status: "",
-      },
-    });
-
-    renderWithProviders(<ProjectBudgetPage />);
-    expect(screen.getByTestId("budget-variance")).toHaveTextContent("Unknown");
+    fireEvent.click(screen.getByRole("button", { name: /delete keep me/i }));
+    expect(deleteItem).not.toHaveBeenCalled();
   });
 });

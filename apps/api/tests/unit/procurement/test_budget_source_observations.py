@@ -7,7 +7,10 @@ from uuid import uuid4
 
 import pytest
 
-from src.procurement.application.budget_use_cases import GetBudgetUseCase
+from src.procurement.application.budget_use_cases import (
+    BudgetProjectNotFoundError,
+    GetBudgetUseCase,
+)
 
 
 class _Repository:
@@ -22,6 +25,11 @@ class _Repository:
 
     async def get_total_spent_by_project(self, project_id, tenant_id):  # noqa: ANN001
         raise AssertionError("legacy WBS spend must not be presented as authoritative spend")
+
+
+class _MissingProjectRepository(_Repository):
+    async def get_project_currency(self, project_id, tenant_id):  # noqa: ANN001
+        return None
 
 
 @pytest.mark.asyncio
@@ -102,3 +110,21 @@ async def test_budget_read_projects_canonical_source_rows_without_promoting_them
             "status": "OBSERVED",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_budget_read_hides_missing_or_foreign_project_before_loading_rows():
+    loader_called = False
+
+    async def loader(**kwargs):  # noqa: ANN003
+        nonlocal loader_called
+        loader_called = True
+        return []
+
+    with pytest.raises(BudgetProjectNotFoundError, match="Project not found"):
+        await GetBudgetUseCase(
+            _MissingProjectRepository({}),
+            load_budget_source_rows=loader,
+        ).execute(uuid4(), uuid4())
+
+    assert loader_called is False

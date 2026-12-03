@@ -91,10 +91,10 @@ class BudgetResponse(BaseModel):
     # PC-2a.3 (#897): spend is the sum of the WBS rows' legacy budget_spent field. An approved WBS
     # baseline confers authority on scope only, so this is never Cost authority (kept, qualified).
     spent_amount_source: str = Field(
-        default="LEGACY_WBS_BUDGET_SPENT", description="Spend is summed from the WBS rows' legacy budget_spent field."
+        default="UNKNOWN_NO_COST_AUTHORITY", description="No Cost-authoritative spend source is available."
     )
     spent_amount_cost_authority: bool = Field(
-        default=False, description="Always false: WBS budget_spent is not Cost authority (nor remaining_budget)."
+        default=False, description="Always false: no Cost-authoritative spend source is available."
     )
     spent_amount_status: Literal["UNKNOWN"] = Field(
         default="UNKNOWN",

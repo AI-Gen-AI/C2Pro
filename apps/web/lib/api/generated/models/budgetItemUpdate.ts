@@ -38,6 +38,12 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type GetProjectBudgetApiV1ProjectsProjectIdBudgetGet200 = {
-  [key: string]: unknown;
-};
+/**
+ * DTO for updating a budget item.
+ */
+export interface BudgetItemUpdate {
+  name?: string | null;
+  code?: string | null;
+  amount?: number | string | null;
+  is_baseline_change?: boolean;
+}

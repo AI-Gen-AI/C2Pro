@@ -849,8 +849,8 @@ class TestProjectBudgetEndpoint:
     """Tests for GET /projects/{project_id}/budget endpoint."""
 
     @pytest.mark.asyncio
-    async def test_get_budget_returns_fake_aggregate_payload(self, client, test_project, auth_headers):
-        """Should return the compatibility budget payload instead of 501."""
+    async def test_get_budget_returns_canonical_unknown_spend_payload(self, client, test_project, auth_headers):
+        """Budget is the canonical contract, never a synthetic utilization aggregate."""
         response = await client.get(
             f"{API_PREFIX}/projects/{test_project.id}/budget",
             headers=auth_headers,
@@ -859,9 +859,13 @@ class TestProjectBudgetEndpoint:
         assert response.status_code == status.HTTP_200_OK
         payload = response.json()
         assert payload["project_id"] == str(test_project.id)
-        assert payload["total_budget"] == pytest.approx(100000.0)
-        assert payload["remaining_budget"] == pytest.approx(100000.0)
-        assert payload["variance_status"] == "on_track"
+        assert payload["total_budget"] == "0"
+        assert payload["remaining_budget"] is None
+        assert payload["spent_amount"] is None
+        assert payload["spent_amount_cost_authority"] is False
+        assert payload["spent_amount_status"] == "UNKNOWN"
+        assert payload["items"] == []
+        assert "variance_status" not in payload
 
 
 class TestBulkWBSCompatibilityEndpoint:
