@@ -17,6 +17,9 @@ class _Repository:
     async def get_by_project(self, project_id, tenant_id):  # noqa: ANN001
         return [self.manual_item]
 
+    async def get_project_currency(self, project_id, tenant_id):  # noqa: ANN001
+        return "EUR"
+
     async def get_total_spent_by_project(self, project_id, tenant_id):  # noqa: ANN001
         raise AssertionError("legacy WBS spend must not be presented as authoritative spend")
 
@@ -76,7 +79,7 @@ async def test_budget_read_projects_canonical_source_rows_without_promoting_them
     assert result.spent_amount is None
     assert result.remaining_budget is None
     assert result.spent_amount_status == "UNKNOWN"
-    assert result.source_line_items == [
+    assert [item.model_dump() for item in result.source_line_items] == [
         {
             "document_id": document_id,
             "revision_id": revision_id,
@@ -88,7 +91,7 @@ async def test_budget_read_projects_canonical_source_rows_without_promoting_them
             "status": "OBSERVED",
         }
     ]
-    assert result.declared_totals == [
+    assert [item.model_dump() for item in result.declared_totals] == [
         {
             "document_id": document_id,
             "revision_id": revision_id,

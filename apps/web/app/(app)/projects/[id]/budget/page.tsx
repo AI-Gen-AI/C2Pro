@@ -1,13 +1,3 @@
-/**
- * Budget Page - Budget Dashboard UI
- *
- * TASK-FRT-165: Budget Dashboard UI
- * Implements budget overview with category breakdown, variance charts,
- * budget item CRUD, approval workflow UI, export to Excel/PDF
- *
- * Test Suite ID: TASK-1487
- */
-
 "use client";
 
 import { useState } from "react";
@@ -17,575 +7,79 @@ import { useParams } from "next/navigation";
 import { ReconciliationCard } from "@/components/features/budget/ReconciliationCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { Progress } from "@/components/ui/progress"; // Phase 2: budget progress bars
-import { Badge } from "@/components/ui/badge";
-import { statusToToken } from "@/lib/ui/severity-tokens";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertTriangle,
-  DollarSign,
-  TrendingDown,
-  TrendingUp,
-  Plus,
-  Pencil,
-  Trash2,
-  Download,
-  Loader2,
-  ScrollText,
-} from "lucide-react";
-import {
-  useBudget,
-  calculateCategoryBreakdown,
-  calculateVarianceData,
-  type BudgetItem,
-} from "@/hooks/useBudget";
+import { DollarSign, Download, Loader2, Pencil, Plus, ScrollText, Trash2 } from "lucide-react";
+import { useBudget, type BudgetItem, type BudgetItemInput } from "@/hooks/useBudget";
 import { getDashboardSummary } from "@/lib/api/services/dashboard";
 import type { CategoryV2 } from "@/lib/api/contracts";
 
+const emptyForm: BudgetItemInput = { name: "", code: "", amount: 0 };
+
 export default function ProjectBudgetPage() {
-  const params = useParams<{ id: string }>();
-  const projectId = params.id;
-
-  const {
-    budget,
-    isLoading,
-    isError,
-    error,
-    createItem,
-    updateItem,
-    deleteItem,
-    selectedItem,
-    setSelectedItem,
-  } = useBudget({ projectId });
-
+  const projectId = useParams<{ id: string }>().id;
+  const { budget, isLoading, isError, error, createItem, updateItem, deleteItem, selectedItem, setSelectedItem, refetch } = useBudget({ projectId });
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    category: "materials",
-    amount: 0,
-    actualAmount: 0,
-    description: "",
-    status: "planned",
-  });
-  const dashboardQuery = useQuery({
-    queryKey: ["budget-dashboard-summary", projectId],
-    queryFn: () => getDashboardSummary(projectId),
-    enabled: Boolean(projectId),
-  });
-
-  const handleEdit = (item: BudgetItem) => {
-    setSelectedItem(item);
-    setFormData({
-      name: item.name,
-      category: item.category,
-      amount: item.amount,
-      actualAmount: item.actualAmount ?? 0,
-      description: item.description ?? "",
-      status: item.status,
-    });
-    setEditModalOpen(true);
-  };
-
-  const handleSave = async () => {
-    if (selectedItem) {
-      await updateItem(selectedItem.id, formData);
-    }
-    setEditModalOpen(false);
-    setSelectedItem(null);
-  };
-
-  const handleCreate = async () => {
-    await createItem(formData);
-    setCreateModalOpen(false);
-    setFormData({
-      name: "",
-      category: "materials",
-      amount: 0,
-      actualAmount: 0,
-      description: "",
-      status: "planned",
-    });
-  };
-
-  const handleDelete = async (itemId: string) => {
-    if (confirm("Are you sure you want to delete this budget item?")) {
-      await deleteItem(itemId);
-    }
-  };
-
-  const exportToExcel = () => {
-    if (!budget?.items) return;
-    const csvContent = [
-      ["Name", "Category", "Planned", "Actual", "Variance", "Status"].join(","),
-      ...budget.items.map((item) =>
-        [
-          item.name,
-          item.category,
-          item.amount,
-          item.actualAmount ?? "",
-          item.variance ?? "",
-          item.status,
-        ].join(","),
-      ),
-    ].join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `budget-${projectId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="flex items-center justify-center py-24 text-destructive">
-        {error instanceof Error ? error.message : "Failed to load budget"}
-      </div>
-    );
-  }
-
-  const totalBudget = budget ? budget.total_budget : 0;
-  const spentAmount = budget ? budget.spent_amount : 0;
-  const utilization = budget ? budget.utilization_percentage : 0;
-  const varianceStatus = budget ? budget.variance_status : "";
+  const [formData, setFormData] = useState<BudgetItemInput>(emptyForm);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState<string | null>(null);
+  const dashboardQuery = useQuery({ queryKey: ["budget-dashboard-summary", projectId], queryFn: () => getDashboardSummary(projectId), enabled: Boolean(projectId) });
   const currency = budget?.currency || "EUR";
+  const formatCurrency = (amount: number | null, itemCurrency?: string | null) => {
+    if (amount == null) return "—";
+    if (!itemCurrency) return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(amount)} (Moneda desconocida)`;
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: itemCurrency, maximumFractionDigits: 2 }).format(amount);
+  };
+  const edit = (item: BudgetItem) => { setSelectedItem(item); setFormData({ name: item.name, code: item.code, amount: item.amount }); setEditModalOpen(true); };
+  const save = async () => {
+    if (!selectedItem) return;
+    setActionError(null); setIsSaving(true);
+    try { await updateItem(selectedItem.id, formData); setEditModalOpen(false); setSelectedItem(null); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : "No se pudo guardar la partida."); }
+    finally { setIsSaving(false); }
+  };
+  const create = async () => {
+    setActionError(null); setIsSaving(true);
+    try { await createItem(formData); setCreateModalOpen(false); setFormData(emptyForm); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : "No se pudo crear la partida."); }
+    finally { setIsSaving(false); }
+  };
+  const remove = async (itemId: string) => {
+    if (!confirm("Are you sure you want to delete this budget item?")) return;
+    setActionError(null); setDeletingItemId(itemId);
+    try { await deleteItem(itemId); }
+    catch (cause) { setActionError(cause instanceof Error ? cause.message : "No se pudo eliminar la partida."); }
+    finally { setDeletingItemId(null); }
+  };
+  const exportCsv = () => {
+    if (!budget?.items) return;
+    const csv = [["Name", "Code", "Manual amount"].join(","), ...budget.items.map((item) => [item.name, item.code, item.amount].join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = `budget-${projectId}.csv`; anchor.click(); URL.revokeObjectURL(url);
+  };
+  if (isLoading) return <div className="flex items-center justify-center py-24"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>;
+  if (isError) return <div className="flex flex-col items-center justify-center gap-3 py-24 text-destructive"><span>{error instanceof Error ? error.message : "Failed to load budget"}</span><Button variant="outline" onClick={() => refetch()}>Retry</Button></div>;
   const items = budget?.items ?? [];
-  const budgetCategory =
-    dashboardQuery.data?.categories_v2?.categories.find(
-      (category: CategoryV2) => category.category === "BUDGET",
-    ) ?? null;
+  const sourceLineItems = budget?.source_line_items ?? [];
+  const declaredTotals = budget?.declared_totals ?? [];
+  const budgetCategory = dashboardQuery.data?.categories_v2?.categories.find((category: CategoryV2) => category.category === "BUDGET") ?? null;
+  const sourceHref = (documentId: string, revisionId: string, locator: string) =>
+    `/projects/${encodeURIComponent(projectId)}/evidence?documentId=${encodeURIComponent(documentId)}&revisionId=${encodeURIComponent(revisionId)}&locator=${encodeURIComponent(locator)}`;
+  return <div className="space-y-6" data-testid="budget-page">
+    <div className="flex items-center justify-between"><div><h1 className="text-2xl font-bold">Budget Overview</h1><p className="text-muted-foreground">Manual budget entries and observations from the current document.</p></div><div className="flex gap-2"><Button variant="outline" onClick={exportCsv}><Download className="mr-2 h-4 w-4" />Export CSV</Button><Button variant="outline" asChild><Link href={`/projects/${projectId}/report`}><ScrollText className="mr-2 h-4 w-4" />Open audit report</Link></Button><Button onClick={() => setCreateModalOpen(true)}><Plus className="mr-2 h-4 w-4" />Add Item</Button></div></div>
+    {actionError && <p role="alert" className="rounded-md border border-destructive p-3 text-destructive">{actionError}</p>}
+    <div className="grid gap-4 md:grid-cols-3"><Card data-testid="total-budget"><CardContent className="pt-6"><div className="flex items-center gap-2"><DollarSign className="h-5 w-5 text-muted-foreground" /><span className="text-sm text-muted-foreground">Manual budget total</span></div><p className="mt-2 text-2xl font-bold">{formatCurrency(budget?.total_budget ?? 0, currency)}</p></CardContent></Card><Card data-testid="spent-amount"><CardContent className="pt-6"><span className="text-sm text-muted-foreground">Real spend</span><p className="mt-2 text-2xl font-bold">Gasto real desconocido</p><p className="mt-1 text-xs text-muted-foreground">No authorized cost source is available.</p></CardContent></Card><Card data-testid="declared-total"><CardContent className="pt-6"><span className="text-sm text-muted-foreground">Declared totals in document</span><p className="mt-2 text-2xl font-bold">{declaredTotals.length}</p><p className="mt-1 text-xs text-muted-foreground">Observed by revision; not added to manual total.</p></CardContent></Card></div>
+    <ReconciliationCard category={budgetCategory} />
+    <Card><CardHeader><CardTitle>Manual budget items</CardTitle></CardHeader><CardContent>{items.length ? <Table><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Code</TableHead><TableHead className="text-right">Manual amount</TableHead><TableHead className="w-24">Actions</TableHead></TableRow></TableHeader><TableBody>{items.map((item) => <TableRow key={item.id}><TableCell className="font-medium">{item.name}</TableCell><TableCell>{item.code}</TableCell><TableCell className="text-right">{formatCurrency(item.amount, currency)}</TableCell><TableCell><div className="flex gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${item.name}`} onClick={() => edit(item)} disabled={deletingItemId === item.id}><Pencil className="h-4 w-4" /></Button><Button variant="ghost" size="icon" aria-label={`Delete ${item.name}`} onClick={() => remove(item.id)} disabled={deletingItemId === item.id}><Trash2 className="h-4 w-4" /></Button></div></TableCell></TableRow>)}</TableBody></Table> : <div className="py-8 text-center text-muted-foreground">No manual budget items yet. Click "Add Item" to create one.</div>}</CardContent></Card>
+    <Card data-testid="source-budget-observations"><CardHeader><CardTitle>Budget rows observed in documents</CardTitle></CardHeader><CardContent>{sourceLineItems.length ? <Table><TableHeader><TableRow><TableHead>Item</TableHead><TableHead className="text-right">Amount shown in document</TableHead><TableHead>Reference</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>{sourceLineItems.map((item) => <TableRow key={`${item.document_id}-${item.revision_id}-${item.source_locator}`}><TableCell className="font-medium">{item.name}</TableCell><TableCell className="text-right">{formatCurrency(item.amount, item.currency)}</TableCell><TableCell><span>{item.source_locator}</span><Link className="ml-2 underline" href={sourceHref(item.document_id, item.revision_id, item.source_locator)}>View source</Link></TableCell><TableCell>Observada en documento</TableCell></TableRow>)}</TableBody></Table> : <div className="py-6 text-sm text-muted-foreground">No canonical document rows are available for this project.</div>}{declaredTotals.length > 0 && <div className="mt-6 border-t pt-4"><h3 className="font-medium">Total declarado en documento</h3><ul className="mt-2 space-y-1 text-sm text-muted-foreground">{declaredTotals.map((total) => <li key={`${total.document_id}-${total.revision_id}-${total.source_locator}`}>{formatCurrency(total.amount, total.currency)} · {total.source_locator} · <Link className="underline" href={sourceHref(total.document_id, total.revision_id, total.source_locator)}>View source</Link> · Observada en documento</li>)}</ul></div>}</CardContent></Card>
+    <BudgetItemDialog open={editModalOpen} onOpenChange={setEditModalOpen} title="Edit Budget Item" description="Update a manual budget item" formData={formData} setFormData={setFormData} onSave={save} action="Save" isSaving={isSaving} />
+    <BudgetItemDialog open={createModalOpen} onOpenChange={setCreateModalOpen} title="Add Budget Item" description="Create a manual budget item" formData={formData} setFormData={setFormData} onSave={create} action="Create" isSaving={isSaving} />
+  </div>;
+}
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const remainingBudget = Math.max(totalBudget - spentAmount, 0); // Phase 2: variance display
-  const safeUtilization =
-    utilization > 0
-      ? utilization
-      : totalBudget > 0
-        ? Math.round((spentAmount / totalBudget) * 100)
-        : 0;
-
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      maximumFractionDigits: 0,
-    }).format(amount);
-
-  const categoryBreakdown = calculateCategoryBreakdown(items);
-  const varianceData = calculateVarianceData(items);
-
-  return (
-    <div className="space-y-6" data-testid="budget-page">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">Budget Overview</h1>
-          <p className="text-muted-foreground">
-            Track budget utilization and manage budget items
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={exportToExcel}>
-            <Download className="mr-2 h-4 w-4" />
-            Export CSV
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href={`/projects/${projectId}/report`}>
-              <ScrollText className="mr-2 h-4 w-4" />
-              Open audit report
-            </Link>
-          </Button>
-          <Button onClick={() => setCreateModalOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Item
-          </Button>
-        </div>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card data-testid="total-budget">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <DollarSign className="h-5 w-5 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">
-                Total Budget
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-bold">
-              {formatCurrency(totalBudget)}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="spent-amount">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Spent</span>
-            </div>
-            <p className="mt-2 text-2xl font-bold">
-              {formatCurrency(spentAmount)}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="budget-utilization">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Utilization</span>
-            </div>
-            <p className="mt-2 text-2xl font-bold">{safeUtilization}%</p>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="budget-variance">
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-2">
-              <TrendingDown className="h-5 w-5 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Status</span>
-            </div>
-            <p className="mt-2 text-2xl font-bold capitalize">
-              {varianceStatus || "Unknown"}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <ReconciliationCard category={budgetCategory} />
-
-      {/* Category Breakdown */}
-      {categoryBreakdown.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Category Breakdown</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-4 md:grid-cols-3">
-              {categoryBreakdown.map((cat) => (
-                <div key={cat.name} className="rounded-lg border p-4">
-                  <div className="text-sm font-medium text-muted-foreground capitalize">
-                    {cat.name}
-                  </div>
-                  <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-xl font-bold">
-                      {formatCurrency(cat.planned)}
-                    </span>
-                    <span className="text-sm text-muted-foreground">
-                      planned
-                    </span>
-                  </div>
-                  <div className="mt-1 text-sm text-muted-foreground">
-                    {formatCurrency(cat.actual)} actual
-                  </div>
-                  <div
-                    className={`mt-2 text-sm ${cat.variance >= 0 ? "text-green-600" : "text-red-600"}`}
-                  >
-                    {cat.variance >= 0 ? "+" : ""}
-                    {formatCurrency(cat.variance)} variance
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Variance Chart */}
-      {varianceData.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Planned vs Actual</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              {varianceData.slice(0, 10).map((item) => (
-                <div key={item.name} className="flex items-center gap-4">
-                  <span className="w-32 truncate text-sm">{item.name}</span>
-                  <div className="flex-1">
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Planned: {formatCurrency(item.planned)}</span>
-                      <span>Actual: {formatCurrency(item.actual)}</span>
-                    </div>
-                    <div className="mt-1 h-2 rounded-full bg-muted overflow-hidden flex">
-                      <div
-                        className="bg-blue-500"
-                        style={{
-                          width: `${(item.planned / totalBudget) * 100}%`,
-                        }}
-                      />
-                      <div
-                        className="bg-orange-500"
-                        style={{
-                          width: `${(item.actual / totalBudget) * 100}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Budget Items Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Budget Items</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {items.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead className="text-right">Planned</TableHead>
-                  <TableHead className="text-right">Actual</TableHead>
-                  <TableHead className="text-right">Variance</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-24">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-medium">{item.name}</TableCell>
-                    <TableCell className="capitalize">
-                      {item.category}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {formatCurrency(item.amount)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {item.actualAmount != null
-                        ? formatCurrency(item.actualAmount)
-                        : "-"}
-                    </TableCell>
-                    <TableCell
-                      className={`text-right ${(item.variance ?? 0) >= 0 ? "text-green-600" : "text-red-600"}`}
-                    >
-                      {item.variance != null
-                        ? formatCurrency(item.variance)
-                        : "-"}
-                    </TableCell>
-                    <TableCell>
-                      <Badge className={statusToToken(item.status)}>
-                        {item.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleEdit(item)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleDelete(item.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <div className="py-8 text-center text-muted-foreground">
-              No budget items yet. Click "Add Item" to create one.
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Edit Dialog */}
-      <Dialog open={editModalOpen} onOpenChange={setEditModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Budget Item</DialogTitle>
-            <DialogDescription>Update budget item details</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Name</label>
-              <Input
-                value={formData.name}
-                onChange={(e) =>
-                  setFormData({ ...formData, name: e.target.value })
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Category</label>
-              <Select
-                value={formData.category}
-                onValueChange={(value) =>
-                  setFormData({ ...formData, category: value })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="materials">Materials</SelectItem>
-                  <SelectItem value="labor">Labor</SelectItem>
-                  <SelectItem value="equipment">Equipment</SelectItem>
-                  <SelectItem value="subcontract">Subcontract</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Planned Amount</label>
-                <Input
-                  type="number"
-                  value={formData.amount}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      amount: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Actual Amount</label>
-                <Input
-                  type="number"
-                  value={formData.actualAmount}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      actualAmount: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Description</label>
-              <Textarea
-                value={formData.description}
-                onChange={(e) =>
-                  setFormData({ ...formData, description: e.target.value })
-                }
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave}>Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create Dialog */}
-      <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add Budget Item</DialogTitle>
-            <DialogDescription>Create a new budget item</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Name</label>
-              <Input
-                value={formData.name}
-                onChange={(e) =>
-                  setFormData({ ...formData, name: e.target.value })
-                }
-                placeholder="Item name"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Category</label>
-              <Select
-                value={formData.category}
-                onValueChange={(value) =>
-                  setFormData({ ...formData, category: value })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="materials">Materials</SelectItem>
-                  <SelectItem value="labor">Labor</SelectItem>
-                  <SelectItem value="equipment">Equipment</SelectItem>
-                  <SelectItem value="subcontract">Subcontract</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Amount</label>
-              <Input
-                type="number"
-                value={formData.amount || ""}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    amount: parseFloat(e.target.value) || 0,
-                  })
-                }
-                placeholder="0"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleCreate}>Create</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+function BudgetItemDialog({ open, onOpenChange, title, description, formData, setFormData, onSave, action, isSaving }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; formData: BudgetItemInput; setFormData: (data: BudgetItemInput) => void; onSave: () => Promise<void>; action: string; isSaving: boolean }) {
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent><DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader><div className="space-y-4"><div className="space-y-2"><label htmlFor="budget-item-name" className="text-sm font-medium">Name</label><Input id="budget-item-name" value={formData.name} onChange={(event) => setFormData({ ...formData, name: event.target.value })} disabled={isSaving} /></div><div className="space-y-2"><label htmlFor="budget-item-code" className="text-sm font-medium">Code</label><Input id="budget-item-code" value={formData.code} onChange={(event) => setFormData({ ...formData, code: event.target.value.toUpperCase() })} placeholder="BUD-001" disabled={isSaving} /></div><div className="space-y-2"><label htmlFor="budget-item-amount" className="text-sm font-medium">Amount</label><Input id="budget-item-amount" type="number" min="0" value={formData.amount || ""} onChange={(event) => setFormData({ ...formData, amount: Number(event.target.value) || 0 })} disabled={isSaving} /></div></div><DialogFooter><Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>Cancel</Button><Button onClick={() => void onSave()} disabled={isSaving || !formData.name || !formData.code}>{isSaving ? "Saving…" : action}</Button></DialogFooter></DialogContent></Dialog>;
 }

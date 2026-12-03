@@ -45,7 +45,7 @@ describe("ProjectBudgetPage canonical budget data", () => {
             unit_sha256: "a".repeat(64),
             name: "Cable de potencia",
             amount: 125.5,
-            currency: "EUR",
+            currency: null,
             status: "OBSERVED",
           },
         ],
@@ -80,6 +80,11 @@ describe("ProjectBudgetPage canonical budget data", () => {
     expect(screen.getByText(/observada en documento/i)).toBeInTheDocument();
     expect(screen.getByText(/gasto real desconocido/i)).toBeInTheDocument();
     expect(screen.getByText(/total declarado en documento/i)).toBeInTheDocument();
+    expect(screen.getByText(/moneda desconocida/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /view source/i })).toHaveAttribute(
+      "href",
+      "/projects/project-budget/evidence?documentId=document-1&revisionId=revision-1&locator=Presupuesto!B7",
+    );
   });
 
   it("sends the required code for a manual budget item", async () => {

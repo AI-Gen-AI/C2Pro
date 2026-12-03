@@ -1,224 +1,61 @@
-/**
- * useBudget Hook
- *
- * Provides budget state management with CRUD operations.
- *
- * TASK-FRT-165: Budget Dashboard UI
- */
+/** Manual budget entries and document observations are separate contracts. */
 
-import { useState, useCallback, useMemo } from "react"; // eslint-disable-line @typescript-eslint/no-unused-vars -- Phase 2: memoized budget calculations
+import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 
-export interface BudgetItem {
-  id: string;
-  name: string;
-  category: string;
-  amount: number;
-  actualAmount?: number;
-  variance?: number;
-  description?: string;
-  status: string;
+export interface BudgetItem { id: string; project_id: string; name: string; code: string; amount: number; }
+export interface BudgetItemInput { name: string; code: string; amount: number; }
+export interface BudgetSourceLineItem {
+  document_id: string; revision_id: string; source_locator: string; unit_sha256: string;
+  name: string; amount: number | null; currency: string | null; status: "OBSERVED";
 }
-
+export interface BudgetDeclaredTotal {
+  document_id: string; revision_id: string; source_locator: string; unit_sha256: string;
+  amount: number | null; currency: string | null; status: "OBSERVED";
+}
 export interface BudgetSummary {
-  total_budget: number;
-  spent_amount: number;
-  remaining_budget: number;
-  utilization_percentage: number;
-  variance_status: string;
-  currency: string;
-  items: BudgetItem[];
+  project_id: string; items: BudgetItem[]; source_line_items: BudgetSourceLineItem[];
+  declared_totals: BudgetDeclaredTotal[]; total_budget: number; spent_amount: number | null;
+  remaining_budget: number | null; spent_amount_status: "UNKNOWN";
+  spent_amount_cost_authority: false; currency: string;
 }
-
-export interface BudgetCategoryTotals {
-  planned: number;
-  actual: number;
-}
-
-export interface BudgetCategoryBreakdown {
-  name: string;
-  planned: number;
-  actual: number;
-  variance: number;
-}
-
-export interface BudgetVariancePoint {
-  name: string;
-  planned: number;
-  actual: number;
-  variance: number;
-}
-
-interface UseBudgetOptions {
-  projectId: string;
-  enabled?: boolean;
-}
-
+interface UseBudgetOptions { projectId: string; enabled?: boolean; }
 interface UseBudgetReturn {
-  // Data
-  budget: BudgetSummary | null;
-  isLoading: boolean;
-  isError: boolean;
-  error: Error | null;
-
-  // CRUD Actions
-  createItem: (item: Partial<BudgetItem>) => Promise<BudgetItem | null>;
-  updateItem: (
-    itemId: string,
-    item: Partial<BudgetItem>,
-  ) => Promise<BudgetItem | null>;
+  budget: BudgetSummary | null; isLoading: boolean; isError: boolean; error: Error | null;
+  createItem: (item: BudgetItemInput) => Promise<BudgetItem | null>;
+  updateItem: (itemId: string, item: Partial<BudgetItemInput>) => Promise<BudgetItem | null>;
   deleteItem: (itemId: string) => Promise<boolean>;
-
-  // State
-  selectedItem: BudgetItem | null;
-  setSelectedItem: (item: BudgetItem | null) => void;
-
-  // Refresh
-  refetch: () => void;
+  selectedItem: BudgetItem | null; setSelectedItem: (item: BudgetItem | null) => void; refetch: () => void;
 }
 
-export function useBudget({
-  projectId,
-  enabled = true,
-}: UseBudgetOptions): UseBudgetReturn {
+export function useBudget({ projectId, enabled = true }: UseBudgetOptions): UseBudgetReturn {
   const queryClient = useQueryClient();
   const [selectedItem, setSelectedItem] = useState<BudgetItem | null>(null);
-
-  // Fetch budget
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["budget", projectId],
-    queryFn: async () => {
-      const response = await apiClient.get<BudgetSummary>(
-        `/projects/${projectId}/budget`,
-      );
-      return response.data;
-    },
+    queryFn: async () => (await apiClient.get<BudgetSummary>(`/projects/${projectId}/budget`)).data,
     enabled: !!projectId && enabled,
   });
-
-  // Create mutation
   const createMutation = useMutation({
-    mutationFn: async (item: Partial<BudgetItem>) => {
-      const response = await apiClient.post(
-        `/projects/${projectId}/budget/items`,
-        item,
-      );
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
-    },
+    mutationFn: async (item: BudgetItemInput) => (await apiClient.post<BudgetItem>(`/projects/${projectId}/budget/items`, item)).data,
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["budget", projectId] }); },
   });
-
-  // Update mutation
   const updateMutation = useMutation({
-    mutationFn: async ({
-      itemId,
-      item,
-    }: {
-      itemId: string;
-      item: Partial<BudgetItem>;
-    }) => {
-      const response = await apiClient.patch(
-        `/budget/items/${itemId}`,
-        item,
-      );
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
-    },
+    mutationFn: async ({ itemId, item }: { itemId: string; item: Partial<BudgetItemInput> }) =>
+      (await apiClient.patch<BudgetItem>(`/budget/items/${itemId}`, item)).data,
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["budget", projectId] }); },
   });
-
-  // Delete mutation
   const deleteMutation = useMutation({
-    mutationFn: async (itemId: string) => {
-      await apiClient.delete(`/budget/items/${itemId}`);
-      return true;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
-    },
+    mutationFn: async (itemId: string) => { await apiClient.delete(`/budget/items/${itemId}`); return true; },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["budget", projectId] }); },
   });
-
-  // Create item
-  const createItem = useCallback(
-    async (item: Partial<BudgetItem>): Promise<BudgetItem | null> => {
-      return createMutation.mutateAsync(item);
-    },
-    [createMutation],
-  );
-
-  // Update item
-  const updateItem = useCallback(
-    async (
-      itemId: string,
-      item: Partial<BudgetItem>,
-    ): Promise<BudgetItem | null> => {
-      return updateMutation.mutateAsync({ itemId, item });
-    },
-    [updateMutation],
-  );
-
-  // Delete item
-  const deleteItem = useCallback(
-    async (itemId: string): Promise<boolean> => {
-      await deleteMutation.mutateAsync(itemId);
-      if (selectedItem?.id === itemId) {
-        setSelectedItem(null);
-      }
-      return true;
-    },
-    [deleteMutation, selectedItem],
-  );
-
-  return {
-    budget: data ?? null,
-    isLoading,
-    isError,
-    error: error as Error | null,
-    createItem,
-    updateItem,
-    deleteItem,
-    selectedItem,
-    setSelectedItem,
-    refetch,
-  };
-}
-
-/**
- * Calculate category breakdown from budget items
- */
-export function calculateCategoryBreakdown(
-  items: BudgetItem[],
-): BudgetCategoryBreakdown[] {
-  const categories: Record<string, BudgetCategoryTotals> = {};
-
-  items.forEach((item) => {
-    if (!categories[item.category]) {
-      categories[item.category] = { planned: 0, actual: 0 };
-    }
-    categories[item.category].planned += item.amount;
-    categories[item.category].actual += item.actualAmount ?? item.amount;
-  });
-
-  return Object.entries(categories).map(([name, values]) => ({
-    name,
-    planned: values.planned,
-    actual: values.actual,
-    variance: values.planned - values.actual,
-  }));
-}
-
-/**
- * Calculate variance data for charts
- */
-export function calculateVarianceData(items: BudgetItem[]): BudgetVariancePoint[] {
-  return items.map((item) => ({
-    name: item.name,
-    planned: item.amount,
-    actual: item.actualAmount ?? item.amount,
-    variance: item.variance ?? item.amount - (item.actualAmount ?? item.amount),
-  }));
+  const createItem = useCallback(async (item: BudgetItemInput) => createMutation.mutateAsync(item), [createMutation]);
+  const updateItem = useCallback(async (itemId: string, item: Partial<BudgetItemInput>) => updateMutation.mutateAsync({ itemId, item }), [updateMutation]);
+  const deleteItem = useCallback(async (itemId: string) => {
+    await deleteMutation.mutateAsync(itemId);
+    if (selectedItem?.id === itemId) setSelectedItem(null);
+    return true;
+  }, [deleteMutation, selectedItem]);
+  return { budget: data ?? null, isLoading, isError, error: error as Error | null, createItem, updateItem, deleteItem, selectedItem, setSelectedItem, refetch };
 }

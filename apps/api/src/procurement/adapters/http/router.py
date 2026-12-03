@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.exceptions import C2ProException
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.security import CurrentTenantId
+from src.core.tenants.types import require_tenant_id
 
 # Repositories
 from src.procurement.application.dependencies import (
@@ -69,6 +72,7 @@ from src.procurement.domain.models import (
 )
 
 router = APIRouter(prefix="/procurement", tags=["procurement"])
+budget_router = APIRouter(tags=["budget"])
 
 
 # ==========================================
@@ -399,11 +403,15 @@ from src.procurement.application.budget_use_cases import (  # noqa: E402
     BudgetItemCreate,
     BudgetItemResponse,
     BudgetItemUpdate,
+    BudgetProjectNotFoundError,
     BudgetResponse,
     CreateBudgetItemUseCase,
     DeleteBudgetItemUseCase,
     GetBudgetUseCase,
     UpdateBudgetItemUseCase,
+)
+from src.documents.application.structured_source_units import (  # noqa: E402
+    load_canonical_source_units,
 )
 
 
@@ -411,8 +419,19 @@ def get_budget_repository(session: AsyncSession = Depends(get_session)) -> SQLAl
     return SQLAlchemyBudgetRepository(session)
 
 
-def get_budget_use_case(repository: SQLAlchemyBudgetRepository = Depends(get_budget_repository)) -> GetBudgetUseCase:
-    return GetBudgetUseCase(repository)
+async def get_budget_use_case(
+    repository: SQLAlchemyBudgetRepository = Depends(get_budget_repository),
+    session: AsyncSession = Depends(get_session),
+) -> GetBudgetUseCase:
+    async def load_budget_source_rows(*, project_id: UUID, tenant_id: UUID):
+        return await load_canonical_source_units(
+            session=session,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            family="budget",
+        )
+
+    return GetBudgetUseCase(repository, load_budget_source_rows=load_budget_source_rows)
 
 
 def get_create_budget_item_use_case(repository: SQLAlchemyBudgetRepository = Depends(get_budget_repository)) -> CreateBudgetItemUseCase:
@@ -428,34 +447,69 @@ def get_delete_budget_item_use_case(repository: SQLAlchemyBudgetRepository = Dep
 
 
 @router.get("/projects/{project_id}/budget", response_model=BudgetResponse)
+@budget_router.get(
+    "/projects/{project_id}/budget",
+    response_model=BudgetResponse,
+    operation_id="get_project_budget",
+)
 async def get_project_budget(
     project_id: UUID,
     tenant_id: CurrentTenantId,
     use_case: GetBudgetUseCase = Depends(get_budget_use_case),
 ) -> BudgetResponse:
     """Get budget summary for a project."""
-    return await use_case.execute(project_id, tenant_id)
+    try:
+        return await use_case.execute(project_id, tenant_id)
+    except BudgetProjectNotFoundError as exc:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Project not found") from exc
+
+
+def _require_budget_write(current_user: User) -> None:
+    """Use the established User.can_edit contract; viewers remain read-only."""
+    if not current_user.is_active or not current_user.can_edit:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="Budget write access requires an editor role",
+        )
 
 
 @router.post("/projects/{project_id}/budget/items", response_model=BudgetItemResponse, status_code=http_status.HTTP_201_CREATED)
+@budget_router.post(
+    "/projects/{project_id}/budget/items",
+    response_model=BudgetItemResponse,
+    status_code=http_status.HTTP_201_CREATED,
+    operation_id="create_project_budget_item",
+)
 async def create_budget_item(
     project_id: UUID,
     item_create: BudgetItemCreate,
-    tenant_id: CurrentTenantId,
+    current_user: User = Depends(get_current_user),
     use_case: CreateBudgetItemUseCase = Depends(get_create_budget_item_use_case),
 ) -> BudgetItemResponse:
     """Create a new budget item for a project."""
-    return await use_case.execute(project_id, tenant_id, item_create)
+    _require_budget_write(current_user)
+    tenant_id = require_tenant_id(current_user.tenant_id)
+    try:
+        return await use_case.execute(project_id, tenant_id, item_create)
+    except ValueError as exc:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Project not found") from exc
 
 
 @router.patch("/budget/items/{item_id}", response_model=BudgetItemResponse)
+@budget_router.patch(
+    "/budget/items/{item_id}",
+    response_model=BudgetItemResponse,
+    operation_id="update_project_budget_item",
+)
 async def update_budget_item(
     item_id: UUID,
     item_update: BudgetItemUpdate,
-    tenant_id: CurrentTenantId,
+    current_user: User = Depends(get_current_user),
     use_case: UpdateBudgetItemUseCase = Depends(get_update_budget_item_use_case),
 ) -> BudgetItemResponse:
     """Update an existing budget item."""
+    _require_budget_write(current_user)
+    tenant_id = require_tenant_id(current_user.tenant_id)
     try:
         return await use_case.execute(item_id, tenant_id, item_update)
     except ValueError as e:
@@ -463,13 +517,20 @@ async def update_budget_item(
 
 
 @router.delete("/budget/items/{item_id}", status_code=http_status.HTTP_204_NO_CONTENT)
+@budget_router.delete(
+    "/budget/items/{item_id}",
+    status_code=http_status.HTTP_204_NO_CONTENT,
+    operation_id="delete_project_budget_item",
+)
 async def delete_budget_item(
     item_id: UUID,
-    tenant_id: CurrentTenantId,
+    current_user: User = Depends(get_current_user),
     is_baseline_change: bool = False,
     use_case: DeleteBudgetItemUseCase = Depends(get_delete_budget_item_use_case),
 ) -> None:
     """Delete a budget item."""
+    _require_budget_write(current_user)
+    tenant_id = require_tenant_id(current_user.tenant_id)
     deleted = await use_case.execute(
         item_id,
         tenant_id,

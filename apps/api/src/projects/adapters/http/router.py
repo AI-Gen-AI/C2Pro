@@ -8,7 +8,6 @@ Refers to Suite ID: TS-E2E-PER-LRG-001.
 import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias, TypedDict
 from uuid import UUID, uuid4
 
@@ -33,8 +32,6 @@ from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
-from src.procurement.adapters.persistence.budget_repository import SQLAlchemyBudgetRepository
-from src.procurement.application.budget_use_cases import GetBudgetUseCase
 from src.projects.adapters.persistence.models import ProjectORM
 from src.projects.application.project_wbs_view import build_project_wbs_view
 from src.projects.domain.models import ProjectType
@@ -898,90 +895,6 @@ async def export_project_data(
         "status": "processing",
         "format": request.format,
         "include": request.include,
-    }
-
-
-# ===========================================
-# BUDGET ENDPOINTS (for TS-E2E-J2-001)
-# GREEN PHASE: Minimal "Fake It" implementation
-# ===========================================
-
-
-@router.get(
-    "/{project_id}/budget",
-    summary="Get Project Budget",
-    description="""
-    Returns budget information for a project.
-
-    **For TS-E2E-J2-001 E2E tests.**
-
-    Returns:
-    - Total budget
-    - Spent amount
-    - Utilization percentage
-    - Budget variance status
-    """,
-)
-async def get_project_budget(
-    project_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-) -> dict[str, object]:
-    """
-    Get budget data for project.
-
-    Now uses procurement budget items for real data.
-
-    Args:
-        project_id: UUID of the project
-        current_user: Authenticated user
-
-    Returns:
-        Budget data with utilization stats
-
-    Raises:
-        404: Project not found or belongs to another tenant
-    """
-    async with get_session_with_tenant(current_user.tenant_id) as session:
-        project = await _get_project_for_tenant(session, project_id, current_user.tenant_id)
-
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
-    project_data = _project_orm_to_dict(project)
-    project_currency = project_data.get("currency", "EUR")
-
-    async with get_session_with_tenant(current_user.tenant_id) as session:
-        budget_repo = SQLAlchemyBudgetRepository(session)
-        budget_use_case = GetBudgetUseCase(budget_repo)
-        budget_response = await budget_use_case.execute(
-            project_id, require_tenant_id(current_user.tenant_id)
-        )
-
-    total_budget = budget_response.total_budget
-    spent_amount = Decimal("0")
-    utilization_percentage = (
-        0.0 if total_budget == 0 else round((float(spent_amount) / float(total_budget)) * 100, 2)
-    )
-
-    variance_status = "on_track"
-    if utilization_percentage > 90:
-        variance_status = "Critical"
-    elif utilization_percentage > 75:
-        variance_status = "Watch"
-    elif utilization_percentage > 50:
-        variance_status = "Caution"
-
-    return {
-        "project_id": str(project_id),
-        "currency": project_currency,
-        "total_budget": float(total_budget),
-        "spent_amount": float(spent_amount),
-        "remaining_budget": float(total_budget - spent_amount),
-        "utilization_percentage": utilization_percentage,
-        "variance_status": variance_status,
     }
 
 
