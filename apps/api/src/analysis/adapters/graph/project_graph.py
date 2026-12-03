@@ -1031,6 +1031,25 @@ async def write_snapshot(state: ProjectGraphState) -> dict[str, Any]:
         raise ValueError("cannot persist a snapshot without a health result")
     try:
         previous = await repository.latest(state["project_id"], state["tenant_id"])
+        if previous is not None and isinstance(
+            previous.health_vector.get("single_document_coverage"), dict
+        ):
+            # This vector has no single-document assessment of its own; it must not erase the
+            # one already written for the approved revision (nor the key that identifies it).
+            health_vector = {
+                **health_vector,
+                **{
+                    key: previous.health_vector.get(key)
+                    for key in (
+                        "single_document_coverage",
+                        "single_document_evidence_granularity",
+                        "single_document_classification_method_version",
+                    )
+                },
+            }
+            carried = previous.counts.get("health_approved_revision_id")
+            if carried is not None:
+                counts = {**counts, "health_approved_revision_id": carried}
         if (
             previous is not None
             and previous.trigger is SnapshotTrigger.GRAPH_COMPLETED

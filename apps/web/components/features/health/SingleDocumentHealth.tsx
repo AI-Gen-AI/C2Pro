@@ -51,7 +51,59 @@ const CATEGORY_ORDER: CoherenceCategory[] = [
   CoherenceCategory.QUALITY,
 ];
 
-const UNKNOWN_LABEL = "Unknown / Insufficient evidence";
+/**
+ * What a user reads for a category without evidence (Spanish, no internal vocabulary). The
+ * reason is deterministic per category: the router found no qualifying clause, which says
+ * nothing about the contract being good or bad, so it is never rendered as a score.
+ */
+const CATEGORY_ES: Record<
+  CoherenceCategory,
+  { name: string; missing: string; action: string }
+> = {
+  [CoherenceCategory.SCOPE]: {
+    name: "Alcance",
+    missing: "alcance de los trabajos y entregables",
+    action:
+      "Aporte el alcance de los trabajos del contrato para poder evaluar Alcance.",
+  },
+  [CoherenceCategory.BUDGET]: {
+    name: "Presupuesto",
+    missing: "precio, forma de pago y facturación",
+    action:
+      "Aporte las cláusulas de precio y pago del contrato para poder evaluar Presupuesto.",
+  },
+  [CoherenceCategory.TIME]: {
+    name: "Plazo",
+    missing: "plazos, hitos y programa",
+    action:
+      "Aporte las cláusulas de plazo e hitos del contrato para poder evaluar Plazo.",
+  },
+  [CoherenceCategory.TECHNICAL]: {
+    name: "Técnica",
+    missing: "especificaciones técnicas y normas aplicables",
+    action:
+      "Aporte las especificaciones técnicas del contrato para poder evaluar Técnica.",
+  },
+  [CoherenceCategory.LEGAL]: {
+    name: "Legal",
+    missing: "responsabilidad, seguros, resolución y ley aplicable",
+    action:
+      "Aporte las cláusulas de responsabilidad y resolución del contrato para poder evaluar Legal.",
+  },
+  [CoherenceCategory.QUALITY]: {
+    name: "Calidad",
+    missing: "plan de calidad, inspección y ensayos",
+    action:
+      "Aporte el plan de calidad del contrato para poder evaluar Calidad.",
+  },
+};
+
+const UNAVAILABLE_REASON =
+  "no se encontró evidencia suficiente en las cláusulas del documento aprobado";
+
+/** The assessment is computed after approval; poll briefly (~1 min) instead of asking for a reload. */
+const POLL_MS = 5_000;
+const POLL_MAX_UPDATES = 12;
 
 /** Emitted by the contract scorer only when a coherence subscore was available. */
 export const COHERENCE_SUBSCORE_EVIDENCE_REF = "project-coherence-subscore";
@@ -103,13 +155,16 @@ function GranularityDisclosure({
 }) {
   const text =
     granularity === EvidenceGranularity.clause
-      ? "Evidence is clause-level: each reference below points at a specific clause of the document."
+      ? "La evidencia es por cláusula: cada referencia apunta a una cláusula concreta del documento."
       : granularity === EvidenceGranularity.document
-        ? "Evidence is whole-document only: this document was not segmented into clauses, so references identify the document rather than a specific clause."
-        : "Evidence granularity was not reported for this analysis.";
+        ? "La evidencia es del documento completo: no se segmentó en cláusulas, así que las referencias identifican el documento y no una cláusula concreta."
+        : "No se informó el nivel de detalle de la evidencia de este análisis.";
 
   return (
-    <p data-testid="health-granularity" className="text-sm text-muted-foreground">
+    <p
+      data-testid="health-granularity"
+      className="text-sm text-muted-foreground"
+    >
       {text}
     </p>
   );
@@ -117,7 +172,8 @@ function GranularityDisclosure({
 
 const EVIDENCE_LINK_CLASS =
   "flex items-center gap-1.5 text-xs text-primary underline transition-colors hover:text-primary/80";
-const EVIDENCE_UNAVAILABLE_CLASS = "flex items-center gap-1.5 text-xs text-muted-foreground";
+const EVIDENCE_UNAVAILABLE_CLASS =
+  "flex items-center gap-1.5 text-xs text-muted-foreground";
 
 /**
  * Health → Evidence. The target document is ONLY the one the assessment names
@@ -196,7 +252,7 @@ function CategoryTile({
 }) {
   const isPresent = assessment.state === CategoryCoverageState.present;
   const evidenceIds = assessment.evidence_clause_ids ?? [];
-  const missingData = assessment.missing_data ?? [];
+  const text = CATEGORY_ES[assessment.category];
   const findings = assessment.findings ?? [];
 
   return (
@@ -205,7 +261,12 @@ function CategoryTile({
       className="rounded-lg border bg-card p-4"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{assessment.category}</h3>
+        <h3 className="text-sm font-semibold text-foreground">
+          {assessment.category}{" "}
+          <span className="font-normal text-muted-foreground">
+            · {text.name}
+          </span>
+        </h3>
         {/* Textual state, never colour alone (a11y). */}
         <span
           data-testid="health-state"
@@ -215,13 +276,18 @@ function CategoryTile({
               : "text-xs font-medium text-amber-700 dark:text-amber-400"
           }
         >
-          {isPresent ? "Evidence found" : UNKNOWN_LABEL}
+          {isPresent
+            ? "Evidencia encontrada"
+            : `No disponible: ${UNAVAILABLE_REASON}`}
         </span>
       </div>
 
       <p className="mt-2 text-xs text-muted-foreground">
-        Supporting clauses:{" "}
-        <span data-testid="health-evidence-count" className="font-mono text-foreground">
+        Cláusulas de apoyo:{" "}
+        <span
+          data-testid="health-evidence-count"
+          className="font-mono text-foreground"
+        >
           {evidenceIds.length || assessment.evidence_count || 0}
         </span>
       </p>
@@ -238,25 +304,31 @@ function CategoryTile({
       {findings.length > 0 && (
         <ul data-testid="health-findings" className="mt-2 space-y-1">
           {findings.map((finding, index) => (
-            <li key={finding.rule_id ?? index} className="text-xs text-foreground">
+            <li
+              key={finding.rule_id ?? index}
+              className="text-xs text-foreground"
+            >
               {finding.evidence_summary ?? finding.rule_id}
             </li>
           ))}
         </ul>
       )}
 
-      {missingData.length > 0 && (
-        <p data-testid="health-missing-data" className="mt-2 text-xs text-muted-foreground">
-          Missing: {missingData.join(", ")}
+      {!isPresent && (
+        <p
+          data-testid="health-missing-data"
+          className="mt-2 text-xs text-muted-foreground"
+        >
+          Falta: {text.missing}
         </p>
       )}
 
-      {assessment.gap && (
+      {!isPresent && (
         <p
           data-testid="health-gap"
           className="mt-2 rounded-md bg-muted px-2 py-1 text-xs text-foreground"
         >
-          {assessment.gap.action}
+          {text.action}
         </p>
       )}
     </div>
@@ -266,17 +338,23 @@ function CategoryTile({
 function CrossFindings({ findings }: { findings: FindingSignal[] }) {
   if (findings.length === 0) return null;
   return (
-    <div data-testid="health-cross-findings" className="rounded-lg border bg-card p-4">
+    <div
+      data-testid="health-cross-findings"
+      className="rounded-lg border bg-card p-4"
+    >
       <h3 className="text-sm font-semibold text-foreground">
-        Cross-dimensional findings
+        Hallazgos entre categorías
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        These span two dimensions, so they are reported separately rather than attributed
-        to a single category.
+        Afectan a dos categorías a la vez, por eso se muestran aparte y no se
+        atribuyen a una sola.
       </p>
       <ul className="mt-2 space-y-1">
         {findings.map((finding, index) => (
-          <li key={finding.rule_id ?? index} className="text-xs text-foreground">
+          <li
+            key={finding.rule_id ?? index}
+            className="text-xs text-foreground"
+          >
             {finding.evidence_summary ?? finding.rule_id}
           </li>
         ))}
@@ -300,14 +378,26 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
   const { data, isLoading, isError, error } =
     // Health is derived from decisions made elsewhere (an approved revision), so it is revalidated
     // every time the view opens instead of trusting a copy cached for minutes.
-    useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId, { query: { refetchOnMount: "always" } });
+    useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId, {
+      query: {
+        refetchOnMount: "always",
+        refetchInterval: (query) =>
+          query.state.data?.single_document_coverage ||
+          query.state.dataUpdateCount >= POLL_MAX_UPDATES
+            ? false
+            : POLL_MS,
+      },
+    });
 
   if (isLoading) {
     return (
       <Shell>
-        <p data-testid="health-loading" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p
+          data-testid="health-loading"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Loading document health…
+          Cargando la salud del documento…
         </p>
       </Shell>
     );
@@ -319,19 +409,25 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
     if (statusOf(error) === 404) {
       return (
         <Shell>
-          <p data-testid="health-not-found" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <p
+            data-testid="health-not-found"
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+          >
             <FileQuestion className="h-4 w-4" aria-hidden="true" />
-            This project was not found, or it belongs to another organisation.
+            No se encontró el proyecto, o pertenece a otra organización.
           </p>
         </Shell>
       );
     }
     return (
       <Shell>
-        <p data-testid="health-error" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p
+          data-testid="health-error"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
           <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-          Document health could not be loaded. This is a loading failure, not a finding —
-          no conclusion should be drawn from it.
+          No se pudo cargar la salud del documento. Es un fallo de carga, no un
+          hallazgo: no se debe sacar ninguna conclusión de ello.
         </p>
       </Shell>
     );
@@ -343,9 +439,14 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
     // rendering six confident "unknown" tiles for an analysis that never ran.
     return (
       <Shell>
-        <p data-testid="health-unavailable" className="text-sm text-muted-foreground">
-          No document assessment is available for this project yet. Upload and analyse a
-          contract to see per-category coverage.
+        <p
+          data-testid="health-unavailable"
+          className="text-sm text-muted-foreground"
+        >
+          No disponible: todavía no hay una evaluación del documento aprobado.
+          Se calcula sola al aprobar el documento y aparece aquí en unos
+          segundos; si no hay ningún contrato aprobado, suba y apruebe uno para
+          ver la cobertura por categoría.
         </p>
       </Shell>
     );
@@ -376,9 +477,12 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
       <CrossFindings findings={crossFindings} />
 
       {!coherenceSubscoreIsIncorporated(data) && (
-        <p data-testid="health-coherence-note" className="text-xs text-muted-foreground">
-          Coherence is not available for this analysis yet. Availability depends on
-          having enough reconcilable evidence to evaluate consistency.
+        <p
+          data-testid="health-coherence-note"
+          className="text-xs text-muted-foreground"
+        >
+          Coherencia: no disponible para este análisis. Depende de que haya
+          evidencia suficiente y conciliable para evaluar la consistencia.
         </p>
       )}
     </Shell>

@@ -440,7 +440,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
         /\b0\s*%/,
       );
 
-      const isUnknown = tileText.includes("Unknown / Insufficient evidence");
+      const isUnknown = tileText.includes("No disponible:");
       if (isUnknown) {
         await expect(
           tile.getByTestId("health-missing-data"),

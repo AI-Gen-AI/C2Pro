@@ -43,7 +43,7 @@ _FIXTURES: tuple[_NightlyFixture, ...] = (
     ),
     _NightlyFixture(
         fixture_id="pj01-contract-a-v1",
-        blob_sha256="6b43ed21751bc768d8159097f0e085772ae952792537be520f6f4b8c0ba13062",
+        blob_sha256="9d55314bb41b216b8a224b036bc6d40ba188da96c229e60bce99479dc8758c15",
         markers=(
             "SAMPLE CONSTRUCTION CONTRACT (PJ-01 CONTRACT A)",
             "The total contract price is 2,400,000.00 EUR",
@@ -55,7 +55,7 @@ _FIXTURES: tuple[_NightlyFixture, ...] = (
     ),
     _NightlyFixture(
         fixture_id="pj01-contract-b-v1",
-        blob_sha256="82af9d0d1786fd4090a507df7a5fde7bf5e2d90899ffa80b7aefed070b972bb6",
+        blob_sha256="8e4bcd4f3a3df6e89f5f138a1acc2afdebd741a2bbc1e32f4faa75ca6d6d188f",
         markers=(
             "SAMPLE CONSTRUCTION CONTRACT (PJ-01 CONTRACT A)",
             "The total contract price is 2,650,000.00 EUR",

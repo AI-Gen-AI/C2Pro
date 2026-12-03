@@ -1428,6 +1428,13 @@ class ResumeWorkflowUseCase:
                 from src.coherence.application.approved_evaluation import enqueue_after_approval
 
                 await enqueue_after_approval(commit.project_id, commit.tenant_id, commit.binding.artifact_id)
+                from src.health.application.approved_revision_assessment import (
+                    enqueue_after_approval as enqueue_health_after_approval,
+                )
+
+                await enqueue_health_after_approval(
+                    commit.project_id, commit.tenant_id, commit.binding.artifact_id
+                )
 
         # Record success metrics + audit event
         duration = time.perf_counter() - start_time
