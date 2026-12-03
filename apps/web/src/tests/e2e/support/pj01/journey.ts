@@ -39,6 +39,7 @@ const sha256 = (file: string): string => createHash("sha256").update(readFileSyn
 import { createProjectThroughUi, signInAsJourneyUser } from "./session";
 import { uploadDocumentThroughUi } from "./upload";
 import {
+  assertAlertsFollowRevision,
   assertNoDuplicateChangeEvent,
   assertWhatChangedThroughNavigation,
   type WhatChangedResult,
@@ -361,6 +362,14 @@ export async function runPj01SecondHalf(
       projectId: first.projectId,
       documentId: first.documentId,
       changeEventId: whatChanged.changeEventId,
+    });
+  });
+
+  await recorder.step("PJ01-S16", "Alerts follow revision B", async () => {
+    await assertAlertsFollowRevision(page, recorder, {
+      projectId: first.projectId,
+      documentId: first.documentId,
+      targetRevisionId: whatChanged.targetRevisionId,
     });
   });
 

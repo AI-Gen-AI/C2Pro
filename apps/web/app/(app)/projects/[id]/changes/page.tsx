@@ -32,35 +32,35 @@ type ChangeItem = {
 type Timeline = { items: ChangeItem[]; next_cursor: string | null };
 
 function stateBadge(item: ChangeItem) {
-  if (item.state === "processing") return <Badge variant="secondary"><Clock3 className="mr-1 h-3 w-3" />Processing</Badge>;
-  if (item.state === "needs_review") return <Badge variant="warning"><AlertTriangle className="mr-1 h-3 w-3" />Needs review</Badge>;
-  if (item.state === "error") return <Badge variant="destructive">Analysis error</Badge>;
-  if (item.change_cause === "NEWLY_DISCOVERED") return <Badge variant="secondary"><Sparkles className="mr-1 h-3 w-3" />Newly discovered</Badge>;
-  if (item.change_cause === "BUSINESS_STATE_CHANGED") return <Badge variant="success"><GitCompareArrows className="mr-1 h-3 w-3" />Business state changed</Badge>;
-  return <Badge variant="outline"><CheckCircle2 className="mr-1 h-3 w-3" />No change</Badge>;
+  if (item.state === "processing") return <Badge variant="secondary"><Clock3 className="mr-1 h-3 w-3" />Procesando</Badge>;
+  if (item.state === "needs_review") return <Badge variant="warning"><AlertTriangle className="mr-1 h-3 w-3" />Requiere revisión</Badge>;
+  if (item.state === "error") return <Badge variant="destructive">Error de análisis</Badge>;
+  if (item.change_cause === "NEWLY_DISCOVERED") return <Badge variant="secondary"><Sparkles className="mr-1 h-3 w-3" />Información nueva</Badge>;
+  if (item.change_cause === "BUSINESS_STATE_CHANGED") return <Badge variant="success"><GitCompareArrows className="mr-1 h-3 w-3" />Hay cambios</Badge>;
+  return <Badge variant="outline"><CheckCircle2 className="mr-1 h-3 w-3" />Sin cambios</Badge>;
 }
 
 function matcherBadge(item: ChangeItem) {
-  if (item.matcher_status === "legacy") return <Badge variant="outline">Older matcher</Badge>;
-  if (item.matcher_status === "unsupported") return <Badge variant="outline">Unverified matcher</Badge>;
+  if (item.matcher_status === "legacy") return <Badge variant="outline">Comparador anterior</Badge>;
+  if (item.matcher_status === "unsupported") return <Badge variant="outline">Comparador sin verificar</Badge>;
   return null;
 }
 
 function lineageBadge(item: ChangeItem) {
-  if (item.effective === false) return <Badge variant="outline"><History className="mr-1 h-3 w-3" />Historical — superseded</Badge>;
-  if (item.derivation === "recomputed") return <Badge variant="secondary">Recomputed · current matcher</Badge>;
+  if (item.effective === false) return <Badge variant="outline"><History className="mr-1 h-3 w-3" />Histórico: reemplazado</Badge>;
+  if (item.derivation === "recomputed") return <Badge variant="secondary">Recalculado con el comparador actual</Badge>;
   return null;
 }
 
 // An error, a pending review or an unfinished comparison is never "no material change":
 // that title is reserved for a completed comparison that found no change cause.
 function itemTitle(item: ChangeItem): string {
-  if (item.state === "error") return "Revision analysis failed";
-  if (item.state === "needs_review") return "Change needs review";
-  if (item.state === "processing") return "Revision is being compared";
-  if (item.change_cause === "NEWLY_DISCOVERED") return "C2Pro learned something new";
-  if (item.change_cause === "BUSINESS_STATE_CHANGED") return "Project evidence changed";
-  return "No material change found";
+  if (item.state === "error") return "Falló el análisis de la versión";
+  if (item.state === "needs_review") return "El cambio requiere revisión";
+  if (item.state === "processing") return "Comparando la nueva versión";
+  if (item.change_cause === "NEWLY_DISCOVERED") return "C2Pro encontró información nueva";
+  if (item.change_cause === "BUSINESS_STATE_CHANGED") return "El contenido del proyecto cambió";
+  return "No se encontraron cambios relevantes";
 }
 
 export default function ProjectChangesPage() {
@@ -73,17 +73,17 @@ export default function ProjectChangesPage() {
     refetchInterval: (query) => query.state.data?.items.some((item) => item.state === "processing") ? 5000 : false,
   });
 
-  if (isLoading) return <div className="py-24 text-center text-muted-foreground">Loading change history…</div>;
-  if (error) return <div className="py-24 text-center text-destructive">We could not load this project’s change history.</div>;
+  if (isLoading) return <div className="py-24 text-center text-muted-foreground">Cargando el historial de cambios…</div>;
+  if (error) return <div className="py-24 text-center text-destructive">No pudimos cargar el historial de cambios de este proyecto.</div>;
   if (!data?.items.length) {
-    return <EmptyState title="No history yet" body="Upload and analyse a baseline document, then upload a revision to see evidence-grounded changes here." />;
+    return <EmptyState title="Todavía no hay historial" body="Sube y analiza un documento y, después, sube una nueva versión para ver aquí qué cambió, con su evidencia." />;
   }
 
   return (
     <div className="space-y-5" data-testid="project-changes-page">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">What Changed?</h1>
-        <p className="mt-1 text-muted-foreground">A revision-by-revision record of what changed, when, why, and the source evidence.</p>
+        <h1 className="text-3xl font-bold tracking-tight">¿Qué cambió?</h1>
+        <p className="mt-1 text-muted-foreground">Registro de cada nueva versión: qué cambió, cuándo y en qué texto se apoya.</p>
       </div>
       <div className="space-y-3">
         {data.items.map((item) => {
@@ -97,14 +97,14 @@ export default function ProjectChangesPage() {
               <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <CardTitle className="text-base">{itemTitle(item)}</CardTitle>
-                  <p className="mt-1 text-sm text-muted-foreground">{new Date(item.occurred_at).toLocaleString()} · {item.provenance.diff_engine_version ?? "analysis pending"}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{new Date(item.occurred_at).toLocaleString("es-ES")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">{lineageBadge(item)}{matcherBadge(item)}{stateBadge(item)}</div>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                {item.qualification_reason ? <p className="w-full text-sm text-muted-foreground">{item.qualification_reason}</p> : null}
-                <span className="text-sm text-muted-foreground">{item.confidence == null ? "Confidence unavailable" : `${Math.round(item.confidence * 100)}% confidence`}</span>
-                {detailHref ? <Link className="text-sm font-medium text-primary hover:underline" href={detailHref}><FileSearch className="mr-1 inline h-4 w-4" />View before, after & evidence</Link> : null}
+                {item.qualification_reason ? <p className="w-full text-sm text-muted-foreground">{item.matcher_status === "unsupported" ? "Se comparó con un motor no registrado: no es un resultado verificado." : "Se comparó con un comparador anterior: conviene revisar el resultado."}</p> : null}
+                <span className="text-sm text-muted-foreground">{item.confidence == null ? "Confianza no disponible" : `${Math.round(item.confidence * 100)}% de confianza`}</span>
+                {detailHref ? <Link className="text-sm font-medium text-primary hover:underline" href={detailHref}><FileSearch className="mr-1 inline h-4 w-4" />Ver antes, después y alertas</Link> : null}
               </CardContent>
             </Card>
           );

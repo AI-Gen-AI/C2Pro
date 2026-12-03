@@ -1116,10 +1116,10 @@ export async function readWhatChanged(
         new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname),
       { timeout: 60_000 },
     );
-    await card.getByRole("link", { name: /view before, after & evidence/i }).click();
+    await card.getByRole("link", { name: /ver antes, después y alertas/i }).click();
     const detail = (await (await detailResponse).json()) as ChangeDetail;
     await expect(page.getByTestId("change-detail-page")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Source evidence unavailable")).toHaveCount(0);
+    await expect(page.getByText("Evidencia de origen no disponible")).toHaveCount(0);
     return {
       changeEventId: change.event_id,
       sourceRevisionId: str(change.provenance.source_revision_id),

@@ -50,26 +50,26 @@ test.describe("PJ-01: What Changed", () => {
     expect(timeline.items.map((item) => item.change_cause)).toEqual([
       "BUSINESS_STATE_CHANGED", "NEWLY_DISCOVERED", null,
     ]);
-    await expect(page.getByText("Business state changed")).toBeVisible();
-    await expect(page.getByText("Newly discovered")).toBeVisible();
-    await expect(page.getByText("No change")).toBeVisible();
+    await expect(page.getByText("Hay cambios")).toBeVisible();
+    await expect(page.getByText("Información nueva", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Sin cambios", { exact: true })).toBeVisible();
 
     // C retains B's evidence but records a distinct semantic conclusion.
     await page.goto(`/projects/${data.project_id}/changes/${data.document_id}/${data.revisions.B.revision_id}`);
     await expect(page.getByTestId("change-detail-page")).toBeVisible();
-    await expect(page.getByText("NEWLY_DISCOVERED")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Before" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "After" })).toBeVisible();
+    await expect(page.getByText("Información nueva").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Antes" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Después" })).toBeVisible();
     await expect(page.getByText("Completion is due on 30 June 2026.")).toBeVisible();
     await expect(page.getByText("Completion is due on 31 July 2026.")).toBeVisible();
     await expect(page.getByText("PJ-01 Contract: Clause 4.2")).toBeVisible();
 
     await page.goto(`/projects/${data.project_id}/changes/${data.document_id}/${data.revisions.D.revision_id}`);
     await expect(page.getByTestId("change-detail-page")).toBeVisible();
-    await expect(page.getByText("No material change")).toBeVisible();
-    await expect(page.getByText("The comparison completed with no material differences.")).toBeVisible();
+    await expect(page.getByText("Sin cambios relevantes")).toBeVisible();
+    await expect(page.getByText("La comparación terminó sin diferencias relevantes.")).toBeVisible();
 
     await page.goto(`/projects/${data.project_id}/changes/${data.document_id}/00000000-0000-0000-0000-000000000000`);
-    await expect(page.getByText("This change detail is unavailable.")).toBeVisible();
+    await expect(page.getByText("No está disponible el detalle de este cambio.")).toBeVisible();
   });
 });

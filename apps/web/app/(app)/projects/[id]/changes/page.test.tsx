@@ -71,10 +71,10 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-error");
-    expect(card.getByText("Revision analysis failed")).toBeInTheDocument();
-    expect(card.getByText("Analysis error")).toBeInTheDocument();
-    expect(card.queryByText(/no material change/i)).not.toBeInTheDocument();
-    expect(card.queryByText(/^no change$/i)).not.toBeInTheDocument();
+    expect(card.getByText("Falló el análisis de la versión")).toBeInTheDocument();
+    expect(card.getByText("Error de análisis")).toBeInTheDocument();
+    expect(card.queryByText(/no se encontraron cambios relevantes/i)).not.toBeInTheDocument();
+    expect(card.queryByText(/^sin cambios$/i)).not.toBeInTheDocument();
   });
 
   it("never presents a change awaiting review as no material change", async () => {
@@ -83,8 +83,8 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-review");
-    expect(card.getByText("Change needs review")).toBeInTheDocument();
-    expect(card.queryByText(/no material change/i)).not.toBeInTheDocument();
+    expect(card.getByText("El cambio requiere revisión")).toBeInTheDocument();
+    expect(card.queryByText(/no se encontraron cambios relevantes/i)).not.toBeInTheDocument();
   });
 
   it("shows no material change only for a completed comparison without a change cause", async () => {
@@ -93,8 +93,8 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-none");
-    expect(card.getByText("No material change found")).toBeInTheDocument();
-    expect(card.getByText("No change")).toBeInTheDocument();
+    expect(card.getByText("No se encontraron cambios relevantes")).toBeInTheDocument();
+    expect(card.getByText("Sin cambios")).toBeInTheDocument();
   });
 
   it("names business-state changes and newly discovered facts distinctly", async () => {
@@ -106,11 +106,11 @@ describe("ProjectChangesPage — honest revision states", () => {
 
     render(<ProjectChangesPage />);
 
-    expect((await cardFor("change-item-evt-business")).getByText("Project evidence changed")).toBeInTheDocument();
-    expect((await cardFor("change-item-evt-new")).getByText("C2Pro learned something new")).toBeInTheDocument();
+    expect((await cardFor("change-item-evt-business")).getByText("El contenido del proyecto cambió")).toBeInTheDocument();
+    expect((await cardFor("change-item-evt-new")).getByText("C2Pro encontró información nueva")).toBeInTheDocument();
     const processing = await cardFor("change-item-evt-processing");
-    expect(processing.getByText("Revision is being compared")).toBeInTheDocument();
-    expect(processing.getByText("Confidence unavailable")).toBeInTheDocument();
+    expect(processing.getByText("Comparando la nueva versión")).toBeInTheDocument();
+    expect(processing.getByText("Confianza no disponible")).toBeInTheDocument();
     expect(processing.queryByRole("link")).not.toBeInTheDocument();
   });
 
@@ -119,8 +119,8 @@ describe("ProjectChangesPage — honest revision states", () => {
 
     render(<ProjectChangesPage />);
 
-    expect(await screen.findByText(/could not load this project.s change history/i)).toBeInTheDocument();
-    expect(screen.queryByText("No history yet")).not.toBeInTheDocument();
+    expect(await screen.findByText(/no pudimos cargar el historial de cambios/i)).toBeInTheDocument();
+    expect(screen.queryByText("Todavía no hay historial")).not.toBeInTheDocument();
   });
 
   it("labels a legacy-matcher comparison as needing review with its reason", async () => {
@@ -139,9 +139,9 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-legacy");
-    expect(card.getByText("Older matcher")).toBeInTheDocument();
-    expect(card.getByText(/compared by an older matcher/i)).toBeInTheDocument();
-    expect(card.getByText("Change needs review")).toBeInTheDocument();
+    expect(card.getByText("Comparador anterior")).toBeInTheDocument();
+    expect(card.getByText(/se comparó con un comparador anterior/i)).toBeInTheDocument();
+    expect(card.getByText("El cambio requiere revisión")).toBeInTheDocument();
   });
 
   it("labels an unregistered matcher as unverified, never as legacy", async () => {
@@ -159,8 +159,8 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-unsupported");
-    expect(card.getByText("Unverified matcher")).toBeInTheDocument();
-    expect(card.queryByText("Older matcher")).not.toBeInTheDocument();
+    expect(card.getByText("Comparador sin verificar")).toBeInTheDocument();
+    expect(card.queryByText("Comparador anterior")).not.toBeInTheDocument();
   });
 
   it("keeps a superseded legacy result visible as history and links to it exactly", async () => {
@@ -188,15 +188,15 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const original = await cardFor("change-item-evt-legacy-original");
-    expect(original.getByText(/historical — superseded/i)).toBeInTheDocument();
-    expect(original.getByText("Older matcher")).toBeInTheDocument();
+    expect(original.getByText(/histórico: reemplazado/i)).toBeInTheDocument();
+    expect(original.getByText("Comparador anterior")).toBeInTheDocument();
     expect(original.getByRole("link")).toHaveAttribute(
       "href",
       "/projects/proj_changes_001/changes/doc-1/rev-2?event=evt-legacy-original",
     );
     const recomputed = await cardFor("change-item-evt-recomputed");
-    expect(recomputed.getByText(/recomputed · current matcher/i)).toBeInTheDocument();
-    expect(recomputed.queryByText(/historical/i)).not.toBeInTheDocument();
+    expect(recomputed.getByText(/recalculado con el comparador actual/i)).toBeInTheDocument();
+    expect(recomputed.queryByText(/histórico/i)).not.toBeInTheDocument();
     expect(recomputed.getByRole("link")).toHaveAttribute("href", "/projects/proj_changes_001/changes/doc-1/rev-2");
   });
 });
