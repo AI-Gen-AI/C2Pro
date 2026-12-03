@@ -10,8 +10,8 @@ export data, and a value the data does not contain is printed as
 Design rules enforced by this module:
 - AI-proposed severity is always labelled "Severidad propuesta por IA, sin validar".
 - Human-waived coverage gaps are reported separately and NEVER counted as examined.
-- A page is printed only for a verified, located quote; it is marked "(sugerida)"
-  unless the quote is verified against the source document.
+- A page from the text projection is always labelled as suggested; this
+  export contains no proof of verification against the physical PDF.
 - Internal identifiers, raw enum names and pipeline jargon never reach the page:
   enums map to Spanish labels, unknown values to "Desconocido", and anything
   UUID-shaped in free text is redacted.
@@ -117,7 +117,7 @@ _COVERAGE_LABELS: Final[dict[str, str]] = {
 _EVIDENCE_VERIFIED: Final[str] = "VERIFIED_N2_PROJECTION"
 _EVIDENCE_REPORTED: Final[str] = "REPORTED_N2_PROJECTION"
 _EVIDENCE_LABELS: Final[dict[str, str]] = {
-    "VERIFIED_N2_PROJECTION": "Cita verificada",
+    "VERIFIED_N2_PROJECTION": "Cita coincidente en texto analizado, PDF sin verificar",
     "REPORTED_N2_PROJECTION": "Cita sin verificar en el PDF",
     "UNVERIFIED": "Cita no verificada",
     "PAGE_UNRESOLVED": "Página sin resolver",
@@ -235,7 +235,8 @@ def _page_text(finding: JourneyFindingRow) -> str:
     if not page:
         return "pág. no disponible"
     base = f"pág. {page}"
-    return base if status == _EVIDENCE_VERIFIED else f"{base} (sugerida)"
+    # Both proof statuses concern the N2 text projection, not the physical PDF page.
+    return f"{base} (sugerida; PDF sin verificar)"
 
 
 def _quote_text(finding: JourneyFindingRow) -> str | None:

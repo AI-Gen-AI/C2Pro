@@ -76,14 +76,15 @@ def test_spanish_sections_and_labels_present() -> None:
     text = "\n".join(_pages(_data()))
     for expected in ["Informe ejecutivo", "Planta Sintética Norte", "03/12/2026 10:30 (hora peninsular)", "Resumen ejecutivo",
                      "Severidad propuesta por IA, sin validar", "Hallazgos principales", "Anexo",
-                     "Confirmados", "Descartados", "Pendientes", "Crítica", "Desconocido", "pág. 12 (sugerida)",
-                     "pág. 13", "Contrato marco (Contrato)", "revisión 0123abcd", "El contratista garantizará la obra durante 3 meses."]:
+                     "Confirmados", "Descartados", "Pendientes", "Crítica", "Desconocido", "pág. 12 (sugerida; PDF sin verificar)",
+                     "pág. 13 (sugerida; PDF sin verificar)", "Contrato marco (Contrato)", "revisión 0123abcd", "El contratista garantizará la obra durante 3 meses."]:
         assert expected in text, expected
 
 
-def test_verified_page_not_suggested_and_unverified_has_no_page_or_quote() -> None:
+def test_n2_verified_quote_does_not_claim_physical_pdf_page_verified() -> None:
     text = "\n".join(_pages(_data()))
-    assert "pág. 13 (sugerida)" not in text
+    assert "pág. 13 (sugerida; PDF sin verificar)" in text
+    assert "pág. 12 (sugerida; PDF sin verificar)" in text
     assert "Cita literal: no disponible" in text
 
 
