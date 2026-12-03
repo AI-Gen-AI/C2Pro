@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,9 +31,9 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
@@ -71,6 +71,13 @@ import type {
   ListDocumentsForProjectApiV1ProjectsProjectIdDocumentsGetParams,
   RagAnswerResponse,
   RagQuestionRequest,
+  ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet200,
+  ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet200,
+  ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  RecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost202,
+  ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost200,
+  ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams,
   ReprocessDocumentEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReprocessPostParams,
   RevisionStatus,
 } from "../models";
@@ -2435,6 +2442,947 @@ export const useReprocessDocumentEndpointApiV1ProjectsProjectIdDocumentsDocument
   > => {
     return useMutation(
       getReprocessDocumentEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReprocessPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Use the official fenced generation/reprocess machinery, NEVER a SQL reset.
+ *
+ * Disabled unless an expiring one-document, one-owner, one-revision UAT scope
+ * was provisioned separately by CORE. This endpoint cannot enable arbitrary
+ * N4-only mode for any other contract.
+ * @summary Explicit scoped N4-only research pilot (no N12, HITL, or TRUSTED)
+ */
+export const reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost =
+  (projectId: string, documentId: string, signal?: AbortSignal) => {
+    return orvalApiClient<DocumentQueuedResponse>({
+      url: `/api/v1/projects/${projectId}/documents/${documentId}/n4-only-pilot/reprocess`,
+      method: "POST",
+      signal,
+    });
+  };
+
+export const getReprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPostMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+        >
+      >,
+      TError,
+      { projectId: string; documentId: string },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+      >
+    >,
+    TError,
+    { projectId: string; documentId: string },
+    TContext
+  > => {
+    const mutationKey = [
+      "reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+        >
+      >,
+      { projectId: string; documentId: string }
+    > = (props) => {
+      const { projectId, documentId } = props ?? {};
+
+      return reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost(
+        projectId,
+        documentId,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type ReprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+      >
+    >
+  >;
+
+export type ReprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPostMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Explicit scoped N4-only research pilot (no N12, HITL, or TRUSTED)
+ */
+export const useReprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+          >
+        >,
+        TError,
+        { projectId: string; documentId: string },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof reprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPost
+      >
+    >,
+    TError,
+    { projectId: string; documentId: string },
+    TContext
+  > => {
+    return useMutation(
+      getReprocessN4OnlyPilotEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotReprocessPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Recover COMMITTED CAS -> NO broker ack without resetting the generation.
+ *
+ * Only a separately enabled, server-authorized owner can claim a queued
+ * INGESTION attempt that has never reached N4. No auto-retry, no provider,
+ * no generic recovery and NO N12. Failed dispatch retains the CLAIMED
+ * DB-clock lease, so the next manual claim cannot duplicate a live worker.
+ * @summary Manual recovery of a stranded N4-only enqueue, under a new fenced claim
+ */
+export const recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost =
+  (projectId: string, documentId: string, signal?: AbortSignal) => {
+    return orvalApiClient<RecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost202>(
+      {
+        url: `/api/v1/projects/${projectId}/documents/${documentId}/n4-only-pilot/recover-enqueue`,
+        method: "POST",
+        signal,
+      },
+    );
+  };
+
+export const getRecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePostMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+        >
+      >,
+      TError,
+      { projectId: string; documentId: string },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+      >
+    >,
+    TError,
+    { projectId: string; documentId: string },
+    TContext
+  > => {
+    const mutationKey = [
+      "recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+        >
+      >,
+      { projectId: string; documentId: string }
+    > = (props) => {
+      const { projectId, documentId } = props ?? {};
+
+      return recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost(
+        projectId,
+        documentId,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type RecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+      >
+    >
+  >;
+
+export type RecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePostMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Manual recovery of a stranded N4-only enqueue, under a new fenced claim
+ */
+export const useRecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+          >
+        >,
+        TError,
+        { projectId: string; documentId: string },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost
+      >
+    >,
+    TError,
+    { projectId: string; documentId: string },
+    TContext
+  > => {
+    return useMutation(
+      getRecoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Read durable PROPOSED candidates; never invoke N4, HITL or Score.
+ *
+ * The document's fenced analysis result pins run, source digest and revision.
+ * A newer empty retry must not erase a prior run containing valid evidence.
+ * @summary Read the pinned N4 run's provisional candidates without approval
+ */
+export const readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet =
+  (
+    projectId: string,
+    documentId: string,
+    params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet200>(
+      {
+        url: `/api/v1/projects/${projectId}/documents/${documentId}/n4-findings`,
+        method: "GET",
+        params,
+        signal,
+      },
+    );
+  };
+
+export const getReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryKey =
+  (
+    projectId: string,
+    documentId: string,
+    params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/documents/${documentId}/n4-findings`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    documentId: string,
+    params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryKey(
+        projectId,
+        documentId,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+        >
+      >
+    > = ({ signal }) =>
+      readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet(
+        projectId,
+        documentId,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        documentId !== null &&
+        documentId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+      >
+    >
+  >;
+export type ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryError =
+  void | HTTPValidationError;
+
+export function useReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params:
+    | undefined
+    | ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the pinned N4 run's provisional candidates without approval
+ */
+
+export function useReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetQueryOptions(
+      projectId,
+      documentId,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Owner-scoped read-only output, independent of automatic HITL creation.
+ * @summary Read the authorized N4 pilot ledger; N2 citations are NOT PDF-verified
+ */
+export const readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet =
+  (
+    projectId: string,
+    documentId: string,
+    params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet200>(
+      {
+        url: `/api/v1/projects/${projectId}/documents/${documentId}/n4-only-pilot/findings`,
+        method: "GET",
+        params,
+        signal,
+      },
+    );
+  };
+
+export const getReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryKey =
+  (
+    projectId: string,
+    documentId: string,
+    params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/documents/${documentId}/n4-only-pilot/findings`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    documentId: string,
+    params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryKey(
+        projectId,
+        documentId,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+        >
+      >
+    > = ({ signal }) =>
+      readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet(
+        projectId,
+        documentId,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        documentId !== null &&
+        documentId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+      >
+    >
+  >;
+export type ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryError =
+  void | HTTPValidationError;
+
+export function useReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params:
+    | undefined
+    | ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the authorized N4 pilot ledger; N2 citations are NOT PDF-verified
+ */
+
+export function useReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  documentId: string,
+  params?: ReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetQueryOptions(
+      projectId,
+      documentId,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Recompute only ``document_source_units`` and the revision-keyed summaries of the current
+ * revision from its SHA-256-verified original bytes. Same document, revision and hash; no
+ * reprocess, no N4/N12, no LLM, no change to analysis/HITL state. Idempotent and CAS-guarded.
+ * @summary Re-derive the original XLSX budget rows of the current, already analysed revision
+ */
+export const reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost =
+  (
+    projectId: string,
+    documentId: string,
+    params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost200>(
+      {
+        url: `/api/v1/projects/${projectId}/documents/${documentId}/reextract-source-units`,
+        method: "POST",
+        params,
+        signal,
+      },
+    );
+  };
+
+export const getReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+        >
+      >,
+      TError,
+      {
+        projectId: string;
+        documentId: string;
+        params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams;
+      },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+      >
+    >,
+    TError,
+    {
+      projectId: string;
+      documentId: string;
+      params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams;
+    },
+    TContext
+  > => {
+    const mutationKey = [
+      "reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+        >
+      >,
+      {
+        projectId: string;
+        documentId: string;
+        params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams;
+      }
+    > = (props) => {
+      const { projectId, documentId, params } = props ?? {};
+
+      return reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost(
+        projectId,
+        documentId,
+        params,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+      >
+    >
+  >;
+
+export type ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Re-derive the original XLSX budget rows of the current, already analysed revision
+ */
+export const useReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+          >
+        >,
+        TError,
+        {
+          projectId: string;
+          documentId: string;
+          params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams;
+        },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost
+      >
+    >,
+    TError,
+    {
+      projectId: string;
+      documentId: string;
+      params: ReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams;
+    },
+    TContext
+  > => {
+    return useMutation(
+      getReextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostMutationOptions(
         options,
       ),
       queryClient,
