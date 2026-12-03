@@ -1225,11 +1225,19 @@ describe("A30b compact review for C1", () => {
     renderPanel(readiness);
     await screen.findByTestId("compact-findings");
     expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
-    await userEvent.selectOptions(screen.getByLabelText("Filtrar por severidad"), "Alta");
+    // Odd synthetic findings carry no proposal: they read "Sin evaluar", never a severity.
+    const rows = screen.getAllByTestId(/^compact-open-/);
+    const unassessed = rows.filter((row) => row.textContent?.includes("Sin evaluar"));
+    const proposedHigh = rows.filter((row) => row.textContent?.includes("Severidad propuesta (IA): ALTA"));
+    expect(unassessed.length).toBeGreaterThan(0);
+    expect(proposedHigh.length).toBeGreaterThan(0);
+    expect(unassessed.length + proposedHigh.length).toBe(rows.length);
+    for (const row of unassessed) expect(row).not.toHaveTextContent(/Severidad propuesta|Severidad informada/);
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por severidad"), "ALTA");
     await userEvent.selectOptions(screen.getByLabelText("Filtrar por área"), "Budget");
     await userEvent.selectOptions(screen.getByLabelText("Filtrar por decisión"), "CONFIRMED");
     expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(1);
-    expect(screen.getByTestId("compact-open-0")).toHaveTextContent("Severidad propuesta (IA): Alta");
+    expect(screen.getByTestId("compact-open-0")).toHaveTextContent("Severidad propuesta (IA): ALTA");
     expect(screen.getByTestId("compact-findings-progress")).toHaveTextContent("1 de 142 decididos");
     expect(readiness).toHaveBeenLastCalledWith(false);
     await userEvent.click(screen.getByRole("button", { name: "Siguiente pendiente" }));

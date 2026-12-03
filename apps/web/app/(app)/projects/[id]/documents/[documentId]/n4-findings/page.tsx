@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { FindingEvidenceBadge } from "@/components/features/review/FindingEvidenceBadge";
-import { REVIEW_COPY, optionalReviewText, findingSeverity } from "@/components/features/review/review-copy";
+import { REVIEW_COPY, optionalReviewText, proposedSeverityPresentation } from "@/components/features/review/review-copy";
 
 /** A21: read-only N4 proposal. This endpoint is NOT the authorized HITL decision ledger. */
 type Finding = {
@@ -21,7 +21,11 @@ type Finding = {
   original_pdf_quote_status?: string | null;
   /** #1339: PAGE_LOCATED only for a source-bound physical page; otherwise PAGE_UNRESOLVED. */
   page_status?: string | null;
+  /** Validated severity: always UNASSESSED in this read-only proposal view. */
   severity: string;
+  /** AI proposal from the persisted N4 claim; only meaningful with PROPOSED_UNVALIDATED. */
+  severity_proposed?: string | null;
+  severity_status?: string | null;
   review_state: string;
   dimension?: string | null;
   category?: string | null;
@@ -218,6 +222,9 @@ export default function N4FindingsPage() {
                 <ul className="space-y-3">
                   {findings.map((finding) => {
                     const consequences = optionalReviewText(finding.consequences) ?? optionalReviewText(finding.consequence);
+                    const severity = proposedSeverityPresentation(
+                      finding.severity_status === "PROPOSED_UNVALIDATED" ? finding.severity_proposed : null,
+                    );
                     const exact = finding.n2_quote_status === "N2_EXACT_MATCH" &&
                       typeof finding.source_quote === "string" && finding.source_quote.trim().length > 0;
                     return (
@@ -225,7 +232,8 @@ export default function N4FindingsPage() {
                         <article className="space-y-2 rounded-xl border p-4" data-testid="n4-proposed-finding">
                           <div className="flex flex-wrap gap-2">
                             <Badge variant="outline">Proposed, not approved</Badge>
-                            <Badge variant="outline">{findingSeverity(finding.severity) ?? REVIEW_COPY.pendingSeverity}</Badge>
+                            <Badge variant="outline" data-testid="n4-severity"
+                              title={severity.proposed ? REVIEW_COPY.proposedSeverityNote : undefined}>{severity.label}</Badge>
                             <FindingEvidenceBadge exact={exact} pdfStatus={finding.original_pdf_quote_status}
                               pageStatus={finding.page_status} page={finding.page_start}
                               pageEnd={finding.page_end} testId="n4-evidence-badge" />
