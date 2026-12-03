@@ -133,7 +133,23 @@ def test_empty_findings_renders() -> None:
 
 def test_source_documents_missing_is_not_invented() -> None:
     text = "\n".join(_pages(_data(source_documents=())))
-    assert "Documentos fuente: No disponible" in text
+    assert "Inventario actual de documentos: No disponible" in text
+    assert "No se ha acreditado la revisión de origen" in text
+
+
+def test_current_documents_are_not_misattributed_as_finding_sources() -> None:
+    text = "\n".join(_pages(_data([_finding(1, decision="PROPOSED")])))
+    assert "Inventario actual de documentos del proyecto" in text
+    assert "no acredita que un documento o revisión sea la fuente de cada hallazgo" in text
+    assert "hallazgos históricos o sin vínculo" in text
+    assert "Contrato marco" in text
+
+
+def test_source_document_inventory_limit_is_explicit() -> None:
+    documents = tuple(JourneySourceDocument(f"Documento {n}", "abcdef12", "a" * 12, "contract") for n in range(50))
+    text = "\n".join(_pages(_data([], source_documents=documents)))
+    assert "limitado a 50 documentos" in text
+    assert "podrían existir otros no mostrados" in text
 
 
 def test_order_by_severity_then_decision() -> None:

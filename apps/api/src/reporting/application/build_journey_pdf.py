@@ -326,12 +326,22 @@ def _header_block(summary: JourneySummaryData, styles: _Styles) -> list[Flowable
     if not docs:
         items.append(
             Paragraph(
-                f"<b>Documentos fuente:</b> {NOT_AVAILABLE_LABEL} (los datos de exportación no incluyen su revisión)",
+                f"<b>Inventario actual de documentos:</b> {NOT_AVAILABLE_LABEL}. "
+                "No se ha acreditado la revisión de origen de cada hallazgo.",
                 styles.body,
             )
         )
         return items
-    items.append(Paragraph("<b>Documentos fuente:</b>", styles.body))
+    items.append(Paragraph(
+        "<b>Inventario actual de documentos del proyecto (revisiones vigentes):</b>", styles.body))
+    items.append(Paragraph(
+        "Este inventario no acredita que un documento o revisión sea la fuente de cada hallazgo. "
+        "La procedencia individual solo se considera verificada cuando consta una vinculación explícita; "
+        "los hallazgos históricos o sin vínculo siguen pendientes de atribución.", styles.alert))
+    if len(docs) >= 50:
+        items.append(Paragraph(
+            "Aviso: el inventario está limitado a 50 documentos; podrían existir otros no mostrados.",
+            styles.alert))
     for doc in docs:
         name = _para_text(doc.label, TITLE_MAX_CHARS) if doc.label else "Documento sin nombre"
         kind = _label(_DOCUMENT_TYPE_LABELS, doc.document_type)
