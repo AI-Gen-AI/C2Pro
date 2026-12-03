@@ -216,8 +216,12 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     setDrafts({});
     setSourceReviewed({});
     setRefusal(null);
+    setRecorded({});
   }, [reviewRowId, orgId, userId, currentCandidateKey, query.isError]);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Receipt of a decision the server accepted in this session, keyed by finding_id, so the
+  // reviewer sees it registered and does not click again. Never shown for a refused request.
+  const [recorded, setRecorded] = useState<Record<string, FindingDecisionAction | undefined>>({});
   const [confirmingDerive, setConfirmingDerive] = useState(false);
   const [derived, setDerived] = useState<DerivedCandidateResponse | null>(null);
   const [deriveRefusal, setDeriveRefusal] = useState<string | null>(null);
@@ -259,16 +263,18 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         reason: needsReason(draft.action) ? draft.reason.trim() : null,
         proposed_text: draft.action === "CORRECTION_PROPOSED" ? draft.proposedText.trim() : null,
       }),
-    onSuccess: (_receipt, { view, finding }) => {
+    onSuccess: (_receipt, { view, finding, draft }) => {
       const comparedKey = sourceComparisonIdentity(view, finding, { orgId, userId, reviewRowId });
       if (comparedKey) setSourceReviewed((current) => ({ ...current, [comparedKey]: false }));
       delete pendingConfirmations.current[finding.ordinal];
       delete pendingDraftSubmissions.current[finding.ordinal];
       setRefusal(null);
       setDrafts((current) => ({ ...current, [finding.ordinal]: undefined }));
+      setRecorded((current) => ({ ...current, [finding.finding_id]: draft.action }));
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (error, { finding }) => {
+      setRecorded((current) => ({ ...current, [finding.finding_id]: undefined }));
       const detail = isAxiosError(error)
         ? (error.response?.data as { detail?: { code?: string } } | undefined)?.detail
         : undefined;
@@ -393,6 +399,13 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
             draft !== undefined &&
             (!needsReason(draft.action) || draft.reason.trim().length > 0) &&
             (draft.action !== "CORRECTION_PROPOSED" || draft.proposedText.trim().length > 0);
+          // Show the receipt only while the read model has not contradicted it.
+          const recordedAction = recorded[finding.finding_id];
+          const justRecorded = recordedAction &&
+            (finding.current?.action === recordedAction || (query.isFetching && !finding.current)) &&
+            (recordedAction !== "CONFIRMED" || !finding.current ||
+              isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }))
+            ? recordedAction : null;
           const area = findingBusinessArea(finding);
           const newArea = index === 0 || findingBusinessArea(groupedFindings[index - 1]) !== area;
           return (
@@ -408,7 +421,12 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                 <span className="font-medium">{title}</span>
                 <Badge variant="outline">{severity ?? REVIEW_COPY.pendingSeverity}</Badge>
                 {finding.current ? (
-                  <Badge data-testid={`finding-current-${finding.ordinal}`}>
+                  <Badge
+                    data-testid={`finding-current-${finding.ordinal}`}
+                    className={finding.current.action === "CONFIRMED" &&
+                      isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId })
+                      ? "bg-emerald-600 text-white hover:bg-emerald-600" : undefined}
+                  >
                     {finding.current.action === "CONFIRMED"
                       ? isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId })
                         ? REVIEW_COPY.actions.CONFIRMED.state
@@ -421,6 +439,15 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                   </Badge>
                 )}
               </div>
+              {justRecorded ? (
+                <p
+                  role="status"
+                  className="mt-2 rounded border border-emerald-500 bg-emerald-50 px-2 py-1 text-sm font-medium text-emerald-800"
+                  data-testid={`finding-recorded-${finding.ordinal}`}
+                >
+                  {REVIEW_COPY.actions[justRecorded].state} ✓
+                </p>
+              ) : null}
               {brief ? (
                 <p className="mt-2 text-sm text-foreground" data-testid={`finding-brief-${finding.ordinal}`}>
                   {brief}

@@ -462,6 +462,52 @@ describe("ReviewFindingsPanel", () => {
     await waitFor(() => expect(onReady).toHaveBeenLastCalledWith(false));
   });
 
+  it("A30a: after a server-accepted confirmation shows a visible success notice and a decided state", async () => {
+    const confirmed = { event_id: "e1", ledger_revision: 1, action: "CONFIRMED", reason: null, reviewer_id: "u" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: confirmed, history: [confirmed] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    const notice = await screen.findByTestId("finding-recorded-0");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).toHaveTextContent("Hallazgo confirmado ✓");
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Hallazgo confirmado"));
+    expect(screen.getByTestId("finding-recorded-0")).toHaveTextContent("Hallazgo confirmado ✓");
+    // Decided: a second confirmation needs a fresh, deliberate source comparison.
+    expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
+    expect(screen.getByTestId("finding-source-reviewed-0")).not.toBeChecked();
+    expect(record).toHaveBeenCalledTimes(1);
+    // Only the decided finding carries the notice.
+    expect(screen.queryByTestId("finding-recorded-1")).not.toBeInTheDocument();
+  });
+
+  it("A30a: never shows the success notice for a refused confirmation", async () => {
+    record.mockRejectedValue(new AxiosError("conflict", "409", undefined, undefined, {
+      status: 409, data: { detail: { code: "stale_ledger_revision" } },
+    } as never));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Sin decisión");
+  });
+
+  it("A30a: hides the notice if the refreshed server state contradicts it", async () => {
+    const other = { event_id: "e9", ledger_revision: 1, action: "NEEDS_INFO", reason: "x", reviewer_id: "u2" };
+    list
+      .mockResolvedValueOnce(view())
+      .mockResolvedValue(view({ ledger_revision: 1, findings: [finding(0, { current: other, history: [other] }), finding(1)] }));
+    renderPanel();
+    await acknowledgeQuote();
+    await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
+    await waitFor(() => expect(screen.getByTestId("finding-current-0")).toHaveTextContent("Información solicitada"));
+    expect(screen.queryByTestId("finding-recorded-0")).not.toBeInTheDocument();
+  });
+
   it("says plainly what a refusal means and refreshes instead of guessing", async () => {
     const refusal = new AxiosError("conflict", "409", undefined, undefined, {
       status: 409,
