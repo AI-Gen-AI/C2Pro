@@ -11530,6 +11530,12 @@ components:
           additionalProperties: true
           type: object
           title: Deferred Effects
+        alert_reconciliation:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Alert Reconciliation
       type: object
       required:
       - state
