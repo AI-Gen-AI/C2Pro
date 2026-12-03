@@ -213,6 +213,18 @@ describe("DashboardClient", () => {
     expect(container.textContent).not.toMatch(/Gauge 0 \//);
   });
 
+  it("withholds a stale backend score instead of presenting it as current", () => {
+    render(
+      <DashboardClient
+        data={{ ...dashboardData, evaluation_is_stale: true, score_reason: "not_evaluated" }}
+        projectName="Alpha Project"
+      />,
+    );
+
+    expect(screen.getByTestId("coherence-empty-state")).toBeInTheDocument();
+    expect(screen.queryByText(/gauge 86 \/ 8/i)).not.toBeInTheDocument();
+  });
+
   it("exports the dashboard summary to PDF and Excel", () => {
     const popupDocument = {
       write: vi.fn(),

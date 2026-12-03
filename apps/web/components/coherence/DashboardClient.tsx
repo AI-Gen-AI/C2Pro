@@ -8,6 +8,7 @@ import { AlertsDistribution } from "@/components/coherence/AlertsDistribution";
 import { CategoryDetail } from "@/components/coherence/CategoryDetail";
 import { CoherenceEmptyState } from "@/components/coherence/CoherenceEmptyState";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
+import { ExposurePanel } from "@/components/coherence/ExposurePanel";
 import {
   Sheet,
   SheetContent,
@@ -131,7 +132,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
   // ADR-009 §18: never collapse null → 0. The gauge is replaced by an empty
   // state when the global score is unknown (pending evidence / below
   // MIN_ACTIVE_WEIGHT). The number is only forwarded to export formats.
-  const score: number | null = data.coherence_score;
+  const score: number | null = data.evaluation_is_stale === true ? null : data.coherence_score;
   const exportScore = score ?? "—";
 
   const barData = useMemo(() => Object.entries(data.sub_scores).map(([k, score]) => ({
@@ -378,6 +379,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
       </div>
 
       <ProjectedCoherencePanel summary={data} />
+      <ExposurePanel summary={data} />
 
       {/* Top Row: Gauge + Dynamic View */}
       <div

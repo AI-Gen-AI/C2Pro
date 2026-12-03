@@ -17,6 +17,7 @@ import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/g
 import { useProject } from '@/hooks/useProject';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { ExposurePanel } from '@/components/coherence/ExposurePanel';
 import type { AlertResponse } from '@/lib/api/generated/models';
 import {
   alertSeverityPresentation,
@@ -127,7 +128,9 @@ export default function ProjectOverviewPage() {
   // An active "Coherence Score withheld" alert and a number cannot be shown together:
   // while it is open the score is unavailable, whatever the dashboard returned.
   const scoreWithheldByAlert = !alertsUnavailable && hasActiveScoreWithheldAlert(alerts);
-  const coherenceScore = scoreWithheldByAlert ? null : scoreOrNull(dashboard.coherence_score);
+  const coherenceScore = dashboard.evaluation_is_stale === true || scoreWithheldByAlert
+    ? null
+    : scoreOrNull(dashboard.coherence_score);
   const coherenceEvaluated = coherenceScore !== null;
   const coherenceLabel = scoreWithheldByAlert ? SCORE_UNAVAILABLE_LABEL : NOT_EVALUATED_LABEL;
   const documentCount = numberValue(dashboard.document_count);
@@ -203,6 +206,8 @@ export default function ProjectOverviewPage() {
       </div>
 
       <TripletChecklist documents={documents} compact />
+
+      <ExposurePanel summary={dashboard} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>

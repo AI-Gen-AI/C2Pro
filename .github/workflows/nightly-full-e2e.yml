@@ -51,6 +51,7 @@ jobs:
       AUTH_BOOTSTRAP_ALLOW_FALLBACK_EMERGENCY: "true"
       C2PRO_AI_MOCK: "1"
       C2PRO_EMBEDDINGS_MOCK: "1"
+      C2PRO_SCORE_EXPOSURE: "1"
       NEXT_PUBLIC_API_URL: /api
       NEXT_PUBLIC_BACKEND_URL: http://localhost:8000
       # /ai-analytics (TASK-AI-029) redirects to /dashboard unless enabled.

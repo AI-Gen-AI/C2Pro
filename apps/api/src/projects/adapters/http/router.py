@@ -250,6 +250,7 @@ def _build_project_quick_view_summary(
     *,
     project: ProjectORM,
     alerts: Sequence[Alert],
+    coherence_score: float | None,
 ) -> ProjectQuickViewSummaryResponse:
     project_data = _project_orm_to_dict(project)
     open_alerts = sorted(
@@ -271,7 +272,7 @@ def _build_project_quick_view_summary(
         description=project.description,
         project_type=project.project_type,
         status=project.status,
-        coherence_score=project.coherence_score,
+        coherence_score=coherence_score,
         client_name=project_data.get("client_name"),
         open_alert_count=len(open_alerts),
         critical_alert_count=critical_alert_count,
@@ -289,6 +290,23 @@ def _build_project_quick_view_summary(
         ],
         updated_at=project.updated_at,
     )
+
+
+async def _authoritative_coherence_score(
+    *,
+    project_id: UUID,
+    current_user: User,
+    db: AsyncSession,
+) -> float | None:
+    """Read the canonical dashboard Score; never promote the legacy project column."""
+    from src.coherence.router import get_coherence_dashboard
+
+    summary = await get_coherence_dashboard(
+        project_id=project_id,
+        current_user=current_user,
+        db=db,
+    )
+    return summary.coherence_score
 
 
 def _apply_project_update(project: ProjectORM, updates: JsonDict) -> None:
@@ -487,8 +505,17 @@ async def get_project_summary(
             .order_by(_severity_rank_expression(), Alert.created_at.desc())
         )
         alerts = list(alerts_result.scalars().all())
+        coherence_score = await _authoritative_coherence_score(
+            project_id=project_id,
+            current_user=current_user,
+            db=session,
+        )
 
-    return _build_project_quick_view_summary(project=project, alerts=alerts)
+    return _build_project_quick_view_summary(
+        project=project,
+        alerts=alerts,
+        coherence_score=coherence_score,
+    )
 
 
 @router.get("", response_model=ProjectListResponse)

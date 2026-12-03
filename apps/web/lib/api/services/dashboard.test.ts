@@ -3,7 +3,11 @@
  * Service Coverage: dashboard data loaders use fetch-safe API contracts.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getDashboardSummary, listProjects } from "@/lib/api/services/dashboard";
+import {
+  getDashboardSummary,
+  getProjectQuickViewSummary,
+  listProjects,
+} from "@/lib/api/services/dashboard";
 
 describe("dashboard service contract alignment", () => {
   const fetchMock = vi.fn();
@@ -115,6 +119,48 @@ describe("dashboard service contract alignment", () => {
       score_missing_dimensions: ["schedule", "budget"],
       last_updated: "2026-05-01T00:00:00Z",
     });
+  });
+
+  it("preserves unknown and accredited zero scores from the quick-view contract", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ project_id: "proj-null", coherence_score: null }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    await expect(getProjectQuickViewSummary("proj-null")).resolves.toMatchObject({
+      coherence_score: null,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ project_id: "proj-zero", coherence_score: 0 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    await expect(getProjectQuickViewSummary("proj-zero")).resolves.toMatchObject({
+      coherence_score: 0,
+    });
+  });
+
+  it("preserves optional exposure and explicit freshness without converting nulls or zero", async () => {
+    const exposure = {
+      validated: null, projected: 0, pending_reason: "COVERAGE_GAPS",
+      sub_scores: ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"].map(dimension => ({
+        dimension, validated: null, projected: null, pending_reason: "INSUFFICIENT_EVIDENCE",
+      })),
+    };
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
+      project_id: "synthetic-project", coherence_score: 97, exposure, evaluation_is_stale: false,
+    })));
+    const summary = await getDashboardSummary("synthetic-project");
+    expect(summary.exposure).toEqual(exposure);
+    expect(summary.evaluation_is_stale).toBe(false);
+    expect(summary.coherence_score).toBe(97);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ project_id: "synthetic-project" })));
+    const older = await getDashboardSummary("synthetic-project");
+    expect(older).not.toHaveProperty("exposure");
+    expect(older).not.toHaveProperty("evaluation_is_stale");
   });
 
   it("maps the nullable categories_v2 payload through the dashboard summary", async () => {

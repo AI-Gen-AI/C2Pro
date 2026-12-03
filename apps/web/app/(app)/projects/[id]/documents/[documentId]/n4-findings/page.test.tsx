@@ -31,6 +31,8 @@ const proposed = (index: number, exact = true) => ({
 });
 const response = (status = "PARTIAL_UNASSESSED") => ({
   status,
+  run_id: "00000000-0000-4000-8000-000000000001",
+  document_revision_id: "00000000-0000-4000-8000-000000000002",
   total_findings: 4,
   coverage: {
     total: 2, windows_with_result: 2, examined: 1, blocked: 1,
@@ -139,12 +141,15 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
       ordinal: 0, status: "BLOCKED", blocked_reason: "HUMAN_WAIVED_GAP",
       unresolved_refs: [], has_result: false,
     };
+    result.coverage.windows_with_result = 1;
     apiGet.mockResolvedValue({ data: result });
     render(<N4FindingsPage />);
     const waiver = await screen.findByTestId("n4-human-waiver-summary");
     expect(waiver).toHaveTextContent(/Dispensada por una persona; no examinada por la IA/i);
     expect(waiver).toHaveTextContent(/revisión autorizada/i);
     expect(screen.getByTestId("n4-coverage")).toHaveTextContent(/1 section.*blocked/i);
+    expect(screen.getByTestId("n4-coverage-counts")).toHaveTextContent(/1 sections examined/i);
+    expect(screen.getByTestId("n4-coverage-counts")).toHaveTextContent(/1 sections not AI-examined/i);
     expect(screen.queryByRole("button", { name: /retry section 1 of 2/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
@@ -190,6 +195,29 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(models).toHaveTextContent("Receipt: UNKNOWN");
   });
 
+  it("reports blocked and not AI-examined separately for a pinned, consistent run", async () => {
+    const data = response();
+    data.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
+    data.coverage.examined = 0;
+    data.coverage.windows_with_result = 1;
+    apiGet.mockResolvedValue({ data });
+    render(<N4FindingsPage />);
+    const counts = await screen.findByTestId("n4-coverage-counts");
+    expect(counts).toHaveTextContent("1 sections blocked");
+    expect(counts).toHaveTextContent("2 sections not AI-examined");
+  });
+
+  it.each(["identity", "duplicate", "count", "absent"])("withholds counts for invalid coverage: %s", async (defect) => {
+    const data = response();
+    if (defect === "identity") data.document_revision_id = "";
+    if (defect === "duplicate") data.coverage.windows[1].ordinal = 0;
+    if (defect === "count") data.coverage.examined = 2;
+    apiGet.mockResolvedValue({ data: defect === "absent" ? { ...data, coverage: null } : data });
+    render(<N4FindingsPage />);
+    expect(await screen.findByTestId("n4-coverage-unknown")).toHaveTextContent("Coverage UNKNOWN");
+    expect(screen.queryByTestId("n4-coverage-counts")).not.toBeInTheDocument();
+  });
+
   it("does not misrepresent absent results as zero contractual risks", async () => {
     apiGet.mockResolvedValue({ data: { status: "RESULTS_NOT_AVAILABLE", findings: [],
       total_findings: null, coverage: null } });
@@ -218,6 +246,8 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
   it("identifies each missing section and its unavailable retry by an accessible name", async () => {
     const result = response();
     result.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
+    result.coverage.examined = 0;
+    result.coverage.windows_with_result = 1;
     apiGet.mockResolvedValue({ data: result });
     render(<N4FindingsPage />);
     expect(await screen.findByRole("button", { name: /retry section 1 of 2/i })).toBeDisabled();

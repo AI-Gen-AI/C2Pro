@@ -63,6 +63,80 @@ async def test_dashboard_returns_unassessed_scores_when_no_persisted_coherence_s
 
 
 @pytest.mark.asyncio
+async def test_dashboard_never_uses_legacy_project_score_without_an_eligible_snapshot(
+    db, test_tenant
+) -> None:
+    """A stored project value is not a current, displayable Score by itself."""
+    project = ProjectORM(
+        id=uuid4(),
+        tenant_id=test_tenant.id,
+        name="Legacy score without evaluation",
+        description=None,
+        code=f"COH-LEGACY-{uuid4().hex[:8]}",
+        project_type="construction",
+        status="active",
+        estimated_budget=1000.0,
+        currency="EUR",
+        start_date=None,
+        end_date=None,
+        coherence_score=90.0,
+        last_analysis_at=None,
+        metadata_json={},
+    )
+    db.add(project)
+    await db.commit()
+
+    response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
+
+    assert response.coherence_score is None
+    assert response.global_score is None
+    assert response.score_reason == "not_evaluated"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_preserves_zero_from_an_eligible_coherence_result(db, test_tenant) -> None:
+    """Zero is an accredited score value, never an unknown-value sentinel."""
+    project = ProjectORM(
+        id=uuid4(),
+        tenant_id=test_tenant.id,
+        name="Accredited zero",
+        description=None,
+        code=f"COH-ZERO-{uuid4().hex[:8]}",
+        project_type="construction",
+        status="active",
+        estimated_budget=1000.0,
+        currency="EUR",
+        start_date=None,
+        end_date=None,
+        coherence_score=90.0,
+        last_analysis_at=None,
+        metadata_json={},
+    )
+    db.add(project)
+    await db.flush()
+    db.add(
+        CoherenceResultORM(
+            project_id=project.id,
+            tenant_id=test_tenant.id,
+            global_score=0.0,
+            category_scores={"SCOPE": 0.0},
+            category_details=[],
+            alerts=[],
+            is_gaming_detected=False,
+            gaming_violations=[],
+            penalty_points=0,
+            calculated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    await db.commit()
+
+    response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
+
+    assert response.coherence_score == 0.0
+    assert response.global_score == 0.0
+
+
+@pytest.mark.asyncio
 async def test_s3_pending_contract_withholds_stale_score_and_keeps_existing_alerts(
     db, test_tenant, monkeypatch
 ) -> None:
@@ -587,8 +661,8 @@ async def test_dashboard_baseline_score_is_not_labelled_by_a_rejected_evaluate(d
 
     response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
 
-    assert response.coherence_score == 70
-    assert _score_metadata(response) == (None, None, None)
+    assert response.coherence_score is None
+    assert _score_metadata(response) == ("coherence-v1", "insufficient_evidence", ["TECHNICAL"])
 
 
 @pytest.mark.asyncio

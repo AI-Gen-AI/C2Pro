@@ -41,6 +41,7 @@ from src.analysis.domain.trust import (
     CandidateBinding,
     StaleCandidateError,
 )
+from src.coherence.adapters.persistence.models import CoherenceResultORM
 from src.core.auth.models import Tenant, User
 from src.core.tasks import materialization_tasks, project_graph_tasks
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
@@ -1142,12 +1143,15 @@ async def test_dashboard_publishes_resumed_n8_only_for_the_exact_approved_artifa
     db: AsyncSession,
     test_user: User,
 ) -> None:
-    """A resumed N8 score remains publishable when its input is the approved artifact.
+    """Only a persisted A17 outcome for the exact approval becomes publishable.
 
-    This catches an over-broad fail-closed implementation that would suppress
-    a score even though the checkpoint and reviewed immutable payload have the
-    same source content.
+    The resumed N8 state is not itself a dashboard outcome.  After APPROVE the
+    dashboard must remain stale while it recovers/enqueues A17; only the
+    durable ``CoherenceResult`` carrying both approval identities may publish
+    the score.  A result for either another revision or another artifact is
+    deliberately indistinguishable from no result.
     """
+    from src.coherence.application import approved_evaluation as a17
     from tests.modules.integration import test_p0b_crash_safe_resume_recovery as p0b
 
     exact_risks = _risks("Exact V2 risk")
@@ -1183,7 +1187,65 @@ async def test_dashboard_publishes_resumed_n8_only_for_the_exact_approved_artifa
         app=arranged.app,
         sessions=independent_sessions,
     )
+    stale = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert stale.evaluation_is_stale is True
+    assert stale.trusted_score is stale.coherence_score is None
+    assert stale.score_reason == "not_evaluated"
+
+    async with independent_sessions(tenant.id) as session:
+        approval = await a17.latest_approval(session, arranged.project_id, tenant.id)
+        assert approval is not None
+        wrong_revision = {
+            **approval.metadata(),
+            "a17_approved_revision_id": str(uuid4()),
+        }
+        wrong_artifact = {
+            **approval.metadata(),
+            "a17_approved_artifact_id": str(uuid4()),
+        }
+        session.add_all([
+            CoherenceResultORM(
+                project_id=arranged.project_id,
+                tenant_id=tenant.id,
+                global_score=90,
+                category_scores={"TIME": 90},
+                category_details=[],
+                alerts=[],
+                score_version="coherence-v1",
+                scoring_snapshot=wrong_revision,
+            ),
+            CoherenceResultORM(
+                project_id=arranged.project_id,
+                tenant_id=tenant.id,
+                global_score=90,
+                category_scores={"TIME": 90},
+                category_details=[],
+                alerts=[],
+                score_version="coherence-v1",
+                scoring_snapshot=wrong_artifact,
+            ),
+        ])
+        await session.commit()
+
+    mismatched = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert mismatched.evaluation_is_stale is True
+    assert mismatched.trusted_score is mismatched.coherence_score is None
+
+    async with independent_sessions(tenant.id) as session:
+        session.add(CoherenceResultORM(
+            project_id=arranged.project_id,
+            tenant_id=tenant.id,
+            global_score=90,
+            category_scores={"TIME": 90},
+            category_details=[],
+            alerts=[],
+            score_version="coherence-v1",
+            scoring_snapshot=approval.metadata(),
+        ))
+        await session.commit()
+
     approved = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert approved.evaluation_is_stale is False
     assert approved.trusted_score == approved.coherence_score == 90
     assert approved.score_reason is None
     assert graph_enqueues == [(arranged.project_id, tenant.id)]

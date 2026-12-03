@@ -55,7 +55,22 @@ export interface CoherenceV2Payload {
   categories: CategoryV2[];
 }
 
+// ADR-018 / A26: additive exposure, distinct from legacy relational coherence.
+export type ExposureDimension = "SCOPE" | "BUDGET" | "TIME" | "TECHNICAL" | "LEGAL" | "QUALITY";
+
+export interface ExposurePair {
+  validated: number | null;
+  projected: number | null;
+  pending_reason: string | null;
+}
+
+export interface ExposureSummary extends ExposurePair {
+  sub_scores: Array<ExposurePair & { dimension: ExposureDimension }>;
+}
+
 export interface DashboardSummary {
+  exposure?: ExposureSummary | null;
+  evaluation_is_stale?: boolean;
   project_id: string;
   tenant_id: string;
   coherence_score: number | null;
@@ -110,7 +125,7 @@ export interface ProjectQuickViewSummary {
   description: string | null;
   project_type: string;
   status: string;
-  coherence_score: number;
+  coherence_score: number | null;
   client_name: string | null;
   open_alert_count: number;
   critical_alert_count: number;

@@ -390,6 +390,65 @@ describe("EvidencePage highlight mapping", () => {
     expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
   });
 
+  it("opens a fresh Report source link without inventing a highlight", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-b",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(useDocumentDetailMock).toHaveBeenCalledWith(
+      "doc-1", { revision_id: "rev-b" }, expect.objectContaining({
+        query: { enabled: true },
+      }),
+    );
+    expect(screen.queryByTestId("evidence-link-revision-unavailable")).not.toBeInTheDocument();
+    expect(screen.getByTestId("viewer-file-url")).toHaveTextContent(
+      "/documents/doc-1/download?revision_id=rev-b",
+    );
+    expect(screen.queryByTestId("viewer-active-highlight")).not.toHaveTextContent("source-clause-");
+  });
+
+  it("blocks a stale Report source revision without a highlight", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-a",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-link-revision-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+  });
+
+  it("blocks a Report source revision returned by another project", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-b",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "wrong-project", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-link-revision-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+  });
+
   it("uses matching server PDF and clause revision to focus a real source page", () => {
     useSearchParamsMock.mockReturnValue({
       get: (key: string) => ({
