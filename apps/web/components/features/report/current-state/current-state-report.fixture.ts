@@ -10,8 +10,14 @@ export function buildCurrentStateReport(): CurrentStateReport {
   return {
     report_schema_version: "current-state-report/v2",
     generated_at: "2026-09-13T12:00:00Z",
-    project: { id: PROJECT_ID, name: "Hospital North", code: "HN-01", status: "active" },
-    content_fingerprint: "a3f1c9d2e4b5a6978877665544332211ffeeddccbbaa99887766554433221100",
+    project: {
+      id: PROJECT_ID,
+      name: "Hospital North",
+      code: "HN-01",
+      status: "active",
+    },
+    content_fingerprint:
+      "a3f1c9d2e4b5a6978877665544332211ffeeddccbbaa99887766554433221100",
     sections: {
       executive_summary: {
         status: "available",
@@ -19,7 +25,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "report",
         source_as_of: null,
         evidence_tier: "unavailable",
-        evidence_note: "Derived from the sections of this report; see each section for its evidence quality.",
+        evidence_note:
+          "Derived from the sections of this report; see each section for its evidence quality.",
         data: {
           attention_items: [
             {
@@ -96,12 +103,19 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_as_of: "2026-09-12T09:00:00Z",
         source_ref: "project_snapshot:7e1d2c3b-4a5f-4e6d-8c7b-9a0f1e2d3c4b",
         evidence_tier: "weak_linked",
-        evidence_note: "4 category evidence reference(s) identify persisted contract clauses (clause-level granularity).",
+        evidence_note:
+          "4 category evidence reference(s) identify persisted contract clauses (clause-level granularity).",
         data: {
           computed_at: "2026-09-12T09:00:00Z",
           evidence_granularity: "clause",
           categories: [
-            { category: "SCOPE", state: "present", evidence_count: 1, missing_data: [], gap: null },
+            {
+              category: "SCOPE",
+              state: "present",
+              evidence_count: 1,
+              missing_data: [],
+              gap: null,
+            },
             {
               category: "BUDGET",
               state: "insufficient_evidence",
@@ -116,8 +130,20 @@ export function buildCurrentStateReport(): CurrentStateReport {
               missing_data: ["project schedule / cronograma not detected"],
               gap: "Upload the project schedule (cronograma) to assess TIME.",
             },
-            { category: "TECHNICAL", state: "present", evidence_count: 2, missing_data: [], gap: null },
-            { category: "LEGAL", state: "present", evidence_count: 1, missing_data: [], gap: null },
+            {
+              category: "TECHNICAL",
+              state: "present",
+              evidence_count: 2,
+              missing_data: [],
+              gap: null,
+            },
+            {
+              category: "LEGAL",
+              state: "present",
+              evidence_count: 1,
+              missing_data: [],
+              gap: null,
+            },
             {
               category: "QUALITY",
               state: "insufficient_evidence",
@@ -134,7 +160,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "report",
         source_as_of: "2026-09-12T09:00:00Z",
         evidence_tier: "unlinked",
-        evidence_note: "Gap statements describe what is absent; they are not tied to source locations.",
+        evidence_note:
+          "Gap statements describe what is absent; they are not tied to source locations.",
         data: {
           items: [
             {
@@ -156,7 +183,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "coherence",
         source_as_of: null,
         evidence_tier: "unlinked",
-        evidence_note: "Coherence scores are aggregates; per-finding evidence is reported under Alerts.",
+        evidence_note:
+          "Coherence scores are aggregates; per-finding evidence is reported under Alerts.",
         data: {
           score: null,
           score_version: "coherence-v2",
@@ -216,7 +244,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "hitl",
         source_as_of: "2026-09-12T10:00:00Z",
         evidence_tier: "unlinked",
-        evidence_note: "Review items carry no structured source reference. Pending counts include escalated items.",
+        evidence_note:
+          "Review items carry no structured source reference. Pending counts include escalated items.",
         data: {
           pending_count: 4,
           overdue_count: null,
@@ -241,27 +270,35 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "procurement.budget",
         source_as_of: null,
         evidence_tier: "unlinked",
-        evidence_note: "Budget items record no source document or clause reference, and no timestamps.",
+        evidence_note:
+          "Budget items record no source document or clause reference, and no timestamps.",
         data: {
           item_count: 1,
           total_budget: "1250.50",
-          spent_amount: "0",
+          spent_amount: null,
           spend_recorded: false,
           remaining_budget: null,
           currency: "EUR",
           notes: [
-            "Currency is the system default; it is not extracted from contract evidence.",
-            "Remaining budget is not shown because no spend has been recorded.",
+            "Currency is configured on the project; a document observation may still have an unknown currency.",
+            "Real spend is UNKNOWN because no Cost-authoritative spend source is available. Legacy WBS fields are not used as spend.",
+            "Remaining budget is not shown while real spend is UNKNOWN.",
           ],
           items: [
-            { id: "e3e3e3e3-0000-4000-8000-000000000001", name: "Civil works", code: "B-01", amount: "1250.50" },
+            {
+              id: "e3e3e3e3-0000-4000-8000-000000000001",
+              name: "Civil works",
+              code: "B-01",
+              amount: "1250.50",
+            },
           ],
           truncated: false,
         },
       },
       wbs: {
         status: "error",
-        status_reason: "This source could not be read when the report was generated.",
+        status_reason:
+          "This source could not be read when the report was generated.",
         source_domain: "wbs",
         source_as_of: null,
         evidence_tier: "unavailable",
@@ -274,7 +311,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "stakeholders",
         source_as_of: "2026-09-11T10:00:00Z",
         evidence_tier: "weak_linked",
-        evidence_note: "Some stakeholders reference only their source document.",
+        evidence_note:
+          "Some stakeholders reference only their source document.",
         data: {
           total: 800,
           key_player_count: null,
@@ -300,7 +338,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "stakeholders.raci",
         source_as_of: null,
         evidence_tier: "unlinked",
-        evidence_note: "RACI assignments show verification status but carry no source reference in this report.",
+        evidence_note:
+          "RACI assignments show verification status but carry no source reference in this report.",
         data: {
           task_count: 2,
           assignment_count: 3,
@@ -339,7 +378,8 @@ export function buildCurrentStateReport(): CurrentStateReport {
       },
       obligations: {
         status: "not_modeled",
-        status_reason: "Contract obligations are not yet tracked as a project-level register.",
+        status_reason:
+          "Contract obligations are not yet tracked as a project-level register.",
         source_domain: "none",
         source_as_of: null,
         evidence_tier: "unavailable",
@@ -362,24 +402,95 @@ export function buildCurrentStateReport(): CurrentStateReport {
         source_domain: "report",
         source_as_of: null,
         evidence_tier: "unavailable",
-        evidence_note: "Summarizes the evidence quality of every section in this report.",
+        evidence_note:
+          "Summarizes the evidence quality of every section in this report.",
         data: {
           rows: [
-            { section_key: "documents", status: "available", evidence_tier: "strong_linked", evidence_note: "Each entry is a source document record." },
-            { section_key: "health", status: "available", evidence_tier: "unlinked", evidence_note: "No dimension cites supporting evidence." },
-            { section_key: "missing_evidence", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "coherence", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "alerts", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "hitl", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "budget", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "wbs", status: "error", evidence_tier: "unavailable", evidence_note: "This source could not be read when the report was generated." },
-            { section_key: "stakeholders", status: "available", evidence_tier: "weak_linked", evidence_note: null },
-            { section_key: "raci", status: "available", evidence_tier: "unlinked", evidence_note: null },
-            { section_key: "risks", status: "not_modeled", evidence_tier: "unavailable", evidence_note: null },
-            { section_key: "obligations", status: "not_modeled", evidence_tier: "unavailable", evidence_note: null },
-            { section_key: "schedule", status: "not_modeled", evidence_tier: "unavailable", evidence_note: null },
+            {
+              section_key: "documents",
+              status: "available",
+              evidence_tier: "strong_linked",
+              evidence_note: "Each entry is a source document record.",
+            },
+            {
+              section_key: "health",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: "No dimension cites supporting evidence.",
+            },
+            {
+              section_key: "missing_evidence",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "coherence",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "alerts",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "hitl",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "budget",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "wbs",
+              status: "error",
+              evidence_tier: "unavailable",
+              evidence_note:
+                "This source could not be read when the report was generated.",
+            },
+            {
+              section_key: "stakeholders",
+              status: "available",
+              evidence_tier: "weak_linked",
+              evidence_note: null,
+            },
+            {
+              section_key: "raci",
+              status: "available",
+              evidence_tier: "unlinked",
+              evidence_note: null,
+            },
+            {
+              section_key: "risks",
+              status: "not_modeled",
+              evidence_tier: "unavailable",
+              evidence_note: null,
+            },
+            {
+              section_key: "obligations",
+              status: "not_modeled",
+              evidence_tier: "unavailable",
+              evidence_note: null,
+            },
+            {
+              section_key: "schedule",
+              status: "not_modeled",
+              evidence_tier: "unavailable",
+              evidence_note: null,
+            },
           ],
-          available_section_tiers: { strong_linked: 1, weak_linked: 1, unlinked: 7 },
+          available_section_tiers: {
+            strong_linked: 1,
+            weak_linked: 1,
+            unlinked: 7,
+          },
         },
       },
     },

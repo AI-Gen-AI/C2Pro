@@ -23,6 +23,15 @@ class SQLAlchemyBudgetRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    async def get_project_currency(self, project_id: UUID, tenant_id: UUID) -> str | None:
+        """Read the project only in the caller tenant; absent and foreign are indistinguishable."""
+        stmt = (
+            select(ProjectORM.currency)
+            .where(ProjectORM.id == project_id)
+            .where(ProjectORM.tenant_id == tenant_id)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def get_total_spent_by_project(self, project_id: UUID, tenant_id: UUID) -> Decimal:
         """Total spend recorded on the project's canonical WBS nodes, tenant-isolated (ADR-025)."""
         stmt = (

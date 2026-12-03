@@ -355,9 +355,12 @@ class BudgetData(BaseModel):
 
     item_count: int
     total_budget: Decimal
-    spent_amount: Decimal
+    spent_amount: Decimal | None = Field(
+        default=None,
+        description="Null when real spend is UNKNOWN; it is never substituted with planned budget or zero.",
+    )
     spend_recorded: bool = Field(
-        description="False when no spend has been recorded, so a zero spent_amount is not a confirmed zero."
+        description="False while real spend is UNKNOWN; a zero value is never inferred."
     )
     remaining_budget: Decimal | None = Field(
         default=None,
@@ -368,10 +371,10 @@ class BudgetData(BaseModel):
     items: list[BudgetLineItem]
     truncated: bool = False
     spent_amount_source: str = Field(
-        default="LEGACY_WBS_BUDGET_SPENT", description="Spend is the sum of the WBS rows' legacy budget_spent field."
+        default="UNKNOWN_NO_COST_AUTHORITY", description="No Cost-authoritative spend source is available."
     )
     spent_amount_cost_authority: bool = Field(
-        default=False, description="Always false: WBS budget_spent is not Cost authority, even on an approved WBS."
+        default=False, description="Always false: no Cost-authoritative spend source is available."
     )
 
 

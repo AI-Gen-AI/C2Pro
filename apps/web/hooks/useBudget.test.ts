@@ -19,6 +19,14 @@ vi.mock("@/lib/api/client", () => ({
   apiClient: apiClientMock,
 }));
 
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({
+    orgId: "org-budget",
+    userId: "user-budget",
+    isLoaded: true,
+  }),
+}));
+
 describe("useBudget mutation errors", () => {
   beforeEach(() => {
     apiClientMock.get.mockReset();
@@ -35,13 +43,19 @@ describe("useBudget mutation errors", () => {
       { wrapper: createTestWrapper() },
     );
 
-    await expect(result.current.createItem({ name: "Concrete" })).rejects.toThrow(
-      "Budget create failed",
-    );
+    await expect(
+      result.current.createItem({
+        name: "Concrete",
+        code: "MAN-001",
+        amount: 1,
+      }),
+    ).rejects.toThrow("Budget create failed");
   });
 
   it("propagates delete item failures instead of returning false", async () => {
-    apiClientMock.delete.mockRejectedValueOnce(new Error("Budget delete failed"));
+    apiClientMock.delete.mockRejectedValueOnce(
+      new Error("Budget delete failed"),
+    );
 
     const { result } = renderHook(
       () => useBudget({ projectId: "proj-budget", enabled: false }),

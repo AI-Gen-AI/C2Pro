@@ -418,6 +418,14 @@ def create_application() -> FastAPI:
     else:
         logger.info("router_skipped", feature="raci_generation", reason="feature_flag_disabled")
 
+    # Budget is a project capability, independent of the optional RFQ workflow.
+    try:
+        from src.procurement.adapters.http.router import budget_router
+        app.include_router(budget_router, prefix=api_v1_prefix)
+        logger.info("router_registered", feature="budget")
+    except ImportError:
+        logger.warning("router_unavailable", feature="budget", reason="module_not_ready")
+
     # RFQ / Procurement (feature_rfq_generation)
     if settings.feature_rfq_generation:
         try:
