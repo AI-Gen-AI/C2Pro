@@ -8,13 +8,13 @@ from uuid import uuid4
 import pytest
 from langchain_core.messages import AIMessage
 
+from src.alerts.application.mappers import AlertMapper
+from src.alerts.domain.enums import AlertStatus, ApprovalStatus
+from src.alerts.domain.models import Alert
 from src.analysis.adapters.graph import n4_governed_bridge as bridge
 from src.analysis.adapters.graph.document_artifact_builder import build_document_artifact
 from src.analysis.adapters.graph.nodes import risk_extractor_node
 from src.analysis.domain.n4_consolidation import consolidate_candidates
-from src.alerts.application.mappers import AlertMapper
-from src.alerts.domain.enums import AlertStatus, ApprovalStatus
-from src.alerts.domain.models import Alert
 from src.coherence.alert_generator import AlertGenerator
 from src.core.processing_authority import (
     ProcessingAuthority,
