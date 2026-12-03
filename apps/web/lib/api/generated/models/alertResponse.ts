@@ -39,7 +39,10 @@
  */
 import type { AlertResponseAffectedEntities } from "./alertResponseAffectedEntities";
 import type { AlertResponseEvidenceStatus } from "./alertResponseEvidenceStatus";
+import type { AlertResponseSeverityProposed } from "./alertResponseSeverityProposed";
+import type { AlertResponseSeverityStatus } from "./alertResponseSeverityStatus";
 import type { DetectionEvidenceResponse } from "./detectionEvidenceResponse";
+import type { FindingSourceResponse } from "./findingSourceResponse";
 
 export interface AlertResponse {
   id: string;
@@ -48,6 +51,9 @@ export interface AlertResponse {
   rule_code: string;
   category: string;
   severity: string;
+  severity_status?: AlertResponseSeverityStatus;
+  severity_proposed?: AlertResponseSeverityProposed;
+  finding_source?: FindingSourceResponse | null;
   message: string;
   status: string;
   affected_entities?: AlertResponseAffectedEntities;

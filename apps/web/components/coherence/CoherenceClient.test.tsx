@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import { CoherenceClient } from "./CoherenceClient";
+import type { DashboardSummary } from "@/lib/api/contracts";
 
 const listProjectAlertsMock = vi.fn();
 
@@ -274,5 +275,101 @@ describe("CoherenceClient v1 incomplete score UX", () => {
       "/projects/proj-1/documents",
     );
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("JV1-A30d score withheld by an active alert", () => {
+  const scored: DashboardSummary = {
+    project_id: "proj-1",
+    tenant_id: "tenant-1",
+    coherence_score: 90,
+    global_score: 90,
+    sub_scores: {},
+    weights_used: {},
+    alert_count: 1,
+    document_count: 3,
+    methodology_version: "v1",
+    score_version: "coherence-v1",
+    score_reason: null,
+    score_missing_dimensions: [],
+    last_updated: "2026-05-01T00:00:00Z",
+  };
+
+  beforeEach(() => {
+    listProjectAlertsMock.mockReset();
+  });
+
+  it("shows 'No disponible' instead of the dashboard number while the alert is active", () => {
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "a1",
+            rule_code: "AUDIT_INCOMPLETE",
+            severity: "medium",
+            category: "SCOPE",
+            status: "acknowledged",
+            message: "Coherence Score withheld",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    render(<CoherenceClient summary={scored} />);
+
+    expect(screen.getByTestId("coherence-score-unavailable")).toHaveTextContent("No disponible");
+    expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("90")).not.toBeInTheDocument();
+  });
+
+  it("keeps the score when the withheld alert was dismissed", () => {
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "a1",
+            rule_code: "AUDIT_INCOMPLETE",
+            severity: "medium",
+            category: "SCOPE",
+            status: "dismissed",
+            message: "Coherence Score withheld",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    render(<CoherenceClient summary={scored} />);
+
+    expect(screen.getByText("Gauge 90")).toBeInTheDocument();
+    expect(screen.queryByTestId("coherence-score-unavailable")).not.toBeInTheDocument();
+  });
+
+  it("does not count an unassessed finding's placeholder as a low-severity alert", async () => {
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          { id: "a1", severity: "high", category: "LEGAL", status: "open", message: "Assessed" },
+          {
+            id: "a2",
+            severity: "low",
+            severity_status: "UNASSESSED",
+            category: "LEGAL",
+            status: "open",
+            message: "Unassessed finding",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    render(<CoherenceClient summary={scored} />);
+    await userEvent.click(screen.getByRole("button", { name: "alerts" }));
+
+    expect(screen.getByText(/alerts chart critical:0 high:1 medium:0 low:0/i)).toBeInTheDocument();
   });
 });

@@ -9050,6 +9050,34 @@
             "type": "string",
             "title": "Severity"
           },
+          "severity_status": {
+            "type": "string",
+            "enum": ["ASSESSED", "PROPOSED_UNVALIDATED", "UNASSESSED"],
+            "title": "Severity Status",
+            "default": "ASSESSED"
+          },
+          "severity_proposed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["critical", "high", "medium", "low"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity Proposed"
+          },
+          "finding_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FindingSourceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "message": {
             "type": "string",
             "title": "Message"
@@ -15161,6 +15189,57 @@
         "required": ["rule_id", "clause_id", "impact_score"],
         "title": "FindingSignal",
         "description": "Unified signal format for the Scoring Arbiter (Agent C).\n\nReplaces binary rule_violated with continuous impact_score (0.0-1.0).\nUsed by both deterministic evaluators (Agent A) and LLM evaluators (Agent B).\n\nAttributes:\n    rule_id: Identifier of the rule that generated this signal (e.g., DET-BUD-OVERRUN)\n    clause_id: ID of the clause that was evaluated\n    source: Whether this came from deterministic rules or LLM analysis\n    impact_score: Continuous severity from 0.0 (no issue) to 1.0 (catastrophic)\n    confidence: How certain the evaluator is (1.0 for deterministic, 0.0-1.0 for LLM)\n    severity: Categorical severity for backward compatibility\n    category: Which of the 6 coherence categories this belongs to\n    evidence_summary: One-sentence explanation of the finding\n    quote: Exact text from the clause that triggered the rule\n    raw_data: Structured data relevant to the finding (for diagnostics)"
+      },
+      "FindingSourceResponse": {
+        "properties": {
+          "review_document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Document Id"
+          },
+          "clause_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Ref"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          }
+        },
+        "type": "object",
+        "title": "FindingSourceResponse",
+        "description": "Review evidence of a finding-derived (N4 risk) alert; every field is optional and never invented."
       },
       "FunctionCallRequest": {
         "properties": {

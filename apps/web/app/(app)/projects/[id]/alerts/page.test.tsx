@@ -257,4 +257,78 @@ describe("Project alerts route", () => {
   });
 
 
+
+  it("JV1-A30d: carries the Review severity source, readable status and finding review evidence", () => {
+    useProjectAlertsQueryMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "a-finding",
+            category: "LEGAL",
+            rule_code: "AI_EXTRACTED",
+            severity: "low",
+            severity_status: "UNASSESSED",
+            severity_proposed: null,
+            message: "Penalty without cap",
+            status: "open",
+            finding_source: {
+              review_document_id: "44444444-4444-4444-8444-444444444444",
+              clause_ref: "12.3",
+              quote: "The Contractor shall pay 0.5% per day",
+              page_number: 7,
+            },
+          },
+          {
+            id: "a-proposed",
+            category: "LEGAL",
+            severity: "low",
+            severity_status: "PROPOSED_UNVALIDATED",
+            severity_proposed: "high",
+            message: "Proposed",
+            status: "investigating",
+          },
+          {
+            id: "a-rule",
+            category: "SCOPE",
+            rule_code: "AUDIT_INCOMPLETE",
+            severity: "ultra-critical",
+            message: "Coherence Score withheld",
+            status: "open",
+            detection_evidence: { source_clause_id: "__AUDIT_INCOMPLETE__", source_locator: "__AUDIT_INCOMPLETE__" },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    renderWithProviders(<AlertsPage />);
+    const [finding, proposed, rule] = alertReviewCenterMock.mock.calls[0][0].alerts;
+
+    expect(finding).toEqual(
+      expect.objectContaining({
+        severityStatus: "UNASSESSED",
+        backendStatus: "open",
+        ruleCode: "AI_EXTRACTED",
+        clauseLabel: "12.3",
+        findingReview: {
+          documentId: "44444444-4444-4444-8444-444444444444",
+          quote: "The Contractor shall pay 0.5% per day",
+          pageNumber: 7,
+        },
+      }),
+    );
+    expect(finding).not.toHaveProperty("severityProposed");
+    expect(proposed).toEqual(
+      expect.objectContaining({
+        severityStatus: "PROPOSED_UNVALIDATED",
+        severityProposed: "high",
+        backendStatus: "investigating",
+      }),
+    );
+    expect(proposed).not.toHaveProperty("findingReview");
+    // Unknown severity is not an assessment; a sentinel locator is not a clause label.
+    expect(rule).toEqual(expect.objectContaining({ severityStatus: "UNASSESSED", ruleCode: "AUDIT_INCOMPLETE" }));
+    expect(rule).not.toHaveProperty("clauseLabel");
+  });
 });

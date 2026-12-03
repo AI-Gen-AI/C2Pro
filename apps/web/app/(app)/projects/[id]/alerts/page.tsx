@@ -8,6 +8,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
+import { isInternalIdentifier, severityLevel } from "@/lib/alerts/alert-presentation";
 import {
   getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey,
   reviewAlertApiV1AlertsAlertIdReviewPost,
@@ -36,6 +37,15 @@ function mapAlertToReviewAlert(alert: {
   id: string;
   category: string;
   severity: string;
+  severity_status?: "ASSESSED" | "PROPOSED_UNVALIDATED" | "UNASSESSED";
+  severity_proposed?: "critical" | "high" | "medium" | "low" | null;
+  finding_source?: {
+    review_document_id?: string | null;
+    clause_ref?: string | null;
+    quote?: string | null;
+    page_number?: number | null;
+  } | null;
+  rule_code?: string;
   status: string;
   message: string;
   source_clause_id?: string | null;
@@ -43,6 +53,7 @@ function mapAlertToReviewAlert(alert: {
   detection_evidence?: {
     source_clause_id?: string | null;
     source_document_id?: string | null;
+    source_locator?: string | null;
     claim?: string | null;
     quote?: string | null;
     structured_sources?: Array<{
@@ -59,12 +70,37 @@ function mapAlertToReviewAlert(alert: {
     persistedClauseId ?? alert.detection_evidence?.source_clause_id ?? undefined;
   const sourceDocumentId =
     alert.detection_evidence?.source_document_id ?? undefined;
+  const finding = alert.finding_source ?? null;
+  const clauseLabel = [finding?.clause_ref, alert.detection_evidence?.source_locator].find(
+    (value): value is string =>
+      typeof value === "string" && value.trim().length > 0 && !isInternalIdentifier(value),
+  );
+  // An unknown severity value is not an assessment: never shown as one.
+  const severityStatus =
+    alert.severity_status ?? (severityLevel(alert.severity) ? "ASSESSED" : "UNASSESSED");
+  const severityProposed = severityLevel(alert.severity_proposed);
 
   return {
     id: alert.id,
     title: alert.message,
     severity: SEVERITY_MAP[alert.severity] ?? "medium",
     status: STATUS_MAP[alert.status] ?? "pending",
+    backendStatus: alert.status,
+    severityStatus,
+    ...(severityProposed ? { severityProposed } : {}),
+    ...(alert.rule_code ? { ruleCode: alert.rule_code } : {}),
+    ...(clauseLabel ? { clauseLabel } : {}),
+    ...(finding
+      ? {
+          findingReview: {
+            ...(finding.review_document_id ? { documentId: finding.review_document_id } : {}),
+            ...(finding.quote ? { quote: finding.quote } : {}),
+            ...(typeof finding.page_number === "number" && finding.page_number >= 1
+              ? { pageNumber: finding.page_number }
+              : {}),
+          },
+        }
+      : {}),
     ...(alert.evidence_status ? { evidenceStatus: alert.evidence_status } : {}),
     ...(clauseId ? { clauseId } : {}),
     ...(persistedClauseId && sourceDocumentId

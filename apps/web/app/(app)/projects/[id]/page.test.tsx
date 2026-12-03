@@ -316,4 +316,75 @@ describe("ProjectOverviewPage", () => {
     );
     expect(screen.getByText(/no open alerts/i)).toBeInTheDocument();
   });
+
+  it("JV1-A30d: an active score-withheld alert makes the score 'No disponible', never a number", () => {
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: 90, sub_scores: {}, alert_count: 1, document_count: 3 },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "a-withheld",
+            rule_code: "AUDIT_INCOMPLETE",
+            severity: "medium",
+            status: "open",
+            message: "Coherence Score withheld: missing dimensions schedule",
+            category: "SCOPE",
+          },
+          {
+            id: "a-finding",
+            rule_code: "AI_EXTRACTED",
+            severity: "low",
+            severity_status: "UNASSESSED",
+            status: "open",
+            message: "Penalty without cap",
+            category: "LEGAL",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("No disponible");
+    expect(screen.getAllByText("No disponible")).toHaveLength(2);
+    expect(screen.queryByText("90")).not.toBeInTheDocument();
+    // The unassessed finding's stored placeholder is never shown as "low".
+    expect(screen.getByText("Sin evaluar")).toBeInTheDocument();
+    expect(screen.queryByText("low")).not.toBeInTheDocument();
+  });
+
+  it("JV1-A30d: a resolved score-withheld alert no longer hides the score", () => {
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: 90, sub_scores: {}, alert_count: 0, document_count: 3 },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "a-withheld",
+            rule_code: "AUDIT_INCOMPLETE",
+            severity: "medium",
+            status: "resolved",
+            message: "Coherence Score withheld",
+            category: "SCOPE",
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("90");
+    expect(screen.queryByText("No disponible")).not.toBeInTheDocument();
+  });
 });

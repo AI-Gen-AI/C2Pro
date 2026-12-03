@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from src.analysis.domain.n4_failure_kinds import N4_SEVERITIES
+
 _OVERLAP_THRESHOLD = 0.5
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 
@@ -83,6 +85,39 @@ def _rule(a: Mapping[str, Any], b: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _merge_n4_proposed_severity(
+    members: Sequence[Mapping[str, Any]],
+    merged: dict[str, Any],
+) -> None:
+    """Keep a single persisted N4 proposal, otherwise fail closed.
+
+    Legacy candidates have neither additive field and must retain their exact
+    serialized shape.  Once an N4 proposal/status is present, one exact
+    proposal survives missing duplicates; competing valid proposals deliberately
+    become an explicit unassessed review item rather than first-seen data.
+    """
+    if not any(
+        "severity_proposed" in member or "severity_status" in member
+        for member in members
+    ):
+        return
+
+    proposals = {
+        value
+        for member in members
+        if member.get("severity_status") == "PROPOSED_UNVALIDATED"
+        and type(value := member.get("severity_proposed")) is str
+        and value in N4_SEVERITIES
+    }
+    if len(proposals) == 1:
+        merged["severity_proposed"] = proposals.pop()
+        merged["severity_status"] = "PROPOSED_UNVALIDATED"
+        return
+
+    merged["severity_proposed"] = None
+    merged["severity_status"] = "UNASSESSED"
+
+
 def consolidate_candidates(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Return consolidated candidates in first-seen order (inputs not mutated)."""
     clusters: list[list[Mapping[str, Any]]] = []
@@ -107,6 +142,7 @@ def consolidate_candidates(items: Sequence[Mapping[str, Any]]) -> list[dict[str,
     result: list[dict[str, Any]] = []
     for members, trace in zip(clusters, traces, strict=True):
         merged = dict(members[0])
+        _merge_n4_proposed_severity(members, merged)
         merged["source_keys"] = [m.get("finding_key") for m in members]
         merged["source_refs"] = [
             ref for m in members for ref in (m.get("source_refs") or [])
