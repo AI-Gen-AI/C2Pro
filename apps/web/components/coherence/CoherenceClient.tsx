@@ -41,7 +41,11 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     isLoading: alertsLoading,
     error: alertsError,
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(summary.project_id, undefined);
-  const score = typeof summary.coherence_score === "number" ? summary.coherence_score : null;
+  const score = summary.evaluation_is_stale === true
+    ? null
+    : typeof summary.coherence_score === "number"
+      ? summary.coherence_score
+      : null;
   const hasScore = score !== null;
   const missingDimensions = summary.score_missing_dimensions ?? [];
   const alerts = alertsResponse?.items ?? [];

@@ -132,7 +132,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
   // ADR-009 §18: never collapse null → 0. The gauge is replaced by an empty
   // state when the global score is unknown (pending evidence / below
   // MIN_ACTIVE_WEIGHT). The number is only forwarded to export formats.
-  const score: number | null = data.coherence_score;
+  const score: number | null = data.evaluation_is_stale === true ? null : data.coherence_score;
   const exportScore = score ?? "—";
 
   const barData = useMemo(() => Object.entries(data.sub_scores).map(([k, score]) => ({

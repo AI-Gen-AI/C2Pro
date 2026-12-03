@@ -137,7 +137,8 @@ export async function getProjectQuickViewSummary(
     description: summary.description ? String(summary.description) : null,
     project_type: String(summary.project_type ?? "construction"),
     status: String(summary.status ?? "draft"),
-    coherence_score: Number(summary.coherence_score ?? 0),
+    coherence_score:
+      summary.coherence_score == null ? null : Number(summary.coherence_score),
     client_name: summary.client_name ? String(summary.client_name) : null,
     open_alert_count: Number(summary.open_alert_count ?? 0),
     critical_alert_count: Number(summary.critical_alert_count ?? 0),

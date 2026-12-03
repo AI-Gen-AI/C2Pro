@@ -56,14 +56,15 @@ interface PanelView {
 function panelView(summary: DashboardSummary): PanelView {
   const pending =
     typeof summary.pending_review_count === "number" ? summary.pending_review_count : 0;
+  const stale = summary.evaluation_is_stale === true;
   const projected = numberOrNull(summary.projected_score);
   const code = summary.projection_reason;
   return {
     pending,
-    trusted: numberOrNull(summary.trusted_score) ?? numberOrNull(summary.coherence_score),
+    trusted: stale ? null : numberOrNull(summary.trusted_score) ?? numberOrNull(summary.coherence_score),
     projected,
-    delta: numberOrNull(summary.projected_delta),
-    baseline: numberOrNull(summary.projection_baseline_score),
+    delta: stale ? null : numberOrNull(summary.projected_delta),
+    baseline: stale ? null : numberOrNull(summary.projection_baseline_score),
     unavailable: summary.projection_status === "unavailable" || projected === null,
     reason: code ? (REASON_COPY[code] ?? code) : null,
     proposalLabel: pending === 1 ? "proposal" : "proposals",

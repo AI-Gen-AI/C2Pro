@@ -110,4 +110,15 @@ describe("ProjectedCoherencePanel", () => {
     expect(screen.getByText(/projection unavailable/i)).toBeInTheDocument();
     expect(screen.getByTestId("coherence-pending-count")).toHaveTextContent("1");
   });
+
+  it("withholds trusted state and its delta when the backend marks the evaluation stale", () => {
+    render(
+      <ProjectedCoherencePanel summary={summary({ evaluation_is_stale: true })} />,
+    );
+
+    expect(screen.getByTestId("coherence-trusted-score")).toHaveTextContent("—");
+    expect(screen.getByTestId("coherence-projected-score")).toHaveTextContent("60");
+    expect(screen.queryByTestId("coherence-projected-delta")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("coherence-projection-baseline")).not.toBeInTheDocument();
+  });
 });

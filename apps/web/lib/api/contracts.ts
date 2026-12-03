@@ -125,7 +125,7 @@ export interface ProjectQuickViewSummary {
   description: string | null;
   project_type: string;
   status: string;
-  coherence_score: number;
+  coherence_score: number | null;
   client_name: string | null;
   open_alert_count: number;
   critical_alert_count: number;

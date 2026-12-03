@@ -138,6 +138,11 @@ async def test_get_project_summary_returns_ranked_open_alerts(monkeypatch) -> No
         "get_session_with_tenant",
         lambda tenant: _FakeSessionContext(_FakeSession(project, alerts)),
     )
+    monkeypatch.setattr(
+        projects_router_module,
+        "_authoritative_coherence_score",
+        AsyncMock(return_value=87.0),
+    )
 
     response = await projects_router_module.get_project_summary(
         project_id=project_id,
