@@ -60,6 +60,9 @@ DIMENSION_WEIGHTS: dict[str, float] = {
 
 FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r")
 REVIEW_ITEMS_MAX_EXPORT = 5000
+SOURCE_DOCUMENTS_MAX = 50
+SOURCE_REVISION_SHORT_LENGTH = 8
+SOURCE_HASH_SHORT_LENGTH = 12
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,7 @@ class JourneySourceDocument:
     label: str | None
     revision_id: str | None
     sha256: str | None
+    document_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1290,11 +1294,44 @@ class SqlAlchemyJourneyExportSources:
             logger.exception("journey_export_findings_read_failed", project_id=str(project_id))
             return [], 0, 0, "ERROR", 0
 
+    async def _load_source_documents(
+        self, project_id: UUID, tenant_id: UUID,
+    ) -> tuple[JourneySourceDocument, ...]:
+        """Current documents of the project (open revision only); ids are shortened here."""
+        try:
+            rows = (await self._read(text("""
+                SELECT d.filename, d.document_type::text AS document_type, r.revision_id, r.blob_hash
+                  FROM public.documents AS d
+                  JOIN public.document_revisions AS r
+                    ON r.document_id = d.id AND r.project_id = d.project_id
+                   AND r.tenant_id = d.tenant_id AND r.valid_to IS NULL
+                 WHERE d.project_id = CAST(:project_id AS uuid)
+                   AND d.tenant_id = CAST(:tenant_id AS uuid)
+                 ORDER BY d.created_at, d.id
+                 LIMIT :limit
+            """), {
+                "project_id": str(project_id), "tenant_id": str(tenant_id),
+                "limit": SOURCE_DOCUMENTS_MAX,
+            })).mappings().all()
+        except Exception:
+            logger.exception("journey_export_source_documents_read_failed", project_id=str(project_id))
+            return ()
+        return tuple(
+            JourneySourceDocument(
+                label=str(row["filename"]) if row.get("filename") else None,
+                revision_id=str(row["revision_id"]).replace("-", "")[:SOURCE_REVISION_SHORT_LENGTH] or None,
+                sha256=str(row["blob_hash"] or "")[:SOURCE_HASH_SHORT_LENGTH] or None,
+                document_type=str(row["document_type"]) if row.get("document_type") else None,
+            )
+            for row in rows
+        )
+
     async def load_journey_data(self, project_id: UUID, tenant_id: UUID) -> JourneyExportData:
         proj_name, proj_code, proj_status = await self._load_project_identity(project_id, tenant_id)
         global_score, score_reason, sub_scores, coh_status = await self._load_coherence_scores(project_id, tenant_id)
         cov_status, total_w, exam_w, gap_w, gaps, references, cov_status_src = await self._load_n4_coverage_and_gaps(project_id, tenant_id)
         findings, total_items, exported_count, findings_status, rows_read = await self._load_findings_and_decisions(project_id, tenant_id, references)
+        source_documents = await self._load_source_documents(project_id, tenant_id)
 
         summary = JourneySummaryData(
             project_id=project_id,
@@ -1317,6 +1354,7 @@ class SqlAlchemyJourneyExportSources:
             coverage_source_status=cov_status_src,
             findings_source_status=findings_status,
             review_rows_read_count=rows_read,
+            source_documents=source_documents,
         )
 
         return JourneyExportData(

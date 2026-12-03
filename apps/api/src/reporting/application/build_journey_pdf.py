@@ -4,7 +4,8 @@ Renders a Spanish executive PDF for a bid committee from the *same*
 ``JourneyExportData`` that feeds the Excel workbook (A19). Nothing is queried
 or recalculated here: every figure is a presentation of a value already in the
 export data, and a value the data does not contain is printed as
-"No disponible" - never invented.
+"No disponible" - never invented. Scores are deliberately not reproduced
+(the exposure score is not part of the export data).
 
 Design rules enforced by this module:
 - AI-proposed severity is always labelled "Severidad propuesta por IA, sin validar".
@@ -19,7 +20,6 @@ Design rules enforced by this module:
 from __future__ import annotations
 
 import io
-import math
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -47,7 +48,6 @@ from reportlab.platypus import (
 )
 
 from src.reporting.application.build_journey_export import (
-    CANONICAL_DIMENSIONS,
     JourneyExportData,
     JourneyExportSources,
     JourneyFindingRow,
@@ -57,7 +57,6 @@ from src.reporting.application.build_journey_export import (
 
 UNKNOWN_LABEL: Final[str] = "Desconocido"
 NOT_AVAILABLE_LABEL: Final[str] = "No disponible"
-UNCALIBRATED_LABEL: Final[str] = "sin calibrar"
 SEVERITY_NOTICE: Final[str] = "Severidad propuesta por IA, sin validar"
 MAX_MAIN_FINDINGS: Final[int] = 10
 MAIN_QUOTE_MAX_CHARS: Final[int] = 320
@@ -126,6 +125,17 @@ _EVIDENCE_LABELS: Final[dict[str, str]] = {
 # Only these rows carry a quote that passed verification AND a located page.
 _QUOTE_ELIGIBLE: Final[frozenset[str]] = frozenset({_EVIDENCE_VERIFIED, _EVIDENCE_REPORTED})
 
+_DOCUMENT_TYPE_LABELS: Final[dict[str, str]] = {
+    "CONTRACT": "Contrato",
+    "SCHEDULE": "Cronograma",
+    "BUDGET": "Presupuesto",
+    "DRAWING": "Planos",
+    "SPECIFICATION": "Especificación",
+    "TECHNICAL_SPEC": "Especificación técnica",
+    "OTHER": "Otro",
+    "WBS": "Estructura de trabajo (WBS)",
+}
+
 _WAIVED_RESOLUTION: Final[str] = "CLOSED_MANUALLY"
 
 _NAVY: Final = colors.HexColor("#1F4E78")
@@ -165,25 +175,28 @@ def _label(table: dict[str, str], value: object) -> str:
     return table.get(_norm(value), UNKNOWN_LABEL)
 
 
+_MADRID: Final[ZoneInfo] = ZoneInfo("Europe/Madrid")
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 def _format_report_date(value: datetime) -> str:
-    moment = value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
-    return moment.strftime("%d/%m/%Y %H:%M UTC")
+    """Peninsular (Europe/Madrid) wall-clock time, as the committee reads it."""
+    return _aware(value).astimezone(_MADRID).strftime("%d/%m/%Y %H:%M") + " (hora peninsular)"
+
+
+def _format_utc(value: datetime) -> str:
+    return _aware(value).astimezone(UTC).strftime("%d/%m/%Y %H:%M UTC")
 
 
 def _format_decided_at(value: datetime | str | None) -> str:
     if value is None:
         return "—"
     if isinstance(value, datetime):
-        return _format_report_date(value)
+        return _aware(value).astimezone(_MADRID).strftime("%d/%m/%Y %H:%M")
     return _clean(value) or "—"
-
-
-def _score_text(value: float | None, *, uncalibrated: bool = False) -> str:
-    """Print a score exactly as the data holds it, or say it is not available."""
-    if value is None or isinstance(value, bool) or not math.isfinite(float(value)):
-        return NOT_AVAILABLE_LABEL
-    rendered = f"{round(float(value), 1):.1f}"
-    return f"{rendered} ({UNCALIBRATED_LABEL})" if uncalibrated else rendered
 
 
 # ---------------------------------------------------------------------------
@@ -320,10 +333,12 @@ def _header_block(summary: JourneySummaryData, styles: _Styles) -> list[Flowable
         return items
     items.append(Paragraph("<b>Documentos fuente:</b>", styles.body))
     for doc in docs:
-        name = _para_text(doc.label) if doc.label else "Documento"
+        name = _para_text(doc.label, TITLE_MAX_CHARS) if doc.label else "Documento sin nombre"
+        kind = _label(_DOCUMENT_TYPE_LABELS, doc.document_type)
         revision = _para_text(_short_id(doc.revision_id)) or NOT_AVAILABLE_LABEL
         sha = _para_text(_short_id(doc.sha256, SHORT_HASH_LENGTH)) or NOT_AVAILABLE_LABEL
-        items.append(Paragraph(f"&nbsp;&nbsp;• {name} — revisión {revision} · huella {sha}", styles.small))
+        items.append(Paragraph(
+            f"&nbsp;&nbsp;• {name} ({kind}) — revisión {revision} · huella {sha}", styles.small))
     return items
 
 
@@ -464,36 +479,18 @@ def _main_findings_block(findings: Sequence[JourneyFindingRow], styles: _Styles)
     return items
 
 
-def _score_block(summary: JourneySummaryData, styles: _Styles) -> list[Flowable]:
-    scores_known = summary.coherence_source_status == "AVAILABLE"
-
-    def shown(value: float | None, *, uncalibrated: bool = False) -> str:
-        return _score_text(value if scores_known else None, uncalibrated=uncalibrated)
-
-    top_rows: list[list[Flowable | str]] = [
-        [Paragraph("Puntuación", styles.cell_bold), Paragraph("Valor", styles.cell_bold)],
-        [Paragraph("Puntuación validada", styles.cell), Paragraph(shown(summary.trusted_score), styles.cell)],
-        [Paragraph("Puntuación proyectada", styles.cell), Paragraph(shown(summary.projected_score), styles.cell)],
-        [Paragraph("Indicador global de coherencia", styles.cell),
-         Paragraph(shown(summary.global_score, uncalibrated=True), styles.cell)],
-    ]
-    dim_rows: list[list[Flowable | str]] = [
-        [Paragraph("Dimensión", styles.cell_bold), Paragraph("Valor", styles.cell_bold)],
-        *[[Paragraph(_DIMENSION_LABELS[d], styles.cell),
-           Paragraph(shown(summary.sub_scores.get(d), uncalibrated=True), styles.cell)]
-          for d in CANONICAL_DIMENSIONS],
-    ]
+def _score_block(styles: _Styles) -> list[Flowable]:
+    """No numbers: the exposure score is not part of the export data."""
     return [
-        Paragraph("Puntuación de coherencia", styles.h1),
+        Paragraph("Puntuación", styles.h1),
+        Paragraph(f"<b>Puntuación:</b> {NOT_AVAILABLE_LABEL}", styles.body),
         Paragraph(
-            "Los valores se reproducen tal como constan en los datos de exportación; este informe no calcula ni "
-            "estima ninguna puntuación. Un valor ausente, retenido o sin calibrar se indica como tal.", styles.note),
-        Spacer(1, 3),
-        KeepTogether([_table(top_rows, [118 * mm, 56 * mm]), Spacer(1, 5), _table(dim_rows, [118 * mm, 56 * mm])]),
+            "Este informe no reproduce puntuaciones de coherencia. La puntuación validada y la proyectada se "
+            "consultan en el panel del proyecto una vez aprobadas y calibradas.", styles.note),
     ]
 
 
-def _annex_block(findings: Sequence[JourneyFindingRow], styles: _Styles) -> list[Flowable]:
+def _annex_block(findings: Sequence[JourneyFindingRow], generated_at: datetime, styles: _Styles) -> list[Flowable]:
     items: list[Flowable] = [
         PageBreak(),
         Paragraph("Anexo: detalle de hallazgos", styles.h1),
@@ -502,6 +499,7 @@ def _annex_block(findings: Sequence[JourneyFindingRow], styles: _Styles) -> list
     ]
     if not findings:
         items.append(Paragraph("No constan hallazgos registrados para este proyecto.", styles.note))
+        items.append(Paragraph(f"Informe generado el {_format_utc(generated_at)}.", styles.note))
         return items
     heads = ["Nº", "Hallazgo", "Área", "Cláusula", "Pág.", "Severidad propuesta por IA (sin validar)",
              "Decisión humana", "Fecha decisión", "Cita literal"]
@@ -527,6 +525,8 @@ def _annex_block(findings: Sequence[JourneyFindingRow], styles: _Styles) -> list
     widths = [7, 30, 15, 15, 14, 17, 19, 18, 41]
     scale = (174 * mm) / sum(widths)
     items.append(_table(rows, [w * scale for w in widths]))
+    items.append(Spacer(1, 6))
+    items.append(Paragraph(f"Informe generado el {_format_utc(generated_at)}.", styles.note))
     return items
 
 
@@ -557,8 +557,8 @@ def build_journey_pdf_bytes(data: JourneyExportData) -> bytes:
         *_header_block(data.summary, styles),
         *_summary_block(data, styles),
         *_main_findings_block(data.findings, styles),
-        *_score_block(data.summary, styles),
-        *_annex_block(data.findings, styles),
+        *_score_block(styles),
+        *_annex_block(data.findings, data.summary.generated_at, styles),
     ]
     doc.build(story)
     return buffer.getvalue()

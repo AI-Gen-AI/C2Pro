@@ -45,7 +45,7 @@ def _summary(**kw: object) -> JourneySummaryData:
         sub_scores={"SCOPE": 80.0, "BUDGET": None, "TIME": 60.0, "TECHNICAL": None, "LEGAL": 55.55, "QUALITY": None},
         coverage_status="COMPLETE_WITH_GAPS", total_windows=10, examined_windows=7, gap_windows_count=3,
         generated_at=datetime(2026, 12, 3, 9, 30, tzinfo=UTC),
-        source_documents=(JourneySourceDocument("Contrato marco", "0123abcd-4567-89ab-cdef-0123456789ab", "f" * 64),),
+        source_documents=(JourneySourceDocument("Contrato marco", "0123abcd", "f" * 12, "contract"),),
     )
     base.update(kw)
     return JourneySummaryData(**base)  # type: ignore[arg-type]
@@ -74,10 +74,10 @@ def _pages(data: JourneyExportData) -> list[str]:
 
 def test_spanish_sections_and_labels_present() -> None:
     text = "\n".join(_pages(_data()))
-    for expected in ["Informe ejecutivo", "Planta Sintética Norte", "03/12/2026 09:30 UTC", "Resumen ejecutivo",
+    for expected in ["Informe ejecutivo", "Planta Sintética Norte", "03/12/2026 10:30 (hora peninsular)", "Resumen ejecutivo",
                      "Severidad propuesta por IA, sin validar", "Hallazgos principales", "Anexo",
                      "Confirmados", "Descartados", "Pendientes", "Crítica", "Desconocido", "pág. 12 (sugerida)",
-                     "pág. 13", "revisión 0123abcd", "El contratista garantizará la obra durante 3 meses."]:
+                     "pág. 13", "Contrato marco (Contrato)", "revisión 0123abcd", "El contratista garantizará la obra durante 3 meses."]:
         assert expected in text, expected
 
 
@@ -87,20 +87,12 @@ def test_verified_page_not_suggested_and_unverified_has_no_page_or_quote() -> No
     assert "Cita literal: no disponible" in text
 
 
-def test_absent_scores_say_no_disponible_and_never_invent_numbers() -> None:
-    text = "\n".join(_pages(_data()))
-    assert "No disponible" in text
-    assert "sin calibrar" in text
-    assert "71.3 (sin calibrar)" in text
-    validated_line = next(line for line in text.splitlines() if line.startswith("Puntuación validada"))
-    assert "No disponible" in validated_line
-    unavailable = "\n".join(_pages(_data(coherence_source_status="UNAVAILABLE", trusted_score=90.0)))
-    assert "90.0" not in unavailable and "71.3" not in unavailable
-
-
-def test_validated_score_printed_exactly_when_present() -> None:
-    text = "\n".join(_pages(_data(trusted_score=83.0, projected_score=79.5)))
-    assert "83.0" in text and "79.5" in text
+def test_no_score_number_is_ever_printed() -> None:
+    data = _data(trusted_score=83.0, projected_score=79.5)
+    text = "\n".join(_pages(data))
+    assert "Puntuación: No disponible" in text
+    for forbidden in ["71.3", "71,3", "83.0", "79.5", "80.0", "60.0", "55.5", "Indicador global", "sin calibrar"]:
+        assert forbidden not in text, forbidden
 
 
 def test_waived_gaps_never_counted_as_examined() -> None:
@@ -154,3 +146,13 @@ def test_order_by_severity_then_decision() -> None:
 def test_markup_in_user_text_does_not_break_rendering(markup: str) -> None:
     text = "\n".join(_pages(_data([_finding(1, title=markup, exact_quote=markup)])))
     assert "&" in text
+
+
+def test_dates_are_peninsular_with_utc_only_in_annex_footer() -> None:
+    pages = _pages(_data())
+    main = "\n".join(p for p in pages if "Anexo: detalle" not in p)
+    assert "03/12/2026 10:30 (hora peninsular)" in main
+    assert "UTC" not in main
+    assert "Informe generado el 03/12/2026 09:30 UTC" in "\n".join(pages)
+    summer = _pages(_data(generated_at=datetime(2026, 7, 1, 8, 0, tzinfo=UTC)))
+    assert "01/07/2026 10:00 (hora peninsular)" in "\n".join(summer)
