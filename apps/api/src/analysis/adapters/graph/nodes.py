@@ -414,14 +414,13 @@ async def risk_extractor_node(state: ProjectState) -> ProjectState:
                     proposed_nightly_fixture_risks,
                 )
 
+                source_identity = state.get("n4_source_identity")
                 proposals = proposed_nightly_fixture_risks(
                     llm_document_text(state),
                     document_type=state.get("doc_type"),
-                    source_blob_sha256=(
-                        state.get("n4_source_identity", {}).get("blob_hash")
-                        if isinstance(state.get("n4_source_identity"), dict)
-                        else None
-                    ),
+                    source_blob_sha256=source_identity.get("blob_hash")
+                    if isinstance(source_identity, dict)
+                    else None,
                 )
             if proposals:
                 source_text = llm_document_text(state)
