@@ -720,6 +720,19 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
       ).toHaveText(/approved/i, { timeout: 30_000 });
     });
 
+    await test.step("Report: downloads the authenticated Journey Excel workbook", async () => {
+      await page.goto(`/projects/${projectId}/report`);
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Descargar Excel" }).click();
+      const workbook = await download;
+      expect(workbook.suggestedFilename()).toBe(`journey-${projectId}.xlsx`);
+      const workbookPath = await workbook.path();
+      expect(workbookPath, "the browser must receive a binary workbook").toBeTruthy();
+      const bytes = readFileSync(workbookPath!);
+      expect(bytes.length, "the workbook must not be empty").toBeGreaterThan(4);
+      expect(bytes.subarray(0, 2).toString("ascii"), "an XLSX is a ZIP container").toBe("PK");
+    });
+
     // CORE proof is opt-in ONLY for the owner-authorized CI run; a successfully
     // uploaded triplet with no current decisions is NOT a complete CORE.
     if (process.env.C2PRO_REQUIRE_CORE_PILOT === "1") {

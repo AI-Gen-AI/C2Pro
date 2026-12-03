@@ -8,6 +8,7 @@
 
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AuditReportMode } from "@/components/features/report/AuditReportMode";
+import { JourneyExcelDownloadButton } from "@/components/features/report/JourneyExcelDownloadButton";
 import { CurrentStateReportMode } from "@/components/features/report/current-state/CurrentStateReportMode";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -39,6 +40,9 @@ export default function ProjectReportPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
+      <div className="flex justify-end">
+        <JourneyExcelDownloadButton projectId={projectId} />
+      </div>
       <Tabs value={mode} onValueChange={selectMode}>
         <TabsList className="print:hidden">
           <TabsTrigger value="current-state">Current state</TabsTrigger>
