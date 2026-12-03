@@ -13,7 +13,8 @@ vi.mock("@/components/evidence/pdf/PDFViewer", () => ({
 }));
 
 vi.mock("@/components/features/evidence/LazyPdfEvidenceViewer", async () => {
-  const { PdfEvidenceViewer } = await import("@/components/features/evidence/PdfEvidenceViewer");
+  const { PdfEvidenceViewer } =
+    await import("@/components/features/evidence/PdfEvidenceViewer");
   return { LazyPdfEvidenceViewer: PdfEvidenceViewer };
 });
 
@@ -29,7 +30,9 @@ const doc: DocumentInfo = {
 };
 
 const longText =
-  "SAMPLE CONSTRUCTION CONTRACT Between ABC Constructions and the Owner ".repeat(10);
+  "SAMPLE CONSTRUCTION CONTRACT Between ABC Constructions and the Owner ".repeat(
+    10,
+  );
 
 function renderPanel() {
   return render(
@@ -37,7 +40,13 @@ function renderPanel() {
       selectedDocument={doc}
       selectedDocumentId="doc-1"
       highlights={[
-        { id: "h1", clauseId: "1.1", page: 1, text: longText, severity: "critical" },
+        {
+          id: "h1",
+          clauseId: "1.1",
+          page: 1,
+          text: longText,
+          severity: "critical",
+        },
       ]}
       activeHighlightId={null}
       onHighlightClick={() => undefined}
@@ -51,12 +60,14 @@ describe("EvidenceViewerPanel header", () => {
     window.sessionStorage.clear();
   });
 
-  it("shows file name, document type and es-ES upload date only", async () => {
+  it("shows file name, document type and Europe/Madrid upload date in Spanish", async () => {
     renderPanel();
     const header = screen.getByTestId("evidence-viewer-header");
-    expect(within(header).getByText("Sample Construction Contract.pdf")).toBeInTheDocument();
+    expect(
+      within(header).getByText("Sample Construction Contract.pdf"),
+    ).toBeInTheDocument();
     expect(within(header).getByText("Contract")).toBeInTheDocument();
-    expect(header).toHaveTextContent(/3 dic 2026/);
+    expect(header).toHaveTextContent(/4 dic 2026/);
   });
 
   it("never renders watermark metadata or redaction markers in the header", async () => {
@@ -74,7 +85,9 @@ describe("EvidenceViewerPanel header", () => {
     const overlay = await screen.findByTestId("evidence-watermark-overlay");
     expect(overlay.className).toContain("absolute");
     expect(overlay.textContent).toMatch(/USR-/);
-    expect(overlay.textContent).toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/);
+    expect(overlay.textContent).toMatch(
+      /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/,
+    );
     expect(overlay.textContent).not.toMatch(/\[redacted-/);
     expect(overlay.textContent).not.toMatch(/production|staging|local/i);
     expect(overlay).toHaveAttribute("aria-hidden", "true");

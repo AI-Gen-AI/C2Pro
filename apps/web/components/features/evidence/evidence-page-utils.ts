@@ -99,7 +99,9 @@ export function downloadBlob(filename: string, content: string, type: string) {
 }
 
 /** Only a literal source code is displayed; never derive WBS or verification. */
-export function technicalSourcePresentation(metadata?: Record<string, unknown>): {
+export function technicalSourcePresentation(
+  metadata?: Record<string, unknown>,
+): {
   technicalSourceSection: string | null;
   technicalSourceUnverified: boolean;
 } {
@@ -114,7 +116,8 @@ export function technicalSourcePresentation(metadata?: Record<string, unknown>):
     /^\d{1,3}(?:\.\d{1,3}){0,6}$/.test(candidate);
   return {
     technicalSourceSection: validSection ? (candidate as string) : null,
-    technicalSourceUnverified: validSection && source.verification_status === "unverified",
+    technicalSourceUnverified:
+      validSection && source.verification_status === "unverified",
   };
 }
 
@@ -142,7 +145,9 @@ export function formatEvidenceTimelineDate(value: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-export function mapHighlightColorToSeverity(color: string): PdfHighlight["severity"] {
+export function mapHighlightColorToSeverity(
+  color: string,
+): PdfHighlight["severity"] {
   switch (color) {
     case "red":
       return "critical";
@@ -173,11 +178,17 @@ export function extractAlertEvidenceLocation(alert: ProjectAlert): {
   bbox: [number, number, number, number];
   normalized?: boolean;
 } | null {
-  const evidence = (alert.evidence_json as { evidence_location?: {
-    page_number: number;
-    bbox: [number, number, number, number];
-    normalized?: boolean;
-  } } | undefined)?.evidence_location;
+  const evidence = (
+    alert.evidence_json as
+      | {
+          evidence_location?: {
+            page_number: number;
+            bbox: [number, number, number, number];
+            normalized?: boolean;
+          };
+        }
+      | undefined
+  )?.evidence_location;
 
   if (!evidence || !Array.isArray(evidence.bbox)) {
     return null;
@@ -214,7 +225,9 @@ export function buildDocumentDownloadUrl(
   revisionId?: string | null,
 ): string {
   const base = `${env.API_BASE_URL}/documents/${encodeURIComponent(documentId)}/download`;
-  return revisionId ? `${base}?revision_id=${encodeURIComponent(revisionId)}` : base;
+  return revisionId
+    ? `${base}?revision_id=${encodeURIComponent(revisionId)}`
+    : base;
 }
 
 const DOCUMENT_TYPE_LABELS: Record<string, string> = {
@@ -232,10 +245,15 @@ export function formatDocumentTypeLabel(type: string): string {
   return DOCUMENT_TYPE_LABELS[type] ?? "Document";
 }
 
-/** Upload date formatted es-ES (e.g. "3/12/2026"); null if missing/invalid. */
-export function formatUploadDateEsES(value: Date | string | undefined | null): string | null {
+/** Upload date in Spanish and Europe/Madrid; null if missing/invalid. */
+export function formatUploadDateEsES(
+  value: Date | string | undefined | null,
+): string | null {
   if (!value) return null;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" }).format(date);
+  return new Intl.DateTimeFormat("es-ES", {
+    dateStyle: "medium",
+    timeZone: "Europe/Madrid",
+  }).format(date);
 }

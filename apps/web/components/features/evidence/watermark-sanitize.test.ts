@@ -43,7 +43,10 @@ describe("watermark sanitizer - ISO timestamps vs phone numbers", () => {
     "2026-12-03T23:29:46.450+01:00",
     "2026-12-03T23:29:46-0500",
   ])("keeps ISO date/datetime %s intact", (iso) => {
-    expect(sanitizeWatermarkPayload({ pseudonymId: "USR-1", timestampIso: iso }).timestampIso).toBe(iso);
+    expect(
+      sanitizeWatermarkPayload({ pseudonymId: "USR-1", timestampIso: iso })
+        .timestampIso,
+    ).toBe(iso);
   });
 
   it.each(["+34 612 345 678", "(555) 123-4567", "+1-202-555-0143"])(
@@ -55,7 +58,34 @@ describe("watermark sanitizer - ISO timestamps vs phone numbers", () => {
   );
 
   it("redacts a phone next to an ISO timestamp without touching the timestamp", () => {
-    const out = sanitizeWatermarkPayload({ note: "+34 612 345 678 at 2026-12-03T23:29:46.450Z" });
+    const out = sanitizeWatermarkPayload({
+      note: "+34 612 345 678 at 2026-12-03T23:29:46.450Z",
+    });
     expect(out.note).toBe("[redacted-phone] at 2026-12-03T23:29:46.450Z");
   });
+});
+
+describe("watermark sanitizer - dates inside email addresses", () => {
+  it.each([
+    "2026-12-03@example.com",
+    "person+2026-12-03@example.com",
+    "person@2026-12-03.example.com",
+  ])(
+    "redacts %s in every display field while preserving standalone dates",
+    (email) => {
+      const output = sanitizeWatermarkPayload({
+        pseudonymId: email,
+        timestampIso: email,
+        environment: email,
+        note: `Contact ${email} on 2026-12-03T23:29:46.450Z at +34 612 345 678`,
+      });
+
+      expect(output).toEqual({
+        pseudonymId: "[redacted-email]",
+        timestampIso: "[redacted-email]",
+        environment: "[redacted-email]",
+        note: "Contact [redacted-email] on 2026-12-03T23:29:46.450Z at [redacted-phone]",
+      });
+    },
+  );
 });

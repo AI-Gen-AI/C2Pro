@@ -29,15 +29,23 @@ const ISO_PLACEHOLDER_RE = new RegExp(`${ISO_MARK}(\\d+)${ISO_MARK}`, "g");
 const PHONE_RE = /\+?\(?\d[\d()\-\s]{7,}\d/g;
 
 function scrubPotentialPii(value: string): string {
+  // Scrub emails before temporarily protecting dates: an email local part or
+  // domain may itself contain an ISO-looking date.
+  const withoutEmails = value.replace(
+    /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+    "[redacted-email]",
+  );
   const isoDates: string[] = [];
-  const withoutDates = value.replace(ISO_DATE_RE, (match) => {
+  const withoutDates = withoutEmails.replace(ISO_DATE_RE, (match) => {
     isoDates.push(match);
     return `${ISO_MARK}${isoDates.length - 1}${ISO_MARK}`;
   });
   return withoutDates
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]")
     .replace(PHONE_RE, "[redacted-phone]")
-    .replace(ISO_PLACEHOLDER_RE, (_m, index: string) => isoDates[Number(index)] ?? "")
+    .replace(
+      ISO_PLACEHOLDER_RE,
+      (_m, index: string) => isoDates[Number(index)] ?? "",
+    )
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -48,7 +56,9 @@ function sanitizeString(value: unknown): string | undefined {
   return normalized.length > 0 ? normalized : undefined;
 }
 
-export function sanitizeWatermarkPayload(input: WatermarkPayloadInput): SafeWatermarkPayload {
+export function sanitizeWatermarkPayload(
+  input: WatermarkPayloadInput,
+): SafeWatermarkPayload {
   const safe: SafeWatermarkPayload = {};
 
   const pseudonymId = sanitizeString(input.pseudonymId);
