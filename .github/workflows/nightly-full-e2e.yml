@@ -51,6 +51,10 @@ jobs:
       AUTH_BOOTSTRAP_ALLOW_FALLBACK_EMERGENCY: "true"
       C2PRO_AI_MOCK: "1"
       C2PRO_EMBEDDINGS_MOCK: "1"
+      # Explicitly admits only the committed Triplet and PJ-01 contract
+      # fixtures to the test-only N4 adapter. Unknown inputs still fail
+      # closed in mock mode; this does not enable a provider or a pilot.
+      C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE: "1"
       C2PRO_SCORE_EXPOSURE: "1"
       NEXT_PUBLIC_API_URL: /api
       NEXT_PUBLIC_BACKEND_URL: http://localhost:8000
@@ -279,6 +283,22 @@ jobs:
             ${{ runner.temp }}/c2pro-nightly-api.log
             ${{ runner.temp }}/c2pro-nightly-worker.log
           if-no-files-found: warn
+          retention-days: 3
+
+      # upload-artifact excludes dot-directories by default. Keep the synthetic
+      # journey receipts separately bounded to non-secret JSON only: no Clerk
+      # storage state, .auth directory, uploaded bytes or browser traces.
+      - name: Upload bounded synthetic journey receipts
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-synthetic-journey-receipts
+          path: |
+            apps/web/playwright/.pj01/*/run.json
+            apps/web/playwright-report/triplet-results.json
+            apps/web/playwright-report/pj01-results.json
+          if-no-files-found: warn
+          include-hidden-files: true
           retention-days: 3
 
       - name: Cleanup

@@ -717,7 +717,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
       await expect(
         page.locator("table tbody tr").filter({ hasText: decided }).first().locator("td").nth(2),
         "the human decision must survive logout and login",
-      ).toHaveText(/approved/i, { timeout: 30_000 });
+      ).toHaveText("Aprobada", { timeout: 30_000 });
     });
 
     await test.step("Report: downloads the authenticated Journey Excel workbook", async () => {
