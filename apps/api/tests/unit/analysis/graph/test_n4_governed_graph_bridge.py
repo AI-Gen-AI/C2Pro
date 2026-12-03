@@ -21,6 +21,7 @@ from src.core.processing_authority import (
     ProcessingStage,
     bound_authority,
 )
+from src.modules.hitl.domain.finding_source_membership import risk_source_item_id
 
 _TEST_REVISION = "00000000-0000-0000-0000-000000000001"
 
@@ -170,6 +171,8 @@ def test_persisted_n4_proposal_flows_through_dedup_hitl_and_alert(
 
     review_risk = _project(frozen_risk)
     assert frozen_risk["severity"] is None
+    assert frozen_risk["severity_proposed"] == proposed
+    assert frozen_risk["severity_status"] == status
     assert review_risk.get("severity_proposed") == proposed
     assert review_risk.get("severity_status") == status
 
@@ -184,6 +187,93 @@ def test_persisted_n4_proposal_flows_through_dedup_hitl_and_alert(
     assert response.severity == "low"
     assert response.severity_proposed == (proposed.lower() if proposed else None)
     assert response.severity_status == status
+
+
+def test_legacy_high_severity_stays_assessed_without_n4_proposal() -> None:
+    """The additive N4 status must not relabel legacy reviewed risks as unknown."""
+    artifact = build_document_artifact({
+        "document_id": str(uuid4()),
+        "doc_type": "contract",
+        "extracted_risks": [{
+            "title": "Legacy high risk",
+            "description": "A pre-N4 legacy risk",
+            "category": "LEGAL",
+            "severity": "HIGH",
+        }],
+    })
+    frozen_risk = artifact.extracted_risks[0].model_dump(mode="json")
+    legacy_payload = {
+        key: value
+        for key, value in frozen_risk.items()
+        if key not in {"severity_proposed", "severity_status"}
+    }
+
+    from src.modules.hitl.application.review_findings_view import _project
+
+    assert frozen_risk["severity"] == "HIGH"
+    assert frozen_risk == legacy_payload
+    assert risk_source_item_id(frozen_risk) == risk_source_item_id(legacy_payload)
+    assert "severity_status" not in _project(frozen_risk)
+
+    [created] = AlertGenerator(project_id=uuid4()).generate_risk_alerts([frozen_risk])
+    response = AlertMapper.to_response(Alert(
+        id=uuid4(), project_id=created.project_id, severity=created.severity,
+        category=created.category or "risk", status=AlertStatus.OPEN,
+        approval_status=ApprovalStatus.PENDING, rule_id=created.rule_id,
+        title=created.title, description=created.description,
+        alert_metadata=created.alert_metadata,
+    ), uuid4())
+    assert response.severity == "high"
+    assert response.severity_proposed is None
+    assert response.severity_status == "ASSESSED"
+
+
+@pytest.mark.parametrize(("first", "second", "proposed", "status"), [
+    (None, "HIGH", "HIGH", "PROPOSED_UNVALIDATED"),
+    ("HIGH", None, "HIGH", "PROPOSED_UNVALIDATED"),
+    ("HIGH", "LOW", None, "UNASSESSED"),
+    ("LOW", "HIGH", None, "UNASSESSED"),
+])
+def test_dedup_keeps_only_one_unambiguous_persisted_n4_proposal(
+    first,
+    second,
+    proposed,
+    status,
+):
+    quote = "The contractor shall notify the employer within 12 business days."
+
+    def candidate(key, severity):
+        claim = {
+            "title": "Delay notice",
+            "risk_reason": "Potential loss of entitlement if notice deadline is missed",
+            "category": "LEGAL",
+            "clause_ref": "9.6",
+            "source_quote": quote,
+            "source_evidence_status": "EXACT_MODEL_SAFE_MATCH",
+        }
+        if severity is not None:
+            claim["severity_proposed"] = severity
+        refs = [{
+            "document_revision_id": _TEST_REVISION,
+            "source_sha256": sha256(quote.encode()).hexdigest(),
+            "source_kind": "MODEL_SAFE_PROJECTION",
+            "evidence_status": "EXACT_MODEL_SAFE_MATCH",
+            "analysis_span": [0, len(quote)],
+        }]
+        return _payload(claim, refs, quote) | {
+            "finding_key": key,
+            "run_id": str(uuid4()),
+            "window_ordinal": 0,
+            "source_refs": refs,
+        }
+
+    candidates = [candidate("first", first), candidate("second", second)]
+    [merged] = consolidate_candidates(candidates)
+
+    assert merged["finding_key"] == "first"
+    assert merged["source_keys"] == ["first", "second"]
+    assert merged["severity_proposed"] == proposed
+    assert merged["severity_status"] == status
 
 
 @pytest.mark.parametrize("run,window,chars", [
