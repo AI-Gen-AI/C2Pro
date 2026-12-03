@@ -24,7 +24,7 @@ type Detail = Lineage & { changes: Change[]; evidence_refs?: EvidenceRef[]; stat
 const CAUSE_LABEL: Record<string, string> = { BUSINESS_STATE_CHANGED: "Hay cambios en el contenido", NEWLY_DISCOVERED: "Información nueva" };
 const TYPE_LABEL = { added: "Cláusula añadida", removed: "Cláusula eliminada", modified: "Cláusula modificada", renumbered: "Cláusula renumerada" } as const;
 
-export function pageLabel(change: Pick<Change, "before" | "after">): string | null {
+function pageLabel(change: Pick<Change, "before" | "after">): string | null {
   const pages = (side: ClauseSnapshot | null | undefined): number[] => {
     const where = side?.extracted_entities?.evidence_location;
     if (where?.page_numbers?.length) return where.page_numbers;
