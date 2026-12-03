@@ -56,6 +56,7 @@ export interface ReviewItemResponse {
   row_id?: string | null;
   resumable?: boolean;
   decision_ready?: boolean;
+  approvable?: boolean | null;
   trust_kind?: "structured_source" | null;
   candidate_binding?: ReviewItemResponseCandidateBinding;
 }

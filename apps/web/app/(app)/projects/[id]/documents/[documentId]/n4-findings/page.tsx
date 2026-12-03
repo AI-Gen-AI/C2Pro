@@ -157,7 +157,7 @@ export default function N4FindingsPage() {
               {" "}{data.coverage?.windows_with_result ?? 0} of {data.coverage?.total ?? 0} sections with saved results.
             </p>
             <p className="text-xs text-muted-foreground">
-              Saved results do not prove complete contractual coverage. Missing or unassessed sections remain open.
+              Saved results do not prove complete contractual coverage. Missing or unassessed sections, including human waivers, are not AI-examined.
             </p>
             {data.model_attempts?.length ? (
               <details data-testid="n4-model-attempts" className="space-y-2 text-sm">
@@ -178,7 +178,12 @@ export default function N4FindingsPage() {
             {gaps.length > 0 ? (
               <div className="space-y-2" role="status">
                 <h2 className="font-medium">Sections requiring attention</h2>
-                {gaps.map((window) => (
+                {gaps.map((window) => window.status === "BLOCKED" && window.blocked_reason === "HUMAN_WAIVED_GAP" ? (
+                  <div key={window.ordinal} className="space-y-1" data-testid="n4-human-waiver-summary">
+                    <p className="text-sm">Section {window.ordinal + 1}: Human waiver reported by the ledger — not AI-examined.</p>
+                    <p className="text-xs text-muted-foreground">Consult the authorized HITL review for the waiver reason, reviewer and timestamp. This is not contractual approval.</p>
+                  </div>
+                ) : (
                   <div key={window.ordinal} className="space-y-1">
                     <p className="text-sm" data-testid="n4-unresolved">
                       Section {window.ordinal + 1}: {window.status === "BLOCKED" || window.blocked_reason

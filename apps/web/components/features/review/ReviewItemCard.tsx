@@ -114,6 +114,35 @@ function firstString(data: ReviewItemResponse['item_data'], keys: string[]): str
   return null;
 }
 
+/** Read only the A16a server projection. A manual closure is not AI examination. */
+function readN4GapClosure(
+  coverage: Record<string, unknown> | null,
+  ordinal: number,
+): { valid: false } | { valid: true; reason: string; reviewer: string; closedAt: string } | null {
+  const gaps = Array.isArray(coverage?.gaps) ? coverage.gaps : [];
+  const records = gaps.filter((gap): gap is Record<string, unknown> =>
+    Boolean(gap && typeof gap === 'object' && !Array.isArray(gap) && gap.ordinal === ordinal));
+  if (!records.some(gap => gap.closure_kind === 'HUMAN_WAIVED_GAP' || gap.resolution === 'CLOSED_MANUALLY')) {
+    return null;
+  }
+  const gap = records[0];
+  const reason = gap.closed_reason;
+  const reviewer = gap.closed_by;
+  const closedAt = gap.closed_at;
+  if (records.length !== 1 || coverage?.schema_version !== 'n4-coverage-v1' ||
+    coverage.status !== 'COMPLETE_WITH_GAPS' ||
+    typeof coverage.run_id !== 'string' || !coverage.run_id.trim() ||
+    typeof coverage.source_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(coverage.source_sha256) ||
+    gap.closure_kind !== 'HUMAN_WAIVED_GAP' || gap.resolution !== 'CLOSED_MANUALLY' ||
+    typeof reason !== 'string' || !reason.trim() ||
+    typeof reviewer !== 'string' || !reviewer.trim() ||
+    typeof closedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|\+00:00)$/.test(closedAt) ||
+    !Number.isFinite(Date.parse(closedAt))) {
+    return { valid: false };
+  }
+  return { valid: true, reason, reviewer, closedAt };
+}
+
 function hasData(data: ReviewItemResponse['item_data']): boolean {
   return Boolean(data && Object.keys(data).length > 0);
 }
@@ -241,14 +270,15 @@ export function ReviewItemCard({
     ? [...new Set(n4.gap_windows.filter((ordinal): ordinal is number =>
       typeof ordinal === 'number' && Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < total))]
     : [];
-  // Only fully examined, identified N4 coverage can enable final approval here.
-  // The backend remains authoritative; gap waivers await the A16 contract.
-  const coverageBlocked = coveragePresent && !(n4?.schema_version === 'n4-coverage-v1' &&
+  // Coverage completeness is informational only, including for human-waived gaps.
+  const coverageIncomplete = coveragePresent && !(n4?.schema_version === 'n4-coverage-v1' &&
     n4.status === 'COMPLETE' && typeof n4.run_id === 'string' && n4.run_id.trim() &&
     typeof n4.source_sha256 === 'string' && /^[a-f0-9]{64}$/.test(n4.source_sha256) &&
     typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && examined === total &&
     Array.isArray(n4.gap_windows) && n4.gap_windows.length === 0 && Array.isArray(n4.gaps) && n4.gaps.length === 0);
-  const finalApprovalBlocked = (isAnalysisReview && finalApprovalReady === false) || coverageBlocked;
+  // A16c decides N4 coverage eligibility; it does not replace individual finding readiness.
+  const n4ApprovalBlocked = item.approvable === false || (coveragePresent && item.approvable !== true);
+  const finalApprovalBlocked = n4ApprovalBlocked || (isAnalysisReview && finalApprovalReady === false);
   // G1: pre-HITL evidence is a textual match, NOT semantic source approval.
   const wbsEvidence = readWbsEvidence(item.item_data);
   const wbsEvidenceSupplied = typeof item.item_data?.['wbs_source_evidence_passed'] === 'boolean';
@@ -450,15 +480,36 @@ export function ReviewItemCard({
             ? renderFindings(item)
             : null}
 
-          {isPending && coverageBlocked ? (
+          {isPending && coverageIncomplete ? (
             <div className="mt-2 space-y-2 rounded-md border p-3 text-sm" role="status">
-              <p>Analysis coverage is incomplete or unverified. Final approval is blocked.</p>
-              {gapOrdinals.map(ordinal => (
-                <Button key={ordinal} type="button" variant="outline" disabled>
-                  Section {ordinal + 1} of {String(total)} not analyzed — Retry
-                </Button>
-              ))}
-              {gapOrdinals.length > 0 ? <p className="text-xs text-muted-foreground">Retry requires the authorized server workflow.</p> : null}
+              <p>Analysis coverage is incomplete or unverified. A human waiver does not establish AI examination.</p>
+              {gapOrdinals.map(ordinal => {
+                const closure = readN4GapClosure(n4, ordinal);
+                if (closure) {
+                  return closure.valid ? (
+                    <div key={ordinal} className="space-y-1 rounded border p-2" data-testid={`n4-human-waiver-${ordinal}`}>
+                      <p className="font-medium">Section {ordinal + 1} of {String(total)} — Human waiver recorded (not AI-examined)</p>
+                      <dl className="space-y-1 text-xs">
+                        <div><dt className="font-medium">Reason</dt><dd className="whitespace-pre-wrap break-words">{closure.reason}</dd></div>
+                        <div><dt className="font-medium">Recorded by (reviewer ID)</dt><dd className="break-all">{closure.reviewer}</dd></div>
+                        <div><dt className="font-medium">Recorded at (UTC)</dt><dd><time dateTime={closure.closedAt}>{closure.closedAt}</time></dd></div>
+                      </dl>
+                      <p className="text-xs text-muted-foreground">This is a human disposition of a coverage gap, not evidence that the section was examined or approved.</p>
+                    </div>
+                  ) : (
+                    <p key={ordinal} data-testid={`n4-closure-unverified-${ordinal}`}>
+                      Section {ordinal + 1} of {String(total)} — Closure record incomplete or unverified. Section not AI-examined.
+                    </p>
+                  );
+                }
+                return (
+                  <Button key={ordinal} type="button" variant="outline" disabled>
+                    Section {ordinal + 1} of {String(total)} not analyzed — Retry
+                  </Button>
+                );
+              })}
+              {gapOrdinals.some(ordinal => readN4GapClosure(n4, ordinal) === null)
+                ? <p className="text-xs text-muted-foreground">Retry requires the authorized server workflow.</p> : null}
             </div>
           ) : null}
 
@@ -487,7 +538,7 @@ export function ReviewItemCard({
                 variant="outline"
                 className="text-green-600 hover:bg-green-50"
                 disabled={actionsDisabled || wbsApprovalBlocked || finalApprovalBlocked}
-                title={coverageBlocked ? 'Analysis coverage incomplete; final approval blocked' : finalApprovalBlocked ? 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.' : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : actionsTitle}
+                title={actionsTitle ?? (finalApprovalBlocked ? (n4ApprovalBlocked ? 'Final approval is not available according to the server' : 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.') : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : undefined)}
                 onClick={() => onApprove(item)}
                 data-testid={`approve-${item.item_id}`}
               >
@@ -506,7 +557,9 @@ export function ReviewItemCard({
               </Button>
               {finalApprovalBlocked ? (
                 <p className="w-full text-xs text-amber-700" role="status" data-testid={`review-final-blocked-${item.item_id}`}>
-                  Review all individual findings above before approving this analysis. An unavailable findings panel never means there are no risks.
+                  {n4ApprovalBlocked
+                    ? 'Final approval is not available according to the server.'
+                    : 'Review all individual findings above before approving this analysis. An unavailable findings panel never means there are no risks.'}
                 </p>
               ) : null}
               {candidatePending ? (

@@ -505,16 +505,130 @@ describe('ReviewItemCard - G1 source-bound technical WBS', () => {
 
 
 describe('A21 final approval with N4 coverage', () => {
-  it('blocks final approval for a persisted coverage gap even after all findings are confirmed', () => {
+  it('respects backend approvable=false even after all findings are confirmed', () => {
     const onApprove = vi.fn();
     const incomplete = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
       run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
       examined_windows: 1, gap_windows: [1], gaps: [{ ordinal: 1, resolution: 'OPEN' }] };
-    render(<ReviewItemCard item={{ ...graphGatedItem, item_data: { ...graphGatedItem.item_data, n4_coverage: incomplete } }}
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable: false, item_data: { ...graphGatedItem.item_data, n4_coverage: incomplete } }}
       projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
     expect(screen.getByText(/Section 2 of 2 not analyzed/i)).toBeInTheDocument();
     expect(onApprove).not.toHaveBeenCalled();
+  });
+
+  const waiver = {
+    ordinal: 1, resolution: 'CLOSED_MANUALLY', closure_kind: 'HUMAN_WAIVED_GAP',
+    closed_reason: 'Synthetic documented exception',
+    closed_by: 'b3fb4306-42f3-4f5f-9f8d-1a2b3c4d5e6f',
+    closed_at: '2026-12-01T15:00:00.123456+00:00',
+  };
+
+  function renderWaiver(
+    gaps: Record<string, unknown>[],
+    approvable?: boolean | null,
+    finalApprovalReady = true,
+    wbsEvidencePassed?: boolean,
+  ) {
+    const coverage = { schema_version: 'n4-coverage-v1', status: 'COMPLETE_WITH_GAPS',
+      run_id: 'synthetic-run', source_sha256: 'a'.repeat(64), total_windows: 2,
+      examined_windows: 1, gap_windows: [1], gaps };
+    const onApprove = vi.fn();
+    const itemData = { ...graphGatedItem.item_data, n4_coverage: coverage,
+      ...(wbsEvidencePassed === undefined ? {} : {
+        doc_type: 'technical_spec', wbs_source_evidence_passed: wbsEvidencePassed,
+      }) };
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable, item_data: itemData }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady={finalApprovalReady} onApprove={onApprove} onReject={vi.fn()} />);
+    return onApprove;
+  }
+
+  it.each([
+    [false, true, false],
+    [true, false, false],
+    [true, true, true],
+    [false, false, false],
+  ])('displays the waiver with approvable=%s and findings ready=%s (can approve=%s)', async (approvable, findingsReady, canApprove) => {
+    const onApprove = renderWaiver([waiver], approvable, findingsReady);
+    const record = screen.getByTestId('n4-human-waiver-1');
+    expect(record).toHaveTextContent('Human waiver recorded (not AI-examined)');
+    expect(record).toHaveTextContent(waiver.closed_reason);
+    expect(record).toHaveTextContent(waiver.closed_by);
+    expect(record).toHaveTextContent(waiver.closed_at);
+    expect(record.querySelector('time')).toHaveAttribute('datetime', waiver.closed_at);
+    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    const approve = screen.getByTestId('approve-doc-456');
+    if (canApprove) {
+      expect(approve).toBeEnabled();
+      expect(screen.queryByTestId('review-final-blocked-doc-456')).not.toBeInTheDocument();
+      await userEvent.click(approve);
+      expect(onApprove).toHaveBeenCalledTimes(1);
+    } else {
+      expect(approve).toBeDisabled();
+      expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(
+        approvable ? /review all individual findings/i : /not available according to the server/i,
+      );
+      await userEvent.click(approve);
+      expect(onApprove).not.toHaveBeenCalled();
+    }
+    expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+  });
+
+  it.each([false, null, undefined])('respects explicit server veto without N4 coverage (approvable=%s)', async (approvable) => {
+    const onApprove = vi.fn();
+    render(<ReviewItemCard item={{ ...graphGatedItem, approvable }}
+      projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={onApprove} onReject={vi.fn()} />);
+    const approve = screen.getByTestId('approve-doc-456');
+    if (approvable === false) {
+      expect(approve).toBeDisabled();
+    } else {
+      expect(approve).toBeEnabled();
+    }
+    await userEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledTimes(approvable === false ? 0 : 1);
+  });
+
+  it.each([undefined, null])('does not infer permission when backend approvable=%s', (approvable) => {
+    renderWaiver([waiver], approvable);
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
+
+  it.each([false, true])('preserves independent technical_spec WBS evidence gate (passed=%s) with N4 eligible and findings ready', async (passed) => {
+    const onApprove = renderWaiver([waiver], true, true, passed);
+    const approve = screen.getByTestId('approve-doc-456');
+    expect(screen.getByTestId('n4-human-waiver-1')).toBeInTheDocument();
+    expect(screen.getByTestId('reject-doc-456')).toBeEnabled();
+    if (passed) {
+      expect(approve).toBeEnabled();
+    } else {
+      expect(approve).toBeDisabled();
+      expect(screen.getByTestId('review-wbs-unverified-doc-456')).toBeInTheDocument();
+    }
+    await userEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledTimes(passed ? 1 : 0);
+  });
+
+  it.each([
+    { ...waiver, closure_kind: undefined },
+    { ...waiver, resolution: 'OPEN' },
+    { ...waiver, closed_reason: '' },
+    { ...waiver, closed_by: '' },
+    { ...waiver, closed_at: 'invalid' },
+  ])('does not certify incomplete or contradictory closure metadata (%j)', (gap) => {
+    renderWaiver([gap], false);
+    expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /section 2.*retry/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
+  });
+
+  it('does not certify duplicate closure projections', () => {
+    renderWaiver([waiver, waiver], false);
+    expect(screen.getByTestId('n4-closure-unverified-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('n4-human-waiver-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
   });
 });
