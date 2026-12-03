@@ -23,9 +23,10 @@ const proposed = (index: number, exact = true) => ({
   review_state: "PROPOSED",
   dimension: index % 2 === 0 ? "SCHEDULE" : "BUDGET",
   consequences: "Possible contractual consequences " + index,
-  page_number: index === 0 ? 12 : null,
-  // Server-positive page location without PDF verification (#1339): a suggested page only.
-  page_verification_status: index === 0 ? "PAGE_LOCATED" : "PAGE_UNRESOLVED",
+  // #1339 projection: a source-bound physical page only with PAGE_LOCATED; the PDF stays UNVERIFIED.
+  page_start: index === 0 ? 12 : null,
+  page_end: index === 0 ? 12 : null,
+  page_status: index === 0 ? "PAGE_LOCATED" : "PAGE_UNRESOLVED",
   original_pdf_quote_status: "UNVERIFIED",
 });
 const response = (status = "PARTIAL_UNASSESSED") => ({
@@ -194,6 +195,34 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     const card = cards.find(c => c.textContent?.includes("Risk 0"))!;
     expect(card).toHaveTextContent("Cita literal verificada en el texto analizado");
     expect(card).not.toHaveTextContent("Cita verificada en el PDF");
+  });
+
+  it("#1339 fields: shows a located physical page (or range) as suggested, never as PDF verification", async () => {
+    const result = response();
+    result.findings[0] = { ...proposed(0), page_start: 12, page_end: 13, page_status: "PAGE_LOCATED" };
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    const badges = await screen.findAllByTestId("n4-evidence-badge");
+    expect(badges.map((badge) => badge.textContent)).toContain("Cita literal verificada en el texto analizado · pág. 12–13 (sugerida)");
+    expect(badges.some((badge) => badge.textContent?.includes("Cita verificada en el PDF"))).toBe(false);
+  });
+
+  it("#1339 fields: a page number without PAGE_LOCATED, or only legacy page fields, is never shown", async () => {
+    const result = response();
+    const withoutPageStatus = (index: number, extra: object) => {
+      const { page_status: _omitted, ...rest } = { ...proposed(index), ...extra };
+      return rest as unknown as ReturnType<typeof proposed>;
+    };
+    result.findings = [
+      { ...proposed(0), page_start: 12, page_end: 12, page_status: "PAGE_UNRESOLVED" },
+      withoutPageStatus(2, { page_start: 7, page_end: 7 }),
+      withoutPageStatus(3, { page_start: null, page_end: null, page_number: 9, page_verification_status: "PAGE_LOCATED" }),
+    ];
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    const badges = await screen.findAllByTestId("n4-evidence-badge");
+    expect(badges).toHaveLength(3);
+    for (const badge of badges) expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
   });
 
 });
