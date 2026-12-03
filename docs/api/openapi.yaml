@@ -6128,6 +6128,28 @@ components:
         severity:
           type: string
           title: Severity
+        severity_status:
+          type: string
+          enum:
+          - ASSESSED
+          - PROPOSED_UNVALIDATED
+          - UNASSESSED
+          title: Severity Status
+          default: ASSESSED
+        severity_proposed:
+          anyOf:
+          - type: string
+            enum:
+            - critical
+            - high
+            - medium
+            - low
+          - type: 'null'
+          title: Severity Proposed
+        finding_source:
+          anyOf:
+          - $ref: '#/components/schemas/FindingSourceResponse'
+          - type: 'null'
         message:
           type: string
           title: Message
@@ -10490,6 +10512,32 @@ components:
         \ the 6 coherence categories this belongs to\n    evidence_summary: One-sentence\
         \ explanation of the finding\n    quote: Exact text from the clause that triggered\
         \ the rule\n    raw_data: Structured data relevant to the finding (for diagnostics)"
+    FindingSourceResponse:
+      properties:
+        review_document_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Review Document Id
+        clause_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Clause Ref
+        quote:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Quote
+        page_number:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Page Number
+      type: object
+      title: FindingSourceResponse
+      description: Review evidence of a finding-derived (N4 risk) alert; every field
+        is optional and never invented.
     FunctionCallRequest:
       properties:
         function_name:

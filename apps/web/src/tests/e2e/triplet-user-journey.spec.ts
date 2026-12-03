@@ -676,19 +676,19 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
       const firstRow = page.locator("table tbody tr").first();
       await expect(firstRow).toBeVisible({ timeout: 30_000 });
       const title = (await firstRow.locator("td").first().innerText()).trim();
-      await firstRow.getByRole("button", { name: /^approve /i }).click();
-      const dialog = page.getByRole("dialog", { name: /approve alert/i });
+      await firstRow.getByRole("button", { name: /^aprobar:/i }).click();
+      const dialog = page.getByRole("dialog", { name: /aprobar alerta/i });
       await expect(dialog).toBeVisible();
       await dialog.getByRole("checkbox").check();
       const answered = page.waitForResponse(
         (response) => response.request().method() !== "GET" && /alerts/.test(new URL(response.url()).pathname),
         { timeout: 60_000 },
       );
-      await dialog.getByRole("button", { name: /confirm approve/i }).click();
+      await dialog.getByRole("button", { name: /confirmar aprobación/i }).click();
       expect((await answered).status(), "the alert decision must be accepted").toBeLessThan(300);
       await expect(
         page.locator("table tbody tr").filter({ hasText: title }).first().locator("td").nth(2),
-      ).toHaveText(/approved/i, { timeout: 30_000 });
+      ).toHaveText(/aprobada/i, { timeout: 30_000 });
       return title;
     });
 

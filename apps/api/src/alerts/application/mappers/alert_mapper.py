@@ -10,6 +10,12 @@ from uuid import UUID
 
 from src.alerts.application.dtos import AlertResponse
 from src.alerts.domain.models import Alert
+from src.alerts.domain.severity_assessment import (
+    SeverityStatus,
+    SeverityValue,
+    assess_finding_severity,
+    read_severity_assessment,
+)
 
 
 class AlertMapper:
@@ -75,6 +81,65 @@ class AlertMapper:
         return "VERIFIED" if verified else "NOT_VERIFIED"
 
     @staticmethod
+    def _finding_payload(alert: Alert, metadata: dict[str, object]) -> dict[str, object] | None:
+        """The finding a RISK alert was generated from (AlertGenerator.generate_risk_alerts).
+
+        Rule alerts persisted by the coherence repository also keep ``raw``, but
+        always carry a ``rule_id``; only rule-less risk alerts are finding-derived.
+        """
+        if alert.rule_id or str(alert.alert_type or "").lower() != "risk":
+            return None
+        raw = metadata.get("raw")
+        return raw if isinstance(raw, dict) else None
+
+    @staticmethod
+    def _severity_assessment(
+        metadata: dict[str, object], finding: dict[str, object] | None
+    ) -> tuple[SeverityStatus, SeverityValue | None]:
+        if finding is None:
+            return "ASSESSED", None
+        persisted = read_severity_assessment(metadata.get("severity_assessment"))
+        # Alerts created before the assessment was persisted: same rule, same finding.
+        return persisted if persisted is not None else assess_finding_severity(finding)
+
+    @staticmethod
+    def _finding_source(
+        metadata: dict[str, object], finding: dict[str, object] | None
+    ) -> dict[str, object] | None:
+        if finding is None:
+            return None
+        quote = finding.get("source_quote")
+        page = finding.get("page_number")
+        clause_ref = finding.get("clause_ref")
+        document_id: str | None = None
+        provenance = metadata.get("source_provenance")
+        if isinstance(provenance, dict) and provenance.get("verification_status") == "VERIFIED":
+            references = provenance.get("source_references")
+            if isinstance(references, list) and len(references) == 1:
+                reference = references[0]
+                if isinstance(reference, dict):
+                    try:
+                        document_id = str(UUID(str(reference.get("document_id"))))
+                    except (TypeError, ValueError):
+                        document_id = None
+        return {
+            "review_document_id": document_id,
+            "clause_ref": clause_ref.strip()
+            if isinstance(clause_ref, str) and clause_ref.strip()
+            else None,
+            "quote": quote
+            if finding.get("source_quote_status") == "VERIFIED"
+            and isinstance(quote, str)
+            and quote.strip()
+            else None,
+            "page_number": page
+            if finding.get("page_verification_status") == "PAGE_LOCATED"
+            and type(page) is int
+            and page >= 1
+            else None,
+        }
+
+    @staticmethod
     def to_response(alert: Alert, tenant_id: UUID) -> AlertResponse:
         """
         Convert domain Alert to AlertResponse DTO.
@@ -88,6 +153,8 @@ class AlertMapper:
         """
         sla_policy_name, sla_due_at = alert.calculate_sla_due_at()
         metadata = Alert.normalize_metadata(alert.alert_metadata)
+        finding = AlertMapper._finding_payload(alert, metadata)
+        severity_status, severity_proposed = AlertMapper._severity_assessment(metadata, finding)
         return AlertResponse.model_validate(
             {
                 "id": alert.id,
@@ -98,6 +165,9 @@ class AlertMapper:
                 "severity": alert.severity.value
                 if hasattr(alert.severity, "value")
                 else str(alert.severity),
+                "severity_status": severity_status,
+                "severity_proposed": severity_proposed,
+                "finding_source": AlertMapper._finding_source(metadata, finding),
                 "message": Alert.coerce_text(alert.title, alert.description, "Untitled alert"),
                 "status": alert.status.value
                 if hasattr(alert.status, "value")

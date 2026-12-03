@@ -85,6 +85,8 @@ _RISK_FIELDS = (
     "description",
     "category",
     "severity",
+    "severity_proposed",
+    "severity_status",
     "likelihood",
     "clause_ref",
     "source_quote",
