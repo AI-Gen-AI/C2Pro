@@ -188,10 +188,10 @@ export default function EvidencePage() {
   const {
     explanation: relationshipExplanation,
   } = useDocumentRelationshipExplanation(revisionReadOnly ? null : selectedDocumentId);
-  const shouldResolveSourceEvidence = Boolean(
+  const shouldResolveRequestedDocumentDetail = Boolean(
     selectedDocumentId &&
       requestedDocumentId === selectedDocumentId &&
-      requestedHighlightId,
+      (requestedHighlightId || requestedRevisionId),
   );
   const {
     data: documentDetail,
@@ -199,7 +199,7 @@ export default function EvidencePage() {
   } = useGetDocumentEndpointApiV1DocumentsDocumentIdGet(
     selectedDocumentId ?? "",
     requestedRevisionId ? { revision_id: requestedRevisionId } : undefined,
-    { query: { enabled: shouldResolveSourceEvidence } },
+    { query: { enabled: shouldResolveRequestedDocumentDetail } },
   );
   const [alertsState, setAlertsState] = useState(alerts);
   const [actionError, setActionError] = useState<string | null>(null);
