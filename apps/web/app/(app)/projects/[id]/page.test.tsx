@@ -117,6 +117,29 @@ describe("ProjectOverviewPage", () => {
     expect(screen.getByText("No open alerts")).toBeInTheDocument();
   });
 
+  it("P0 — the generated dashboard route withholds stale scores and renders absent exposure honestly", () => {
+    getDashboardMock.mockReturnValue({
+      data: {
+        project_id: "proj_real_001",
+        coherence_score: 90,
+        evaluation_is_stale: true,
+        sub_scores: {},
+        alert_count: 0,
+        document_count: 4,
+      },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("Not evaluated");
+    expect(screen.getByTestId("overview-coherence-score")).not.toHaveTextContent("90");
+    expect(screen.getByTestId("exposure-panel")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/no disponible.*sin datos/i);
+  });
+
   it("keeps the project overview usable when only the alerts request fails", () => {
     getDashboardMock.mockReturnValue({
       data: {

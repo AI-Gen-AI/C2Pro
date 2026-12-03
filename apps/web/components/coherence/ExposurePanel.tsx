@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { DashboardSummary, ExposureDimension, ExposurePair } from "@/lib/api/contracts";
+import type { ExposureDimension, ExposurePair, ExposureSummary } from "@/lib/api/contracts";
 
 const DIMENSIONS: readonly ExposureDimension[] = ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"];
 const LABELS: Record<ExposureDimension, string> = {
@@ -12,6 +12,12 @@ const PENDING: Record<string, string> = {
   CALIBRATION_PENDING: "Uncalibrated (sin calibrar)",
 };
 const EMPTY: ExposurePair = { validated: null, projected: null, pending_reason: null };
+
+type ExposureReadModel = {
+  project_id: string;
+  exposure?: unknown;
+  evaluation_is_stale?: boolean;
+};
 
 function numeric(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
@@ -56,9 +62,11 @@ function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: 
 }
 
 /** A22: the exposure read model is authoritative. No score formula or thresholds in the browser. */
-export function ExposurePanel({ summary }: Readonly<{ summary: DashboardSummary }>) {
-  if (summary.exposure === undefined) return null;
-  const exposure = summary.exposure;
+export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel }>) {
+  // The generated Orval boundary is optional and may be absent while the flag
+  // is off. Treat it as untrusted wire data and render an explicit unavailable
+  // state rather than hiding the module or inferring a score.
+  const exposure = summary.exposure as ExposureSummary | null | undefined;
   const rows = exposure?.sub_scores;
   const complete = validPair(exposure) && Array.isArray(rows) && rows.length === DIMENSIONS.length &&
     DIMENSIONS.every((dimension, i) => rows[i]?.dimension === dimension && validPair(rows[i]));
@@ -74,7 +82,7 @@ export function ExposurePanel({ summary }: Readonly<{ summary: DashboardSummary 
         <h3 className="text-lg font-semibold">Project exposure score</h3>
         <p className="text-sm text-muted-foreground">Separate from relational coherence. Higher scores indicate less assessed exposure; confirmation is not mitigation.</p>
         {uncalibrated && <p className="mt-1 text-sm font-medium">Uncalibrated (sin calibrar)</p>}
-        {!complete && <p role="status" className="text-sm text-muted-foreground">Exposure response unavailable or inconsistent; no numeric values displayed.</p>}
+        {!complete && <p role="status" className="text-sm text-muted-foreground">No disponible: sin datos de exposición; no se muestran valores numéricos.</p>}
         {!fresh && <p className="text-sm text-muted-foreground">{stale ? "Evaluation is stale." : "Evaluation freshness not established."} Current validated values are withheld.</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

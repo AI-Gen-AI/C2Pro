@@ -17,6 +17,7 @@ import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/g
 import { useProject } from '@/hooks/useProject';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { ExposurePanel } from '@/components/coherence/ExposurePanel';
 import type { AlertResponse } from '@/lib/api/generated/models';
 import {
   ALERTS_NOT_EVALUATED_MESSAGE,
@@ -119,7 +120,9 @@ export default function ProjectOverviewPage() {
   const alertsUnavailable = Boolean(alertsError);
   
   // null/missing = no coherence evaluation produced a score: never rendered as 0.
-  const coherenceScore = scoreOrNull(dashboard.coherence_score);
+  const coherenceScore = dashboard.evaluation_is_stale === true
+    ? null
+    : scoreOrNull(dashboard.coherence_score);
   const coherenceEvaluated = coherenceScore !== null;
   const documentCount = numberValue(dashboard.document_count);
   const subScores = objectValue((dashboard as DashboardScoreSource).sub_scores);
@@ -186,6 +189,8 @@ export default function ProjectOverviewPage() {
       </div>
 
       <TripletChecklist documents={documents} compact />
+
+      <ExposurePanel summary={dashboard} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>

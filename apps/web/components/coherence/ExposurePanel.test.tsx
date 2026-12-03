@@ -18,9 +18,12 @@ const renderExposure = (exposure: ExposureSummary | null, stale: boolean | undef
   render(<ExposurePanel summary={{ ...legacy, exposure, evaluation_is_stale: stale }} />);
 
 describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
-  it("preserves the legacy view when exposure is omitted", () => {
+  it("renders an explicit unavailable state when exposure is omitted", () => {
     render(<ExposurePanel summary={legacy} />);
-    expect(screen.queryByTestId("exposure-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("exposure-panel")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/no disponible.*sin datos/i);
+    expect(screen.getByTestId("exposure-validated")).toHaveTextContent("UNKNOWN");
+    expect(screen.getByTestId("exposure-projected")).toHaveTextContent("UNKNOWN");
   });
 
   it("keeps all six dimensions in canonical order and distinguishes real zero from unknown", () => {
