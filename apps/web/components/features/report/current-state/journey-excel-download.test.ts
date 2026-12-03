@@ -21,7 +21,7 @@ describe("downloadJourneyExcel", () => {
     await downloadJourneyExcel("project-42");
 
     expect(apiClient.get).toHaveBeenCalledWith(
-      "/v1/projects/project-42/reports/journey.xlsx",
+      "/projects/project-42/reports/journey.xlsx",
       { responseType: "blob" },
     );
     expect(createObjectURL).toHaveBeenCalledWith(blob);

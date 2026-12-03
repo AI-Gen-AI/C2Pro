@@ -6,7 +6,7 @@ const JOURNEY_EXCEL_MIME =
 /** Download the tenant-scoped workbook already assembled by the reporting API. */
 export async function downloadJourneyExcel(projectId: string): Promise<void> {
   const response = await apiClient.get<Blob>(
-    `/v1/projects/${encodeURIComponent(projectId)}/reports/journey.xlsx`,
+    `/projects/${encodeURIComponent(projectId)}/reports/journey.xlsx`,
     { responseType: "blob" },
   );
   const url = URL.createObjectURL(response.data);
