@@ -73,6 +73,10 @@ class RiskItem(BaseModel):
     description: str
     category: str = "general"
     severity: Severity | None = None
+    # A persisted N4 model proposal. It remains separate from the human- or
+    # rule-validated severity and is never a Score input by itself.
+    severity_proposed: Severity | None = None
+    severity_status: Literal["PROPOSED_UNVALIDATED", "UNASSESSED"] = "UNASSESSED"
     impact: Severity | None = None
     likelihood: Severity | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -100,6 +104,13 @@ class RiskItem(BaseModel):
         if isinstance(data, dict) and data.get("severity") is None and data.get("impact") is not None:
             return {**data, "severity": data["impact"]}
         return data
+
+    @model_validator(mode="after")
+    def _proposed_severity_status_is_honest(self) -> RiskItem:
+        expected = "PROPOSED_UNVALIDATED" if self.severity_proposed is not None else "UNASSESSED"
+        if self.severity_status == expected:
+            return self
+        return self.model_copy(update={"severity_status": expected})
 
 
 class WbsActivity(BaseModel):
