@@ -101,6 +101,21 @@ vi.mock("@/components/features/wbs/CanonicalWBSBaselinePanel", () => ({
     <div data-testid="baseline-panel-mock" data-project-id={projectId} />
   ),
 }));
+vi.mock("@/components/features/wbs/GovernedWBSChangeSetsPanel", () => ({
+  GovernedWBSChangeSetsPanel: ({
+    projectId,
+    legacyNodes,
+  }: {
+    projectId: string;
+    legacyNodes: Array<{ code: string; name: string }>;
+  }) => (
+    <div
+      data-testid="governed-wbs-change-sets-mock"
+      data-project-id={projectId}
+      data-legacy-nodes={legacyNodes.map((node) => `${node.code}:${node.name}`).join(",")}
+    />
+  ),
+}));
 vi.mock("@/components/features/wbs/CanonicalLinksOverview", () => ({
   CanonicalLinksOverview: ({ projectId }: { projectId: string }) => (
     <div data-testid="links-overview-mock" data-project-id={projectId} />
@@ -199,7 +214,7 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByText(/no wbs items recorded for this project/i)).toBeInTheDocument();
   });
 
-  it("is read-only: no add, edit or drag affordances and no invented progress", () => {
+  it("keeps the canonical tree read-only while mounting separately governed change sets", () => {
     hookState.items = [root];
     hookState.totalItems = 2;
     hookState.expanded = new Set(["root"]);
@@ -209,7 +224,10 @@ describe("ProjectWBSPage", () => {
     expect(screen.queryByTestId("wbs-edit-root")).not.toBeInTheDocument();
     expect(screen.getByTestId("wbs-item-root")).not.toHaveAttribute("draggable", "true");
     expect(screen.queryByTestId("wbs-item-root-completion")).not.toBeInTheDocument();
-    expect(screen.queryByText(/click "add item"/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute(
+      "data-legacy-nodes",
+      "1:Harbour Extension,1.1:Quay wall",
+    );
   });
 
   it("shows nested items with their type and planned window", () => {

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
-import { GovernedWBSChangeSetsPanel } from "./GovernedWBSChangeSetsPanel";
+import {
+  GovernedWBSChangeSetsPanel,
+  governedWbsChangeSetsQueryKey,
+} from "./GovernedWBSChangeSetsPanel";
 
 const { api, authState, sessionState } = vi.hoisted(() => ({
   api: {
@@ -52,6 +55,10 @@ vi.mock("@/lib/api/generated/wbs-governance/wbs-governance", () => ({
   rejectWbsChangeSetApiV1ProjectsProjectIdWbsGovernanceChangeSetsChangeSetIdRejectPost: api.reject,
   approveWbsChangeSetApiV1ProjectsProjectIdWbsGovernanceChangeSetsChangeSetIdApprovePost: api.approve,
   rebaseWbsChangeSetApiV1ProjectsProjectIdWbsGovernanceChangeSetsChangeSetIdRebasePost: api.rebase,
+  getGetWbsAuthorityApiV1ProjectsProjectIdWbsGovernanceAuthorityGetQueryKey: (projectId: string) => [
+    "wbs-authority",
+    projectId,
+  ],
 }));
 
 const digest = `sha256:${"a".repeat(64)}`;
@@ -107,8 +114,10 @@ function detailFor(changeSet: typeof draft | typeof submitted) {
   };
 }
 
-function renderPanel() {
-  return renderWithProviders(<GovernedWBSChangeSetsPanel projectId="project-a" />);
+function renderPanel(legacyNodes: Array<{ id: string; code: string; name: string }> = []) {
+  return renderWithProviders(
+    <GovernedWBSChangeSetsPanel projectId="project-a" legacyNodes={legacyNodes} />,
+  );
 }
 
 describe("GovernedWBSChangeSetsPanel", () => {
@@ -135,7 +144,7 @@ describe("GovernedWBSChangeSetsPanel", () => {
   it("creates a session-authored draft and edits only its separate candidate with a CAS revision", async () => {
     renderPanel();
 
-    await screen.findByText("Candidate scope");
+    await screen.findByTestId("governed-wbs-candidate-tree");
     expect(screen.getByTestId("governed-wbs-candidate-tree")).toHaveTextContent("Candidate root");
     expect(screen.getByText(/candidate only — not the approved baseline/i)).toBeInTheDocument();
 
@@ -147,6 +156,7 @@ describe("GovernedWBSChangeSetsPanel", () => {
       expect(api.create).toHaveBeenCalledWith("project-a", { title: "Scope correction" }),
     );
     expect(api.create.mock.calls[0][1]).not.toHaveProperty("actor");
+    await screen.findByText(/draft created/i);
 
     fireEvent.change(screen.getByLabelText("Candidate node code"), { target: { value: "1.1" } });
     fireEvent.change(screen.getByLabelText("Candidate node name"), { target: { value: "Pile cap" } });
@@ -163,6 +173,21 @@ describe("GovernedWBSChangeSetsPanel", () => {
       }),
     );
     expect(api.command.mock.calls[0][2]).not.toHaveProperty("actor");
+    await screen.findByText(/Revision 4/);
+
+    fireEvent.change(screen.getByLabelText("Candidate node code"), { target: { value: "1.2" } });
+    fireEvent.change(screen.getByLabelText("Candidate node name"), { target: { value: "Pile cap two" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add candidate node" }));
+    await waitFor(() =>
+      expect(api.command).toHaveBeenLastCalledWith("project-a", "change-draft", {
+        expected_revision: 4,
+        command: {
+          type: "ADD_NODE",
+          node: { code: "1.2", name: "Pile cap two" },
+          parent_id: null,
+        },
+      }),
+    );
   });
 
   it("shows submitted digest review only to an active admin and sends the exact reviewed revision and digest", async () => {
@@ -171,7 +196,7 @@ describe("GovernedWBSChangeSetsPanel", () => {
     api.detail.mockResolvedValue(detailFor(submitted));
     renderPanel();
 
-    await screen.findByText("Submitted scope");
+    await screen.findByTestId("governed-wbs-decision-panel");
     fireEvent.click(screen.getByRole("button", { name: "Approve submitted change set" }));
 
     await waitFor(() =>
@@ -180,13 +205,13 @@ describe("GovernedWBSChangeSetsPanel", () => {
         expected_digest: digest,
       }),
     );
-    expect(screen.getByText(/snapshot pending/i)).toBeInTheDocument();
+    await screen.findByText(/snapshot pending/i);
   });
 
   it("keeps viewer and inactive sessions read-only from auth/me rather than Clerk metadata", async () => {
     authState.data = { user: { id: "viewer-a", role: "viewer", is_active: true } };
     renderPanel();
-    await screen.findByText("Candidate scope");
+    await screen.findByTestId("governed-wbs-candidate-tree");
     expect(screen.queryByRole("button", { name: "Create draft" })).not.toBeInTheDocument();
     expect(screen.getByText(/read-only from the active session role/i)).toBeInTheDocument();
   });
@@ -194,7 +219,7 @@ describe("GovernedWBSChangeSetsPanel", () => {
   it("does not retry a 409 and requires refresh and review", async () => {
     api.command.mockRejectedValueOnce({ response: { status: 409 } });
     renderPanel();
-    await screen.findByText("Candidate scope");
+    await screen.findByTestId("governed-wbs-candidate-tree");
     fireEvent.change(screen.getByLabelText("Candidate node code"), { target: { value: "1.1" } });
     fireEvent.change(screen.getByLabelText("Candidate node name"), { target: { value: "Pile cap" } });
     fireEvent.click(screen.getByRole("button", { name: "Add candidate node" }));
@@ -202,5 +227,74 @@ describe("GovernedWBSChangeSetsPanel", () => {
     await screen.findByText(/changed on the server/i);
     expect(api.command).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Refresh and review" })).toBeInTheDocument();
+  });
+
+  it("offers explicit per-node legacy adoption only for a first-baseline candidate", async () => {
+    api.detail.mockResolvedValue({ ...detailFor(draft), base_baseline_id: null });
+    renderPanel([{ id: "legacy-node", code: "L.1", name: "Existing legacy work" }]);
+
+    await screen.findByTestId("governed-wbs-legacy-adoption");
+    expect(screen.getByRole("option", { name: "L.1 — Existing legacy work" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Existing legacy WBS node to adopt"), {
+      target: { value: "legacy-node" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Adopt selected legacy node" }));
+    await waitFor(() =>
+      expect(api.command).toHaveBeenCalledWith("project-a", "change-draft", {
+        expected_revision: 3,
+        command: {
+          type: "ADOPT_LEGACY_NODE",
+          legacy_node_id: "legacy-node",
+          parent_id: null,
+        },
+      }),
+    );
+    expect(screen.getByText(/nothing live changes now/i)).toBeInTheDocument();
+  });
+
+  it("keys governed cache state by organization, session user, and project", () => {
+    expect(governedWbsChangeSetsQueryKey("org-a", "user-a", "project-a")).not.toEqual(
+      governedWbsChangeSetsQueryKey("org-b", "user-a", "project-a"),
+    );
+    expect(governedWbsChangeSetsQueryKey("org-a", "user-a", "project-a")).not.toEqual(
+      governedWbsChangeSetsQueryKey("org-a", "user-b", "project-a"),
+    );
+  });
+
+  it("does not mislabel an unclassified 403 as a separation-of-duties error", async () => {
+    authState.data = { user: { id: "admin-a", role: "admin", is_active: true } };
+    api.list.mockResolvedValue([submitted]);
+    api.detail.mockResolvedValue(detailFor(submitted));
+    api.approve.mockRejectedValueOnce({ response: { status: 403, data: { detail: "tenant policy denied" } } });
+    renderPanel();
+
+    await screen.findByTestId("governed-wbs-decision-panel");
+    fireEvent.click(screen.getByRole("button", { name: "Approve submitted change set" }));
+    await screen.findByText(/denied by the current server authority/i);
+    expect(screen.queryByText(/different administrator must decide/i)).not.toBeInTheDocument();
+  });
+
+  it("discards a delayed command result after the organization or session user changes", async () => {
+    let resolveCommand: ((value: { revision: number; node_ids: string[] }) => void) | undefined;
+    api.command.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveCommand = resolve;
+    }));
+    const view = renderPanel();
+    await screen.findByTestId("governed-wbs-candidate-tree");
+    fireEvent.change(screen.getByLabelText("Candidate node code"), { target: { value: "1.1" } });
+    fireEvent.change(screen.getByLabelText("Candidate node name"), { target: { value: "Late node" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add candidate node" }));
+    await waitFor(() => expect(api.command).toHaveBeenCalledTimes(1));
+
+    sessionState.orgId = "org-b";
+    sessionState.userId = "user-b";
+    authState.data = { user: { id: "user-b", role: "user", is_active: true } };
+    view.rerender(<GovernedWBSChangeSetsPanel projectId="project-a" />);
+    resolveCommand?.({ revision: 4, node_ids: ["late-node"] });
+
+    await screen.findByTestId("governed-wbs-candidate-tree");
+    expect(screen.getByTestId("governed-wbs-candidate-tree")).toHaveTextContent("Revision 3");
+    expect(screen.queryByText(/candidate node added/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add candidate node" })).not.toBeDisabled();
   });
 });
