@@ -177,8 +177,6 @@ export async function assertNoDuplicateChangeEvent(
   recorder.record("changeEventsAfterApproval", changes.map((item) => item.event_id));
 }
 
-type AlertChangeRecord = { alert_id: string; title: string; outcome: string; reason: string };
-
 /**
  * After revision B is approved its change detail must say what happened to the alerts raised on
  * revision A. The contract fixtures keep the retention clause (and its quote) identical in A and B,
@@ -189,41 +187,32 @@ export async function assertAlertsFollowRevision(
   recorder: Pj01RunRecorder,
   options: { projectId: string; documentId: string; targetRevisionId: string },
 ): Promise<void> {
-  const { projectId, documentId, targetRevisionId } = options;
-  const detailResponse = page.waitForResponse(
-    (response: Response) =>
-      response.request().method() === "GET" &&
-      new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname),
-    { timeout: 60_000 },
-  );
+  const { projectId } = options;
   await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
   await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  // Read what the page shows, not a network response: the detail is cached from the earlier visit.
   await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
-  const detail = (await (await detailResponse).json()) as {
-    revision_status?: { materialization?: { alert_reconciliation?: { created?: number; changes?: AlertChangeRecord[] } | null } | null } | null;
-  };
-
-  const reconciliation = detail.revision_status?.materialization?.alert_reconciliation;
-  if (!reconciliation) {
-    recorder.violation("ALERTS_NOT_RECONCILED", "the approved revision B recorded no alert reconciliation against revision A");
-    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
-  }
-  const changes = reconciliation.changes ?? [];
-  const kept = changes.filter((change) => change.outcome === "kept");
-  if (kept.length === 0) {
-    recorder.violation(
-      "ALERT_NOT_CARRIED_TO_B",
-      `no alert stayed open on revision B although its quote is unchanged: ${changes.map((change) => change.outcome).join(", ") || "no changes"}`,
-    );
-  }
-  const lost = changes.filter((change) => change.outcome === "resolved");
-  if (lost.length > 0) {
-    recorder.violation("ALERT_RESOLVED_WITHOUT_CAUSE", `alerts resolved although B keeps their quotes: ${lost.map((change) => change.title).join(", ")}`);
-  }
 
   const card = page.getByTestId("alert-changes");
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  await expect(card.getByTestId("alert-change-kept").first()).toContainText(/Sigue presente en la versión/);
+  if (!(await card.isVisible({ timeout: 30_000 }).catch(() => false))) {
+    recorder.violation("ALERTS_NOT_RECONCILED", "the approved revision B shows no alert changes against revision A");
+    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+  }
+  const kept = card.getByTestId("alert-change-kept");
+  if ((await kept.count()) === 0) {
+    recorder.violation("ALERT_NOT_CARRIED_TO_B", `no alert stayed open on revision B although its quote is unchanged: ${(await card.innerText()).replace(/\s+/g, " ")}`);
+  } else {
+    await expect(kept.first()).toContainText(/Sigue presente en la versión/);
+  }
+  const resolved = await card.getByTestId("alert-change-resolved").allInnerTexts();
+  if (resolved.length > 0) {
+    recorder.violation("ALERT_RESOLVED_WITHOUT_CAUSE", `alerts resolved although B keeps their quotes: ${resolved.join(" | ")}`);
+  }
   await recorder.screenshot(page, "s16-alert-changes");
-  recorder.record("alertReconciliation", { created: reconciliation.created ?? 0, outcomes: changes.map((change) => change.outcome) });
+  recorder.record("alertReconciliation", {
+    kept: await kept.count(),
+    resolved: resolved.length,
+    reopened: await card.getByTestId("alert-change-reopened").count(),
+    created: await card.getByTestId("alert-changes-created").count(),
+  });
 }
