@@ -57,12 +57,49 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     expect(await screen.findAllByTestId("n4-proposed-finding")).toHaveLength(4);
     expect(screen.getByRole("heading", { name: /schedule/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /budget/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/Pendiente de evaluar/i)).toHaveLength(4);
+    expect(screen.getAllByTestId("n4-severity").map((badge) => badge.textContent)).toEqual(
+      ["Sin evaluar", "Sin evaluar", "Sin evaluar", "Sin evaluar"],
+    );
+    expect(screen.queryByText(/Severidad propuesta/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
     expect(apiGet).toHaveBeenCalledWith(
       "/projects/project-synthetic/documents/document-synthetic/n4-findings",
       { params: { offset: 0, limit: 100 } },
     );
+  });
+
+  it("labels the AI-proposed severity as unvalidated and otherwise shows Sin evaluar", async () => {
+    const cases: Array<[unknown, unknown, string]> = [
+      ["CRITICAL", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): CRÍTICA"],
+      ["HIGH", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): ALTA"],
+      ["MEDIUM", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): MEDIA"],
+      ["LOW", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): BAJA"],
+      // A value the server did not mark as a proposal is never shown.
+      ["HIGH", "UNASSESSED", "Sin evaluar"],
+      ["HIGH", undefined, "Sin evaluar"],
+      [null, "UNASSESSED", "Sin evaluar"],
+      ["SEVERE", "PROPOSED_UNVALIDATED", "Sin evaluar"],
+    ];
+    const result = response();
+    result.total_findings = cases.length;
+    result.findings = cases.map(([value, status], index) => ({
+      ...proposed(index), severity_proposed: value, severity_status: status,
+    })) as typeof result.findings;
+    apiGet.mockResolvedValue({ data: result });
+    render(<N4FindingsPage />);
+    await screen.findAllByTestId("n4-proposed-finding");
+    const byTitle = (index: number) => screen.getByRole("heading", { name: "Risk " + index })
+      .closest("article") as HTMLElement;
+    cases.forEach(([, , label], index) => {
+      const badge = byTitle(index).querySelector("[data-testid='n4-severity']") as HTMLElement;
+      expect(badge.textContent).toBe(label);
+      if (label === "Sin evaluar") expect(badge).not.toHaveAttribute("title");
+      else expect(badge).toHaveAttribute("title", expect.stringMatching(/sin validar/i));
+    });
+    // The validated severity stays unassessed: no bare level is presented as confirmed.
+    expect(screen.queryByText(/^(Alta|Media|Baja|Crítica|ALTA|MEDIA|BAJA|CRÍTICA)$/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Proposed, not approved")).toHaveLength(cases.length);
+    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
   });
 
   it("exposes gaps clearly and never offers a fictitious retry or manual closure", async () => {

@@ -36,6 +36,16 @@ def _setup(pg):
             ADD COLUMN IF NOT EXISTS total_windows integer,
             ADD COLUMN IF NOT EXISTS generation bigint
         """))
+        # Columns the n4-findings model-attempt projection reads (migration-shaped).
+        db.execute(text("""
+            ALTER TABLE public.n4_usage_reservations
+            ADD COLUMN IF NOT EXISTS reservation_id uuid,
+            ADD COLUMN IF NOT EXISTS window_ordinal integer,
+            ADD COLUMN IF NOT EXISTS model_name text,
+            ADD COLUMN IF NOT EXISTS actual_model_name text,
+            ADD COLUMN IF NOT EXISTS actual_provider text,
+            ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT clock_timestamp()
+        """))
         db.execute(text("""
             CREATE TABLE IF NOT EXISTS public.document_revisions (
                 revision_id uuid PRIMARY KEY,
@@ -179,6 +189,10 @@ async def test_get_real_postgres_coverage_pagination_and_stale_revision(pg):
             assert result["findings"][0]["interpretation"] == "Annex III missing"
             assert result["findings"][0]["original_pdf_quote_status"] == "UNVERIFIED"
             assert not result["approvable"] and not result["trusted"]
+            # The persisted claim carries no proposal: nothing is invented.
+            assert result["findings"][0]["severity_proposed"] is None
+            assert result["findings"][0]["severity_status"] == "UNASSESSED"
+            assert result["findings"][0]["severity"] == "UNASSESSED"
             assert (await read_n4_partial_findings(
                 project, document, uuid4(), tenant, offset=1, limit=1, repo=repo,
             ))["findings"] == []
@@ -205,6 +219,52 @@ async def test_get_real_postgres_coverage_pagination_and_stale_revision(pg):
                     project, document, uuid4(), tenant, offset=0, limit=100, repo=repo,
                 )
             assert outdated.value.status_code == 404
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(("stored", "expected", "status"), [
+    ("HIGH", "HIGH", "PROPOSED_UNVALIDATED"),
+    ("LOW", "LOW", "PROPOSED_UNVALIDATED"),
+    (None, None, "UNASSESSED"),
+    ("high", None, "UNASSESSED"),
+    ("URGENT", None, "UNASSESSED"),
+    (4, None, "UNASSESSED"),
+])
+async def test_get_real_postgres_proposed_severity_is_unvalidated(pg, stored, expected, status):
+    tenant, project, document, revision, run, digest = _setup(pg)
+    with pg.begin() as db:
+        db.execute(text("""
+            UPDATE public.n4_candidate_findings
+               SET claim = claim || jsonb_build_object(
+                   'severity_proposed', CAST(:value AS jsonb))
+             WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+        """), {"value": __import__("json").dumps(stored),
+                "tenant": str(tenant), "run": str(run)})
+    engine = await _engine(pg)
+    try:
+        async with AsyncSession(engine) as session:
+            doc = SimpleNamespace(
+                project_id=project,
+                document_metadata={
+                    "analysis_n4_run_id": str(run),
+                    "analysis_n4_revision_id": str(revision),
+                    "analysis_n4_source_sha256": digest,
+                },
+            )
+            repo = SimpleNamespace(session=session, get_by_id=AsyncMock(return_value=doc))
+            result = await read_n4_partial_findings(
+                project, document, uuid4(), tenant, offset=0, limit=100, repo=repo,
+            )
+            finding = result["findings"][0]
+            assert finding["severity_proposed"] == expected
+            assert finding["severity_status"] == status
+            assert finding["severity"] == "UNASSESSED"
+            assert finding["review_state"] == "PROPOSED"
+            assert finding["approvable"] is False
+            assert not result["approvable"] and not result["trusted"]
+            assert result["n12_status"] == "UNASSESSED"
+            await session.rollback()
     finally:
         await engine.dispose()
 

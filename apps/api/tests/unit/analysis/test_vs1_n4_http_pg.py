@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
@@ -78,6 +79,34 @@ def test_http_get_proposed_evidence_and_post_financial_stop_with_real_pg(pg):
         assert body["findings"][0]["n2_quote_status"] == "N2_EXACT_MATCH"
         assert body["findings"][0]["original_pdf_quote_status"] == "UNVERIFIED"
         assert body["approvable"] is False and body["trusted"] is False
+        assert body["findings"][0]["severity"] == "UNASSESSED"
+        assert body["findings"][0]["severity_proposed"] is None
+        assert body["findings"][0]["severity_status"] == "UNASSESSED"
+
+        # A persisted, schema-valid proposal is exposed as unvalidated only;
+        # an out-of-schema value is never coerced into a severity.
+        for stored, expected, status in (
+            ("CRITICAL", "CRITICAL", "PROPOSED_UNVALIDATED"),
+            ("Critical", None, "UNASSESSED"),
+        ):
+            with pg.begin() as db:
+                db.execute(text("""
+                    UPDATE public.n4_candidate_findings
+                       SET claim = claim || jsonb_build_object(
+                           'severity_proposed', CAST(:value AS text))
+                     WHERE tenant_id = CAST(:tenant AS uuid)
+                       AND run_id = CAST(:run AS uuid)
+                """), {"value": stored, "tenant": str(tenant), "run": str(run)})
+            proposal = client.get(
+                f"/projects/{project}/documents/{document}/n4-findings",
+            )
+            assert proposal.status_code == 200, proposal.text
+            proposed = proposal.json()
+            assert proposed["findings"][0]["severity_proposed"] == expected
+            assert proposed["findings"][0]["severity_status"] == status
+            assert proposed["findings"][0]["severity"] == "UNASSESSED"
+            assert proposed["findings"][0]["approvable"] is False
+            assert proposed["approvable"] is False and proposed["trusted"] is False
 
         # No client-side control is trusted as the actual financial guard.
         blocked = client.post(

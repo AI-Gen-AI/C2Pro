@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { ReviewFindingResponse } from "@/lib/api/generated/models";
 import type { FindingDecisionAction } from "@/lib/api/generated/models/findingDecisionAction";
 import { FindingEvidenceBadge } from "./FindingEvidenceBadge";
-import { findingSeverity, REVIEW_COPY } from "./review-copy";
+import { findingSeverity, proposedSeverityPresentation, REVIEW_COPY } from "./review-copy";
 
 const PAGE_SIZE = 25;
 const ALL = "ALL";
@@ -14,13 +14,18 @@ const ALL = "ALL";
 type SeverityPresentation = { value: string; label: string };
 type Decision = FindingDecisionAction | "PENDING" | "CONFIRMATION_INVALID";
 
-/** Proposed severity is explicitly attributed to AI. A document impact level is never used. */
+/**
+ * Proposed severity is explicitly attributed to AI and never shown as validated.
+ * A server status other than PROPOSED_UNVALIDATED withholds the proposal. A document impact level is never used.
+ */
 export function findingSeverityPresentation(risk: Record<string, unknown>): SeverityPresentation {
-  const proposed = findingSeverity(risk.severity_proposed);
-  if (proposed) return { value: proposed, label: `Severidad propuesta (IA): ${proposed}` };
+  const status = risk.severity_status;
+  const withheld = status != null && status !== "PROPOSED_UNVALIDATED";
+  const proposed = proposedSeverityPresentation(withheld ? null : risk.severity_proposed);
+  if (proposed.proposed) return { value: proposed.value, label: proposed.label };
   const legacy = findingSeverity(risk.severity);
-  if (legacy && risk.severity_proposed == null) return { value: legacy, label: `Severidad informada: ${legacy}` };
-  return { value: REVIEW_COPY.pendingSeverity, label: REVIEW_COPY.pendingSeverity };
+  if (legacy && risk.severity_proposed == null && status == null) return { value: legacy, label: `Severidad informada: ${legacy}` };
+  return { value: proposed.value, label: proposed.label };
 }
 
 export type CompactFindingRow = {
