@@ -41,6 +41,8 @@ def _setup(pg):
                 revision_id uuid PRIMARY KEY,
                 tenant_id uuid NOT NULL,
                 document_id uuid NOT NULL,
+                project_id uuid NOT NULL,
+                blob_hash char(64) NOT NULL,
                 valid_to timestamptz
             )
         """))
@@ -76,9 +78,10 @@ def _setup(pg):
         """))
         db.execute(text("""
             INSERT INTO public.document_revisions(
-                revision_id,tenant_id,document_id,valid_to)
-            VALUES(:revision,:tenant,:document,NULL)
-        """), {"revision": str(revision), "tenant": str(tenant), "document": str(document)})
+                revision_id,tenant_id,document_id,project_id,blob_hash,valid_to)
+            VALUES(:revision,:tenant,:document,:project,:blob,NULL)
+        """), {"revision": str(revision), "tenant": str(tenant), "document": str(document),
+                "project": str(project), "blob": "b" * 64})
         db.execute(text("""
             INSERT INTO public.document_processing_operations(
                 tenant_id,document_id,revision_id,generation)

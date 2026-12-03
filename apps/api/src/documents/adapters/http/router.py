@@ -1615,8 +1615,21 @@ async def read_n4_partial_findings(
     A newer empty retry must not erase a prior run containing valid evidence.
     """
     import re
+    from hashlib import sha256
+    from types import SimpleNamespace
 
+    from src.analysis.adapters.graph.n4_governed_bridge import (
+        N4GraphBridgeBlocked,
+        _a11_a9_page_map,
+        _candidate_payload,
+    )
     from src.analysis.adapters.persistence.n4_approval import n4_approvable
+    from src.documents.application.n4_source_identity import build_n4_source_identity
+    from src.documents.application.page_span_lineage import (
+        read_a9_physical_page_map,
+        read_revision_page_spans,
+    )
+    from src.documents.domain.quote_page_locator import PageSpan
 
     doc = await repo.get_by_id(tenant_id, document_id)
     if doc is None or doc.project_id != project_id:
@@ -1642,7 +1655,7 @@ async def read_n4_partial_findings(
         raise HTTPException(status_code=404, detail="N4 source identity unavailable")
 
     run = (await repo.session.execute(text("""
-        SELECT r.run_id, r.status, r.total_windows, r.generation,
+        SELECT r.run_id, r.status, r.total_windows, r.generation, dr.blob_hash,
                COALESCE((
                    SELECT jsonb_agg(jsonb_build_object(
                        'window_ordinal', u.window_ordinal,
@@ -1658,6 +1671,7 @@ async def read_n4_partial_findings(
           JOIN public.document_revisions dr
             ON dr.tenant_id = r.tenant_id
            AND dr.document_id = r.document_id
+           AND dr.project_id = r.project_id
            AND dr.revision_id = r.document_revision_id
            AND dr.valid_to IS NULL
           JOIN public.document_processing_operations op
@@ -1712,6 +1726,38 @@ async def read_n4_partial_findings(
         repo.session, tenant_id=tenant_id, project_id=project_id,
         document_id=document_id, metadata=metadata,
     )
+    # The A9 map describes the parser text, not an arbitrary anonymized
+    # projection. Only a byte-identical digest permits using its offsets.
+    # No provider call, N2 rerun, checkpoint read or guessed page number.
+    source = metadata.get("parsed_text")
+    spans: list[PageSpan] = []
+    if isinstance(source, str) and sha256(source.encode("utf-8")).hexdigest() == digest:
+        revision = SimpleNamespace(
+            revision_id=pinned_revision, tenant_id=tenant_id, project_id=project_id,
+            document_id=document_id, blob_hash=run.get("blob_hash"),
+        )
+        # Older/malformed metadata is not evidence of physical pages.
+        try:
+            identity = build_n4_source_identity(
+                metadata=metadata, parsed_text=source, revision=revision,
+                tenant_id=tenant_id, project_id=project_id, document_id=document_id,
+            )
+            if identity is not None:
+                identity["physical_page_lineage"] = read_revision_page_spans(
+                    metadata, parsed_text=source, revision=revision,
+                )
+                identity["a9_physical_page_map"] = read_a9_physical_page_map(
+                    metadata, parsed_text=source, revision=revision,
+                )
+                spans, _ = _a11_a9_page_map({
+                    "tenant_id": str(tenant_id), "project_id": str(project_id),
+                    "document_id": str(document_id), "document_revision_id": str(pinned_revision),
+                    "document_text": source, "anonymized_text": source,
+                    "n4_source_identity": identity,
+                })
+        except (AttributeError, TypeError, ValueError):
+            spans = []
+
     findings: list[dict[str, object]] = []
     for row in rows:
         claim = row["claim"] if isinstance(row["claim"], dict) else {}
@@ -1735,6 +1781,23 @@ async def read_n4_partial_findings(
                 for ref in refs
             )
         )
+        page_start = page_end = None
+        page_status = "PAGE_UNRESOLVED"
+        if matched_n2 and isinstance(source, str) and spans:
+            # Use exactly the graph's primary-occurrence validation, including
+            # identity, supporting-reference cardinality and ambiguity checks.
+            try:
+                payload = _candidate_payload(
+                    claim, refs, source, revision_id=str(pinned_revision),
+                    page_spans=spans, map_claimed=True,
+                )
+            except N4GraphBridgeBlocked:
+                payload = {}
+            occurrences = payload.get("occurrence_evidence") or []
+            if occurrences and occurrences[0].get("page_verification_status") == "PAGE_LOCATED":
+                page_start = occurrences[0]["page_start"]
+                page_end = occurrences[0]["page_end"]
+                page_status = "PAGE_LOCATED"
         findings.append({
             "finding_key": row["finding_key"],
             "window_ordinal": row["window_ordinal"],
@@ -1744,6 +1807,9 @@ async def read_n4_partial_findings(
             "source_quote": claim.get("source_quote") if matched_n2 else None,
             "n2_quote_status": "N2_EXACT_MATCH" if matched_n2 else "NOT_LOCATED",
             "original_pdf_quote_status": "UNVERIFIED",
+            "page_start": page_start,
+            "page_end": page_end,
+            "page_status": page_status,
             "severity": "UNASSESSED",
             "review_state": "PROPOSED",
             "approvable": approvable and matched_n2,
