@@ -298,7 +298,9 @@ describe("CoherenceClient v1 incomplete score UX", () => {
       />,
     );
 
-    expect(screen.getByText(/score withheld/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/supply missing dimensions to unlock full coherence score/i),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/gauge 82/i)).not.toBeInTheDocument();
   });
 });
