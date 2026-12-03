@@ -29,6 +29,8 @@ class MaterializationStatus(BaseModel):
     scope: str | None = None
     qualifications: list[str] = Field(default_factory=list)
     deferred_effects: dict[str, Any] = Field(default_factory=dict)
+    # Living alerts: what approving this revision did to the alerts of earlier revisions.
+    alert_reconciliation: dict[str, Any] | None = None
 
 
 class RevisionStatus(BaseModel):
@@ -66,6 +68,9 @@ def materialization_from_row(state: object, detail: object) -> MaterializationSt
         scope=scope if isinstance(scope, str) else None,
         qualifications=[str(q) for q in qualifications] if isinstance(qualifications, list) else [],
         deferred_effects=deferred if isinstance(deferred, dict) else {},
+        alert_reconciliation=body.get("alert_reconciliation")
+        if isinstance(body.get("alert_reconciliation"), dict)
+        else None,
     )
 
 

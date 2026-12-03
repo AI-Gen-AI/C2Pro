@@ -15,6 +15,13 @@ class BudgetRepository(Protocol):
     """Port for Budget item CRUD operations."""
 
     @abstractmethod
+    async def get_project_currency(
+        self, project_id: UUID, tenant_id: TenantId
+    ) -> str | None:
+        """Return the owned project's currency, or None without revealing it."""
+        ...
+
+    @abstractmethod
     async def get_by_project(
         self, project_id: UUID, tenant_id: TenantId
     ) -> list[dict[str, object]]:

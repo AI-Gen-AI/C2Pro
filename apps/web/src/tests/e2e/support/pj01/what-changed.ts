@@ -97,8 +97,8 @@ export async function assertWhatChangedThroughNavigation(
 
     const card = page.getByTestId(`change-item-${change.event_id}`);
     await expect(card).toBeVisible({ timeout: 30_000 });
-    await expect(card.getByText("Project evidence changed")).toBeVisible();
-    await expect(card.getByText("Business state changed")).toBeVisible();
+    await expect(card.getByText("El contenido del proyecto cambió")).toBeVisible();
+    await expect(card.getByText("Hay cambios")).toBeVisible();
     await recorder.screenshot(page, "h1-what-changed");
 
     const detailResponse = page.waitForResponse(
@@ -109,19 +109,19 @@ export async function assertWhatChangedThroughNavigation(
         ),
       { timeout: 60_000 },
     );
-    await card.getByRole("link", { name: /view before, after & evidence/i }).click();
+    await card.getByRole("link", { name: /ver antes, después y alertas/i }).click();
     const detail = (await (await detailResponse).json()) as ChangeDetail;
     for (const violation of evaluateChangeDetail(detail, expectation)) recorder.violation(`WHAT_CHANGED_${violation.code}`, violation.detail);
 
     const page2 = page.getByTestId("change-detail-page");
     await expect(page2).toBeVisible({ timeout: 30_000 });
-    await expect(page2.getByRole("heading", { name: "Before" }).first()).toBeVisible();
-    await expect(page2.getByRole("heading", { name: "After" }).first()).toBeVisible();
+    await expect(page2.getByRole("heading", { name: "Antes" }).first()).toBeVisible();
+    await expect(page2.getByRole("heading", { name: "Después" }).first()).toBeVisible();
     for (const fact of expectation.changedFacts) {
       await expect(page2.getByText(fact.after_text, { exact: false }).first()).toBeVisible();
       await expect(page2.getByText(fact.before_text, { exact: false }).first()).toBeVisible();
     }
-    await expect(page2.getByText("Source evidence unavailable")).toHaveCount(0);
+    await expect(page2.getByText("Evidencia de origen no disponible")).toHaveCount(0);
     await recorder.screenshot(page, "h2-change-detail");
 
     const result = {
@@ -175,4 +175,55 @@ export async function assertNoDuplicateChangeEvent(
     );
   }
   recorder.record("changeEventsAfterApproval", changes.map((item) => item.event_id));
+}
+
+type AlertChangeRecord = { alert_id: string; title: string; outcome: string; reason: string };
+
+/**
+ * After revision B is approved its change detail must say what happened to the alerts raised on
+ * revision A. The contract fixtures keep the retention clause (and its quote) identical in A and B,
+ * so that alert must be reported as still open, linked to version 2, never as resolved or lost.
+ */
+export async function assertAlertsFollowRevision(
+  page: Page,
+  recorder: Pj01RunRecorder,
+  options: { projectId: string; documentId: string; targetRevisionId: string },
+): Promise<void> {
+  const { projectId, documentId, targetRevisionId } = options;
+  const detailResponse = page.waitForResponse(
+    (response: Response) =>
+      response.request().method() === "GET" &&
+      new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname),
+    { timeout: 60_000 },
+  );
+  await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
+  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
+  const detail = (await (await detailResponse).json()) as {
+    revision_status?: { materialization?: { alert_reconciliation?: { created?: number; changes?: AlertChangeRecord[] } | null } | null } | null;
+  };
+
+  const reconciliation = detail.revision_status?.materialization?.alert_reconciliation;
+  if (!reconciliation) {
+    recorder.violation("ALERTS_NOT_RECONCILED", "the approved revision B recorded no alert reconciliation against revision A");
+    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+  }
+  const changes = reconciliation.changes ?? [];
+  const kept = changes.filter((change) => change.outcome === "kept");
+  if (kept.length === 0) {
+    recorder.violation(
+      "ALERT_NOT_CARRIED_TO_B",
+      `no alert stayed open on revision B although its quote is unchanged: ${changes.map((change) => change.outcome).join(", ") || "no changes"}`,
+    );
+  }
+  const lost = changes.filter((change) => change.outcome === "resolved");
+  if (lost.length > 0) {
+    recorder.violation("ALERT_RESOLVED_WITHOUT_CAUSE", `alerts resolved although B keeps their quotes: ${lost.map((change) => change.title).join(", ")}`);
+  }
+
+  const card = page.getByTestId("alert-changes");
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByTestId("alert-change-kept").first()).toContainText(/Sigue presente en la versión/);
+  await recorder.screenshot(page, "s16-alert-changes");
+  recorder.record("alertReconciliation", { created: reconciliation.created ?? 0, outcomes: changes.map((change) => change.outcome) });
 }

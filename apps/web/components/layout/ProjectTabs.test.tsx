@@ -44,7 +44,7 @@ describe("ProjectTabs", () => {
       screen.getByRole("link", { name: /evidence/i }),
     ).toHaveAttribute("href", "/projects/proj_demo_001/evidence");
     expect(
-      screen.getByRole("link", { name: /what changed/i }),
+      screen.getByRole("link", { name: /qué cambió/i }),
     ).toHaveAttribute("href", "/projects/proj_demo_001/changes");
     expect(
       screen.getByRole("link", { name: /alerts/i }),

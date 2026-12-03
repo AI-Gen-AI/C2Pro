@@ -22,7 +22,7 @@ const tabs = [
   { href: "/coherence", label: "Coherence", icon: Gauge },
   { href: "/documents", label: "Documents", icon: FileText },
   { href: "/evidence", label: "Evidence", icon: Gauge },
-  { href: "/changes", label: "What Changed?", icon: GitCompareArrows },
+  { href: "/changes", label: "¿Qué cambió?", icon: GitCompareArrows },
   { href: "/alerts", label: "Alerts", icon: AlertTriangle },
   { href: "/review", label: "Review", icon: ClipboardCheck },
   { href: "/stakeholders", label: "Stakeholders", icon: Users },

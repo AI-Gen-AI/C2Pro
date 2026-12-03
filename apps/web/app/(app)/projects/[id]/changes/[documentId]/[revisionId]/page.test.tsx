@@ -84,9 +84,9 @@ describe("ChangeDetailPage — trust state of each change", () => {
     render(<ChangeDetailPage />);
 
     const change = within(await screen.findByTestId("change-0"));
-    expect(change.getByText("Needs review")).toBeInTheDocument();
-    expect(change.getByText(/identity is not established/)).toBeInTheDocument();
-    expect(screen.getByTestId("change-detail-state")).toHaveTextContent("Needs review");
+    expect(change.getByText("Requiere revisión")).toBeInTheDocument();
+    expect(change.getByText(/no está claro qué cláusula/i)).toBeInTheDocument();
+    expect(screen.getByTestId("change-detail-state")).toHaveTextContent("Requiere revisión");
   });
 
   it("does not flag a deterministic change", async () => {
@@ -106,7 +106,7 @@ describe("ChangeDetailPage — trust state of each change", () => {
     render(<ChangeDetailPage />);
 
     const change = within(await screen.findByTestId("change-0"));
-    expect(change.queryByText("Needs review")).not.toBeInTheDocument();
+    expect(change.queryByText("Requiere revisión")).not.toBeInTheDocument();
     expect(screen.queryByTestId("change-detail-state")).not.toBeInTheDocument();
   });
 
@@ -128,9 +128,9 @@ describe("ChangeDetailPage — trust state of each change", () => {
     render(<ChangeDetailPage />);
 
     const change = within(await screen.findByTestId("change-0"));
-    expect(change.getByTestId("change-impact-0")).toHaveTextContent("Confirmed impact");
-    expect(change.getByTestId("change-impact-0")).toHaveTextContent("2 linked entities");
-    expect(change.getByTestId("change-impact-0")).toHaveTextContent("1 alert may be stale");
+    expect(change.getByTestId("change-impact-0")).toHaveTextContent("Impacto confirmado");
+    expect(change.getByTestId("change-impact-0")).toHaveTextContent("2 elementos vinculados");
+    expect(change.getByTestId("change-impact-0")).toHaveTextContent("1 alerta puede estar desactualizada");
   });
 
   it("states an unknown impact with its reason and no fabricated targets", async () => {
@@ -141,9 +141,9 @@ describe("ChangeDetailPage — trust state of each change", () => {
     render(<ChangeDetailPage />);
 
     const panel = within(await screen.findByTestId("change-impact-0"));
-    expect(panel.getByText("Impact unknown")).toBeInTheDocument();
-    expect(panel.getByText(/no persisted relationship/)).toBeInTheDocument();
-    expect(panel.queryByText(/linked entit/)).not.toBeInTheDocument();
+    expect(panel.getByText("Impacto desconocido")).toBeInTheDocument();
+    expect(panel.getByText(/no se conoce ninguna relación guardada/i)).toBeInTheDocument();
+    expect(panel.queryByText(/elementos vinculados/)).not.toBeInTheDocument();
   });
 
   it("labels the revision projection as provisional and never as the trusted score", async () => {
@@ -162,9 +162,9 @@ describe("ChangeDetailPage — trust state of each change", () => {
     render(<ChangeDetailPage />);
 
     const projection = await screen.findByTestId("change-detail-projection");
-    expect(projection).toHaveTextContent("Projected Coherence (provisional)");
+    expect(projection).toHaveTextContent("Coherencia proyectada (provisional)");
     expect(projection).toHaveTextContent("64");
-    expect(projection).toHaveTextContent("unverified temporal identity");
+    expect(projection).toHaveTextContent("identidad temporal sin verificar");
   });
 
   it("explains a legacy-matcher comparison", async () => {
@@ -176,7 +176,7 @@ describe("ChangeDetailPage — trust state of each change", () => {
 
     render(<ChangeDetailPage />);
 
-    expect(await screen.findByTestId("change-detail-qualification")).toHaveTextContent(/older matcher/i);
+    expect(await screen.findByTestId("change-detail-qualification")).toHaveTextContent(/comparador anterior/i);
   });
 });
 
@@ -209,13 +209,13 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByText("Trusted current revision")).toBeInTheDocument();
-    expect(status.getByText("Trusted")).toBeInTheDocument();
+    expect(status.getByText("Versión vigente aprobada")).toBeInTheDocument();
+    expect(status.getByText("Aprobada")).toBeInTheDocument();
     expect(status.getByTestId("revision-materialization")).toHaveTextContent(
-      "All effects currently authorized by governance were applied.",
+      "Se aplicaron todos los efectos autorizados.",
     );
     expect(status.getByTestId("revision-qualification-WBS_GOVERNANCE_REQUIRED")).toHaveTextContent(
-      /not part of the canonical WBS/i,
+      /no forma parte del WBS oficial/i,
     );
     expect(status.getByTestId("revision-qualification-RISK_ALERT_RECONCILIATION_REQUIRED")).toBeInTheDocument();
     expect(screen.queryByTestId("change-detail-historical")).not.toBeInTheDocument();
@@ -233,11 +233,11 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Current authority unresolved");
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
     expect(status.getByTestId("revision-authority-warning")).toHaveTextContent(
-      /not verified by an approved, trusted basis/i,
+      /no se ha verificado cuál es la versión vigente/i,
     );
-    expect(status.queryByText("Trusted current revision")).not.toBeInTheDocument();
+    expect(status.queryByText("Versión vigente aprobada")).not.toBeInTheDocument();
   });
 
   it("S6 — an isolated single revision is not proof of approval", async () => {
@@ -251,8 +251,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Current authority unresolved");
-    expect(status.queryByText("Trusted current revision")).not.toBeInTheDocument();
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
+    expect(status.queryByText("Versión vigente aprobada")).not.toBeInTheDocument();
   });
 
   it("S6 — a proposed B cannot present as canonical even with a stale positive current flag", async () => {
@@ -267,8 +267,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Current authority unresolved");
-    expect(status.getByText(/previously trusted revision stays current/i)).toBeInTheDocument();
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
+    expect(status.getByText(/sigue vigente la versión aprobada anterior/i)).toBeInTheDocument();
   });
 
   it("never presents a proposed revision as current", async () => {
@@ -279,8 +279,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByText("Not the current revision")).toBeInTheDocument();
-    expect(status.getByText(/previously trusted revision stays current/i)).toBeInTheDocument();
+    expect(status.getByText("No es la versión vigente")).toBeInTheDocument();
+    expect(status.getByText(/sigue vigente la versión aprobada anterior/i)).toBeInTheDocument();
     expect(status.queryByTestId("revision-materialization")).not.toBeInTheDocument();
   });
 
@@ -301,8 +301,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const banner = within(await screen.findByTestId("change-detail-historical"));
-    expect(banner.getByText(/historical — superseded/i)).toBeInTheDocument();
-    expect(banner.getByRole("link", { name: /view the current result/i })).toHaveAttribute(
+    expect(banner.getByText(/histórico: reemplazado/i)).toBeInTheDocument();
+    expect(banner.getByRole("link", { name: /ver el resultado vigente/i })).toHaveAttribute(
       "href",
       "/projects/proj_1/changes/doc_1/rev_2",
     );
@@ -311,8 +311,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
       { params: { event_id: "evt-legacy" } },
     );
     const history = within(screen.getByTestId("change-history"));
-    expect(within(history.getByTestId("history-evt-recomputed")).getByText("Current result")).toBeInTheDocument();
-    expect(within(history.getByTestId("history-evt-legacy")).getByText("(shown)")).toBeInTheDocument();
+    expect(within(history.getByTestId("history-evt-recomputed")).getByText("Resultado actual")).toBeInTheDocument();
+    expect(within(history.getByTestId("history-evt-legacy")).getByText("(mostrado)")).toBeInTheDocument();
   });
 
   it("explains a recomputed comparison and its provenance", async () => {
@@ -326,8 +326,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const note = within(await screen.findByTestId("change-detail-recomputed"));
-    expect(note.getByText(/recomputed · current matcher/i)).toBeInTheDocument();
-    expect(note.getByText(/made by p0c-structural-l1-v1/i)).toBeInTheDocument();
+    expect(note.getByText(/recalculado con el comparador actual/i)).toBeInTheDocument();
+    expect(note.getByText(/hecha con p0c-structural-l1-v1/i)).toBeInTheDocument();
   });
 
   it("reports an unavailable status instead of guessing", async () => {
@@ -336,8 +336,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByText("Revision status unavailable.")).toBeInTheDocument();
-    expect(status.queryByText("Current revision")).not.toBeInTheDocument();
+    expect(status.getByText("Estado de la versión no disponible.")).toBeInTheDocument();
+    expect(status.queryByText("Versión vigente aprobada")).not.toBeInTheDocument();
   });
 
   it("never links a comparison superseded by a failed analysis back to itself", async () => {
@@ -355,7 +355,84 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const banner = within(await screen.findByTestId("change-detail-historical"));
-    expect(banner.getByText(/newer analysis of this revision failed/i)).toBeInTheDocument();
+    expect(banner.getByText(/un análisis posterior de esta versión falló/i)).toBeInTheDocument();
     expect(banner.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
+describe("ChangeDetailPage — clause differences and alert changes", () => {
+  beforeEach(() => {
+    apiClientGetMock.mockReset();
+    searchParams = new URLSearchParams();
+  });
+
+  it("labels each change by type and shows the page of the clause", async () => {
+    const where = (page: number) => ({ extracted_entities: { evidence_location: { page_number: page } } });
+    detail([
+      { change_type: "added", anchor: "7", before: null, after: { full_text: "7. Nueva cláusula.", ...where(3) } },
+      { change_type: "removed", anchor: "5", before: { full_text: "5. Cláusula antigua.", ...where(2) }, after: null },
+      { change_type: "modified", anchor: "3", before: { full_text: "a", ...where(1) }, after: { full_text: "b", ...where(2) } },
+    ]);
+
+    render(<ChangeDetailPage />);
+
+    expect(await screen.findByTestId("change-type-0")).toHaveTextContent("Cláusula añadida");
+    expect(screen.getByTestId("change-page-0")).toHaveTextContent("Página 3");
+    expect(screen.getByTestId("change-type-1")).toHaveTextContent("Cláusula eliminada");
+    expect(screen.getByTestId("change-page-1")).toHaveTextContent("Página 2");
+    expect(screen.getByTestId("change-type-2")).toHaveTextContent("Cláusula modificada");
+    expect(screen.getByTestId("change-page-2")).toHaveTextContent("Página 1 → 2");
+    expect(screen.getAllByText("No existe en esta versión", { selector: "pre" })).toHaveLength(2);
+  });
+
+  it("lists how each alert changed once the new version was approved", async () => {
+    detail([modified], "ready", {
+      revision_status: {
+        status: "available",
+        trust_state: "trusted",
+        is_current: true,
+        current_basis: "trusted",
+        materialization: {
+          state: "materialized",
+          qualifications: [],
+          alert_reconciliation: {
+            created: 1,
+            changes: [
+              { alert_id: "a1", title: "Retención del 10 %", outcome: "kept", reason: "Sigue presente en la versión 2" },
+              { alert_id: "a2", title: "Penalidad por demora", outcome: "resolved", reason: "Resuelta por cambio de versión" },
+              { alert_id: "a3", title: "Garantía", outcome: "reopened", reason: "El texto reapareció con cambios" },
+            ],
+          },
+        },
+      },
+    });
+
+    render(<ChangeDetailPage />);
+
+    const card = within(await screen.findByTestId("alert-changes"));
+    expect(card.getByTestId("alert-change-kept")).toHaveTextContent("Retención del 10 %");
+    expect(card.getByTestId("alert-change-kept")).toHaveTextContent("Sigue presente en la versión 2");
+    expect(card.getByTestId("alert-change-resolved")).toHaveTextContent("Resuelta por cambio de versión");
+    expect(card.getByTestId("alert-change-reopened")).toHaveTextContent("Reabierta");
+    expect(card.getByTestId("alert-changes-created")).toHaveTextContent("1 alerta nueva");
+  });
+
+  it("says the alerts update after approval while the new version is only proposed", async () => {
+    detail([modified], "ready", {
+      revision_status: { status: "available", trust_state: "proposed", is_current: false, materialization: null },
+    });
+
+    render(<ChangeDetailPage />);
+
+    expect(await screen.findByTestId("alert-changes")).toHaveTextContent(/se actualizarán cuando apruebes/i);
+  });
+
+  it("shows nothing about alerts when the revision is not part of an approved history", async () => {
+    detail([modified], "ready", { revision_status: { status: "available", trust_state: "rejected", is_current: false } });
+
+    render(<ChangeDetailPage />);
+
+    await screen.findByTestId("revision-status");
+    expect(screen.queryByTestId("alert-changes")).not.toBeInTheDocument();
   });
 });

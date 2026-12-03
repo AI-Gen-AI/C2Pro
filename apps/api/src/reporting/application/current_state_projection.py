@@ -12,7 +12,6 @@ import json
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
@@ -126,11 +125,10 @@ NOT_MODELED_REASONS = {
 }
 
 BUDGET_NOTES = (
-    "Currency is the system default; it is not extracted from contract evidence.",
-    "Spent amount is the sum of the legacy budget_spent field of WBS items; it is not cost authority, even for an "
-    "approved WBS; zero can mean no spend has been recorded.",
+    "Currency is configured on the project; a document observation may still have an unknown currency.",
+    "Real spend is UNKNOWN because no Cost-authoritative spend source is available. Legacy WBS fields are not used as spend.",
 )
-BUDGET_NO_SPEND_NOTE = "Remaining budget is not shown because no spend has been recorded."
+BUDGET_NO_SPEND_NOTE = "Remaining budget is not shown while real spend is UNKNOWN."
 
 COHERENCE_GAP_DESCRIPTION = "No evidence for this coherence dimension."
 
@@ -551,7 +549,7 @@ def project_budget(result: Any) -> BudgetSection:
         BudgetLineItem(id=item.id, name=item.name, code=item.code, amount=item.amount)
         for item in sorted(budget.items, key=lambda item: (item.code, item.name, str(item.id)))[:MAX_LISTED_ITEMS]
     ]
-    spend_recorded = budget.spent_amount != Decimal(0)
+    spend_recorded = False
     notes = list(BUDGET_NOTES)
     if not spend_recorded:
         notes.append(BUDGET_NO_SPEND_NOTE)
@@ -564,9 +562,9 @@ def project_budget(result: Any) -> BudgetSection:
         data=BudgetData(
             item_count=len(budget.items),
             total_budget=budget.total_budget,
-            spent_amount=budget.spent_amount,
+            spent_amount=None,
             spend_recorded=spend_recorded,
-            remaining_budget=budget.remaining_budget if spend_recorded else None,
+            remaining_budget=None,
             currency=budget.currency,
             notes=notes,
             items=items,

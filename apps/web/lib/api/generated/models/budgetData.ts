@@ -43,9 +43,9 @@ export interface BudgetData {
   item_count: number;
   /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   total_budget: string;
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
-  spent_amount: string;
-  /** False when no spend has been recorded, so a zero spent_amount is not a confirmed zero. */
+  /** Null when real spend is UNKNOWN; it is never substituted with planned budget or zero. */
+  spent_amount?: string | null;
+  /** False while real spend is UNKNOWN; a zero value is never inferred. */
   spend_recorded: boolean;
   /** Null when no spend has been recorded, because remaining would merely restate total. */
   remaining_budget?: string | null;
@@ -53,8 +53,8 @@ export interface BudgetData {
   notes: string[];
   items: BudgetLineItem[];
   truncated?: boolean;
-  /** Spend is the sum of the WBS rows' legacy budget_spent field. */
+  /** No Cost-authoritative spend source is available. */
   spent_amount_source?: string;
-  /** Always false: WBS budget_spent is not Cost authority, even on an approved WBS. */
+  /** Always false: no Cost-authoritative spend source is available. */
   spent_amount_cost_authority?: boolean;
 }
