@@ -276,3 +276,88 @@ async def test_n4_findings_physical_pages_are_bound_to_source_and_revision(case,
     assert finding["original_pdf_quote_status"] == "UNVERIFIED"
     assert data["original_pdf_coverage"] == "UNVERIFIED"
     assert data["trusted"] is False
+
+
+_SEVERITY_CASES = [
+    *[(value, value, "PROPOSED_UNVALIDATED") for value in ("CRITICAL", "HIGH", "MEDIUM", "LOW")],
+    ("<missing>", None, "UNASSESSED"),
+    (None, None, "UNASSESSED"),
+    ("high", None, "UNASSESSED"),
+    (" HIGH", None, "UNASSESSED"),
+    ("SEVERE", None, "UNASSESSED"),
+    ("", None, "UNASSESSED"),
+    (3, None, "UNASSESSED"),
+    (True, None, "UNASSESSED"),
+    (["HIGH"], None, "UNASSESSED"),
+    ({"value": "HIGH"}, None, "UNASSESSED"),
+]
+
+
+def test_proposed_severity_vocabulary_is_the_record_window_findings_enum():
+    from src.analysis.domain.n4_failure_kinds import N4_SEVERITIES
+    from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
+
+    item = RECORD_WINDOW_FINDINGS_TOOL["input_schema"]["properties"]["findings"]["items"]
+    assert tuple(item["properties"]["severity_proposed"]["enum"]) == N4_SEVERITIES
+
+
+@pytest.mark.parametrize(("stored", "expected", "status"), _SEVERITY_CASES)
+def test_proposed_severity_projection_is_strict(stored, expected, status):
+    from src.analysis.domain.n4_failure_kinds import n4_proposed_severity
+
+    claim = {} if stored == "<missing>" else {"severity_proposed": stored}
+    assert n4_proposed_severity(claim) == (expected, status)
+    assert n4_proposed_severity(None) == (None, "UNASSESSED")
+    assert n4_proposed_severity(["HIGH"]) == (None, "UNASSESSED")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approvable", [False, True])
+@pytest.mark.parametrize(("stored", "expected", "status"), _SEVERITY_CASES)
+async def test_n4_findings_expose_proposed_severity_as_unvalidated_only(
+    monkeypatch, stored, expected, status, approvable,
+):
+    from src.analysis.adapters.persistence import n4_approval
+
+    gate = AsyncMock(return_value=approvable)
+    monkeypatch.setattr(n4_approval, "n4_approvable", gate)
+    tenant, project, document, run, revision = (uuid4() for _ in range(5))
+    digest = "d" * 64
+    session = _ReadOnlySession(run, revision, digest)
+    claim = {"title": "Proposed risk", "risk_reason": "Scope discrepancy",
+             "source_quote": "exact N2 quote",
+             "source_evidence_status": "EXACT_MODEL_SAFE_MATCH"}
+    if stored != "<missing>":
+        claim["severity_proposed"] = stored
+    session.finding_rows = [{
+        "finding_key": str(uuid4()), "window_ordinal": 0, "claim": claim,
+        "source_refs": [{"source_kind": "MODEL_SAFE_PROJECTION",
+                         "document_revision_id": str(revision),
+                         "source_sha256": digest,
+                         "evidence_status": "EXACT_MODEL_SAFE_MATCH",
+                         "analysis_span": [0, 14]}],
+    }]
+    doc = SimpleNamespace(project_id=project, document_metadata={
+        "analysis_n4_run_id": str(run),
+        "analysis_n4_revision_id": str(revision),
+        "analysis_n4_source_sha256": digest,
+    })
+    repo = SimpleNamespace(get_by_id=AsyncMock(return_value=doc), session=session)
+    data = await read_n4_partial_findings(
+        project, document, uuid4(), tenant, offset=0, limit=100, repo=repo,
+    )
+    finding = data["findings"][0]
+    assert finding["severity_proposed"] == expected
+    assert finding["severity_status"] == status
+    # The validated severity, approvability and trust are independent of the proposal.
+    assert finding["severity"] == "UNASSESSED"
+    assert finding["review_state"] == "PROPOSED"
+    assert finding["approvable"] is approvable
+    assert data["approvable"] is approvable
+    assert data["trusted"] is False
+    assert data["n12_status"] == "UNASSESSED"
+    gate.assert_awaited_once()
+    assert "severity" not in str(gate.await_args)
+    assert len(session.calls) == 4
+    assert all(verb not in sql.upper() for sql, _ in session.calls
+               for verb in ("INSERT INTO ", "UPDATE PUBLIC.", "DELETE FROM "))

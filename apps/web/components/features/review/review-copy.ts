@@ -10,6 +10,8 @@ export const REVIEW_COPY = {
   final: "Cerrar revisión y aprobar análisis",
   warning: "La IA puede equivocarse: compara su interpretación con la cita antes de decidir.",
   pendingSeverity: "Pendiente de evaluar",
+  unassessedSeverity: "Sin evaluar",
+  proposedSeverityNote: "Propuesta de la IA sin validar: no es una severidad confirmada.",
   severityNote: "La severidad individual está pendiente de la evaluación del servidor.",
   undecided: "Sin decisión",
   saveDecision: "Registrar decisión",
@@ -45,4 +47,16 @@ export function findingSeverity(value: unknown): string | null {
     CRITICAL: "Crítica", HIGH: "Alta", MEDIUM: "Media", LOW: "Baja",
   };
   return labels[value.trim().toUpperCase()] ?? null;
+}
+
+export type ProposedSeverityPresentation = { value: string; label: string; proposed: boolean };
+
+/**
+ * An AI-proposed severity, always labelled as such and never as a validated severity.
+ * A missing, unknown or explicitly unassessed proposal reads "Sin evaluar".
+ */
+export function proposedSeverityPresentation(proposed: unknown): ProposedSeverityPresentation {
+  const level = findingSeverity(proposed)?.toLocaleUpperCase("es-ES");
+  if (level) return { value: level, label: `Severidad propuesta (IA): ${level}`, proposed: true };
+  return { value: REVIEW_COPY.unassessedSeverity, label: REVIEW_COPY.unassessedSeverity, proposed: false };
 }

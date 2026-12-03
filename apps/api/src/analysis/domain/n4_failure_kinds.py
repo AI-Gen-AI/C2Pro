@@ -119,3 +119,21 @@ class N4SharedFinding(TypedDict):
     impact: NotRequired[str]
     quote_omits_figures: NotRequired[bool]
     window_ordinal: NotRequired[int]
+
+
+N4SeverityStatus = Literal["PROPOSED_UNVALIDATED", "UNASSESSED"]
+
+
+def n4_proposed_severity(claim: object) -> tuple[N4Severity | None, N4SeverityStatus]:
+    """Project a persisted claim's ``severity_proposed`` for read-only display.
+
+    Only an exact ``record_window_findings`` enum value is exposed, and always as
+    an unvalidated AI proposal. Missing, malformed or unknown values are never
+    coerced: they read as ``(None, "UNASSESSED")``. This never feeds the validated
+    ``severity``, the Coherence Score or approvability.
+    """
+    value = claim.get("severity_proposed") if isinstance(claim, dict) else None
+    for severity in N4_SEVERITIES:
+        if value == severity and type(value) is str:
+            return severity, "PROPOSED_UNVALIDATED"
+    return None, "UNASSESSED"

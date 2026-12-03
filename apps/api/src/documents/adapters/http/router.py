@@ -1624,6 +1624,7 @@ async def read_n4_partial_findings(
         _candidate_payload,
     )
     from src.analysis.adapters.persistence.n4_approval import n4_approvable
+    from src.analysis.domain.n4_failure_kinds import n4_proposed_severity
     from src.documents.application.n4_source_identity import build_n4_source_identity
     from src.documents.application.page_span_lineage import (
         read_a9_physical_page_map,
@@ -1798,6 +1799,9 @@ async def read_n4_partial_findings(
                 page_start = occurrences[0]["page_start"]
                 page_end = occurrences[0]["page_end"]
                 page_status = "PAGE_LOCATED"
+        # AI proposal only: the validated `severity` stays UNASSESSED and the
+        # proposal never reaches the Score or `approvable`.
+        severity_proposed, severity_status = n4_proposed_severity(claim)
         findings.append({
             "finding_key": row["finding_key"],
             "window_ordinal": row["window_ordinal"],
@@ -1811,6 +1815,8 @@ async def read_n4_partial_findings(
             "page_end": page_end,
             "page_status": page_status,
             "severity": "UNASSESSED",
+            "severity_proposed": severity_proposed,
+            "severity_status": severity_status,
             "review_state": "PROPOSED",
             "approvable": approvable and matched_n2,
         })
