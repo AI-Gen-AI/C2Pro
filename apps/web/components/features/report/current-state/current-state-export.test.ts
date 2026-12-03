@@ -326,6 +326,41 @@ describe("buildCurrentStateCsv", () => {
     expect(firstAlertRow(withFirstAlertTitle(" =1+1"))?.record_label.startsWith("'")).toBe(true);
     expect(firstAlertRow(withFirstAlertTitle("\n@SUM(A1)"))?.record_label.startsWith("'")).toBe(true);
   });
+
+  it("emits no decision-proposal rows when an older backend omits the optional section", () => {
+    const report = buildCurrentStateReport();
+    expect(report.sections.decision_proposals).toBeUndefined();
+    expect(csvRows(report).some((row) => row.section === "decision_proposals")).toBe(false);
+  });
+
+  it("leaves a decision proposal's status blank when the optional field is absent", () => {
+    const report = buildCurrentStateReport();
+    const withDecision: CurrentStateReport = {
+      ...report,
+      sections: {
+        ...report.sections,
+        decision_proposals: {
+          status: "available", status_reason: null, source_domain: "analysis",
+          source_as_of: null, evidence_tier: "weak_linked", evidence_note: null,
+          data: { items: [{
+            analysis_id: "77777777-7777-4777-8777-777777777777",
+            document_id: "doc-1", revision_id: "rev-1",
+            source_document_id: "doc-1", source_revision_id: "rev-1",
+            title: "Clarify liquidated damages cap",
+            proposed_action: "Request a capped LD clause",
+            priority_proposal: "high",
+          }] },
+        },
+      },
+    };
+    const rows = csvRows(withDecision).filter((row) => row.section === "decision_proposals");
+    expect(rows.map((row) => row.record_type)).toEqual(["section", "item"]);
+    const [, decision] = rows;
+    expect(decision.record_id).toBe("77777777-7777-4777-8777-777777777777");
+    expect(decision.value).toBe("Request a capped LD clause");
+    expect(decision.record_status).toBe("");
+    expect(decision.record_source_ref).toBe("doc-1@rev-1");
+  });
 });
 
 describe("currentStateExportFilename", () => {

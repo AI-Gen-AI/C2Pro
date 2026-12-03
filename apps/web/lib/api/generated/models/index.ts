@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,9 +31,9 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
@@ -144,6 +144,8 @@ export * from "./currentStructuredWBSLinkResponse";
 export * from "./currentStructuredWBSLinkResponseFamily";
 export * from "./currentStructuredWBSLinkResponseState";
 export * from "./dashboardSummary";
+export * from "./dashboardSummaryProjectedSubScores";
+export * from "./dashboardSummaryProjectionBaselineSubScores";
 export * from "./dashboardSummaryProjectionScoreVersion";
 export * from "./dashboardSummaryProjectionStatus";
 export * from "./dashboardSummaryScoreVersion";
@@ -153,9 +155,14 @@ export * from "./decideStructuredSourceTrustBody";
 export * from "./decideStructuredSourceTrustBodyDecision";
 export * from "./decideWBSIntelligenceRequest";
 export * from "./decideWBSIntelligenceResponse";
+export * from "./decisionProposalItem";
+export * from "./decisionProposalsData";
+export * from "./decisionProposalsSection";
 export * from "./derivedCandidateRequest";
 export * from "./derivedCandidateResponse";
 export * from "./detectionEvidenceResponse";
+export * from "./detectionEvidenceResponseContractSource";
+export * from "./dimension";
 export * from "./disclaimerAcceptRequest";
 export * from "./dLQEntryResponse";
 export * from "./dLQEntryResponsePayloadJson";
@@ -193,6 +200,7 @@ export * from "./epistemicBasis";
 export * from "./evaluateProjectCoherenceApiV1CoherenceEvaluatePostParams";
 export * from "./evidence";
 export * from "./evidenceBreakdown";
+export * from "./evidenceContractSource";
 export * from "./evidenceGranularity";
 export * from "./evidenceHistoryEventResponse";
 export * from "./evidenceQualityData";
@@ -208,6 +216,11 @@ export * from "./executeMcpOperationApiV1McpExecutePost200";
 export * from "./executiveSummaryData";
 export * from "./executiveSummarySection";
 export * from "./exportProjectDataApiV1ProjectsProjectIdExportPost202";
+export * from "./exposureDimension";
+export * from "./exposureDimensionPendingReason";
+export * from "./exposureSummary";
+export * from "./exposureSummaryPendingReason";
+export * from "./findingClassification";
 export * from "./findingDecisionAction";
 export * from "./findingDecisionEntry";
 export * from "./findingDecisionEntryAction";
@@ -232,6 +245,7 @@ export * from "./getDocumentEntitiesEndpointApiV1DocumentsDocumentIdEntitiesGetP
 export * from "./getLegalDisclaimerStatusApiV1ProjectsProjectIdGatesGate8DisclaimerStatusGet200";
 export * from "./getPerformanceSnapshotApiV1ObservabilityPerformanceSnapshotGet200";
 export * from "./getProjectBudgetApiV1ProjectsProjectIdBudgetGet200";
+export * from "./getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet200";
 export * from "./getProjectStatsApiV1ProjectsStatsGet200";
 export * from "./getProjectTimelineApiV1ProjectsProjectIdTimelineGetParams";
 export * from "./getQualityDriftApiV1AiAnalyticsQualityDriftGet200";
@@ -335,8 +349,15 @@ export * from "./ragAnswerResponseSourcesItem";
 export * from "./ragQuestionRequest";
 export * from "./readinessCheckApiV1HealthReadyGet200";
 export * from "./readinessCheckHealthReadyGet200";
+export * from "./readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGet200";
+export * from "./readN4OnlyPilotFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotFindingsGetParams";
+export * from "./readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGet200";
+export * from "./readN4PartialFindingsApiV1ProjectsProjectIdDocumentsDocumentIdN4FindingsGetParams";
 export * from "./readStructuredSourceRowApiV1DocumentsDocumentIdRevisionsRevisionIdStructuredSourceRowsGetParams";
 export * from "./recentAnalysesResponse";
+export * from "./recoverN4OnlyEnqueueEndpointApiV1ProjectsProjectIdDocumentsDocumentIdN4OnlyPilotRecoverEnqueuePost202";
+export * from "./reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPost200";
+export * from "./reextractBudgetSourceUnitsEndpointApiV1ProjectsProjectIdDocumentsDocumentIdReextractSourceUnitsPostParams";
 export * from "./refreshTokenRequest";
 export * from "./registerRequest";
 export * from "./registerResponse";
@@ -381,8 +402,16 @@ export * from "./scoreExplanationScorePathItem";
 export * from "./secretChannelClerkResponse";
 export * from "./secretChannelClerkResponseValues";
 export * from "./sectionStatus";
+export * from "./severity";
 export * from "./severityCount";
 export * from "./singleDocumentCoverage";
+export * from "./sourceDiscrepanciesData";
+export * from "./sourceDiscrepanciesSection";
+export * from "./sourceDiscrepancyEvidence";
+export * from "./sourceDiscrepancyEvidenceFamily";
+export * from "./sourceDiscrepancyEvidenceRole";
+export * from "./sourceDiscrepancyItem";
+export * from "./sourceDiscrepancyItemComparedValues";
 export * from "./stakeholderCreateRequest";
 export * from "./stakeholderCreateRequestStakeholderMetadata";
 export * from "./stakeholderItem";
