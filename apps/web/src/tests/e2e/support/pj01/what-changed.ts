@@ -188,42 +188,33 @@ export async function assertAlertsFollowRevision(
   options: { projectId: string; documentId: string; targetRevisionId: string },
 ): Promise<void> {
   const { projectId, documentId, targetRevisionId } = options;
-  // The decision materializes asynchronously: reload the detail until the alert changes appear, and keep the
-  // last revision_status the application returned so a failure says what the backend actually reported.
-  let lastStatus: unknown = null;
-  const onDetail = async (response: Response): Promise<void> => {
-    if (response.request().method() !== "GET" || !response.ok()) return;
-    if (!new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname)) return;
-    try {
-      lastStatus = ((await response.json()) as { revision_status?: unknown }).revision_status ?? "absent";
-    } catch {
-      // not a detail body
-    }
-  };
-  page.on("response", onDetail);
-  try {
-    await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-    await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
-    await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
-    await page.waitForURL(new RegExp(`/changes/${documentId}/${targetRevisionId}`), { timeout: 30_000 });
+  const isDetail = (response: Response): boolean =>
+    response.request().method() === "GET" &&
+    new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname);
+  type Status = { trust_state?: string; materialization?: { state?: string; alert_reconciliation?: unknown } | null } | null | undefined;
+  const read = async (response: Response): Promise<Status> => ((await response.json()) as { revision_status?: Status }).revision_status;
 
-    const card = page.getByTestId("alert-changes");
-    const budget = Date.now() + 90_000;
-    const settled = async (): Promise<boolean> =>
-      (await card.isVisible({ timeout: 10_000 }).catch(() => false)) && !/se actualizarán cuando apruebes/.test(await card.innerText());
-    let shown = await settled();
-    while (!shown && Date.now() < budget) {
-      await page.reload();
-      shown = await settled();
-    }
-    if (!shown) {
-      recorder.violation("ALERTS_NOT_RECONCILED", `revision B shows no alert changes against revision A; revision_status=${JSON.stringify(lastStatus)}`);
-      throw new Error("PJ01_ALERTS_NOT_RECONCILED");
-    }
-    await assertAlertCard(page, recorder, card);
-  } finally {
-    page.off("response", onDetail);
+  await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
+  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  const first = page.waitForResponse(isDetail, { timeout: 60_000 });
+  await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
+  let status = await read(await first);
+
+  // The decision materializes asynchronously: re-read the detail until the alert changes are recorded, and
+  // keep the last status the application returned so a failure says what the backend actually reported.
+  const budget = Date.now() + 90_000;
+  while (!status?.materialization?.alert_reconciliation && Date.now() < budget) {
+    await page.waitForTimeout(3_000);
+    const [response] = await Promise.all([page.waitForResponse(isDetail, { timeout: 60_000 }), page.reload()]);
+    status = await read(response);
   }
+  if (!status?.materialization?.alert_reconciliation) {
+    recorder.violation("ALERTS_NOT_RECONCILED", `revision B recorded no alert reconciliation against revision A; revision_status=${JSON.stringify(status ?? null)}`);
+    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+  }
+  const card = page.getByTestId("alert-changes");
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await assertAlertCard(page, recorder, card);
 }
 
 async function assertAlertCard(page: Page, recorder: Pj01RunRecorder, card: Locator): Promise<void> {
