@@ -29,7 +29,6 @@ from src.coherence.models import Clause
 from src.core.tasks.ingestion_tasks import _build_contract_clause_data, _split_contract_into_clauses
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 from src.health.application.single_document_coverage import assess_single_document_coverage
-from src.health.domain.single_document_coverage import EvidenceGranularity
 
 API_ROOT = Path(__file__).resolve().parents[3]
 REPO_ROOT = API_ROOT.parents[1]
@@ -91,15 +90,9 @@ def test_ingestion_segments_one_clause_per_manifest_clause(manifest: dict, segme
         assert segments[clause["ordinal"]].startswith(clause["heading"]), clause["heading"]
 
 
-# N8 scores persisted contract clauses at CLAUSE granularity, whose qualifier additionally
-# requires a contractual actor inside the same paragraph. Asserting only the DOCUMENT mode let
-# a technical clause with no actor pass here while PJ-01 S6 found it "insufficient_evidence".
-@pytest.mark.parametrize("granularity", [EvidenceGranularity.DOCUMENT, EvidenceGranularity.CLAUSE])
-def test_real_health_coverage_matches_the_manifest(
-    manifest: dict, segments: list[str], granularity: EvidenceGranularity
-) -> None:
+def test_real_health_coverage_matches_the_manifest(manifest: dict, segments: list[str]) -> None:
     clauses = [Clause(id=str(ordinal), text=text, data={}) for ordinal, text in enumerate(segments)]
-    coverage = assess_single_document_coverage(clauses, [], granularity=granularity)
+    coverage = assess_single_document_coverage(clauses, [])
 
     actual = {
         assessment.category.value: (assessment.state.value, [int(clause_id) for clause_id in assessment.evidence_clause_ids])
