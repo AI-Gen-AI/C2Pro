@@ -202,12 +202,12 @@ function EvidenceLinks({
             className={EVIDENCE_LINK_CLASS}
           >
             <FileText className="h-3 w-3" aria-hidden="true" />
-            View document evidence
+            Ver la evidencia del documento
           </Link>
         ) : (
           <span className={EVIDENCE_UNAVAILABLE_CLASS}>
             <FileText className="h-3 w-3" aria-hidden="true" />
-            Document evidence (unavailable)
+            Evidencia del documento (no disponible)
           </span>
         )}
       </div>
@@ -226,12 +226,12 @@ function EvidenceLinks({
             className={EVIDENCE_LINK_CLASS}
           >
             <FileText className="h-3 w-3" aria-hidden="true" />
-            View supporting clause #{index + 1}
+            Ver cláusula de apoyo n.º {index + 1}
           </Link>
         ) : (
           <span key={clauseId} className={EVIDENCE_UNAVAILABLE_CLASS}>
             <FileText className="h-3 w-3" aria-hidden="true" />
-            Supporting clause #{index + 1} (unavailable)
+            Cláusula de apoyo n.º {index + 1} (no disponible)
           </span>
         ),
       )}
@@ -365,9 +365,9 @@ function CrossFindings({ findings }: { findings: FindingSignal[] }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <Card role="region" aria-label="Document health">
+    <Card role="region" aria-label="Salud del documento">
       <CardHeader>
-        <CardTitle className="text-sm font-semibold">Document health</CardTitle>
+        <CardTitle className="text-sm font-semibold">Salud del documento</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
     </Card>

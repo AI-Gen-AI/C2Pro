@@ -448,7 +448,7 @@ describe("5 — evidence traceability", () => {
     );
     const links = within(budget).getByTestId("health-evidence-links");
     expect(within(links).queryByRole("link")).not.toBeInTheDocument();
-    expect(links).toHaveTextContent(/supporting clause #1 \(unavailable\)/i);
+    expect(links).toHaveTextContent(/cláusula de apoyo n.º 1 \(no disponible\)/i);
   });
 
   it("offers no evidence link for a category without evidence", () => {
@@ -769,6 +769,6 @@ describe("12 — accessibility", () => {
 
     renderHealth();
 
-    expect(screen.getByRole("region", { name: /health/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /salud del documento/i })).toBeInTheDocument();
   });
 });
