@@ -100,7 +100,7 @@ const emptyFacts = (): Facts => ({
 async function readFindingsShown(page: Page, reviewRowId: string): Promise<Facts["findingsShown"]> {
   const answer = await callApi(page, `/api/v1/hitl/reviews/${reviewRowId}/findings`);
   const findings = Array.isArray((answer.data as Json | null)?.findings) ? (((answer.data as Json).findings as Json[]) ?? []) : [];
-  const region = page.getByRole("region", { name: "Findings of this analysis" });
+  const region = page.getByRole("region", { name: "Hallazgos de este análisis" });
   const shown: Facts["findingsShown"] = [];
   for (const finding of [...findings].sort((a, b) => Number(a.ordinal) - Number(b.ordinal))) {
     const ordinal = Number(finding.ordinal);
@@ -244,7 +244,7 @@ test.describe("TS-E2E-REAL-AI-HITL-001: real AI + browser + human review + Postg
             await again.getByText(/real-ai vertical/i).first().click();
           });
           const { card } = await openReviewCard(again, recorder, facts.projectId, facts.documentId);
-          const region = card.getByRole("region", { name: "Findings of this analysis" });
+          const region = card.getByRole("region", { name: "Hallazgos de este análisis" });
           await expect(region).toBeVisible({ timeout: 60_000 });
           const back = await readFindingsBack(again, facts.reviewRowId);
           facts.persistedActionsAfterRelogin = back.actions;

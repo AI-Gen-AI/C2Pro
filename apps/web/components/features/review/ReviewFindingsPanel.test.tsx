@@ -94,21 +94,21 @@ describe("ReviewFindingsPanel", () => {
     await screen.findByTestId("finding-0");
 
     for (const [ordinal, title] of [[0, "Risk 0"], [1, "Risk 1"]] as const) {
-      const context = `Finding ${ordinal + 1}: ${title}`;
+      const context = `Hallazgo ${ordinal + 1}: ${title}`;
       expect(screen.getByRole("button", { name: `Confirmar hallazgo — ${context}` })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: `Descartar — ${context}` })).toBeEnabled();
       expect(screen.getByRole("button", { name: `Pedir información — ${context}` })).toBeEnabled();
       expect(screen.getByRole("button", { name: `Corregir — ${context}` })).toBeEnabled();
       expect(screen.getByRole("checkbox", {
-        name: `Source quotation compared — ${context}`,
+        name: `Cita de origen comparada — ${context}`,
       })).toBeInTheDocument();
     }
 
     const rejectFirst = screen.getByRole("button", {
-      name: "Descartar — Finding 1: Risk 0",
+      name: "Descartar — Hallazgo 1: Risk 0",
     });
     const quoteCompared = screen.getByRole("checkbox", {
-      name: "Source quotation compared — Finding 1: Risk 0",
+      name: "Cita de origen comparada — Hallazgo 1: Risk 0",
     });
     quoteCompared.focus();
     await userEvent.tab();
@@ -116,7 +116,7 @@ describe("ReviewFindingsPanel", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.getByTestId("finding-reason-0")).toBeInTheDocument();
     expect(screen.getByRole("button", {
-      name: "Registrar decisión — Finding 1: Risk 0",
+      name: "Registrar decisión — Hallazgo 1: Risk 0",
     })).toBeDisabled();
     expect(screen.queryByTestId("finding-reason-1")).not.toBeInTheDocument();
     expect(record).not.toHaveBeenCalled();
@@ -135,8 +135,8 @@ describe("ReviewFindingsPanel", () => {
   it("does not silently hide the findings when their API request fails", async () => {
     list.mockRejectedValue(new Error("Not found"));
     renderPanel(vi.fn());
-    expect(await screen.findByTestId(`review-findings-error-${ROW}`)).toHaveTextContent(/findings are unavailable for this review/i);
-    expect(screen.getByRole("button", { name: /retry loading findings/i })).toBeInTheDocument();
+    expect(await screen.findByTestId(`review-findings-error-${ROW}`)).toHaveTextContent(/no se pueden cargar los hallazgos de esta revisión/i);
+    expect(screen.getByRole("button", { name: /reintentar la carga de hallazgos/i })).toBeInTheDocument();
   });
 
   it("reports readiness only for an entirely confirmed candidate", async () => {
@@ -170,7 +170,7 @@ describe("ReviewFindingsPanel", () => {
 
   it("lists the findings and says every decision is provisional and separate from the final approval", async () => {
     renderPanel();
-    expect(await screen.findByTestId(`review-findings-${ROW}`)).toHaveTextContent("2 findings in this analysis");
+    expect(await screen.findByTestId(`review-findings-${ROW}`)).toHaveTextContent("2 hallazgos en este análisis");
     expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/aprobación del análisis es una acción independiente/i);
     expect(screen.getByTestId("finding-0")).toHaveTextContent("Risk 0");
     expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Sin decisión");
@@ -186,7 +186,7 @@ describe("ReviewFindingsPanel", () => {
       await screen.findByTestId("finding-0");
       expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("Referencia contractual: 3.2");
       expect(screen.getByTestId("finding-quote-0")).toHaveTextContent(QUOTE);
-      expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Analysis (AI-generated): A generated summary.");
+      expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Análisis (generado por IA): A generated summary.");
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita literal verificada en el texto analizado/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
@@ -288,9 +288,9 @@ describe("ReviewFindingsPanel", () => {
       await userEvent.click(screen.getByTestId(`derive-confirm-${ROW}`));
       await waitFor(() => expect(derive).toHaveBeenCalledTimes(1));
       expect(derive).toHaveBeenCalledWith(ROW, { source_artifact_hash: "a".repeat(64), expected_ledger_revision: 3 });
-      expect(await screen.findByTestId(`derived-result-${ROW}`)).toHaveTextContent("version 3 (pendiente de revisión)");
-      expect(screen.getByTestId(`derived-counts-${ROW}`)).toHaveTextContent("Kept 1, excluded 1, corrected 0");
-      expect(screen.getByTestId(`derived-result-${ROW}`)).toHaveTextContent(/nothing was approved or trusted/i);
+      expect(await screen.findByTestId(`derived-result-${ROW}`)).toHaveTextContent("versión 3 (pendiente de revisión)");
+      expect(screen.getByTestId(`derived-counts-${ROW}`)).toHaveTextContent("Conservados 1, excluidos 1, corregidos 0");
+      expect(screen.getByTestId(`derived-result-${ROW}`)).toHaveTextContent(/no se ha aprobado ni dado por fiable nada/i);
     });
 
     it("fails closed and shows the server's own reason when it refuses the derivation", async () => {
@@ -304,7 +304,7 @@ describe("ReviewFindingsPanel", () => {
       renderPanel();
       await userEvent.click(await screen.findByTestId(`derive-start-${ROW}`));
       await userEvent.click(screen.getByTestId(`derive-confirm-${ROW}`));
-      expect(await screen.findByTestId(`derive-refused-${ROW}`)).toHaveTextContent(/Two findings still have no decision\. Nothing was derived/);
+      expect(await screen.findByTestId(`derive-refused-${ROW}`)).toHaveTextContent(/Two findings still have no decision\. No se ha creado nada/);
       expect(screen.queryByTestId(`derived-result-${ROW}`)).toBeNull();
     });
   });
@@ -368,7 +368,7 @@ describe("ReviewFindingsPanel", () => {
     await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
     await waitFor(() => expect(record).toHaveBeenCalledTimes(1));
     const first = record.mock.calls[0][1];
-    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Another decision was recorded/);
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Mientras tanto se registró otra decisión/);
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
 
     await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
@@ -405,7 +405,7 @@ describe("ReviewFindingsPanel", () => {
     await userEvent.click(screen.getByTestId("finding-submit-0"));
     await waitFor(() => expect(record).toHaveBeenCalledTimes(1));
     const old = record.mock.calls[0][1];
-    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Another decision was recorded/);
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Mientras tanto se registró otra decisión/);
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
     await userEvent.click(screen.getByTestId("finding-submit-0"));
     await waitFor(() => expect(record).toHaveBeenCalledTimes(2));
@@ -473,8 +473,8 @@ describe("ReviewFindingsPanel", () => {
     );
     renderPanel();
     expect(await screen.findByTestId("finding-current-0")).toHaveTextContent("Descartado");
-    expect(screen.getByTestId("finding-0")).toHaveTextContent("Reason: not applicable");
-    expect(screen.getByTestId("finding-0")).toHaveTextContent("2 decisions recorded; the latest stands.");
+    expect(screen.getByTestId("finding-0")).toHaveTextContent("Motivo: not applicable");
+    expect(screen.getByTestId("finding-0")).toHaveTextContent("2 decisiones registradas; prevalece la última.");
   });
 
   it("fails closed when a background findings read errors despite stale cached empty results", async () => {
@@ -547,7 +547,7 @@ describe("ReviewFindingsPanel", () => {
     renderPanel();
     await acknowledgeQuote();
     await userEvent.click(screen.getByTestId("finding-action-0-CONFIRMED"));
-    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Another decision was recorded meanwhile/);
+    expect(await screen.findByTestId(`review-findings-refused-${ROW}`)).toHaveTextContent(/Mientras tanto se registró otra decisión/);
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
   });
 
@@ -555,9 +555,9 @@ describe("ReviewFindingsPanel", () => {
     list.mockRejectedValue(new AxiosError("nf", "404", undefined, undefined, { status: 404, data: {} } as never));
     renderPanel();
     const error = await screen.findByTestId(`review-findings-error-${ROW}`);
-    expect(error).toHaveTextContent(/findings are unavailable/i);
+    expect(error).toHaveTextContent(/no se pueden cargar los hallazgos/i);
     expect(error).toHaveTextContent(/aprobación final no está disponible/i);
-    expect(screen.getByRole("button", { name: /retry loading findings/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /reintentar la carga de hallazgos/i })).toBeInTheDocument();
   });
 
   it("blocks final approval for an empty findings list without verified analysis coverage", async () => {
@@ -583,7 +583,7 @@ describe("ReviewFindingsPanel", () => {
     );
     // First paint: the panel is already visible (not loading) and shows ZERO findings -- the state a runner must not trust.
     expect(await screen.findByTestId(`review-findings-empty-${ROW}`)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Findings of this analysis" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Hallazgos de este análisis" })).toBeInTheDocument();
     expect(screen.queryAllByTestId(/^finding-\d+$/)).toHaveLength(0);
     // The fresh read (five findings) arrives while the panel is on screen and replaces it.
     fresh(view({ findings: [finding(0), finding(1), finding(2), finding(3), finding(4)] }));
@@ -619,7 +619,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("amount not quantified");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita literal verificada en el texto analizado · Section 2.3 (sugerida)");
     expect(screen.getByTestId("finding-evidence-0")).not.toHaveAttribute("open");
-    await userEvent.click(screen.getByText("View evidence and full AI analysis"));
+    await userEvent.click(screen.getByText("Ver evidencia y análisis completo de la IA"));
     expect(screen.getByTestId("finding-evidence-0")).toHaveAttribute("open");
     expect(screen.getByTestId("finding-description-0")).toHaveTextContent(full.trim());
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("A retention of 5%");
@@ -810,7 +810,7 @@ describe("UX-REG-04 source comparison identity and stale responses", () => {
     await acknowledge();
     await client.invalidateQueries({ queryKey: key() });
     expect(await screen.findByTestId(`review-findings-error-${ROW}`)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /retry loading findings/i }));
+    await userEvent.click(screen.getByRole("button", { name: /reintentar la carga de hallazgos/i }));
     await screen.findByTestId("finding-source-reviewed-0");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
     expect(record).not.toHaveBeenCalled();
@@ -1141,8 +1141,8 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
 
   it("groups findings by proposed business area, while retaining individual decision controls", async () => {
     renderPanel();
-    expect(await screen.findByRole("heading", { name: "Budget" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Schedule" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Presupuesto" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Plazo" })).toBeInTheDocument();
     expect(screen.getByTestId("finding-0")).toHaveTextContent("Synthetic schedule exposure");
     expect(screen.getByTestId("finding-1")).toHaveTextContent("Synthetic cost exposure");
     expect(screen.getByTestId("finding-action-0-CONFIRMED")).toBeDisabled();
@@ -1201,7 +1201,7 @@ describe("A30b compact review for C1", () => {
     expect(screen.getAllByTestId(/^finding-source-comparison-/)).toHaveLength(1);
     const action = screen.getByRole("button", { name: /Confirmar hallazgo/i });
     expect(action).toBeDisabled();
-    await userEvent.click(screen.getByRole("checkbox", { name: /Source quotation compared/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Cita de origen comparada/i }));
     expect(action).toBeEnabled();
     // Keyboard navigation is scoped to the row button, not the reviewer checkbox.
     first.focus();
@@ -1234,7 +1234,7 @@ describe("A30b compact review for C1", () => {
     expect(unassessed.length + proposedHigh.length).toBe(rows.length);
     for (const row of unassessed) expect(row).not.toHaveTextContent(/Severidad propuesta|Severidad informada/);
     await userEvent.selectOptions(screen.getByLabelText("Filtrar por severidad"), "ALTA");
-    await userEvent.selectOptions(screen.getByLabelText("Filtrar por área"), "Budget");
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por área"), "Presupuesto");
     await userEvent.selectOptions(screen.getByLabelText("Filtrar por decisión"), "CONFIRMED");
     expect(screen.getAllByTestId(/^compact-open-/)).toHaveLength(1);
     expect(screen.getByTestId("compact-open-0")).toHaveTextContent("Severidad propuesta (IA): ALTA");
@@ -1279,7 +1279,7 @@ describe("A30b compact review for C1", () => {
     expect(screen.getByTestId("compact-open-25")).toHaveFocus();
     expect(screen.getByTestId("compact-evidence-25")).toHaveTextContent("Cita no localizada");
     expect(screen.getByRole("button", { name: /Confirmar hallazgo/i })).toBeDisabled();
-    expect(screen.queryByRole("checkbox", { name: /Source quotation compared/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Cita de origen comparada/i })).not.toBeInTheDocument();
     await userEvent.keyboard("k");
     expect(screen.getByTestId("compact-open-24")).toHaveFocus();
   });

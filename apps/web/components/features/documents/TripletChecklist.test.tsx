@@ -66,10 +66,10 @@ describe("TripletChecklist", () => {
   it("says in plain words that the contract awaits approval and that nothing is evaluated", () => {
     render(<TripletChecklist documents={[doc("contract", "processing", "review_required")]} />);
 
-    expect(screen.getByText("Awaiting approval")).toBeInTheDocument();
+    expect(screen.getByText("Pendiente de aprobación")).toBeInTheDocument();
     const notice = screen.getByTestId("triplet-awaiting-approval");
-    expect(notice).toHaveTextContent(/contract is awaiting approval/i);
-    expect(notice).toHaveTextContent(/no score is produced/i);
+    expect(notice).toHaveTextContent(/el contrato está pendiente de aprobación/i);
+    expect(notice).toHaveTextContent(/no se genera ningún índice/i);
     expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
   });
 
@@ -77,14 +77,14 @@ describe("TripletChecklist", () => {
     render(<TripletChecklist documents={[]} />);
 
     expect(screen.queryByTestId("triplet-awaiting-approval")).not.toBeInTheDocument();
-    expect(screen.queryByText("Awaiting approval")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Missing")).toHaveLength(3);
+    expect(screen.queryByText("Pendiente de aprobación")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Falta")).toHaveLength(3);
   });
 
   it("explains the awaiting-approval state in the compact checklist too", () => {
     render(<TripletChecklist documents={[doc("contract", "processing", "review_required")]} compact />);
 
-    expect(screen.getByText(/contract awaiting approval/i)).toBeInTheDocument();
+    expect(screen.getByText(/el contrato está pendiente de aprobación/i)).toBeInTheDocument();
     expect(screen.getByTestId("triplet-awaiting-approval")).toBeInTheDocument();
   });
 
@@ -98,12 +98,12 @@ describe("TripletChecklist", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /upload budget/i }));
+    fireEvent.click(screen.getByRole("button", { name: /subir presupuesto/i }));
 
-    expect(screen.getByText("Contract")).toBeInTheDocument();
-    expect(screen.getByText("Ready")).toBeInTheDocument();
-    expect(screen.getByText("Schedule")).toBeInTheDocument();
-    expect(screen.getAllByText("Missing")).toHaveLength(2);
+    expect(screen.getByText("Contrato")).toBeInTheDocument();
+    expect(screen.getByText("Listo")).toBeInTheDocument();
+    expect(screen.getByText("Cronograma")).toBeInTheDocument();
+    expect(screen.getAllByText("Falta")).toHaveLength(2);
     expect(onUploadType).toHaveBeenCalledWith("budget");
   });
 
@@ -120,12 +120,12 @@ describe("TripletChecklist", () => {
     );
 
     expect(
-      screen.getByText(/triplet complete — run the coherence audit/i),
+      screen.getByText(/tríada completa: ejecuta la auditoría de coherencia/i),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open coherence/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /abrir coherencia/i })).toHaveAttribute(
       "href",
       "/projects/proj-1/coherence",
     );
-    expect(screen.queryByText("Missing")).not.toBeInTheDocument();
+    expect(screen.queryByText("Falta")).not.toBeInTheDocument();
   });
 });

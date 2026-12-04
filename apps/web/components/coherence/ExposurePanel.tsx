@@ -3,13 +3,13 @@ import type { ExposureDimension, ExposurePair, ExposureSummary } from "@/lib/api
 
 const DIMENSIONS: readonly ExposureDimension[] = ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"];
 const LABELS: Record<ExposureDimension, string> = {
-  SCOPE: "Scope", BUDGET: "Budget", TIME: "Time", TECHNICAL: "Technical", LEGAL: "Legal", QUALITY: "Quality",
+  SCOPE: "Alcance", BUDGET: "Presupuesto", TIME: "Plazo", TECHNICAL: "Técnico", LEGAL: "Legal", QUALITY: "Calidad",
 };
 const PENDING: Record<string, string> = {
-  PENDING_APPROVAL: "Awaiting final approval",
-  COVERAGE_GAPS: "Required sections are not covered",
-  EVALUATION_PENDING: "Current evaluation pending",
-  CALIBRATION_PENDING: "Uncalibrated (sin calibrar)",
+  PENDING_APPROVAL: "Pendiente de aprobación final",
+  COVERAGE_GAPS: "Faltan secciones obligatorias por cubrir",
+  EVALUATION_PENDING: "Evaluación actual pendiente",
+  CALIBRATION_PENDING: "Sin calibrar",
 };
 const EMPTY: ExposurePair = { validated: null, projected: null, pending_reason: null };
 
@@ -32,12 +32,12 @@ function validPair(pair: ExposurePair | null | undefined): pair is ExposurePair 
 }
 
 function withheld(reason: string | null): string {
-  return reason !== null && Object.hasOwn(PENDING, reason) ? "PENDING" : "UNKNOWN";
+  return reason !== null && Object.hasOwn(PENDING, reason) ? "PENDIENTE" : "DESCONOCIDO";
 }
 
 function explanation(reason: string | null): string {
-  if (reason === "INSUFFICIENT_EVIDENCE") return "Insufficient evidence";
-  return reason !== null && Object.hasOwn(PENDING, reason) ? PENDING[reason] : "No evaluated value";
+  if (reason === "INSUFFICIENT_EVIDENCE") return "Evidencia insuficiente";
+  return reason !== null && Object.hasOwn(PENDING, reason) ? PENDING[reason] : "Sin valor evaluado";
 }
 
 function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: boolean) {
@@ -77,30 +77,30 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
   const coverageGaps = complete && exposure?.pending_reason === "COVERAGE_GAPS";
 
   return (
-    <section aria-label="Project exposure score" className="space-y-4 rounded-md border bg-card p-4 shadow-sm" data-testid="exposure-panel">
+    <section aria-label="Índice de exposición del proyecto" className="space-y-4 rounded-md border bg-card p-4 shadow-sm" data-testid="exposure-panel">
       <div>
-        <h3 className="text-lg font-semibold">Project exposure score</h3>
-        <p className="text-sm text-muted-foreground">Separate from relational coherence. Higher scores indicate less assessed exposure; confirmation is not mitigation.</p>
-        {uncalibrated && <p className="mt-1 text-sm font-medium">Uncalibrated (sin calibrar)</p>}
+        <h3 className="text-lg font-semibold">Índice de exposición del proyecto</h3>
+        <p className="text-sm text-muted-foreground">Es independiente de la coherencia entre documentos. Un valor más alto indica menos exposición evaluada; confirmar un riesgo no es mitigarlo.</p>
+        {uncalibrated && <p className="mt-1 text-sm font-medium">Sin calibrar</p>}
         {!complete && <p role="status" className="text-sm text-muted-foreground">No disponible: sin datos de exposición; no se muestran valores numéricos.</p>}
-        {!fresh && <p className="text-sm text-muted-foreground">{stale ? "Evaluation is stale." : "Evaluation freshness not established."} Current validated values are withheld.</p>}
+        {!fresh && <p className="text-sm text-muted-foreground">{stale ? "La evaluación está desactualizada." : "No se ha podido confirmar que la evaluación esté al día."} Se ocultan los valores validados actuales.</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded border p-3">
-          <p className="text-xs text-muted-foreground">Validated exposure</p>
+          <p className="text-xs text-muted-foreground">Exposición validada</p>
           <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-validated">{headline.validated}</p>
-          <p className="text-xs">Finalized decisions on approved evidence</p>
+          <p className="text-xs">Decisiones cerradas sobre evidencia aprobada</p>
         </div>
         <div className="rounded border border-dashed p-3">
-          <p className="text-xs text-muted-foreground">Projected exposure · provisional</p>
+          <p className="text-xs text-muted-foreground">Exposición proyectada · provisional</p>
           <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-projected">{headline.projected}</p>
-          <p className="text-xs">Includes eligible pending findings</p>
+          <p className="text-xs">Incluye los hallazgos pendientes que cumplen los requisitos</p>
         </div>
       </div>
       {headline.reason && <p className="text-sm text-muted-foreground" data-testid="exposure-reason">{headline.reason}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr className="border-b"><th scope="col" className="p-2">Dimension</th><th scope="col" className="p-2">Validated</th><th scope="col" className="p-2">Projected</th><th scope="col" className="p-2">Withholding reason</th></tr></thead>
+          <thead><tr className="border-b"><th scope="col" className="p-2">Dimensión</th><th scope="col" className="p-2">Validada</th><th scope="col" className="p-2">Proyectada</th><th scope="col" className="p-2">Motivo de la omisión</th></tr></thead>
           <tbody>{DIMENSIONS.map((dimension, i) => {
             const view = pairView(complete ? rows[i] : EMPTY, fresh, stale, false);
             return <tr key={dimension} data-testid={`exposure-dimension-${dimension}`} className="border-b last:border-b-0">
@@ -112,9 +112,9 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
         </table>
       </div>
       <div className="border-t pt-3 text-sm" data-testid="exposure-coverage">
-        <p className="font-medium">Analysis coverage: {coverageGaps ? "PENDING — required sections not covered" : "UNKNOWN at project level"}</p>
-        <p className="text-xs text-muted-foreground">The score response does not report aggregate window counts. See N4 coverage on each document and revision; window completion does not certify recall or original PDF coverage.</p>
-        <Link href={`/projects/${summary.project_id}/documents`} className="text-primary underline">View document coverage</Link>
+        <p className="font-medium">Cobertura del análisis: {coverageGaps ? "PENDIENTE: faltan secciones obligatorias por cubrir" : "DESCONOCIDA a nivel de proyecto"}</p>
+        <p className="text-xs text-muted-foreground">El índice no informa del total de tramos analizados. Consulta la cobertura de cada documento y revisión; haber analizado todos los tramos no garantiza que se haya detectado todo ni que se haya cubierto el PDF original.</p>
+        <Link href={`/projects/${summary.project_id}/documents`} className="text-primary underline">Ver cobertura de documentos</Link>
       </div>
     </section>
   );

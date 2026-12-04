@@ -137,7 +137,7 @@ describe("AuditReportMode", () => {
       { query: { enabled: true } },
     );
     expect(
-      await screen.findByRole("heading", { name: /audit report/i }),
+      await screen.findByRole("heading", { name: /informe de auditoría/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("Hospital North")).toBeInTheDocument();
     expect(screen.getByText("Budget mismatch requires review.")).toBeInTheDocument();

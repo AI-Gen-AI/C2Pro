@@ -124,9 +124,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByText("Project: Atlas Ridge")).toBeInTheDocument();
+    expect(screen.getByText("Proyecto: Atlas Ridge")).toBeInTheDocument();
     expect(
-      screen.queryByText("Project: proj_real_001"),
+      screen.queryByText("Proyecto: proj_real_001"),
     ).not.toBeInTheDocument();
   });
 
@@ -141,12 +141,12 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.getByText("No documents found for this project"),
+      screen.getByText("No hay documentos en este proyecto"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Contract Amendment v2.pdf"),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Showing 0 of 0 documents")).toBeInTheDocument();
+    expect(screen.getByText("Mostrando 0 de 0 documentos")).toBeInTheDocument();
   });
 
   it("does not show the empty-project state when filters hide real backend documents", () => {
@@ -168,15 +168,15 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.change(screen.getByPlaceholderText("Search documents..."), {
+    fireEvent.change(screen.getByPlaceholderText("Buscar documentos..."), {
       target: { value: "no-match" },
     });
 
     expect(
-      screen.queryByText("No documents found for this project"),
+      screen.queryByText("No hay documentos en este proyecto"),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("No documents match the current filters")).toBeInTheDocument();
-    expect(screen.getByText("Showing 0 of 1 documents")).toBeInTheDocument();
+    expect(screen.getByText("Ningún documento coincide con los filtros actuales")).toBeInTheDocument();
+    expect(screen.getByText("Mostrando 0 de 1 documentos")).toBeInTheDocument();
   });
 
   it("shows uploaded documents returned by the backend", () => {
@@ -208,9 +208,9 @@ describe("ProjectDocumentsPage", () => {
 
     expect(screen.getByText("Contract.pdf")).toBeInTheDocument();
     expect(screen.getByText("Schedule.xlsx")).toBeInTheDocument();
-    expect(screen.getByText("Showing 2 of 2 documents")).toBeInTheDocument();
+    expect(screen.getByText("Mostrando 2 de 2 documentos")).toBeInTheDocument();
     expect(
-      screen.queryByText("No documents found for this project"),
+      screen.queryByText("No hay documentos en este proyecto"),
     ).not.toBeInTheDocument();
   });
 
@@ -233,9 +233,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
     expect(screen.getByTestId("document-row-doc_technical_001")).toHaveTextContent(
-      "Technical specification",
+      "Especificación técnica",
     );
-    expect(screen.getByText("Showing 1 of 1 documents")).toBeInTheDocument();
+    expect(screen.getByText("Mostrando 1 de 1 documentos")).toBeInTheDocument();
   });
 
   it("offers the fourth Technical specification input without changing the coherence triplet", () => {
@@ -248,9 +248,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
     const fourthSlot = screen.getByTestId("technical-specification-slot");
-    expect(fourthSlot).toHaveTextContent("Fourth project source");
-    expect(fourthSlot).toHaveTextContent("coherence triplet");
-    fireEvent.click(within(fourthSlot).getByRole("button", { name: /upload technical specification/i }));
+    expect(fourthSlot).toHaveTextContent("Cuarta fuente del proyecto");
+    expect(fourthSlot).toHaveTextContent("tríada contrato–presupuesto–cronograma");
+    fireEvent.click(within(fourthSlot).getByRole("button", { name: /subir especificación técnica/i }));
     expect(screen.getByText("Default upload type: technical_spec")).toBeInTheDocument();
   });
 
@@ -274,10 +274,10 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
     const fourthSlot = screen.getByTestId("technical-specification-slot");
     expect(within(fourthSlot).getByTestId("technical-specification-present")).toHaveTextContent(
-      "In document register",
+      "En el registro de documentos",
     );
-    expect(within(fourthSlot).queryByRole("button", { name: /upload technical specification/i })).not.toBeInTheDocument();
-    expect(screen.getByTestId("document-row-doc_technical_001")).toHaveTextContent("Processing");
+    expect(within(fourthSlot).queryByRole("button", { name: /subir especificación técnica/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("document-row-doc_technical_001")).toHaveTextContent("En proceso");
   });
 
   it("shows analysis progress while documents are still processing", () => {
@@ -337,26 +337,26 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByLabelText("Total Documents")).toHaveTextContent("3");
+    expect(screen.getByLabelText("Total de documentos")).toHaveTextContent("3");
     // Without a lifecycle state, a parsed document is never presented as analyzed.
-    expect(screen.getByLabelText("Analyzed")).toHaveTextContent("0");
-    expect(screen.getByLabelText("Awaiting Analysis")).toHaveTextContent("1");
-    expect(screen.getByLabelText("Uploaded Or Processing")).toHaveTextContent("2");
-    expect(screen.getByLabelText("Errors")).toHaveTextContent("0");
-    expect(screen.getByText("Showing 3 of 3 documents")).toBeInTheDocument();
-    expect(screen.getByTestId("document-row-doc_real_001")).toHaveTextContent("Parsed");
-    expect(screen.getByTestId("document-row-doc_real_001")).not.toHaveTextContent("Analyzed");
-    expect(screen.getByTestId("document-row-doc_real_002")).toHaveTextContent("Processing");
-    expect(screen.getByText("0 analyzed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Analizados")).toHaveTextContent("0");
+    expect(screen.getByLabelText("Pendientes de análisis")).toHaveTextContent("1");
+    expect(screen.getByLabelText("Subidos o en proceso")).toHaveTextContent("2");
+    expect(screen.getByLabelText("Errores")).toHaveTextContent("0");
+    expect(screen.getByText("Mostrando 3 de 3 documentos")).toBeInTheDocument();
+    expect(screen.getByTestId("document-row-doc_real_001")).toHaveTextContent("Leído");
+    expect(screen.getByTestId("document-row-doc_real_001")).not.toHaveTextContent("Analizado");
+    expect(screen.getByTestId("document-row-doc_real_002")).toHaveTextContent("En proceso");
+    expect(screen.getByText("0 analizados")).toBeInTheDocument();
   });
 
   it("labels each document by its lifecycle without conflating parsed, pending and analyzed", () => {
     const lifecycle = [
-      ["doc_uploaded", "uploaded", "queued", "Uploaded"],
-      ["doc_processing", "processing", "processing", "Processing"],
-      ["doc_parsed", "parsed", "parsed", "Parsed"],
-      ["doc_pending", "analysis_pending", "processing", "Analysis pending"],
-      ["doc_analyzed", "analyzed", "parsed", "Analyzed"],
+      ["doc_uploaded", "uploaded", "queued", "Subido"],
+      ["doc_processing", "processing", "processing", "En proceso"],
+      ["doc_parsed", "parsed", "parsed", "Leído"],
+      ["doc_pending", "analysis_pending", "processing", "Análisis pendiente"],
+      ["doc_analyzed", "analyzed", "parsed", "Analizado"],
       ["doc_error", "error", "error", "Error"],
     ] as const;
     useProjectDocumentsMock.mockReturnValue({
@@ -379,14 +379,14 @@ describe("ProjectDocumentsPage", () => {
     for (const [id, , , label] of lifecycle) {
       expect(screen.getByTestId(`document-row-${id}`)).toHaveTextContent(label);
     }
-    expect(screen.getByTestId("document-row-doc_parsed")).not.toHaveTextContent("Analyzed");
-    expect(screen.getByTestId("document-row-doc_pending")).not.toHaveTextContent("Analyzed");
-    expect(screen.getByLabelText("Total Documents")).toHaveTextContent("6");
-    expect(screen.getByLabelText("Analyzed")).toHaveTextContent("1");
-    expect(screen.getByLabelText("Awaiting Analysis")).toHaveTextContent("2");
-    expect(screen.getByLabelText("Uploaded Or Processing")).toHaveTextContent("2");
-    expect(screen.getByLabelText("Errors")).toHaveTextContent("1");
-    expect(screen.getByText("1 analyzed")).toBeInTheDocument();
+    expect(screen.getByTestId("document-row-doc_parsed")).not.toHaveTextContent("Analizado");
+    expect(screen.getByTestId("document-row-doc_pending")).not.toHaveTextContent("Analizado");
+    expect(screen.getByLabelText("Total de documentos")).toHaveTextContent("6");
+    expect(screen.getByLabelText("Analizados")).toHaveTextContent("1");
+    expect(screen.getByLabelText("Pendientes de análisis")).toHaveTextContent("2");
+    expect(screen.getByLabelText("Subidos o en proceso")).toHaveTextContent("2");
+    expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
+    expect(screen.getByText("1 analizados")).toBeInTheDocument();
   });
 
   it("shows a review CTA to the exact item and stops the processing spinner when a single review is pending (#712)", () => {
@@ -413,16 +413,16 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByTestId("document-row-doc_review")).toHaveTextContent("Review required");
+    expect(screen.getByTestId("document-row-doc_review")).toHaveTextContent("Requiere revisión");
     expect(
       screen.getByText("Analysis completed and is waiting for a human review decision."),
     ).toBeInTheDocument();
     // Never "Analysis has not started" -- analysis ran and is paused on a human.
     expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/not started/i);
     expect(
-      screen.queryByRole("button", { name: /retry processing contract\.pdf/i }),
+      screen.queryByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    const reviewLink = screen.getByRole("link", { name: /review contract\.pdf/i });
+    const reviewLink = screen.getByRole("link", { name: /revisar contract\.pdf/i });
     expect(reviewLink).toHaveAttribute(
       "href",
       "/projects/proj_real_001/review?itemId=11111111-1111-1111-1111-111111111111",
@@ -452,9 +452,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    const reviewLink = screen.getByRole("link", { name: /open review queue for contract\.pdf/i });
+    const reviewLink = screen.getByRole("link", { name: /abrir la cola de revisión de contract\.pdf/i });
     expect(reviewLink).toHaveAttribute("href", "/projects/proj_real_001/review");
-    expect(reviewLink).toHaveTextContent("Review (2)");
+    expect(reviewLink).toHaveTextContent("Revisar (2)");
   });
 
   it("shows an exhausted retryable analysis as a durable failure with a Retry action and stops polling (#712)", () => {
@@ -479,9 +479,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Retry needed");
+    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Hay que reintentar");
     expect(
-      screen.getByRole("button", { name: /retry processing contract\.pdf/i }),
+      screen.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Analysis progress for proj_real_001")).not.toBeInTheDocument();
   });
@@ -506,9 +506,9 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Budget required");
-    expect(screen.getByLabelText("Errors")).toHaveTextContent("1");
-    expect(screen.queryByRole("button", { name: /retry processing contract-1\.9mb\.pdf/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Falta autorizar presupuesto de IA");
+    expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: /reintentar el procesamiento de contract-1\.9mb\.pdf/i })).not.toBeInTheDocument();
   });
 
   it("shows an N4 budget block as Budget required without offering blind Retry", () => {
@@ -531,10 +531,10 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Budget required");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar presupuesto de IA");
     expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("AI budget authorization required");
-    expect(screen.getByLabelText("Errors")).toHaveTextContent("1");
-    expect(screen.queryByRole("button", { name: /retry processing large-contract\.pdf/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });
 
   it("shows a rejected document as a durable needs-changes state without a retry action (#712)", () => {
@@ -559,9 +559,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByTestId("document-row-doc_rejected")).toHaveTextContent("Needs changes");
+    expect(screen.getByTestId("document-row-doc_rejected")).toHaveTextContent("Requiere cambios");
     expect(
-      screen.queryByRole("button", { name: /retry processing contract\.pdf/i }),
+      screen.queryByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Analysis progress for proj_real_001")).not.toBeInTheDocument();
   });
@@ -582,10 +582,10 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.queryByRole("button", { name: "Retry processing Queued.pdf" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry processing Uploaded.pdf" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry processing Failed.pdf" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry processing Pending.pdf" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar el procesamiento de Queued.pdf" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar el procesamiento de Uploaded.pdf" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar el procesamiento de Failed.pdf" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reintentar el procesamiento de Pending.pdf" })).not.toBeInTheDocument();
   });
 
   it("links each document row to the project evidence view with the selected document id", () => {
@@ -624,7 +624,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.getByText("Failed to load documents: boom"),
+      screen.getByText("No se pudieron cargar los documentos: boom"),
     ).toBeInTheDocument();
   });
 
@@ -638,7 +638,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByText("Loading documents...")).toBeInTheDocument();
+    expect(screen.getByText("Cargando documentos...")).toBeInTheDocument();
   });
 
   it("navigates back to the project overview", () => {
@@ -651,7 +651,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /back to project/i }));
+    fireEvent.click(screen.getByRole("button", { name: /volver al proyecto/i }));
 
     expect(pushMock).toHaveBeenCalledWith("/projects/proj_real_001");
   });
@@ -667,14 +667,14 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
-    const uploadDialog = screen.getByRole("dialog", { name: /upload documents/i });
+    fireEvent.click(screen.getByRole("button", { name: /subir documento/i }));
+    const uploadDialog = screen.getByRole("dialog", { name: /subir documentos/i });
     expect(uploadDialog).toHaveClass("bg-card");
     expect(uploadDialog).toHaveClass("text-card-foreground");
     expect(uploadDialog).toHaveClass("shadow-2xl");
     expect(screen.getByTestId("documents-upload-dialog-shell")).toHaveClass("gap-5");
     expect(
-      screen.getByText(/choose each file role before upload: contract, budget, schedule, or specification/i),
+      screen.getByText(/elige el tipo de cada archivo antes de subirlo: contrato, presupuesto, cronograma o especificación/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/pdf, docx, xlsx, bc3/i)).toBeInTheDocument();
 
@@ -682,7 +682,7 @@ describe("ProjectDocumentsPage", () => {
 
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     await waitFor(() =>
-      expect(screen.queryByText("Upload Documents")).not.toBeInTheDocument(),
+      expect(screen.queryByText("Subir documentos")).not.toBeInTheDocument(),
     );
   });
 
@@ -696,17 +696,17 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /upload document/i }));
-    expect(screen.getByRole("dialog", { name: /upload documents/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /subir documento/i }));
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /partial upload accepted/i }));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("dialog", { name: /upload documents/i })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
     expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /finish upload/i }));
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: /upload documents/i })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("dialog", { name: /subir documentos/i })).not.toBeInTheDocument(),
     );
     expect(refetch).toHaveBeenCalledTimes(2);
   });
@@ -730,9 +730,9 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /upload budget/i }));
+    fireEvent.click(screen.getByRole("button", { name: /subir presupuesto/i }));
 
-    expect(screen.getByRole("dialog", { name: /upload documents/i })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
     expect(screen.getByText("Default upload type: budget")).toBeInTheDocument();
   });
 
@@ -755,13 +755,13 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /delete contract\.pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /eliminar contract\.pdf/i }));
 
-    const deleteDialog = screen.getByRole("dialog", { name: /delete document/i });
+    const deleteDialog = screen.getByRole("dialog", { name: /eliminar documento/i });
     expect(deleteDialog).toHaveClass("bg-card");
     expect(deleteDialog).toHaveClass("shadow-2xl");
     expect(
-      screen.getByText(/are you sure you want to delete "Contract\.pdf"\?/i),
+      screen.getByText(/¿seguro que quieres eliminar «Contract\.pdf»\?/i),
     ).toBeInTheDocument();
   });
 
@@ -784,11 +784,11 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /delete contract\.pdf/i }));
-    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.click(screen.getByRole("button", { name: /eliminar contract\.pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /cancelar/i }));
 
     await waitFor(() =>
-      expect(screen.queryByText("Delete Document")).not.toBeInTheDocument(),
+      expect(screen.queryByText("Eliminar documento")).not.toBeInTheDocument(),
     );
     expect(mutateAsyncMock).not.toHaveBeenCalled();
   });
@@ -814,8 +814,8 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /delete contract\.pdf/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /eliminar contract\.pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
 
     await waitFor(() =>
       expect(mutateAsyncMock).toHaveBeenCalledWith({ documentId: "doc_real_001" }),
@@ -844,13 +844,13 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /delete contract\.pdf/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^delete$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /eliminar contract\.pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^eliminar$/i }));
 
     await waitFor(() =>
       expect(mutateAsyncMock).toHaveBeenCalledWith({ documentId: "doc_real_001" }),
     );
-    expect(screen.getByText("Delete Document")).toBeInTheDocument();
+    expect(screen.getByText("Eliminar documento")).toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
     expect(showToastMock).toHaveBeenCalledWith("Delete failed");
   });
@@ -876,7 +876,7 @@ describe("ProjectDocumentsPage", () => {
 
     expect(screen.getByTestId("documents-filter-toolbar")).toHaveClass("flex-wrap");
     expect(screen.getByTestId("documents-results-summary")).toHaveTextContent(
-      "Showing 1 of 1 documents",
+      "Mostrando 1 de 1 documentos",
     );
     expect(screen.getByTestId("documents-results-summary")).toHaveClass("border-t");
   });
@@ -902,7 +902,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /retry processing budget\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /reintentar el procesamiento de budget\.xlsx/i }));
 
     await waitFor(() =>
       expect(apiClientPostMock).toHaveBeenCalledWith(
@@ -934,7 +934,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /retry processing budget\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /reintentar el procesamiento de budget\.xlsx/i }));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith("worker unavailable"));
   });
@@ -963,7 +963,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.getByRole("button", { name: /upload new version of contract\.pdf/i }),
+      screen.getByRole("button", { name: /subir una nueva versión de contract\.pdf/i }),
     ).toBeInTheDocument();
   });
 
@@ -986,11 +986,11 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.queryByRole("button", { name: /request trust approval for contract\.pdf/i }),
+      screen.queryByRole("button", { name: /solicitar aprobación de confianza para contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /request trust approval for budget\.xlsx/i }));
-    const dialog = await screen.findByRole("dialog", { name: /request trust approval for budget\.xlsx/i });
-    expect(within(dialog).getByText(/does not approve costs, dates, a wbs baseline/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para budget\.xlsx/i }));
+    const dialog = await screen.findByRole("dialog", { name: /solicitar aprobación de confianza para budget\.xlsx/i });
+    expect(within(dialog).getByText(/no aprueba costes, fechas, una línea base del wbs/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId("document-request-trust-confirm"));
 
     await waitFor(() => expect(apiClientPostMock).toHaveBeenCalledTimes(1));
@@ -1028,9 +1028,9 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.queryByRole("button", { name: /re-extract source rows of contract\.pdf/i }),
+      screen.queryByRole("button", { name: /releer las filas de origen de contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /re-extract source rows of 03_presupuesto_epc\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /releer las filas de origen de 03_presupuesto_epc\.xlsx/i }));
     const dialog = await screen.findByTestId("document-reextract-dialog");
     fireEvent.click(within(dialog).getByTestId("document-reextract-confirm"));
 
@@ -1064,7 +1064,7 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /request trust approval for plan\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para plan\.xlsx/i }));
     fireEvent.click(await screen.findByTestId("document-request-trust-confirm"));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
@@ -1082,15 +1082,15 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /upload new version of contract\.pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /subir una nueva versión de contract\.pdf/i }));
 
-    const dialog = await screen.findByRole("dialog", { name: /upload a new version of contract\.pdf/i });
-    expect(within(dialog).getByText(/previous versions are kept/i)).toBeInTheDocument();
-    const submit = within(dialog).getByRole("button", { name: /^upload new version$/i });
+    const dialog = await screen.findByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i });
+    expect(within(dialog).getByText(/las versiones anteriores se conservan/i)).toBeInTheDocument();
+    const submit = within(dialog).getByRole("button", { name: /^subir nueva versión$/i });
     expect(submit).toBeDisabled();
 
     const file = new File(["%PDF revision B"], "contract-b.pdf", { type: "application/pdf" });
-    fireEvent.change(within(dialog).getByLabelText(/new version file/i), { target: { files: [file] } });
+    fireEvent.change(within(dialog).getByLabelText(/archivo de la nueva versión/i), { target: { files: [file] } });
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
 
@@ -1103,7 +1103,7 @@ describe("ProjectDocumentsPage", () => {
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: /upload a new version of contract\.pdf/i }),
+        screen.queryByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i }),
       ).not.toBeInTheDocument(),
     );
   });
@@ -1121,15 +1121,15 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /upload new version of contract\.pdf/i }));
-    const dialog = await screen.findByRole("dialog", { name: /upload a new version of contract\.pdf/i });
-    fireEvent.change(within(dialog).getByLabelText(/new version file/i), {
+    fireEvent.click(screen.getByRole("button", { name: /subir una nueva versión de contract\.pdf/i }));
+    const dialog = await screen.findByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i });
+    fireEvent.change(within(dialog).getByLabelText(/archivo de la nueva versión/i), {
       target: { files: [new File(["x"], "contract-b.docx")] },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: /^upload new version$/i }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^subir nueva versión$/i }));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith("budget/schedule require .xlsx/.bc3"));
-    expect(screen.getByRole("dialog", { name: /upload a new version of contract\.pdf/i })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i })).toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
   });
 });

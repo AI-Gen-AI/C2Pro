@@ -15,6 +15,7 @@ import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
 import { ExposurePanel } from "@/components/coherence/ExposurePanel";
+import { dimensionList } from "@/lib/dimension-labels";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import type { AlertResponse } from "@/lib/api/generated/models";
 import {
@@ -24,12 +25,12 @@ import {
 } from "@/lib/alerts/alert-presentation";
 
 const LABELS: Record<string, string> = {
-  SCOPE: "Scope",
-  BUDGET: "Budget",
-  QUALITY: "Quality",
-  TECHNICAL: "Technical",
+  SCOPE: "Alcance",
+  BUDGET: "Presupuesto",
+  QUALITY: "Calidad",
+  TECHNICAL: "Técnico",
   LEGAL: "Legal",
-  TIME: "Time",
+  TIME: "Plazo",
 };
 
 type ViewMode = "breakdown" | "radar" | "alerts";
@@ -114,16 +115,16 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden />
               <div>
                 <p className="font-semibold">
-                  Supply missing dimensions to unlock full Coherence Score
+                  Aporta las dimensiones que faltan para obtener el índice de coherencia completo
                 </p>
                 <p className="mt-1 text-amber-900/80">
-                  Score withheld: this audit is missing{" "}
+                  Índice retenido: a esta auditoría le falta{" "}
                   <span className="font-semibold">
                     {missingDimensions.length > 0
-                      ? missingDimensions.join(", ")
-                      : "required schedule or budget evidence"}
+                      ? dimensionList(missingDimensions)
+                      : "evidencia de cronograma o de presupuesto"}
                   </span>
-                  . Upload them to unlock the full Coherence Score.
+                  . Súbela para obtener el índice de coherencia completo.
                 </p>
               </div>
             </div>
@@ -131,7 +132,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               className="inline-flex h-9 items-center justify-center rounded-md bg-amber-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-800"
               href={`/projects/${summary.project_id}/documents`}
             >
-              Upload schedule and budget
+              Subir cronograma y presupuesto
             </Link>
           </div>
         </div>
@@ -139,7 +140,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
 
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-semibold">Coherence Dashboard</h3>
+          <h3 className="text-lg font-semibold">Panel de coherencia</h3>
           <ScoreVersionBadge scoreVersion={summary.score_version} />
         </div>
         <div className="flex gap-2">
@@ -182,9 +183,9 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             data-testid="coherence-score-unavailable"
           >
             <div className="text-2xl font-bold text-muted-foreground">{SCORE_UNAVAILABLE_LABEL}</div>
-            <p className="mt-2 text-sm font-medium">Coherence Score retenido</p>
+            <p className="mt-2 text-sm font-medium">Índice de coherencia retenido</p>
             <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
-              Hay una alerta activa de auditoría incompleta. Complétala o resuélvela en Alertas para ver el Score.
+              Hay una alerta activa de auditoría incompleta. Complétala o resuélvela en Alertas para ver el índice.
             </p>
           </div>
         ) : (
@@ -192,9 +193,9 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             <div className="font-mono text-[40px] font-bold leading-none text-muted-foreground">
               --
             </div>
-            <p className="mt-2 text-sm font-medium">Score withheld</p>
+            <p className="mt-2 text-sm font-medium">Índice retenido</p>
             <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
-              Provide the full contract, schedule, and budget triplet to calculate v1.
+              Aporta el contrato, el cronograma y el presupuesto completos para calcularlo.
             </p>
           </div>
         )}
@@ -212,12 +213,12 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             ) : (
               <div className="flex min-h-[190px] flex-col items-center justify-center rounded-md border border-dashed bg-muted/20 p-6 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  {alertsLoading ? "Loading alert data" : "No alert data"}
+                  {alertsLoading ? "Cargando alertas" : "Sin datos de alertas"}
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                   {alertsLoading
-                    ? "Alert distribution will appear when the backend response is available."
-                    : "Alert distribution requires live project alerts from the backend."}
+                    ? "La distribución de alertas aparecerá cuando estén disponibles los datos."
+                    : "La distribución de alertas necesita las alertas actuales del proyecto."}
                 </p>
               </div>
             )
@@ -230,7 +231,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
       ) : (
         <>
           <div>
-            <h3 className="mb-3 text-sm font-semibold">Sub-Category Breakdown</h3>
+            <h3 className="mb-3 text-sm font-semibold">Desglose por categorías</h3>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {catEntries.map(([cat, score]) => (
                 <ScoreCard

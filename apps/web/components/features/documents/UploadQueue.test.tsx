@@ -38,10 +38,10 @@ describe("S2-09 RED - UploadQueue", () => {
       />,
     );
 
-    expect(screen.getByText(/queued/i)).toBeInTheDocument();
-    expect(screen.getByText(/uploading 45%/i)).toBeInTheDocument();
-    expect(screen.getByText(/uploaded/i)).toBeInTheDocument();
-    expect(screen.getByText(/failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/en cola/i)).toBeInTheDocument();
+    expect(screen.getByText(/subiendo 45%/i)).toBeInTheDocument();
+    expect(screen.getByText(/subido/i)).toBeInTheDocument();
+    expect(screen.getByText(/error/i)).toBeInTheDocument();
   });
 });
 

@@ -32,7 +32,7 @@ function apiRoute(path: string): RegExp {
 }
 
 // The page also offers per-slot "Upload contract|schedule|budget" buttons.
-const UPLOAD_DOCUMENT_BUTTON = { name: /^upload document$/i } as const;
+const UPLOAD_DOCUMENT_BUTTON = { name: /^subir documento$/i } as const;
 
 /**
  * Navigate to the demo project's documents page.
@@ -101,7 +101,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
 
     // Count documents before (may be 0 or pre-existing demo data). Only real
     // document rows: the loading and empty-state placeholders are table rows too.
-    await expect(page.getByText("Loading documents...")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("Cargando documentos...")).toHaveCount(0, { timeout: 15_000 });
     const initialRows = await page.locator("[data-testid^='document-row-']").count();
 
     // If there are existing documents, verify at least one shows a status badge
@@ -165,9 +165,9 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await page.waitForLoadState("networkidle");
 
     // Look for review action buttons
-    const approveBtn = page.getByRole("button", { name: /approve/i });
-    const rejectBtn = page.getByRole("button", { name: /reject/i });
-    const reviewBtn = page.getByRole("button", { name: /review/i });
+    const approveBtn = page.getByRole("button", { name: /aprobar/i });
+    const rejectBtn = page.getByRole("button", { name: /rechazar/i });
+    const reviewBtn = page.getByRole("button", { name: /revisar/i });
 
     // At least one review-related action should exist (approve, reject, or review)
     const hasApprove = (await approveBtn.count()) > 0;
@@ -216,7 +216,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await goToProjectDocuments(page);
 
     // Find delete buttons
-    const deleteBtn = page.getByRole("button", { name: /delete/i }).or(
+    const deleteBtn = page.getByRole("button", { name: /eliminar/i }).or(
       page.locator("[data-testid*='delete']").first()
     );
 
@@ -235,7 +235,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5_000 });
 
     // Should have cancel option
-    const cancelBtn = dialog.first().getByRole("button", { name: /cancel/i });
+    const cancelBtn = dialog.first().getByRole("button", { name: /cancelar/i });
     await expect(cancelBtn).toBeVisible();
 
     // Cancel to not actually delete
@@ -310,7 +310,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
     await page.goto("/projects/proj_demo_001/alerts");
     await page.waitForLoadState("networkidle");
 
-    const approveBtn = page.getByRole("button", { name: /approve/i });
+    const approveBtn = page.getByRole("button", { name: /aprobar/i });
 
     if ((await approveBtn.count()) === 0) {
       test.skip(true, "TASK-QA-336: demo project has no seeded approvable review item");
@@ -332,7 +332,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
 
     // Close/cancel if dialog opened
     if (hasDialog) {
-      const cancelBtn = confirmDialog.first().getByRole("button", { name: /cancel/i });
+      const cancelBtn = confirmDialog.first().getByRole("button", { name: /cancelar/i });
       if ((await cancelBtn.count()) > 0) {
         await cancelBtn.click();
       } else {
@@ -345,7 +345,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
     await page.goto("/projects/proj_demo_001/alerts");
     await page.waitForLoadState("networkidle");
 
-    const rejectBtn = page.getByRole("button", { name: /reject/i });
+    const rejectBtn = page.getByRole("button", { name: /rechazar/i });
 
     if ((await rejectBtn.count()) === 0) {
       test.skip(true, "TASK-QA-336: demo project has no seeded rejectable review item");
@@ -439,7 +439,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Review required");
+    await expect(row).toContainText("Requiere revisión");
     await expect(row).not.toContainText(/not started/i);
     // Paused-for-review is not active processing -- no polling tracker.
     await expect(page.getByTestId("documents-page")).not.toContainText(
@@ -508,9 +508,9 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Retry needed");
+    await expect(row).toContainText("Hay que reintentar");
     await expect(
-      page.getByRole("button", { name: /retry processing contract\.pdf/i }),
+      page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeVisible();
     await expect(page.getByTestId("documents-page")).not.toContainText(
       "Analysis progress",
@@ -530,9 +530,9 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Needs changes");
+    await expect(row).toContainText("Requiere cambios");
     await expect(
-      page.getByRole("button", { name: /retry processing contract\.pdf/i }),
+      page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toHaveCount(0);
     await expect(page.getByTestId("documents-page")).not.toContainText(
       "Analysis progress",
@@ -570,7 +570,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
 
     const row = page.getByTestId("document-row-doc-712-fixture");
     await expect(row).toContainText("Analyzed");
-    await expect(row).not.toContainText("Review required");
+    await expect(row).not.toContainText("Requiere revisión");
     await expect(page.getByTestId("document-review-cta")).toHaveCount(0);
   });
 });

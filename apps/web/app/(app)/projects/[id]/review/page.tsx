@@ -48,19 +48,19 @@ type ModalState =
 function statusLabel(status: string): string {
   switch (status) {
     case ReviewStatus.DRAFT:
-      return 'Draft';
+      return 'Borrador';
     case ReviewStatus.PENDING_REVIEW_REQUIRED:
-      return 'Pending Review';
+      return 'Pendiente de revisión';
     case ReviewStatus.PENDING_REVIEW_CONDITIONAL:
-      return 'Conditional Review';
+      return 'Revisión condicionada';
     case ReviewStatus.APPROVED:
-      return 'Approved';
+      return 'Aprobado';
     case ReviewStatus.REJECTED:
-      return 'Rejected';
+      return 'Rechazado';
     case ReviewStatus.ESCALATED:
-      return 'Escalated';
+      return 'Escalado';
     case ReviewStatus.CLOSED:
-      return 'Closed';
+      return 'Cerrado';
     default:
       return status;
   }
@@ -90,11 +90,11 @@ function errorMessage(error: unknown, fallback: string): string {
         const responseDetail = detail as { message?: unknown; code?: unknown; blockers?: unknown };
         if (typeof responseDetail.message === 'string' && responseDetail.message.trim()) {
           const blockers = Array.isArray(responseDetail.blockers) && responseDetail.blockers.length
-            ? ` Blocked by: ${responseDetail.blockers.map(String).join(', ')}.`
+            ? ` Bloqueado por: ${responseDetail.blockers.map(String).join(', ')}.`
             : '';
           return `${responseDetail.message}${blockers}`;
         }
-        if (typeof responseDetail.code === 'string') return `Approval refused: ${responseDetail.code}`;
+        if (typeof responseDetail.code === 'string') return `Aprobación rechazada: ${responseDetail.code}`;
       }
     }
   }
@@ -340,7 +340,7 @@ export default function ReviewPage() {
       | null
       | undefined;
     if (!binding?.artifact_id || !binding.artifact_version || !binding.artifact_hash) {
-      throw new Error('The exact candidate is unavailable. Refresh the queue before deciding.');
+      throw new Error('El candidato exacto no está disponible. Actualiza la cola antes de decidir.');
     }
     await structuredDecisionMutation.mutateAsync({
       data: {
@@ -363,7 +363,7 @@ export default function ReviewPage() {
       const reviewRowId = modal.item.row_id;
       if (!reviewRowId) {
         throw new Error(
-          'Exact review identity is unavailable. Refresh the queue before deciding.',
+          'La identidad exacta de la revisión no está disponible. Actualiza la cola antes de decidir.',
         );
       }
       // #714: decisions from the user-facing queue target the immutable
@@ -375,7 +375,7 @@ export default function ReviewPage() {
           modal.item,
           reviewRowId,
           DecideStructuredSourceTrustBodyDecision.APPROVE,
-          'Human approval of the exact structured source (id, version and hash shown in the review).',
+          'Aprobación humana de la fuente estructurada exacta (identificador, versión y huella que se muestran en la revisión).',
         );
       } else {
         await approveMutation.mutateAsync({
@@ -389,7 +389,7 @@ export default function ReviewPage() {
       void refreshQueue();
       refreshProjectAfterDecision();
     } catch (error) {
-      const message = errorMessage(error, 'Failed to approve review item');
+      const message = errorMessage(error, 'No se pudo aprobar el elemento de revisión');
       if (outcomeMayAlreadyBeRecorded(error) && modal.kind === 'approve' && modal.item.row_id) {
         markDecided(modal.item);
         setDecisionReceipt({ rowId: modal.item.row_id, action: 'approve', uncertain: true, ...receiptSubject(modal.item) });
@@ -410,7 +410,7 @@ export default function ReviewPage() {
       const reviewRowId = modal.item.row_id;
       if (!reviewRowId) {
         throw new Error(
-          'Exact review identity is unavailable. Refresh the queue before deciding.',
+          'La identidad exacta de la revisión no está disponible. Actualiza la cola antes de decidir.',
         );
       }
       if (modal.item.trust_kind === 'structured_source') {
@@ -434,7 +434,7 @@ export default function ReviewPage() {
       void refreshQueue();
       refreshProjectAfterDecision();
     } catch (error) {
-      const message = errorMessage(error, 'Failed to reject review item');
+      const message = errorMessage(error, 'No se pudo rechazar el elemento de revisión');
       if (outcomeMayAlreadyBeRecorded(error) && modal.kind === 'reject' && modal.item.row_id) {
         markDecided(modal.item);
         setDecisionReceipt({ rowId: modal.item.row_id, action: 'reject', uncertain: true, ...receiptSubject(modal.item) });
@@ -462,7 +462,7 @@ export default function ReviewPage() {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground" data-testid="review-loading">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        Loading review queue...
+        Cargando la cola de revisión...
       </div>
     );
   }
@@ -470,7 +470,7 @@ export default function ReviewPage() {
   if (error) {
     return (
       <div className="flex items-center justify-center py-24 text-destructive" data-testid="review-error">
-        {error instanceof Error ? error.message : 'Failed to load review queue'}
+        {error instanceof Error ? error.message : 'No se pudo cargar la cola de revisión'}
       </div>
     );
   }
@@ -479,14 +479,14 @@ export default function ReviewPage() {
     <div className="space-y-6" data-testid="review-page">
       {/* Header */}
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight">Review queue</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Cola de revisión</h1>
         {projectName ? (
           <p className="text-sm text-muted-foreground">
-            Human-in-the-loop review for {projectName}. Items requiring manual inspection and approval.
+            Revisión de {projectName}. Elementos que requieren una comprobación y una aprobación manuales.
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Human-in-the-loop review queue. Inspect and approve or reject flagged items.
+            Cola de revisión. Comprueba y aprueba o rechaza los elementos marcados.
           </p>
         )}
       </div>
@@ -494,15 +494,15 @@ export default function ReviewPage() {
       {targetIsMissing ? (
         <div data-testid="review-target-unavailable" role="status"
              className="rounded-lg border bg-muted/40 p-4 text-sm">
-          This linked review item is not in the current project queue (up to 200 items).
-          It may have moved or no longer be available. No other review was selected.
+          Este elemento de revisión enlazado no está en la cola actual del proyecto (hasta 200 elementos).
+          Puede haberse movido o haber dejado de estar disponible. No se ha seleccionado ninguna otra revisión.
         </div>
       ) : null}
 
       {decisionReceipt ? (() => {
-        const verb = decisionReceipt.action === 'approve' ? 'approval' : 'rejection';
-        const doneWord = decisionReceipt.action === 'approve' ? 'Approved' : 'Rejected';
-        const subject = `${decisionReceipt.documentLabel}${decisionReceipt.version !== null ? ` · version ${decisionReceipt.version}` : ''}`;
+        const verb = decisionReceipt.action === 'approve' ? 'aprobación' : 'rechazo';
+        const doneWord = decisionReceipt.action === 'approve' ? 'Aprobado' : 'Rechazado';
+        const subject = `${decisionReceipt.documentLabel}${decisionReceipt.version !== null ? ` · versión ${decisionReceipt.version}` : ''}`;
         const serverStatus = receiptRow ? statusLabel(receiptRow.current_status) : null;
         return (
           <div data-testid="review-decision-receipt" role="status"
@@ -510,26 +510,26 @@ export default function ReviewPage() {
             <div className="min-w-0 break-words">
               <p className="font-medium" data-testid="review-receipt-title">
                 {confirmedDecision
-                  ? `${doneWord} and saved: ${subject}`
+                  ? `${doneWord} y guardado: ${subject}`
                   : decisionReceipt.uncertain
-                    ? `Outcome of your ${verb} needs verification: ${subject}`
-                    : `Your ${verb} was sent, NOT yet confirmed as saved: ${subject}`}
+                    ? `Hay que verificar el resultado de tu ${verb}: ${subject}`
+                    : `Tu ${verb} se ha enviado, pero aún NO está confirmado como guardado: ${subject}`}
               </p>
               <p className="text-muted-foreground">
                 {confirmedDecision
-                  ? 'The server now shows this review as decided. Document processing and Health may still be updating.'
+                  ? 'El servidor ya muestra esta revisión como decidida. El procesamiento del documento y la salud del proyecto pueden seguir actualizándose.'
                   : decisionReceipt.uncertain
-                    ? 'The workflow reported an error after the request. The decision may already be stored; refresh the status before deciding again.'
-                    : 'Press "Refresh review status" to read the saved state. Do not treat the document as analyzed until it shows as decided.'}
+                    ? 'El flujo informó de un error tras la solicitud. Puede que la decisión ya esté guardada; actualiza el estado antes de decidir de nuevo.'
+                    : 'Pulsa «Actualizar estado de la revisión» para leer el estado guardado. No des el documento por analizado hasta que figure como decidido.'}
               </p>
               <p className="mt-1 text-xs text-muted-foreground" data-testid="review-receipt-server-status">
                 {lastChecked
                   ? serverStatus
-                    ? `Server status at ${lastChecked.toLocaleTimeString()}: ${serverStatus}.`
-                    : `Checked at ${lastChecked.toLocaleTimeString()}: this review row was not found in the project queue.`
+                    ? `Estado en el servidor a las ${lastChecked.toLocaleTimeString()}: ${serverStatus}.`
+                    : `Comprobado a las ${lastChecked.toLocaleTimeString()}: esta revisión no se encontró en la cola del proyecto.`
                   : serverStatus
-                    ? `Server status: ${serverStatus}.`
-                    : 'Not checked yet.'}
+                    ? `Estado en el servidor: ${serverStatus}.`
+                    : 'Aún no se ha comprobado.'}
               </p>
             </div>
             <Button
@@ -541,7 +541,7 @@ export default function ReviewPage() {
               data-testid="review-refresh-status"
             >
               {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Refresh review status
+              Actualizar estado de la revisión
             </Button>
           </div>
         );
@@ -550,25 +550,25 @@ export default function ReviewPage() {
       {/* Stats Cards: whole project queue, independent of the list filter below */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4" data-testid="review-stats">
         <div className="rounded-lg border bg-card p-3 sm:p-4" data-testid="stat-pending">
-          <div className="text-sm text-muted-foreground">Pending</div>
+          <div className="text-sm text-muted-foreground">Pendientes</div>
           <div className="mt-1 text-2xl font-bold text-yellow-600">{pendingCount}</div>
         </div>
         <div className="rounded-lg border bg-card p-3 sm:p-4" data-testid="stat-approved">
-          <div className="text-sm text-muted-foreground">Approved</div>
+          <div className="text-sm text-muted-foreground">Aprobados</div>
           <div className="mt-1 text-2xl font-bold text-green-600">{approvedCount}</div>
         </div>
         <div className="rounded-lg border bg-card p-3 sm:p-4" data-testid="stat-rejected">
-          <div className="text-sm text-muted-foreground">Rejected</div>
+          <div className="text-sm text-muted-foreground">Rechazados</div>
           <div className="mt-1 text-2xl font-bold text-red-600">{rejectedCount}</div>
         </div>
         <div className="rounded-lg border bg-card p-3 sm:p-4" data-testid="stat-escalated">
-          <div className="text-sm text-muted-foreground">Escalated</div>
+          <div className="text-sm text-muted-foreground">Escalados</div>
           <div className="mt-1 text-2xl font-bold text-orange-600">{escalatedCount}</div>
         </div>
       </div>
       {statsTruncated ? (
         <p className="text-xs text-muted-foreground" data-testid="stats-truncated">
-          Counts cover the {statsItems.length} most recent of {statsData?.total} review items.
+          Los recuentos cubren los {statsItems.length} elementos más recientes de {statsData?.total}.
         </p>
       ) : null}
 
@@ -582,7 +582,7 @@ export default function ReviewPage() {
               size="sm"
               onClick={() => setFilter(filter)}
             >
-              {filter === 'all' ? 'All' : statusLabel(filter)}
+              {filter === 'all' ? 'Todos' : statusLabel(filter)}
             </Button>
           ),
         )}
@@ -591,7 +591,7 @@ export default function ReviewPage() {
       {/* Queue List */}
       {items.length === 0 ? (
         <div className="rounded-lg border bg-card p-12 text-center text-muted-foreground" data-testid="review-empty">
-          No review items found
+          No hay elementos de revisión
         </div>
       ) : (
         <div className="space-y-3" data-testid="review-queue">
@@ -630,7 +630,7 @@ export default function ReviewPage() {
                 variant="outline"
                 onClick={() => setPageLimit((current) => Math.min(current + PAGE_LIMIT_STEP, MAX_PAGE_LIMIT))}
               >
-                Load more
+                Cargar más
               </Button>
             </div>
           ) : null}
@@ -645,19 +645,19 @@ export default function ReviewPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-               {modal.kind === 'approve' && modal.item.resumable ? REVIEW_COPY.final : 'Approve Review Item'}
+               {modal.kind === 'approve' && modal.item.resumable ? REVIEW_COPY.final : 'Aprobar elemento de revisión'}
              </DialogTitle>
             <DialogDescription>
-              Confirm approval for this {modal.kind === 'approve' ? modal.item.item_type : ''} item.
+              Confirma la aprobación de este elemento.
               {modal.kind === 'approve' && modal.item.resumable
-                ? ' This will resume the analysis workflow with an approved state. Each finding must already have an individual decision. This does not mean accepting the underlying project risks.'
-                : ' This will mark the item as approved.'}
+                ? ' Se reanudará el análisis con el estado aprobado. Cada hallazgo debe tener ya su decisión individual. Esto no implica aceptar los riesgos del proyecto.'
+                : ' El elemento quedará marcado como aprobado.'}
             </DialogDescription>
           </DialogHeader>
           {modal.kind === 'approve' && (
             <div className="space-y-3 text-sm">
               <div>
-                <span className="font-medium">Impact:</span>{' '}
+                <span className="font-medium">Impacto:</span>{' '}
                 <Badge className={impactColor(modal.item.impact_level)}>
                   {modal.item.impact_level}
                 </Badge>
@@ -677,7 +677,7 @@ export default function ReviewPage() {
           )}
           {approving ? (
             <p role="status" className="text-sm text-muted-foreground">
-              Approving… resuming the analysis can take a minute. Keep this window open.
+              Aprobando… reanudar el análisis puede tardar un minuto. Mantén esta ventana abierta.
             </p>
           ) : null}
           {actionError ? (
@@ -687,7 +687,7 @@ export default function ReviewPage() {
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={dismissModal} disabled={approving}>
-              Cancel
+              Cancelar
             </Button>
             <Button
               onClick={handleApprove}
@@ -695,13 +695,13 @@ export default function ReviewPage() {
                 Boolean(decisionReceipt?.uncertain && modal.kind === 'approve' &&
                   decisionReceipt.rowId === modal.item.row_id)}
               aria-busy={approving}
-              title={!reviewerIdentityReady ? 'Loading your identity…' : undefined}
+              title={!reviewerIdentityReady ? 'Cargando tu identidad…' : undefined}
               className="bg-green-600 hover:bg-green-700"
             >
               {approving ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Confirm Approve
+              Confirmar aprobación
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -714,22 +714,22 @@ export default function ReviewPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reject Review Item</DialogTitle>
+            <DialogTitle>Rechazar elemento de revisión</DialogTitle>
             <DialogDescription>
-              Provide a reason for rejecting this item.
+              Indica el motivo del rechazo de este elemento.
               {modal.kind === 'reject' && modal.item.resumable
-                ? ' This will terminate the analysis workflow.'
-                : ' This will mark the item as rejected.'}
+                ? ' Se detendrá el análisis.'
+                : ' El elemento quedará marcado como rechazado.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <label htmlFor="reject-reason" className="text-sm font-medium">
-              Rejection Reason
+              Motivo del rechazo
             </label>
             <textarea
               id="reject-reason"
               className="w-full rounded-md border bg-background px-3 py-2 text-sm min-h-[100px]"
-              placeholder="Explain why this item is being rejected..."
+              placeholder="Explica por qué se rechaza este elemento..."
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               maxLength={2000}
@@ -740,7 +740,7 @@ export default function ReviewPage() {
           </div>
           {rejecting ? (
             <p role="status" className="text-sm text-muted-foreground">
-              Rejecting… this can take a moment. Keep this window open.
+              Rechazando… puede tardar unos instantes. Mantén esta ventana abierta.
             </p>
           ) : null}
           {actionError ? (
@@ -750,7 +750,7 @@ export default function ReviewPage() {
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={dismissModal} disabled={rejecting}>
-              Cancel
+              Cancelar
             </Button>
             <Button
               variant="destructive"
@@ -763,12 +763,12 @@ export default function ReviewPage() {
                 Boolean(decisionReceipt?.uncertain && modal.kind === 'reject' &&
                   decisionReceipt.rowId === modal.item.row_id)
               }
-              title={!reviewerIdentityReady ? 'Loading your identity…' : undefined}
+              title={!reviewerIdentityReady ? 'Cargando tu identidad…' : undefined}
             >
               {rejecting ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Confirm Reject
+              Confirmar rechazo
             </Button>
           </DialogFooter>
         </DialogContent>

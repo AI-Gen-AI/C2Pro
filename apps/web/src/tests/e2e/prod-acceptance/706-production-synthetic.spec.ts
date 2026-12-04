@@ -704,7 +704,7 @@ async function uploadFixture(
   await expect(page.getByTestId("documents-page")).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole("button", { name: /upload document/i }).click();
+  await page.getByRole("button", { name: /subir documento/i }).click();
   const surface = page.getByTestId("document-upload-surface");
   await expect(surface).toBeVisible({ timeout: 15_000 });
   await page.setInputFiles('input[type="file"]', PROD_ACCEPTANCE_FIXTURE);
@@ -718,7 +718,7 @@ async function uploadFixture(
       matchesProjectApiPath(responsePath(response), projectId, "documents"),
     { timeout: 120_000 },
   );
-  await page.getByRole("button", { name: /^upload 1 file$/i }).click();
+  await page.getByRole("button", { name: /^subir 1 archivo$/i }).click();
   const response = await accepted;
   if (!response.ok()) {
     throw new Error(`PROD_ACCEPTANCE_UPLOAD_REJECTED:${response.status()}`);
@@ -753,9 +753,9 @@ async function approveExactDocumentReview(
   await expect(approve).toBeEnabled({ timeout: 30_000 });
   await approve.click();
 
-  const dialog = page.getByRole("dialog", { name: /approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: /confirm approve/i }).click();
+  await dialog.getByRole("button", { name: /confirmar aprobación/i }).click();
   await expect(dialog).toBeHidden({ timeout: 120_000 });
 }
 
@@ -842,7 +842,7 @@ test.describe("Issue #706 production synthetic acceptance", () => {
       CANONICAL_CATEGORIES,
     );
 
-    const healthRegion = page.getByRole("region", { name: "Document health" });
+    const healthRegion = page.getByRole("region", { name: "Salud del documento" });
     await expect(healthRegion).toBeVisible();
     await expect(page.getByTestId("health-loading")).toHaveCount(0);
     await expect(page.getByTestId("health-error")).toHaveCount(0);
@@ -851,8 +851,8 @@ test.describe("Issue #706 production synthetic acceptance", () => {
     const granularity = health.single_document_evidence_granularity;
     expect(granularity, "Health must disclose evidence granularity").toBeTruthy();
     const granularityText = await page.getByTestId("health-granularity").innerText();
-    if (granularity === "clause") expect(granularityText).toMatch(/clause-level/i);
-    if (granularity === "document") expect(granularityText).toMatch(/whole-document/i);
+    if (granularity === "clause") expect(granularityText).toMatch(/por cláusula/i);
+    if (granularity === "document") expect(granularityText).toMatch(/solo del documento completo/i);
 
     for (const assessment of assessments) {
       const tile = page.getByTestId(`health-category-${assessment.category}`);

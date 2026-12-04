@@ -202,10 +202,10 @@ async function produceRealHealth(page: Page): Promise<void> {
   const deadline = Date.now() + ANALYSIS_BUDGET_MS;
   await page.goto(`/projects/${projectId}/documents`);
   await expect(page.getByTestId("documents-page")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: /upload document/i }).click();
+  await page.getByRole("button", { name: /subir documento/i }).click();
   await expect(page.getByTestId("document-upload-surface")).toBeVisible();
   await page.setInputFiles('input[type="file"]', CONTRACT);
-  const uploadButton = page.getByRole("button", { name: /^upload 1 file$/i });
+  const uploadButton = page.getByRole("button", { name: /^subir 1 archivo$/i });
   await expect(uploadButton).toBeEnabled();
   const accepted = page.waitForResponse((response) => (
     response.request().method() === "POST" &&
@@ -253,9 +253,9 @@ async function produceRealHealth(page: Page): Promise<void> {
   const card = page.getByTestId(`review-item-${item}`);
   await expect(card).toBeVisible({ timeout: 30_000 });
   await card.getByTestId(`approve-${item}`).click();
-  const dialog = page.getByRole("dialog", { name: /approve (all reviewed findings|review item)/i });
+  const dialog = page.getByRole("dialog", { name: /aprobar (todos los hallazgos revisados|elemento de revisión)/i });
   await expect(dialog).toBeVisible();
-  const confirm = dialog.getByRole("button", { name: /confirm approve/i });
+  const confirm = dialog.getByRole("button", { name: /confirmar aprobación/i });
   await approveWithHttpResponse({
     now: () => Date.now(),
     submitOnce: async (id, remaining) => {

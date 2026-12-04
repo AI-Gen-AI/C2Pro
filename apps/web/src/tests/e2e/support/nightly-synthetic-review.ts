@@ -86,7 +86,7 @@ export async function approveSyntheticReviewThroughUi(
   const findings = card.getByTestId(findingsId);
   await expect(findings).toBeVisible({ timeout: 30_000 });
   await expect(
-    findings.getByText("1 finding in this analysis", { exact: true }),
+    findings.getByText("1 hallazgo en este análisis", { exact: true }),
   ).toBeVisible();
   await expect(findings.getByTestId("finding-quote-0")).toBeVisible();
 
@@ -123,7 +123,7 @@ export async function approveSyntheticReviewThroughUi(
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  const confirm = dialog.getByRole("button", { name: /confirm approve/i });
+  const confirm = dialog.getByRole("button", { name: /confirmar aprobación/i });
   const receipt: { response: Response | null } = { response: null };
   await approveWithHttpResponse(
     {

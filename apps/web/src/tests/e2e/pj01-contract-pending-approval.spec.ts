@@ -100,11 +100,11 @@ test.describe("TS-E2E-S3-001: a contract awaiting approval is stated, not a 404 
     // The user is told, in words, that the contract awaits approval -- and nothing is evaluated.
     const notice = page.getByTestId("triplet-awaiting-approval");
     await expect(notice).toBeVisible({ timeout: 60_000 });
-    await expect(notice).toContainText(/contract is awaiting approval/i);
-    await expect(notice).toContainText(/nothing is evaluated and no score is produced/i);
-    await expect(page.getByText("Awaiting approval").first()).toBeVisible();
+    await expect(notice).toContainText(/el contrato está pendiente de aprobación/i);
+    await expect(notice).toContainText(/no se evalúa nada y no se genera ningún índice/i);
+    await expect(page.getByText("Pendiente de aprobación").first()).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /evaluate coherence/i }),
+      page.getByRole("button", { name: /evaluar coherencia/i }),
       "no evaluation is offered while the contract awaits approval",
     ).toHaveCount(0);
 

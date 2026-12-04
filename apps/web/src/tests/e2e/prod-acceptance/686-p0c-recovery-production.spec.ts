@@ -72,7 +72,7 @@ test.describe("Issue #686 P0c production recovery", () => {
         await page.goto(`${baseUrl()}/projects/${projectId}/documents`);
         const row = page.getByTestId(`document-row-${documentId}`);
         await expect(row).toBeVisible({ timeout: 30_000 });
-        const retry = row.getByRole("button", { name: /^Retry processing / });
+        const retry = row.getByRole("button", { name: /^Reintentar el procesamiento de / });
         await expect(retry).toBeVisible({ timeout: 30_000 });
 
         const routePattern = `**/projects/${projectId}/documents/${documentId}/reprocess*`;

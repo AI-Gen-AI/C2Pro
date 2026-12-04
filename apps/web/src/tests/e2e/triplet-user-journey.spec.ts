@@ -78,7 +78,7 @@ async function openProjectTab(page: Page, projectId: string, segment: string): P
   const tabs = await readProjectTabs(page);
   const tab = tabs.find((candidate) => new RegExp(`/projects/${projectId}/${segment}(?:[/?#]|$)`).test(candidate.href));
   expect(tab, `a visible "${segment}" project tab (tabs: ${tabs.map((t) => t.name).join(", ")})`).toBeTruthy();
-  await page.locator(`nav[aria-label="Project tabs"] a[href="${tab?.href}"]`).first().click();
+  await page.locator(`nav[aria-label="Pestañas del proyecto"] a[href="${tab?.href}"]`).first().click();
   await page.waitForURL(new RegExp(`/projects/${projectId}/${segment}`), { timeout: 30_000 });
 }
 
@@ -388,7 +388,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
         }
       };
       page.on("request", onRequest);
-      await page.getByRole("button", { name: /upload document/i }).click();
+      await page.getByRole("button", { name: /subir documento/i }).click();
       const surface = page.getByTestId("document-upload-surface");
       await expect(surface).toBeVisible({ timeout: 15_000 });
       await page.setInputFiles('input[type="file"]', {
@@ -528,8 +528,8 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
           { timeout: 120_000 },
         );
         await approve.click();
-        await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-        await page.getByRole("button", { name: /confirm approve/i }).click();
+        await expect(page.getByRole("dialog", { name: /aprobar elemento de revisión/i })).toBeVisible();
+        await page.getByRole("button", { name: /confirmar aprobación/i }).click();
         const response = await approved;
         expect(response.status(), "technical-source approval must succeed").toBeLessThan(300);
         test.info().annotations.push({
@@ -547,7 +547,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
     // 5 ── evaluates Coherence
     const evaluated = await test.step("evaluate coherence", async () => {
       await openProjectTab(page, projectId, "coherence");
-      const evaluateButton = page.getByRole("button", { name: /^evaluate coherence$/i });
+      const evaluateButton = page.getByRole("button", { name: /^evaluar coherencia$/i });
       await expect(evaluateButton, "the triplet is complete: evaluation is available").toBeEnabled({
         timeout: 60_000,
       });
@@ -648,7 +648,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
 
     await test.step("Health is reachable and honest (no error state)", async () => {
       await openProjectTab(page, projectId, "(?:health|analysis)");
-      await expect(page.getByRole("region", { name: "Document health" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("region", { name: "Salud del documento" })).toBeVisible({ timeout: 60_000 });
       for (const state of ["health-error", "health-unavailable", "health-not-found"]) {
         await expect(page.getByTestId(state)).toHaveCount(0);
       }

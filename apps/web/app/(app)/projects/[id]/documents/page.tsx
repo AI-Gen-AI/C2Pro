@@ -41,14 +41,14 @@ import {
 } from '@/lib/documents/reextractBudgetSource';
 
 const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
-  uploaded: 'Uploaded',
-  processing: 'Processing',
-  parsed: 'Parsed',
-  analysis_pending: 'Analysis pending',
-  review_required: 'Review required',
-  analyzed: 'Analyzed',
-  needs_changes: 'Needs changes',
-  failed_retryable: 'Retry needed',
+  uploaded: 'Subido',
+  processing: 'En proceso',
+  parsed: 'Leído',
+  analysis_pending: 'Análisis pendiente',
+  review_required: 'Requiere revisión',
+  analyzed: 'Analizado',
+  needs_changes: 'Requiere cambios',
+  failed_retryable: 'Hay que reintentar',
   error: 'Error',
 };
 
@@ -112,10 +112,17 @@ function getStatusColor(status: DocumentLifecycleStatus): string {
 
 function labelType(type: string): string {
   if (!type) {
-    return 'Document';
+    return 'Documento';
   }
-  if (type === 'technical_spec') {
-    return 'Technical specification';
+  const SPANISH_TYPES: Record<string, string> = {
+    contract: 'Contrato',
+    budget: 'Presupuesto',
+    schedule: 'Cronograma',
+    technical_spec: 'Especificación técnica',
+  };
+  const known = SPANISH_TYPES[type.toLowerCase()];
+  if (known) {
+    return known;
   }
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
@@ -207,7 +214,7 @@ export default function ProjectDocumentsPage() {
     try {
       setReextractResult(await reextractBudgetSourceRows(projectId, reextractTarget.id));
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'Failed to re-extract the budget source rows.'));
+      showToast(mutationFailureMessage(error, 'No se pudieron releer las filas de origen del presupuesto.'));
     } finally {
       setIsReextracting(false);
     }
@@ -222,21 +229,21 @@ export default function ProjectDocumentsPage() {
       );
       const current = revisions.data.find((revision) => revision.is_current);
       if (!current) {
-        throw new Error('The current revision of this document is unavailable.');
+        throw new Error('La versión actual de este documento no está disponible.');
       }
       await apiClient.post(
         `/documents/${trustTarget.id}/revisions/${current.revision_id}/trust-candidate`,
         {
           // Deterministic per revision: retrying the same request is an idempotent replay.
           idempotency_key: `ui-trust-request-${current.revision_id}`,
-          reason: 'A user asked for a human trust decision on the current revision of this source.',
+          reason: 'Un usuario ha pedido una decisión humana de confianza sobre la versión actual de esta fuente.',
         },
       );
       setTrustTarget(null);
-      showToast('Trust approval requested. A human decides it in the review queue.');
+      showToast('Aprobación de confianza solicitada. La decide una persona en la cola de revisión.');
       router.push(`/projects/${projectId}/review`);
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'Failed to request trust approval.'));
+      showToast(mutationFailureMessage(error, 'No se pudo solicitar la aprobación de confianza.'));
     } finally {
       setIsRequestingTrust(false);
     }
@@ -256,7 +263,7 @@ export default function ProjectDocumentsPage() {
       setVersionFile(null);
       await refetch();
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'Failed to upload the new version.'));
+      showToast(mutationFailureMessage(error, 'No se pudo subir la nueva versión.'));
     } finally {
       setIsUploadingVersion(false);
     }
@@ -268,7 +275,7 @@ export default function ProjectDocumentsPage() {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
       await refetch();
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'Failed to retry document processing.'));
+      showToast(mutationFailureMessage(error, 'No se pudo reintentar el procesamiento del documento.'));
     } finally {
       setRetryingDocumentId(null);
     }
@@ -299,7 +306,7 @@ export default function ProjectDocumentsPage() {
       setDocumentToDelete(null);
       refetch();
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'Failed to delete document.'));
+      showToast(mutationFailureMessage(error, 'No se pudo eliminar el documento.'));
     } finally {
       setIsDeleting(false);
     }
@@ -385,22 +392,22 @@ export default function ProjectDocumentsPage() {
             className="mb-2 rounded-xl bg-background/95 shadow-sm"
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Project
+            Volver al proyecto
           </Button>
-          <h1 className="text-3xl font-bold tracking-tight">Documents</h1>
-          <p className="text-muted-foreground">Project: {projectName}</p>
+          <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
+          <p className="text-muted-foreground">Proyecto: {projectName}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
-              {rows.length} total documents
+              {rows.length} documentos en total
             </span>
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-muted-foreground shadow-sm">
-              {analyzedCount} analyzed
+              {analyzedCount} analizados
             </span>
           </div>
         </div>
         <Button className="rounded-xl shadow-sm" onClick={() => handleOpenUploadDialog()}>
           <Upload className="mr-2 h-4 w-4" />
-          Upload Document
+          Subir documento
         </Button>
       </div>
 
@@ -421,18 +428,18 @@ export default function ProjectDocumentsPage() {
         <div className="flex items-start gap-3">
           <FileText className="mt-1 h-5 w-5 text-muted-foreground" aria-hidden="true" />
           <div>
-            <h2 className="text-sm font-semibold">Technical specification</h2>
+            <h2 className="text-sm font-semibold">Especificación técnica</h2>
             <p className="text-sm text-muted-foreground">
-              Fourth project source for technical requirements. Separate from the Contract–Budget–Schedule coherence triplet.
+              Cuarta fuente del proyecto, para los requisitos técnicos. Es independiente de la tríada contrato–presupuesto–cronograma que se usa para la coherencia.
             </p>
           </div>
         </div>
         {hasTechnicalSpecification ? (
-          <Badge variant="outline" data-testid="technical-specification-present">In document register</Badge>
+          <Badge variant="outline" data-testid="technical-specification-present">En el registro de documentos</Badge>
         ) : (
           <Button type="button" variant="outline" className="rounded-xl" onClick={() => handleOpenUploadDialog('technical_spec')}>
             <Upload className="mr-2 h-4 w-4" />
-            Upload technical specification
+            Subir especificación técnica
           </Button>
         )}
       </section>
@@ -452,19 +459,19 @@ export default function ProjectDocumentsPage() {
           data-testid="documents-upload-dialog-shell"
         >
           <DialogHeader className="rounded-[24px] border border-border/70 bg-muted/70 px-5 py-5">
-            <DialogTitle>Upload Documents</DialogTitle>
+            <DialogTitle>Subir documentos</DialogTitle>
             <DialogDescription>
-              Files will be scoped to{" "}
-              <span className="font-medium text-foreground">{projectName}</span> and will
-              appear in the document register once queued. Choose each file role before
-              upload: contract, budget, schedule, or specification.
+              Los archivos se asociarán a{" "}
+              <span className="font-medium text-foreground">{projectName}</span> y
+              aparecerán en el registro de documentos cuando se pongan en cola. Elige el tipo de cada archivo antes
+              de subirlo: contrato, presupuesto, cronograma o especificación.
             </DialogDescription>
             <div className="mt-3 flex flex-wrap gap-2">
               <span className="rounded-full border bg-background px-3 py-1 text-xs font-medium text-foreground shadow-sm">
                 PDF, DOCX, XLSX, BC3
               </span>
               <span className="rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm">
-                Max 50 MB each
+                Máximo 50 MB por archivo
               </span>
             </div>
           </DialogHeader>
@@ -490,15 +497,15 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[480px] sm:rounded-2xl" data-testid="document-new-version-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Upload a new version of {versionTarget?.name}</DialogTitle>
+            <DialogTitle>Subir una nueva versión de {versionTarget?.name}</DialogTitle>
             <DialogDescription>
-              The document keeps its identity. Previous versions are kept as immutable revisions, and the new
-              version is processed again before its changes appear in What Changed?.
+              El documento mantiene su identidad. Las versiones anteriores se conservan como revisiones que no se pueden modificar, y la nueva
+              versión se procesa de nuevo antes de que sus cambios aparezcan en ¿Qué cambió?.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor="document-new-version-file">
-              New version file
+              Archivo de la nueva versión
             </label>
             <Input
               id="document-new-version-file"
@@ -516,14 +523,14 @@ export default function ProjectDocumentsPage() {
                 setVersionFile(null);
               }}
             >
-              Cancel
+              Cancelar
             </Button>
             <Button
               disabled={!versionFile || isUploadingVersion}
               onClick={() => void handleUploadNewVersion()}
             >
               {isUploadingVersion ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Upload new version
+              Subir nueva versión
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -537,16 +544,16 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[480px] sm:rounded-2xl" data-testid="document-request-trust-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Request trust approval for {trustTarget?.name}</DialogTitle>
+            <DialogTitle>Solicitar aprobación de confianza para {trustTarget?.name}</DialogTitle>
             <DialogDescription>
-              This asks a human to decide whether the current version of this file is an approved source.
-              Nothing is trusted until a person approves it in the review queue, and approval does not
-              approve costs, dates, a WBS baseline, Health or Coherence.
+              Esto pide a una persona que decida si la versión actual de este archivo es una fuente aprobada.
+              Nada se da por bueno hasta que una persona lo apruebe en la cola de revisión, y esa aprobación no
+              aprueba costes, fechas, una línea base del WBS, la salud del proyecto ni la coherencia.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 rounded-2xl border bg-background/80 px-4 py-4">
             <Button variant="outline" disabled={isRequestingTrust} onClick={() => setTrustTarget(null)}>
-              Cancel
+              Cancelar
             </Button>
             <Button
               disabled={isRequestingTrust}
@@ -554,7 +561,7 @@ export default function ProjectDocumentsPage() {
               onClick={() => void handleRequestTrust()}
             >
               {isRequestingTrust ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Request trust approval
+              Solicitar aprobación de confianza
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -571,21 +578,21 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[520px] sm:rounded-2xl" data-testid="document-reextract-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Re-extract source rows of {reextractTarget?.name}</DialogTitle>
+            <DialogTitle>Releer las filas de origen de {reextractTarget?.name}</DialogTitle>
             <DialogDescription>
-              Re-reads the original file of the current version, verifies its SHA-256 and refreshes only
-              the extracted source rows. It creates no document or revision, does not rerun the analysis
-              and does not change any review decision.
+              Vuelve a leer el archivo original de la versión actual, verifica su SHA-256 y actualiza solo
+              las filas de origen extraídas. No crea ningún documento ni versión, no repite el análisis
+              y no cambia ninguna decisión de revisión.
             </DialogDescription>
           </DialogHeader>
           {reextractResult ? (
             <dl className="space-y-1 rounded-2xl border bg-background/80 px-4 py-3 text-sm" data-testid="document-reextract-result">
-              <div className="flex justify-between"><dt>Rows before</dt><dd>{reextractResult.units_before}</dd></div>
-              <div className="flex justify-between"><dt>Rows after (units_after)</dt><dd>{reextractResult.units_after}</dd></div>
-              <div className="flex justify-between"><dt>Changed</dt><dd>{reextractResult.changed ? 'yes' : 'no'}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Added (added_locators)</dt><dd>{reextractResult.added_locators.join(', ') || 'none'}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Removed</dt><dd>{reextractResult.removed_locators.join(', ') || 'none'}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Revision</dt><dd className="break-all">{reextractResult.revision_id}</dd></div>
+              <div className="flex justify-between"><dt>Filas antes</dt><dd>{reextractResult.units_before}</dd></div>
+              <div className="flex justify-between"><dt>Filas después</dt><dd>{reextractResult.units_after}</dd></div>
+              <div className="flex justify-between"><dt>Cambiado</dt><dd>{reextractResult.changed ? 'sí' : 'no'}</dd></div>
+              <div className="flex justify-between gap-4"><dt>Añadidas</dt><dd>{reextractResult.added_locators.join(', ') || 'ninguna'}</dd></div>
+              <div className="flex justify-between gap-4"><dt>Eliminadas</dt><dd>{reextractResult.removed_locators.join(', ') || 'ninguna'}</dd></div>
+              <div className="flex justify-between gap-4"><dt>Versión</dt><dd className="break-all">{reextractResult.revision_id}</dd></div>
               <div className="flex justify-between gap-4"><dt>SHA-256</dt><dd className="break-all">{reextractResult.blob_hash}</dd></div>
             </dl>
           ) : null}
@@ -598,7 +605,7 @@ export default function ProjectDocumentsPage() {
                 setReextractResult(null);
               }}
             >
-              {reextractResult ? 'Close' : 'Cancel'}
+              {reextractResult ? 'Cerrar' : 'Cancelar'}
             </Button>
             {reextractResult ? null : (
               <Button
@@ -607,7 +614,7 @@ export default function ProjectDocumentsPage() {
                 onClick={() => void handleReextractSource()}
               >
                 {isReextracting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Re-extract source rows
+                Releer filas de origen
               </Button>
             )}
           </DialogFooter>
@@ -623,9 +630,9 @@ export default function ProjectDocumentsPage() {
       }}>
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[425px] sm:rounded-2xl">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Delete Document</DialogTitle>
+            <DialogTitle>Eliminar documento</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{documentToDelete?.name}"? This action cannot be undone.
+              ¿Seguro que quieres eliminar «{documentToDelete?.name}»? Esta acción no se puede deshacer.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 rounded-2xl border bg-background/80 px-4 py-4">
@@ -638,7 +645,7 @@ export default function ProjectDocumentsPage() {
               }}
               disabled={isDeleting}
             >
-              Cancel
+              Cancelar
             </Button>
             <Button
               className="rounded-xl"
@@ -649,10 +656,10 @@ export default function ProjectDocumentsPage() {
               {isDeleting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Deleting...
+                  Eliminando...
                 </>
               ) : (
-                'Delete'
+                'Eliminar'
               )}
             </Button>
           </DialogFooter>
@@ -661,7 +668,7 @@ export default function ProjectDocumentsPage() {
 
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          Failed to load documents: {error.message}
+          No se pudieron cargar los documentos: {error.message}
         </div>
       ) : null}
 
@@ -673,7 +680,7 @@ export default function ProjectDocumentsPage() {
           <div className="relative min-w-[260px] flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search documents..."
+              placeholder="Buscar documentos..."
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="h-11 rounded-xl border-border/80 bg-background/95 pl-9"
@@ -681,10 +688,10 @@ export default function ProjectDocumentsPage() {
           </div>
           <Select value={typeFilter} onValueChange={setTypeFilter}>
             <SelectTrigger className="h-11 w-full min-w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm sm:w-[200px]">
-              <SelectValue placeholder="All Types" />
+              <SelectValue placeholder="Todos los tipos" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="all">Todos los tipos</SelectItem>
               {typeOptions.map((type) => (
                 <SelectItem key={type} value={type}>
                   {type}
@@ -694,10 +701,10 @@ export default function ProjectDocumentsPage() {
           </Select>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="h-11 w-full min-w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm sm:w-[200px]">
-              <SelectValue placeholder="All Status" />
+              <SelectValue placeholder="Todos los estados" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="all">Todos los estados</SelectItem>
               {LIFECYCLE_ORDER.map((lifecycle) => (
                 <SelectItem key={lifecycle} value={lifecycle}>
                   {LIFECYCLE_LABELS[lifecycle]}
@@ -714,40 +721,40 @@ export default function ProjectDocumentsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {typeFilter !== 'all' ? (
               <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-foreground shadow-sm">
-                Type: {typeFilter}
+                Tipo: {typeFilter}
               </span>
             ) : null}
             {statusFilter !== 'all' ? (
               <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-foreground shadow-sm">
-                Status: {isLifecycleStatus(statusFilter) ? LIFECYCLE_LABELS[statusFilter] : statusFilter}
+                Estado: {isLifecycleStatus(statusFilter) ? LIFECYCLE_LABELS[statusFilter] : statusFilter}
               </span>
             ) : null}
           </div>
           <span className="text-xs text-muted-foreground">
-            Showing {filteredRows.length} of {rows.length} documents
+            Mostrando {filteredRows.length} de {rows.length} documentos
           </span>
         </div>
       </section>
 
       <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-5">
-        <section className="rounded-2xl border bg-background/90 p-4 shadow-sm" aria-label="Total Documents">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Total Documents</p>
+        <section className="rounded-2xl border bg-background/90 p-4 shadow-sm" aria-label="Total de documentos">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Total de documentos</p>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-foreground">{rows.length}</p>
         </section>
-        <section className="rounded-2xl border border-green-200 bg-green-50/40 p-4 shadow-sm" aria-label="Analyzed">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-green-800">Analyzed</p>
+        <section className="rounded-2xl border border-green-200 bg-green-50/40 p-4 shadow-sm" aria-label="Analizados">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-green-800">Analizados</p>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-green-700">{analyzedCount}</p>
         </section>
-        <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 shadow-sm" aria-label="Awaiting Analysis">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-700">Awaiting Analysis</p>
+        <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 shadow-sm" aria-label="Pendientes de análisis">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-700">Pendientes de análisis</p>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900">{awaitingAnalysisCount}</p>
         </section>
-        <section className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm" aria-label="Uploaded Or Processing">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-800">Uploaded / Processing</p>
+        <section className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm" aria-label="Subidos o en proceso">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-800">Subidos / en proceso</p>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-blue-700">{inProgressCount}</p>
         </section>
-        <section className="rounded-2xl border border-red-200 bg-red-50/40 p-4 shadow-sm" aria-label="Errors">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-red-800">Errors</p>
+        <section className="rounded-2xl border border-red-200 bg-red-50/40 p-4 shadow-sm" aria-label="Errores">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-red-800">Errores</p>
           <p className="mt-3 text-2xl font-semibold tracking-tight text-red-700">{errorCount}</p>
         </section>
       </div>
@@ -757,19 +764,19 @@ export default function ProjectDocumentsPage() {
           <table className="w-full">
             <thead className="border-b bg-muted/30">
               <tr>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Document</th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Status</th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Size</th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Upload Date</th>
-                <th className="px-4 py-4 text-right text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Actions</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Documento</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tipo</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Estado</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tamaño</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Fecha de subida</th>
+                <th className="px-4 py-4 text-right text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {loading ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                    Loading documents...
+                    Cargando documentos...
                   </td>
                 </tr>
               ) : filteredRows.length > 0 ? (
@@ -803,16 +810,16 @@ export default function ProjectDocumentsPage() {
                           <StatusIcon className="mr-1 h-3 w-3" />
                           {(doc.status === 'failed_retryable' || doc.status === 'error') &&
                           doc.statusDetail?.startsWith('Partial N4 findings')
-                            ? 'Partial N4 results'
+                            ? 'Resultados parciales'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                               doc.statusDetail?.startsWith('An earlier N4 execution')
-                              ? 'Reconciliation required'
+                              ? 'Requiere conciliación'
                               : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                           doc.statusDetail?.startsWith('AI budget authorization required:')
-                            ? 'Budget required'
+                            ? 'Falta autorizar presupuesto de IA'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                               doc.statusDetail?.startsWith('AI budget limit reached.')
-                              ? 'Budget limit reached'
+                              ? 'Límite de presupuesto de IA alcanzado'
                               : LIFECYCLE_LABELS[doc.status]}
                         </Badge>
                         {doc.statusDetail ? (
@@ -832,7 +839,7 @@ export default function ProjectDocumentsPage() {
                             <Button variant="outline" size="sm" asChild>
                               <Link href={`/projects/${projectId}/documents/${doc.id}/n4-findings`}
                                 data-testid="document-n4-readonly-cta">
-                                View N4 findings
+                                Ver hallazgos parciales
                               </Link>
                             </Button>
                           )}
@@ -847,15 +854,15 @@ export default function ProjectDocumentsPage() {
                                 href={doc.reviewHref}
                                 aria-label={
                                   doc.reviewCount && doc.reviewCount > 1
-                                    ? `Open review queue for ${doc.name}`
-                                    : `Review ${doc.name}`
+                                    ? `Abrir la cola de revisión de ${doc.name}`
+                                    : `Revisar ${doc.name}`
                                 }
                                 data-testid="document-review-cta"
                               >
                                 <Eye className="mr-1 h-4 w-4" />
                                 {doc.reviewCount && doc.reviewCount > 1
-                                  ? `Review (${doc.reviewCount})`
-                                  : 'Review'}
+                                  ? `Revisar (${doc.reviewCount})`
+                                  : 'Revisar'}
                               </Link>
                             </Button>
                           )}
@@ -863,7 +870,7 @@ export default function ProjectDocumentsPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Retry processing ${doc.name}`}
+                              aria-label={`Reintentar el procesamiento de ${doc.name}`}
                               className="rounded-xl bg-background/95 shadow-sm"
                               disabled={retryingDocumentId === doc.id}
                               onClick={() => void handleRetryProcessing(doc.id)}
@@ -879,20 +886,20 @@ export default function ProjectDocumentsPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Request trust approval for ${doc.name}`}
+                              aria-label={`Solicitar aprobación de confianza para ${doc.name}`}
                               data-testid="document-request-trust"
                               className="rounded-xl bg-background/95 shadow-sm"
                               onClick={() => setTrustTarget({ id: doc.id, name: doc.name })}
                             >
                               <ShieldCheck className="mr-1 h-4 w-4" />
-                              Request trust
+                              Solicitar confianza
                             </Button>
                           ) : null}
                           {doc.canReextract && canReextractSource ? (
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Re-extract source rows of ${doc.name}`}
+                              aria-label={`Releer las filas de origen de ${doc.name}`}
                               data-testid="document-reextract-source"
                               className="rounded-xl bg-background/95 shadow-sm"
                               onClick={() => {
@@ -901,13 +908,13 @@ export default function ProjectDocumentsPage() {
                               }}
                             >
                               <ListRestart className="mr-1 h-4 w-4" />
-                              Re-extract rows
+                              Releer filas
                             </Button>
                           ) : null}
                           <Button
                             variant="outline"
                             size="sm"
-                            aria-label={`Upload new version of ${doc.name}`}
+                            aria-label={`Subir una nueva versión de ${doc.name}`}
                             className="rounded-xl bg-background/95 shadow-sm"
                             onClick={() => {
                               setVersionFile(null);
@@ -919,7 +926,7 @@ export default function ProjectDocumentsPage() {
                           <Button
                             variant="outline"
                             size="sm"
-                            aria-label={`Delete ${doc.name}`}
+                            aria-label={`Eliminar ${doc.name}`}
                             className="rounded-xl bg-background/95 text-destructive shadow-sm hover:bg-destructive/10 hover:text-destructive"
                             onClick={() => handleDeleteClick(doc.id, doc.name)}
                           >
@@ -934,8 +941,8 @@ export default function ProjectDocumentsPage() {
                 <tr>
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     {hasBackendDocuments
-                      ? 'No documents match the current filters'
-                      : 'No documents found for this project'}
+                      ? 'Ningún documento coincide con los filtros actuales'
+                      : 'No hay documentos en este proyecto'}
                   </td>
                 </tr>
               )}

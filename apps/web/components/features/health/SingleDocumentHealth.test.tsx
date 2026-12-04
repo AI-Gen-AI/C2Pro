@@ -167,7 +167,7 @@ describe("1 — six-category view from the generated contract", () => {
     renderHealth();
 
     const quality = screen.getByTestId(`health-category-${CoherenceCategory.QUALITY}`);
-    expect(within(quality).getByText(/insufficient evidence/i)).toBeInTheDocument();
+    expect(within(quality).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
   });
 });
 
@@ -194,8 +194,8 @@ describe("3 — INSUFFICIENT category", () => {
     renderHealth();
 
     const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
-    expect(within(scope).getByText(/unknown/i)).toBeInTheDocument();
-    expect(within(scope).getByText(/insufficient evidence/i)).toBeInTheDocument();
+    expect(within(scope).getByText(/desconocido/i)).toBeInTheDocument();
+    expect(within(scope).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
     expect(within(scope).getByTestId("health-missing-data")).toHaveTextContent(
       "statement of work",
     );
@@ -309,14 +309,14 @@ describe("5 — evidence traceability", () => {
 
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const link = within(within(budget).getByTestId("health-evidence-links")).getByRole("link", {
-      name: /view supporting clause #1/i,
+      name: /ver cláusula de apoyo n.º 1/i,
     });
     expect(link).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${BUDGET_CLAUSE}&origin=health`,
     );
     const legal = screen.getByTestId(`health-category-${CoherenceCategory.LEGAL}`);
-    expect(within(legal).getByRole("link", { name: /view supporting clause #1/i })).toHaveAttribute(
+    expect(within(legal).getByRole("link", { name: /ver cláusula de apoyo n.º 1/i })).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${LEGAL_CLAUSE}&origin=health`,
     );
@@ -336,7 +336,7 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    for (const link of screen.getAllByRole("link", { name: /view supporting clause/i })) {
+    for (const link of screen.getAllByRole("link", { name: /ver cláusula de apoyo/i })) {
       expect(link.getAttribute("href")).toContain(`documentId=${DOCUMENT_B}`);
       expect(link.getAttribute("href")).not.toContain("documentId=aaaaaaaa");
     }
@@ -349,11 +349,11 @@ describe("5 — evidence traceability", () => {
 
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const links = within(budget).getByTestId("health-evidence-links");
-    expect(within(links).getByRole("link", { name: /view document evidence/i })).toHaveAttribute(
+    expect(within(links).getByRole("link", { name: /ver la evidencia del documento/i })).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&origin=health`,
     );
-    expect(within(links).queryByRole("link", { name: /supporting clause/i })).not.toBeInTheDocument();
+    expect(within(links).queryByRole("link", { name: /cláusula de apoyo/i })).not.toBeInTheDocument();
   });
 
   it("fails closed when the assessment does not name its document: no link, no fallback", () => {
@@ -364,7 +364,7 @@ describe("5 — evidence traceability", () => {
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const links = within(budget).getByTestId("health-evidence-links");
     expect(within(links).queryByRole("link")).not.toBeInTheDocument();
-    expect(links).toHaveTextContent(/supporting clause #1 \(unavailable\)/i);
+    expect(links).toHaveTextContent(/cláusula de apoyo n.º 1 \(no disponible\)/i);
   });
 
   it("offers no evidence link for a category without evidence", () => {
@@ -387,8 +387,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/clause-level/i);
-    expect(disclosure).not.toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).toHaveTextContent(/es por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
   });
 
   it("discloses document granularity as degraded whole-document evidence", () => {
@@ -403,9 +403,9 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).toHaveTextContent(/solo del documento completo/i);
     // Must never imply clause-level precision when granularity is document.
-    expect(disclosure).not.toHaveTextContent(/clause-level/i);
+    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
   });
 
   it("does not claim any granularity when the API reports none", () => {
@@ -416,8 +416,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).not.toHaveTextContent(/clause-level/i);
-    expect(disclosure).not.toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
   });
 });
 
@@ -474,7 +474,7 @@ describe("8 — Coherence suppression for one document", () => {
 
     expect(screen.queryByTestId("health-coherence-score")).not.toBeInTheDocument();
     expect(screen.getByTestId("health-coherence-note")).toHaveTextContent(
-      /reconcilable evidence/i,
+      /evidencia suficiente/i,
     );
   });
 
@@ -487,7 +487,7 @@ describe("8 — Coherence suppression for one document", () => {
     renderHealth();
 
     expect(screen.getByTestId("health-coherence-note")).not.toHaveTextContent(
-      /at least two|two reconcilable documents|second document/i,
+      /al menos dos|dos documentos|segundo documento/i,
     );
   });
 
@@ -499,7 +499,7 @@ describe("8 — Coherence suppression for one document", () => {
     renderHealth();
 
     expect(screen.getByTestId("health-coherence-note")).not.toHaveTextContent(
-      /has not produced enough|insufficient evidence/i,
+      /no ha producido suficiente|evidencia insuficiente/i,
     );
   });
 
@@ -631,6 +631,6 @@ describe("12 — accessibility", () => {
 
     renderHealth();
 
-    expect(screen.getByRole("region", { name: /health/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /salud del documento/i })).toBeInTheDocument();
   });
 });

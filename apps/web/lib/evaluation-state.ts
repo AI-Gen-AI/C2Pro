@@ -4,10 +4,10 @@
  * A null/missing coherence score means no coherence evaluation produced one. It must never be shown as 0, and an
  * empty alert list before any evaluation must never be read as "nothing requires attention".
  */
-export const NOT_EVALUATED_LABEL = "Not evaluated";
+export const NOT_EVALUATED_LABEL = "Sin evaluar";
 
 export const ALERTS_NOT_EVALUATED_MESSAGE =
-  "Alerts have not been evaluated yet: no coherence evaluation has run. An empty list here does not mean the project is free of issues.";
+  "Las alertas aún no se han evaluado: no se ha ejecutado ninguna evaluación de coherencia. Una lista vacía no significa que el proyecto esté libre de problemas.";
 
 /** A finite number, or `null` when no score exists (never coerced to 0). */
 export function scoreOrNull(value: unknown): number | null {

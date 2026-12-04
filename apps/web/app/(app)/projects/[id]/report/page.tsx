@@ -45,8 +45,8 @@ export default function ProjectReportPage() {
       </div>
       <Tabs value={mode} onValueChange={selectMode}>
         <TabsList className="print:hidden">
-          <TabsTrigger value="current-state">Current state</TabsTrigger>
-          <TabsTrigger value="audit">Audit export</TabsTrigger>
+          <TabsTrigger value="current-state">Estado actual</TabsTrigger>
+          <TabsTrigger value="audit">Exportación de auditoría</TabsTrigger>
         </TabsList>
         <TabsContent value="current-state">
           <CurrentStateReportMode projectId={projectId} />

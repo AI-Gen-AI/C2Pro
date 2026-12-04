@@ -66,7 +66,7 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByText(/loading project overview/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando el resumen del proyecto/i)).toBeInTheDocument();
   });
 
   it("surfaces backend errors instead of rendering stale project data", () => {
@@ -96,10 +96,10 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("Not evaluated");
-    expect(screen.getAllByText("Not evaluated").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByTestId("overview-alerts-not-evaluated")).toHaveTextContent(/not been evaluated/i);
-    expect(screen.queryByText("No open alerts")).not.toBeInTheDocument();
+    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("Sin evaluar");
+    expect(screen.getAllByText("Sin evaluar").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("overview-alerts-not-evaluated")).toHaveTextContent(/no se han evaluado/i);
+    expect(screen.queryByText("No hay alertas abiertas")).not.toBeInTheDocument();
   });
 
   it("P0 — an evaluated project with zero alerts still says 'No open alerts', and a true score of 0 stays 0", () => {
@@ -113,8 +113,8 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("0");
-    expect(screen.getByTestId("overview-coherence-score")).not.toHaveTextContent("Not evaluated");
-    expect(screen.getByText("No open alerts")).toBeInTheDocument();
+    expect(screen.getByTestId("overview-coherence-score")).not.toHaveTextContent("Sin evaluar");
+    expect(screen.getByText("No hay alertas abiertas")).toBeInTheDocument();
   });
 
   it("P0 — the generated dashboard route withholds stale scores and renders absent exposure honestly", () => {
@@ -134,7 +134,7 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("Not evaluated");
+    expect(screen.getByTestId("overview-coherence-score")).toHaveTextContent("Sin evaluar");
     expect(screen.getByTestId("overview-coherence-score")).not.toHaveTextContent("90");
     expect(screen.getByTestId("exposure-panel")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/no disponible.*sin datos/i);
@@ -159,9 +159,9 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getAllByText("Coherence Score")).toHaveLength(2);
-    expect(screen.getByText("Open Alerts")).toBeInTheDocument();
-    expect(screen.getByText(/recent alerts unavailable/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Índice de coherencia")).toHaveLength(2);
+    expect(screen.getByText("Alertas abiertas")).toBeInTheDocument();
+    expect(screen.getByText(/las alertas recientes no están disponibles/i)).toBeInTheDocument();
   });
 
   it("renders coherence, alert, document, and budget summary cards from generated queries", () => {
@@ -191,13 +191,13 @@ describe("ProjectOverviewPage", () => {
 
     expect(getDashboardMock).toHaveBeenCalledWith("proj_real_001");
     expect(listProjectAlertsMock).toHaveBeenCalledWith("proj_real_001", undefined);
-    expect(screen.getAllByText("Coherence Score")).toHaveLength(2);
+    expect(screen.getAllByText("Índice de coherencia")).toHaveLength(2);
     expect(screen.getAllByText("87")).toHaveLength(2);
-    expect(screen.getByText("Open Alerts")).toBeInTheDocument();
+    expect(screen.getByText("Alertas abiertas")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.getByText("Documents")).toBeInTheDocument();
+    expect(screen.getByText("Documentos")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
-    expect(screen.getAllByText("Budget coherence")).toHaveLength(2);
+    expect(screen.getAllByText("Coherencia del presupuesto")).toHaveLength(2);
     expect(screen.getAllByText("37")).toHaveLength(2);
   });
 
@@ -232,7 +232,7 @@ describe("ProjectOverviewPage", () => {
     });
 
     expect(() => rerender(<ProjectOverviewPage />)).not.toThrow();
-    expect(screen.getAllByText("Budget coherence")).toHaveLength(2);
+    expect(screen.getAllByText("Coherencia del presupuesto")).toHaveLength(2);
   });
 
   it("renders real project status and an honest placeholder when budget coherence is missing", () => {
@@ -262,9 +262,9 @@ describe("ProjectOverviewPage", () => {
     expect(useProjectMock).toHaveBeenCalledWith("proj_real_001");
     expect(screen.getByText("draft")).toBeInTheDocument();
     expect(screen.queryByText("Active")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Budget coherence")).toHaveLength(2);
+    expect(screen.getAllByText("Coherencia del presupuesto")).toHaveLength(2);
     expect(screen.getAllByText("—")).toHaveLength(2);
-    expect(screen.getAllByTitle("Requires budget document")).toHaveLength(2);
+    expect(screen.getAllByTitle("Requiere un documento de presupuesto")).toHaveLength(2);
   });
 
   it("renders the compact triplet checklist on the overview", () => {
@@ -308,10 +308,10 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(useProjectDocumentsMock).toHaveBeenCalledWith("proj_real_001");
-    expect(screen.getByText(/required document triplet/i)).toBeInTheDocument();
-    expect(screen.getByText(/contract ready/i)).toBeInTheDocument();
-    expect(screen.getByText(/budget processing/i)).toBeInTheDocument();
-    expect(screen.getByText(/schedule missing/i)).toBeInTheDocument();
+    expect(screen.getByText(/tríada de documentos obligatoria/i)).toBeInTheDocument();
+    expect(screen.getByText(/contrato: listo/i)).toBeInTheDocument();
+    expect(screen.getByText(/presupuesto: en proceso/i)).toBeInTheDocument();
+    expect(screen.getByText(/cronograma: falta/i)).toBeInTheDocument();
   });
 
   it("links to the alerts route from the recent alerts panel", () => {
@@ -333,11 +333,11 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByRole("link", { name: /view all/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /ver todas/i })).toHaveAttribute(
       "href",
       "/projects/proj_real_001/alerts",
     );
-    expect(screen.getByText(/no open alerts/i)).toBeInTheDocument();
+    expect(screen.getByText(/no hay alertas abiertas/i)).toBeInTheDocument();
   });
 
   it("JV1-A30d: an active score-withheld alert makes the score 'No disponible', never a number", () => {

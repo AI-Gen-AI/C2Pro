@@ -12,7 +12,7 @@ import { showToast } from "@/lib/ui/toast";
 export const CONTRACT_PENDING_APPROVAL = "contract_pending_approval";
 
 export const CONTRACT_PENDING_MESSAGE =
-  "A contract is awaiting approval, so nothing was evaluated. No score or findings were produced; approve the contract in Review to evaluate.";
+  "Hay un contrato pendiente de aprobación, así que no se ha evaluado nada ni se ha generado índice ni hallazgos. Aprueba el contrato en Revisión para evaluarlo.";
 
 type CoherenceResultSummary = {
   score_reason?: unknown;
@@ -38,7 +38,7 @@ function evaluatedToastMessage(result: unknown): string {
       : 0;
   const findingsCount = Array.isArray(summary.alerts) ? summary.alerts.length : 0;
 
-  return `Evaluated ${clauseCount} clauses, ${findingsCount} findings.`;
+  return `Evaluadas ${clauseCount} cláusulas, ${findingsCount} hallazgos.`;
 }
 
 export function useProjectCoherenceActions(projectId: string) {
@@ -73,7 +73,7 @@ export function useProjectCoherenceActions(projectId: string) {
       data: { project_id: projectId },
     });
     await invalidateProjectCoherence();
-    showToast("Analysis preview completed.");
+    showToast("Análisis completado.");
   };
 
   return {

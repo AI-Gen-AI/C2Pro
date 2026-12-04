@@ -33,7 +33,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   it("rejects non-allowlisted extensions with explicit error", async () => {
     render(<DocumentUploadDropzone projectId="proj_demo_001" />);
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
     fireEvent.drop(dropzone, {
       dataTransfer: {
         files: [createFile("malware.exe", "application/x-msdownload")],
@@ -42,7 +42,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
 
     expect(
       await screen.findByText(
-        /unsupported file type: \.exe\. allowed: pdf, docx, xlsx, bc3/i,
+        /tipo de archivo no admitido: \.exe\. se admiten: pdf, docx, xlsx, bc3/i,
       ),
     ).toBeInTheDocument();
     expect(uploadDocumentMock).not.toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   it("stages dropped files with extension-based document type defaults", async () => {
     render(<DocumentUploadDropzone projectId="proj_demo_001" />);
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
     fireEvent.drop(dropzone, {
       dataTransfer: {
         files: [
@@ -65,9 +65,9 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(await screen.findByText("contract.pdf")).toBeInTheDocument();
     expect(screen.getByText("budget.xlsx")).toBeInTheDocument();
     expect(screen.getByText("schedule.bc3")).toBeInTheDocument();
-    expect(screen.getByLabelText(/document type for contract\.pdf/i)).toHaveTextContent("Contract");
-    expect(screen.getByLabelText(/document type for budget\.xlsx/i)).toHaveTextContent("Budget");
-    expect(screen.getByLabelText(/document type for schedule\.bc3/i)).toHaveTextContent("Budget");
+    expect(screen.getByLabelText(/tipo de documento de contract\.pdf/i)).toHaveTextContent("Contrato");
+    expect(screen.getByLabelText(/tipo de documento de budget\.xlsx/i)).toHaveTextContent("Presupuesto");
+    expect(screen.getByLabelText(/tipo de documento de schedule\.bc3/i)).toHaveTextContent("Presupuesto");
     expect(uploadDocumentMock).not.toHaveBeenCalled();
   });
 
@@ -88,8 +88,8 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     });
 
     expect(await screen.findByText("contract.docx")).toBeInTheDocument();
-    expect(screen.getByLabelText(/document type for contract\.docx/i)).toHaveTextContent("Contract");
-    fireEvent.click(screen.getByRole("button", { name: /upload 1 file/i }));
+    expect(screen.getByLabelText(/tipo de documento de contract\.docx/i)).toHaveTextContent("Contrato");
+    fireEvent.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
 
     await waitFor(() => {
       expect(uploadDocumentMock).toHaveBeenCalledWith(
@@ -117,10 +117,10 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       },
     });
 
-    const type = await screen.findByLabelText(/document type for technical-specification\.docx/i);
+    const type = await screen.findByLabelText(/tipo de documento de technical-specification\.docx/i);
     await user.click(type);
-    await user.click(await screen.findByRole("option", { name: "Technical specification" }));
-    await user.click(screen.getByRole("button", { name: /upload 1 file/i }));
+    await user.click(await screen.findByRole("option", { name: "Especificación técnica" }));
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
 
     await waitFor(() => {
       expect(uploadDocumentMock).toHaveBeenCalledWith(
@@ -150,12 +150,12 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     });
 
     expect(await screen.findByText("valid-contract.pdf")).toBeInTheDocument();
-    const type = await screen.findByLabelText(/document type for invalid-budget\.docx/i);
+    const type = await screen.findByLabelText(/tipo de documento de invalid-budget\.docx/i);
     await user.click(type);
-    await user.click(await screen.findByRole("option", { name: "Budget" }));
-    await user.click(screen.getByRole("button", { name: /upload 2 files/i }));
+    await user.click(await screen.findByRole("option", { name: "Presupuesto" }));
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
 
-    expect(await screen.findByText(/DOCX cannot be uploaded as budget/i)).toBeInTheDocument();
+    expect(await screen.findByText(/un DOCX no se puede subir como presupuesto/i)).toBeInTheDocument();
     expect(uploadDocumentMock).not.toHaveBeenCalled();
     expect(getTokenMock).not.toHaveBeenCalled();
   });
@@ -174,12 +174,12 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       },
     });
 
-    const type = await screen.findByLabelText(/document type for schedule\.docx/i);
+    const type = await screen.findByLabelText(/tipo de documento de schedule\.docx/i);
     await user.click(type);
-    await user.click(await screen.findByRole("option", { name: "Schedule" }));
-    await user.click(screen.getByRole("button", { name: /upload 1 file/i }));
+    await user.click(await screen.findByRole("option", { name: "Cronograma" }));
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
 
-    expect(await screen.findByText(/DOCX cannot be uploaded as schedule/i)).toBeInTheDocument();
+    expect(await screen.findByText(/un DOCX no se puede subir como cronograma/i)).toBeInTheDocument();
     expect(uploadDocumentMock).not.toHaveBeenCalled();
     expect(getTokenMock).not.toHaveBeenCalled();
   });
@@ -192,7 +192,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       />,
     );
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
     fireEvent.drop(dropzone, {
       dataTransfer: {
         files: [createFile("lookahead.pdf", "application/pdf")],
@@ -200,8 +200,8 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     });
 
     expect(await screen.findByText("lookahead.pdf")).toBeInTheDocument();
-    expect(screen.getByLabelText(/document type for lookahead\.pdf/i)).toHaveTextContent(
-      "Schedule",
+    expect(screen.getByLabelText(/tipo de documento de lookahead\.pdf/i)).toHaveTextContent(
+      "Cronograma",
     );
   });
 
@@ -218,10 +218,10 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       createFile("schedule.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ]);
 
-    const scheduleType = await screen.findByLabelText(/document type for schedule\.xlsx/i);
+    const scheduleType = await screen.findByLabelText(/tipo de documento de schedule\.xlsx/i);
     await user.click(scheduleType);
-    await user.click(await screen.findByRole("option", { name: "Schedule" }));
-    await user.click(screen.getByRole("button", { name: /upload 2 files/i }));
+    await user.click(await screen.findByRole("option", { name: "Cronograma" }));
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
 
     await waitFor(() => {
       expect(uploadDocumentMock).toHaveBeenNthCalledWith(
@@ -267,16 +267,16 @@ describe("S2-09 - DocumentUploadDropzone", () => {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       ),
     ]);
-    await user.click(screen.getByRole("button", { name: /upload 2 files/i }));
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
 
-    expect(await screen.findByText(/1 file\(s\) accepted; 1 remain staged/i)).toBeInTheDocument();
+    expect(await screen.findByText(/1 archivo\(s\) aceptado\(s\); 1 siguen preparados/i)).toBeInTheDocument();
     expect(screen.queryByText("accepted-contract.pdf")).not.toBeInTheDocument();
     expect(screen.getByText("retry-budget.xlsx")).toBeInTheDocument();
     expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
     expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
     expect(onUploadComplete).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: /upload 1 file/i }));
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
     await waitFor(() => expect(uploadDocumentMock).toHaveBeenCalledTimes(3));
     expect(uploadDocumentMock).toHaveBeenNthCalledWith(
       3,
@@ -285,7 +285,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       "budget",
       { token: "fresh-token-123" },
     );
-    expect(await screen.findByText(/upload accepted for 1 file\(s\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/subida aceptada para 1 archivo\(s\)/i)).toBeInTheDocument();
     expect(screen.queryByText("retry-budget.xlsx")).not.toBeInTheDocument();
     expect(onUploadComplete).toHaveBeenCalledTimes(1);
     expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
@@ -294,25 +294,25 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   it("updates drag state and aria labels during DnD lifecycle", () => {
     render(<DocumentUploadDropzone projectId="proj_demo_001" />);
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
 
     fireEvent.dragEnter(dropzone);
     expect(dropzone).toHaveAttribute("data-drag-state", "active");
-    expect(dropzone).toHaveAttribute("aria-label", "Drop files to upload");
+    expect(dropzone).toHaveAttribute("aria-label", "Suelta los archivos para subirlos");
 
     fireEvent.dragLeave(dropzone);
     expect(dropzone).toHaveAttribute("data-drag-state", "idle");
-    expect(dropzone).toHaveAttribute("aria-label", "Upload documents");
+    expect(dropzone).toHaveAttribute("aria-label", "Subir documentos");
   });
 
   it("supports keyboard file selection and announces status in the live region", () => {
     render(<DocumentUploadDropzone projectId="proj_demo_001" />);
 
-    const browseButton = screen.getByRole("button", { name: /browse files/i });
+    const browseButton = screen.getByRole("button", { name: /examinar archivos/i });
     browseButton.focus();
     fireEvent.keyDown(browseButton, { key: "Enter" });
 
-    expect(screen.getByRole("status")).toHaveTextContent(/file picker opened/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/selector de archivos abierto/i);
   });
 
   it("blocks oversize files with exact feedback", async () => {
@@ -323,7 +323,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       />,
     );
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
     fireEvent.drop(dropzone, {
       dataTransfer: {
         files: [createFile("large.pdf", "application/pdf", 11 * 1024 * 1024)],
@@ -331,7 +331,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     });
 
     expect(
-      await screen.findByText(/file exceeds 10mb limit: large\.pdf/i),
+      await screen.findByText(/el archivo supera el límite de 10 mb: large\.pdf/i),
     ).toBeInTheDocument();
     expect(uploadDocumentMock).not.toHaveBeenCalled();
   });
@@ -354,7 +354,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
         files: [createFile("contract.pdf", "application/pdf")],
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /upload 1 file/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
 
     await waitFor(() => {
       expect(uploadDocumentMock).toHaveBeenCalledWith(
@@ -367,11 +367,11 @@ describe("S2-09 - DocumentUploadDropzone", () => {
 
     expect(
       await screen.findByText(
-        /upload accepted for 1 file\(s\)\. backend processing is still required\./i,
+        /subida aceptada para 1 archivo\(s\)\. aún falta que se procesen\./i,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(
-      /upload request accepted/i,
+      /subida aceptada/i,
     );
     expect(screen.queryByText(/upload complete!/i)).not.toBeInTheDocument();
     expect(onUploadComplete).toHaveBeenCalledTimes(1);
@@ -389,7 +389,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
         files: [createFile("contract.pdf", "application/pdf")],
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /upload 1 file/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
 
     await waitFor(() => {
       expect(uploadDocumentMock).toHaveBeenCalledWith(
@@ -413,16 +413,16 @@ describe("S2-09 - DocumentUploadDropzone", () => {
         files: [createFile("contract.pdf", "application/pdf")],
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /upload 1 file/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
 
     expect(
-      await screen.findByText(/upload could not be completed right now/i),
+      await screen.findByText(/no se pudo completar la subida en este momento/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/the server returned 500 before the file could be queued/i),
+      screen.getByText(/el servidor devolvió el código 500 antes de poder poner el archivo en cola/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/try again in a moment\. if it keeps happening, contact support\./i),
+      screen.getByText(/inténtalo de nuevo en unos instantes\. si sigue ocurriendo, contacta con soporte\./i),
     ).toBeInTheDocument();
   });
 
@@ -432,10 +432,10 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(screen.getByTestId("document-upload-surface")).toHaveClass("bg-background");
     expect(screen.getByTestId("document-upload-surface")).toHaveClass("shadow-sm");
     expect(screen.getByTestId("document-upload-guidance")).toHaveTextContent(
-      /files stay private to this project workspace/i,
+      /los archivos son privados dentro de este proyecto/i,
     );
 
-    const dropzone = screen.getByRole("button", { name: /upload documents/i });
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
     expect(dropzone).toHaveClass("bg-background");
     expect(dropzone).toHaveClass("shadow-sm");
     expect(dropzone).toHaveClass("text-foreground");
