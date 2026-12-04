@@ -1262,55 +1262,6 @@
         }
       }
     },
-    "/api/v1/projects/{project_id}/budget": {
-      "get": {
-        "tags": ["projects"],
-        "summary": "Get Project Budget",
-        "description": "Returns budget information for a project.\n\n    **For TS-E2E-J2-001 E2E tests.**\n\n    Returns:\n    - Total budget\n    - Spent amount\n    - Utilization percentage\n    - Budget variance status",
-        "operationId": "get_project_budget_api_v1_projects__project_id__budget_get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Project Budget Api V1 Projects  Project Id  Budget Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/projects/{project_id}/wbs": {
       "get": {
         "tags": ["projects"],
@@ -8844,6 +8795,210 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/budget": {
+      "get": {
+        "tags": ["budget"],
+        "summary": "Get Project Budget",
+        "description": "Get budget summary for a project.",
+        "operationId": "get_project_budget",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/budget/items": {
+      "post": {
+        "tags": ["budget"],
+        "summary": "Create Budget Item",
+        "description": "Create a new budget item for a project.",
+        "operationId": "create_project_budget_item",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetItemCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/budget/items/{item_id}": {
+      "patch": {
+        "tags": ["budget"],
+        "summary": "Update Budget Item",
+        "description": "Update an existing budget item.",
+        "operationId": "update_project_budget_item",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetItemUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["budget"],
+        "summary": "Delete Budget Item",
+        "description": "Delete a budget item.",
+        "operationId": "delete_project_budget_item",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "is_baseline_change",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Is Baseline Change"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -9972,14 +10127,22 @@
             "title": "Total Budget"
           },
           "spent_amount": {
-            "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Spent Amount"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Amount",
+            "description": "Null when real spend is UNKNOWN; it is never substituted with planned budget or zero."
           },
           "spend_recorded": {
             "type": "boolean",
             "title": "Spend Recorded",
-            "description": "False when no spend has been recorded, so a zero spent_amount is not a confirmed zero."
+            "description": "False while real spend is UNKNOWN; a zero value is never inferred."
           },
           "remaining_budget": {
             "anyOf": [
@@ -10020,13 +10183,13 @@
           "spent_amount_source": {
             "type": "string",
             "title": "Spent Amount Source",
-            "description": "Spend is the sum of the WBS rows' legacy budget_spent field.",
-            "default": "LEGACY_WBS_BUDGET_SPENT"
+            "description": "No Cost-authoritative spend source is available.",
+            "default": "UNKNOWN_NO_COST_AUTHORITY"
           },
           "spent_amount_cost_authority": {
             "type": "boolean",
             "title": "Spent Amount Cost Authority",
-            "description": "Always false: WBS budget_spent is not Cost authority, even on an approved WBS.",
+            "description": "Always false: no Cost-authoritative spend source is available.",
             "default": false
           }
         },
@@ -10035,13 +10198,191 @@
         "required": [
           "item_count",
           "total_budget",
-          "spent_amount",
           "spend_recorded",
           "currency",
           "notes",
           "items"
         ],
         "title": "BudgetData"
+      },
+      "BudgetDeclaredTotalResponse": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "source_locator": {
+            "type": "string",
+            "title": "Source Locator"
+          },
+          "unit_sha256": {
+            "type": "string",
+            "title": "Unit Sha256"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "status": {
+            "type": "string",
+            "const": "OBSERVED",
+            "title": "Status",
+            "default": "OBSERVED"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "revision_id",
+          "source_locator",
+          "unit_sha256"
+        ],
+        "title": "BudgetDeclaredTotalResponse",
+        "description": "A declared total observed in a canonical budget document revision."
+      },
+      "BudgetItemCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z0-9-]+$",
+            "title": "Code"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Amount"
+          },
+          "is_baseline_change": {
+            "type": "boolean",
+            "title": "Is Baseline Change",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": ["name", "code", "amount"],
+        "title": "BudgetItemCreate",
+        "description": "DTO for creating a budget item."
+      },
+      "BudgetItemResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": ["id", "project_id", "name", "code", "amount"],
+        "title": "BudgetItemResponse",
+        "description": "DTO for budget item response."
+      },
+      "BudgetItemUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z0-9-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "is_baseline_change": {
+            "type": "boolean",
+            "title": "Is Baseline Change",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "BudgetItemUpdate",
+        "description": "DTO for updating a budget item."
       },
       "BudgetLineItem": {
         "properties": {
@@ -10129,6 +10470,94 @@
         "title": "BudgetReconciliation",
         "description": "TASK-BCK-093: Typed reconciliation fields from DET-BUD FindingSignal.raw_data."
       },
+      "BudgetResponse": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetItemResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "source_line_items": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetSourceLineItemResponse"
+            },
+            "type": "array",
+            "title": "Source Line Items"
+          },
+          "declared_totals": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetDeclaredTotalResponse"
+            },
+            "type": "array",
+            "title": "Declared Totals"
+          },
+          "total_budget": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total Budget",
+            "default": "0"
+          },
+          "spent_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent Amount"
+          },
+          "remaining_budget": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Budget"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "EUR"
+          },
+          "spent_amount_source": {
+            "type": "string",
+            "title": "Spent Amount Source",
+            "description": "No Cost-authoritative spend source is available.",
+            "default": "UNKNOWN_NO_COST_AUTHORITY"
+          },
+          "spent_amount_cost_authority": {
+            "type": "boolean",
+            "title": "Spent Amount Cost Authority",
+            "description": "Always false: no Cost-authoritative spend source is available.",
+            "default": false
+          },
+          "spent_amount_status": {
+            "type": "string",
+            "const": "UNKNOWN",
+            "title": "Spent Amount Status",
+            "description": "Real spend is not available from a Cost-authoritative source.",
+            "default": "UNKNOWN"
+          }
+        },
+        "type": "object",
+        "required": ["project_id", "items"],
+        "title": "BudgetResponse",
+        "description": "DTO for project budget summary."
+      },
       "BudgetSection": {
         "properties": {
           "status": {
@@ -10202,6 +10631,71 @@
         "type": "object",
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "BudgetSection"
+      },
+      "BudgetSourceLineItemResponse": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "source_locator": {
+            "type": "string",
+            "title": "Source Locator"
+          },
+          "unit_sha256": {
+            "type": "string",
+            "title": "Unit Sha256"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "status": {
+            "type": "string",
+            "const": "OBSERVED",
+            "title": "Status",
+            "default": "OBSERVED"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "revision_id",
+          "source_locator",
+          "unit_sha256",
+          "name"
+        ],
+        "title": "BudgetSourceLineItemResponse",
+        "description": "An original line observed in the project's canonical budget document."
       },
       "BulkDocumentItem": {
         "properties": {

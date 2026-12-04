@@ -301,8 +301,8 @@ def _budget(items: list[tuple[str, str, str]]) -> BudgetResponse:
         project_id=PROJECT_ID,
         items=rows,
         total_budget=total,
-        spent_amount=Decimal(0),
-        remaining_budget=total,
+        spent_amount=None,
+        remaining_budget=None,
     )
 
 
@@ -905,12 +905,14 @@ def test_an_approved_baseline_is_approved_scope_but_never_schedule_or_cost_autho
     assert section.data.dates_schedule_authority is False and section.data.budget_cost_authority is False
 
 
-def test_budget_spend_from_wbs_is_qualified_as_not_cost_authority() -> None:
+def test_budget_spend_is_unknown_without_cost_authority() -> None:
     section = _report(budget=SourceOk(_budget([("Civil works", "B-01", "1000.00")]))).sections.budget
     assert section.data is not None
-    assert section.data.spent_amount_source == "LEGACY_WBS_BUDGET_SPENT"
+    assert section.data.spent_amount is None
+    assert section.data.spend_recorded is False
+    assert section.data.spent_amount_source == "UNKNOWN_NO_COST_AUTHORITY"
     assert section.data.spent_amount_cost_authority is False
-    assert any("not cost authority" in note for note in section.data.notes)
+    assert any("UNKNOWN" in note for note in section.data.notes)
 
 
 @pytest.mark.parametrize("status", list(DocumentStatus))
@@ -1157,11 +1159,11 @@ def test_alert_with_empty_legacy_entity_list_is_unlinked() -> None:
 def test_budget_remaining_is_not_asserted_when_no_spend_is_recorded() -> None:
     section = _report(budget=SourceOk(_budget([("Civil works", "B-01", "1000.00")]))).sections.budget
     assert section.data is not None
-    assert section.data.spent_amount == Decimal(0)
+    assert section.data.spent_amount is None
     assert section.data.remaining_budget is None
 
 
-def test_budget_remaining_is_reported_when_spend_is_recorded() -> None:
+def test_budget_projection_does_not_promote_legacy_spend_to_recorded() -> None:
     rows = [BudgetItemResponse(id=uuid4(), project_id=PROJECT_ID, name="Civil", code="B-01", amount=Decimal("1000"))]
     budget = BudgetResponse(
         project_id=PROJECT_ID,
@@ -1172,7 +1174,9 @@ def test_budget_remaining_is_reported_when_spend_is_recorded() -> None:
     )
     section = _report(budget=SourceOk(budget)).sections.budget
     assert section.data is not None
-    assert section.data.remaining_budget == Decimal("600")
+    assert section.data.spent_amount is None
+    assert section.data.spend_recorded is False
+    assert section.data.remaining_budget is None
 
 
 def test_coherence_timestamp_is_activity_time_not_claimed_as_evaluation_time() -> None:
@@ -1242,7 +1246,8 @@ def test_budget_states_explicitly_whether_spend_was_recorded() -> None:
     )
     with_spend = _report(budget=SourceOk(spent)).sections.budget
     assert with_spend.data is not None
-    assert with_spend.data.spend_recorded is True
+    assert with_spend.data.spent_amount is None
+    assert with_spend.data.spend_recorded is False
 
 
 def test_health_section_references_the_snapshot_it_was_projected_from() -> None:
