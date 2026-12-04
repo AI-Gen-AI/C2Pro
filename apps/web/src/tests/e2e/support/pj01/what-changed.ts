@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 
 import type { Pj01ContractFixtureManifest } from "../../../pj01/fixture-contract";
 import type { Pj01RevisionFixtureManifest } from "../../../pj01/revision-fixture";
@@ -187,17 +187,44 @@ export async function assertAlertsFollowRevision(
   recorder: Pj01RunRecorder,
   options: { projectId: string; documentId: string; targetRevisionId: string },
 ): Promise<void> {
-  const { projectId } = options;
-  await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
-  // Read what the page shows, not a network response: the detail is cached from the earlier visit.
-  await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
+  const { projectId, documentId, targetRevisionId } = options;
+  // The decision materializes asynchronously: reload the detail until the alert changes appear, and keep the
+  // last revision_status the application returned so a failure says what the backend actually reported.
+  let lastStatus: unknown = null;
+  const onDetail = async (response: Response): Promise<void> => {
+    if (response.request().method() !== "GET" || !response.ok()) return;
+    if (!new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname)) return;
+    try {
+      lastStatus = ((await response.json()) as { revision_status?: unknown }).revision_status ?? "absent";
+    } catch {
+      // not a detail body
+    }
+  };
+  page.on("response", onDetail);
+  try {
+    await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
+    await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+    await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
+    await page.waitForURL(new RegExp(`/changes/${documentId}/${targetRevisionId}`), { timeout: 30_000 });
 
-  const card = page.getByTestId("alert-changes");
-  if (!(await card.isVisible({ timeout: 30_000 }).catch(() => false))) {
-    recorder.violation("ALERTS_NOT_RECONCILED", "the approved revision B shows no alert changes against revision A");
-    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+    const card = page.getByTestId("alert-changes");
+    const budget = Date.now() + 90_000;
+    let shown = await card.isVisible({ timeout: 10_000 }).catch(() => false);
+    while (!shown && Date.now() < budget) {
+      await page.reload();
+      shown = await card.isVisible({ timeout: 10_000 }).catch(() => false);
+    }
+    if (!shown) {
+      recorder.violation("ALERTS_NOT_RECONCILED", `revision B shows no alert changes against revision A; revision_status=${JSON.stringify(lastStatus)}`);
+      throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+    }
+    await assertAlertCard(page, recorder, card);
+  } finally {
+    page.off("response", onDetail);
   }
+}
+
+async function assertAlertCard(page: Page, recorder: Pj01RunRecorder, card: Locator): Promise<void> {
   const kept = card.getByTestId("alert-change-kept");
   if ((await kept.count()) === 0) {
     recorder.violation("ALERT_NOT_CARRIED_TO_B", `no alert stayed open on revision B although its quote is unchanged: ${(await card.innerText()).replace(/\s+/g, " ")}`);
