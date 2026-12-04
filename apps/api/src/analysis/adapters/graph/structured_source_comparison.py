@@ -9,12 +9,18 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from src.analysis.adapters.graph.source_clause_evidence import OM_SCOPE_EXCLUSION_PATTERN
 from src.analysis.domain.contracts import DocumentArtifact
+from src.analysis.domain.relative_deadline import (
+    BASIS,
+    commencement,
+    completion_days,
+    taking_over_milestone,
+)
 from src.coherence.cross_document.comparators import (
     budget_exceeds_contract,
     schedule_overruns_deadline,
@@ -225,6 +231,39 @@ def _finding(rule: str, summary: str, contract: dict[str, Any], row: dict[str, A
     }
 
 
+def _relative_completion_finding(
+    artifacts: list[DocumentArtifact], quotes: list[dict[str, Any]],
+    schedule: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    contracts = {(str(a.document_id), str(a.document_revision_id)) for a in artifacts
+                 if a.doc_type.lower() == "contract" and a.document_revision_id}
+    schedules = {(r["document_id"], r["revision_id"]) for r in schedule}
+    if len(contracts) != 1 or len(schedules) != 1:
+        return None
+    starts = [(q, d) for q in quotes if (d := commencement(q["source_quote"])) is not None]
+    durations = [(q, n) for q in quotes if (n := completion_days(q["source_quote"])) is not None]
+    if len({d for _, d in starts}) != 1 or len({n for _, n in durations}) != 1:
+        return None
+    start_quote, start = min(starts, key=lambda x: x[0]["source_locator"])
+    duration_quote, days = min(durations, key=lambda x: x[0]["source_locator"])
+    if (start_quote["document_id"], start_quote["revision_id"]) != (duration_quote["document_id"], duration_quote["revision_id"]):
+        return None
+    milestones = [r for r in schedule if taking_over_milestone(r["payload"].get("task"))]
+    if len(milestones) != 1 or (finish := _row_date(milestones[0]["payload"].get("end_date"))) is None:
+        return None
+    deadline = start + timedelta(days=days)
+    overrun = (date.fromisoformat(finish) - deadline).days
+    if overrun <= 0:
+        return None
+    finding = _finding("DET-CRS-SCHDEAD",
+        f"Taking-Over planned for {finish} exceeds the derived contractual deadline {deadline} by {overrun} days; confirm the commencement and calendar-day convention.",
+        duration_quote, milestones[0], values={"deadline_basis": BASIS, "commencement_date": start.isoformat(),
+        "duration_days": days, "contract_deadline": deadline.isoformat(), "planned_finish": finish,
+        "overrun_days": overrun})
+    finding["sources"].insert(0, {**start_quote, "role": "verified_document_quote"})
+    return finding
+
+
 def compare_original_source_rows(
     artifacts: list[DocumentArtifact],
     units: list[dict[str, Any]],
@@ -270,7 +309,11 @@ def compare_original_source_rows(
         else:
             reasons.append("SCHEDULE_DATE_UNASSESSED")
     else:
-        reasons.append("CONTRACT_COMPLETION_OR_SCHEDULE_NOT_UNAMBIGUOUS")
+        relative = _relative_completion_finding(artifacts, _literal_observations(artifacts, source_quotes or [], technical=False), schedule) if not deadlines else None
+        if relative is not None:
+            findings.append(relative)
+        else:
+            reasons.append("CONTRACT_COMPLETION_OR_SCHEDULE_NOT_UNAMBIGUOUS")
 
     contract_prices = [
         (src, amount) for src in contract_quotes if _PRICE.search(src["source_quote"])
