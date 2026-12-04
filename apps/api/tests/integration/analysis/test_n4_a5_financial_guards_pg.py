@@ -714,8 +714,10 @@ async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
             return await _invoke(route, request, key=key, client=synthetic)
 
     monkeypatch.setattr(direct, "_invoke", invoke)
-    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=2048, reservation_usd=Decimal("0.04"))
-    runner = _runner(engine, provider)
+    # The v3 prompt is longer; the conservative 4-tokens-per-char estimate needs
+    # a larger synthetic escrow. Runner and provider hold the same reservation.
+    provider = direct.DirectOpenAIN4WindowProvider(max_output_tokens=2048, reservation_usd=Decimal("0.06"))
+    runner = _runner(engine, provider, reservation=Decimal("0.060000"))
     args = {"authority": authority, "project_id": project, "model_safe_text": source,
             "n2_projection_attested": True}
     try:
