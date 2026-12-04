@@ -314,11 +314,11 @@ def compare_original_source_rows(
                     or not _OM_BUDGET.search(item)):
                 continue
             try:
-                amount = Decimal(str(payload.get("total")))
+                scope_amount = Decimal(str(payload.get("total")))
                 currency = str(payload.get("currency") or "").strip().upper()
-                if not amount.is_finite() or amount <= 0 or currency not in {"EUR", "USD", "GBP"}:
+                if not scope_amount.is_finite() or scope_amount <= 0 or currency not in {"EUR", "USD", "GBP"}:
                     continue
-                numeric_amount = float(amount)
+                numeric_amount = float(scope_amount)
                 if numeric_amount == float("inf"):
                     continue
             except (InvalidOperation, ValueError, OverflowError):
