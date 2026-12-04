@@ -286,7 +286,7 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
 
   await gotoStable(page, `/projects/${projectId}/documents`);
   await expect(page.getByTestId("documents-page")).toBeVisible();
-  await expect(page.getByText(/triplet complete/i)).toBeVisible();
+  await expect(page.getByText(/tríada completa/i)).toBeVisible();
   // The rows render after the documents request settles (the checklist above comes first).
   await expect(
     page.getByText("baseline-contract.pdf"),
@@ -321,9 +321,9 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
   // The Report tab defaults to Current State (P0d slice 8); the Audit Report view is
   // reached only via ?mode=audit, matching what a user gets from clicking "Audit export".
   await gotoStable(page, `/projects/${projectId}/report?mode=audit`);
-  await expect(page.getByRole("heading", { name: /audit report/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /informe de auditoría/i })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("heading", { name: projectName }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /download json/i })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /descargar json/i })).toBeEnabled();
 });
 
 test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => {
@@ -399,8 +399,8 @@ test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => 
   // The audit report composes five API reads on a route the dev server compiles on first
   // visit: give it an explicit, bounded budget (the default 5 s failed intermittently).
   const reportReady = { timeout: 30_000 };
-  await expect(page.getByRole("heading", { name: /audit report/i })).toBeVisible(reportReady);
+  await expect(page.getByRole("heading", { name: /informe de auditoría/i })).toBeVisible(reportReady);
   await expect(page.getByRole("heading", { name: projectName }).first()).toBeVisible(reportReady);
   await expect(page.getByText("Decisiones de revisión")).toBeVisible(reportReady);
-  await expect(page.getByRole("button", { name: /download json/i })).toBeEnabled(reportReady);
+  await expect(page.getByRole("button", { name: /descargar json/i })).toBeEnabled(reportReady);
 });
