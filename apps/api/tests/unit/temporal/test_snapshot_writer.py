@@ -305,3 +305,82 @@ async def test_present_empty_canonical_state_keeps_its_distinct_null_explanation
     assert dimensions["risk"]["missing_data"] != [
         "canonical project state not materialized; risk assessment availability unverified"
     ]
+
+
+def _prior_with_assessment(project_id: UUID, tenant_id: UUID, counts: dict) -> ProjectSnapshot:
+    from src.coherence.models import Clause as CoverageClause
+    from src.health.application.health_engine import assemble_health_vector
+    from src.health.application.single_document_coverage import assess_single_document_coverage
+    from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+
+    coverage = assess_single_document_coverage(
+        [CoverageClause(id="c-0", text="The Contractor shall pay 100 EUR.", data={})],
+        [],
+        granularity=EvidenceGranularity.CLAUSE,
+    )
+    vector = assemble_health_vector(
+        project_id,
+        tenant_id,
+        signals=[],
+        prior_composite=None,
+        single_document_coverage=coverage,
+        single_document_evidence_granularity=EvidenceGranularity.CLAUSE,
+        single_document_classification_method_version=HEALTH_METHOD_CLAUSE_V2,
+    )
+    return ProjectSnapshot(
+        snapshot_id=uuid4(),
+        project_id=project_id,
+        tenant_id=tenant_id,
+        captured_at=datetime(2026, 6, 15, 9, 0, 0),
+        trigger=SnapshotTrigger.GRAPH_COMPLETED,
+        health_vector=vector.model_dump(mode="json"),
+        coherence_subscore=None,
+        counts=counts,
+        totals={},
+        source_event_id=None,
+        created_at=datetime(2026, 6, 15, 9, 0, 0),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("carried_key", ["revision-1", None])
+async def test_a_carried_assessment_carries_the_approved_revision_key_with_it(carried_key) -> None:
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    counts = {"health_approved_revision_id": carried_key} if carried_key else {}
+    snapshot_repo = _SnapshotRepo([_prior_with_assessment(project_id, tenant_id, counts)])
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=snapshot_repo,
+        clock=_now,
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.SCHEDULED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is not None
+    assert snapshot.counts.get("health_approved_revision_id") == carried_key
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_assessment_drops_the_approved_revision_key() -> None:
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    prior = _prior_with_assessment(project_id, tenant_id, {"health_approved_revision_id": "revision-1"})
+    prior.health_vector["single_document_coverage"] = None  # nothing valid to carry forward
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=_SnapshotRepo([prior]),
+        clock=_now,
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.SCHEDULED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is None
+    assert "health_approved_revision_id" not in snapshot.counts
