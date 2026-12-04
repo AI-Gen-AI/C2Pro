@@ -279,6 +279,7 @@ def test_dedup_keeps_only_one_unambiguous_persisted_n4_proposal(
 @pytest.mark.parametrize("run,window,chars", [
     ("11", "0.02", "12000"),
     ("1", "0.25", "3000"),
+    ("2", "0.40", "32000"),
 ])
 def test_graph_ledger_accepts_explicit_bounded_cost_policy(monkeypatch, run, window, chars):
     monkeypatch.setenv("C2PRO_N4_GRAPH_RUN_USD", run)
@@ -1256,3 +1257,11 @@ def test_a7_invalid_explicit_span_cannot_fall_back_without_map(invalid):
     assert risk["page_verification_status"] == "PAGE_UNRESOLVED"
     assert risk["source_quote"] is None
     assert risk["source_quote_status"] == "PAGE_UNRESOLVED"
+
+
+def test_graph_ledger_rejects_window_above_short_contract_cap(monkeypatch):
+    monkeypatch.setenv("C2PRO_N4_GRAPH_RUN_USD", "2")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_WINDOW_USD", "0.40")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_WINDOW_CHARS", "32001")
+    with pytest.raises(bridge.N4GraphBridgeBlocked):
+        bridge._limits()
