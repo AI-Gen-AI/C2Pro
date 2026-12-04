@@ -120,8 +120,8 @@ export async function assertCurrentStateThroughNavigation(
   );
   await recorder.screenshot(page, `i-current-state-${phase}`);
 
-  const json = await downloadText(page, /download json/i);
-  const csv = await downloadText(page, /download csv/i);
+  const json = await downloadText(page, /descargar json/i);
+  const csv = await downloadText(page, /descargar csv/i);
   for (const violation of evaluateExportParity(report, json, csv, screen)) {
     recorder.violation(`CURRENT_STATE_${phase.toUpperCase()}_${violation.code}`, violation.detail);
   }
