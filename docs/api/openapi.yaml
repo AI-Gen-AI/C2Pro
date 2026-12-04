@@ -1084,6 +1084,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/reports/journey.pdf:
+    get:
+      tags:
+      - project-reports
+      summary: Get Journey V1 Executive PDF Report
+      description: 'Return the Journey V1 executive PDF (journey.pdf).
+
+
+        Same ownership check and export read model as the Excel endpoint: a project
+
+        of another tenant is a 404 and no export data is read.'
+      operationId: get_journey_pdf_report_api_v1_projects__project_id__reports_journey_pdf_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Spanish executive PDF built from the same data as journey.xlsx
+          content:
+            application/pdf: {}
+        '404':
+          description: Project not found or belongs to another tenant
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/documents:
     post:
       tags:

@@ -29,6 +29,7 @@ from src.reporting.application.build_journey_export import (
     SqlAlchemyJourneyExportSources,
     journey_read_session,
 )
+from src.reporting.application.build_journey_pdf import BuildJourneyPdfUseCase
 from src.reporting.application.ports import CurrentStateSources
 from src.reporting.domain.current_state_report import CurrentStateReport, ProjectIdentity
 
@@ -184,10 +185,56 @@ async def get_journey_excel_report(
     )
 
 
+JOURNEY_PDF_MEDIA_TYPE: Final[str] = "application/pdf"
+
+
+@router.get(
+    "/{project_id}/reports/journey.pdf",
+    summary="Get Journey V1 Executive PDF Report",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {JOURNEY_PDF_MEDIA_TYPE: {}},
+            "description": "Spanish executive PDF built from the same data as journey.xlsx",
+        },
+        404: {"description": "Project not found or belongs to another tenant"},
+    },
+)
+async def get_journey_pdf_report(
+    project_id: UUID,
+    response: Response,
+    current_user: Annotated[User, Depends(get_current_user)],
+    projects: Annotated[ProjectRepository, Depends(get_project_repository)],
+    sources: Annotated[JourneyExportSources, Depends(get_journey_export_sources)],
+) -> Response:
+    """Return the Journey V1 executive PDF (journey.pdf).
+
+    Same ownership check and export read model as the Excel endpoint: a project
+    of another tenant is a 404 and no export data is read.
+    """
+    tenant_id = require_tenant_id(current_user.tenant_id)
+    project = await projects.get_by_id(project_id, tenant_id)
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=PROJECT_NOT_FOUND_DETAIL)
+
+    response.headers["Cache-Control"] = "no-store"
+    pdf_bytes = await BuildJourneyPdfUseCase(sources=sources).execute(project_id=project_id, tenant_id=tenant_id)
+
+    return Response(
+        content=pdf_bytes,
+        media_type=JOURNEY_PDF_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="journey-{project_id}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 __all__ = [
     "get_current_state_report",
     "get_current_state_sources",
     "get_journey_excel_report",
+    "get_journey_pdf_report",
     "get_journey_export_sources",
     "get_project_repository",
     "get_project_source_evidence",

@@ -62,6 +62,12 @@ vi.mock("@/components/features/report/JourneyExcelDownloadButton", () => ({
   ),
 }));
 
+vi.mock("@/components/features/report/JourneyPdfDownloadButton", () => ({
+  JourneyPdfDownloadButton: ({ projectId }: { projectId: string }) => (
+    <button type="button">Descargar PDF {projectId}</button>
+  ),
+}));
+
 function openWithQuery(query: string) {
   url.set(query);
   renderWithProviders(<ProjectReportPage />);
