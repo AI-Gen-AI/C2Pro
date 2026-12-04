@@ -99,7 +99,7 @@ export function CurrentStateReportView({
     <div className="space-y-6">
       <header data-testid="report-header" className="border-b pb-4">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">
-          Current state · Generated {formatDateTime(report.generated_at)}
+          Estado actual · Generado {formatDateTime(report.generated_at)}
         </p>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -108,8 +108,8 @@ export function CurrentStateReportView({
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {report.project.code ? `${report.project.code} · ` : ""}
-              Report fingerprint {report.content_fingerprint.slice(0, 12)} (same
-              fingerprint means the same state)
+              Huella del informe {report.content_fingerprint.slice(0, 12)} (la misma
+              huella significa el mismo estado)
             </p>
           </div>
           {report.project.status ? (
@@ -151,9 +151,9 @@ function ExecutiveSummary({ sections }: { sections: Sections }) {
     return null;
   }
   const notCovered = [
-    { label: "Not modeled yet", keys: summary.not_modeled_section_keys },
-    { label: "Unavailable", keys: summary.unavailable_section_keys },
-    { label: "Could not load", keys: summary.error_section_keys },
+    { label: "Aún no modelado", keys: summary.not_modeled_section_keys },
+    { label: "No disponible", keys: summary.unavailable_section_keys },
+    { label: "No se pudo cargar", keys: summary.error_section_keys },
   ].filter((group) => group.keys.length > 0);
   const coherenceIsIncomplete =
     sections.coherence.status === "available" &&
@@ -166,22 +166,22 @@ function ExecutiveSummary({ sections }: { sections: Sections }) {
   const awaitingCount = summary.awaiting_analysis_document_count;
   let documentsFact: string;
   if (documentCount === null || documentCount === undefined) {
-    documentsFact = "Unknown";
+    documentsFact = "Desconocido";
   } else if (
     analyzedCount === null ||
     analyzedCount === undefined ||
     awaitingCount === null ||
     awaitingCount === undefined
   ) {
-    documentsFact = `${documentCount} uploaded (document status partially loaded)`;
+    documentsFact = `${documentCount} subidos (estado de los documentos cargado parcialmente)`;
   } else {
-    documentsFact = `${documentCount} uploaded · ${analyzedCount} analyzed · ${awaitingCount} awaiting analysis`;
+    documentsFact = `${documentCount} subidos · ${analyzedCount} analizados · ${awaitingCount} pendientes de análisis`;
   }
 
   return (
     <Card data-testid="executive-summary">
       <CardHeader>
-        <h3 className={HEADING_CLASS}>What needs attention</h3>
+        <h3 className={HEADING_CLASS}>Qué requiere atención</h3>
       </CardHeader>
       <CardContent className="space-y-4">
         {summary.attention_items.length > 0 ? (
@@ -214,23 +214,23 @@ function ExecutiveSummary({ sections }: { sections: Sections }) {
             className="text-sm text-muted-foreground"
             data-testid="attention-not-evaluated"
           >
-            No attention items were raised, but this is NOT a clean result:
-            parts of the project were not evaluated, including incomplete
-            Coherence, or documents are still awaiting analysis (see below).
+            No se ha marcado nada que requiera atención, pero esto NO es un resultado limpio:
+            hay partes del proyecto sin evaluar (por ejemplo, una coherencia incompleta)
+            o documentos pendientes de análisis (ver más abajo).
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Nothing requires attention in the data that is available.
+            Con los datos disponibles, nada requiere atención.
           </p>
         )}
 
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <Fact label="Documents">{documentsFact}</Fact>
+          <Fact label="Documentos">{documentsFact}</Fact>
         </dl>
 
         {notCovered.length > 0 ? (
           <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
-            <p className="font-medium">This report does not cover everything</p>
+            <p className="font-medium">Este informe no cubre todo</p>
             {notCovered.map((group) => (
               <p key={group.label} className="text-muted-foreground">
                 {group.label}: {group.keys.map(sectionLabel).join(", ")}
@@ -262,11 +262,11 @@ const SNAPSHOT_REF_PREFIX = "project_snapshot:";
 
 function sourceLine(section: SectionEnvelope): string {
   const asOf = section.source_as_of
-    ? `As of ${formatDateTime(section.source_as_of)}`
-    : "Source records carry no timestamp";
+    ? `A fecha de ${formatDateTime(section.source_as_of)}`
+    : "Los registros de origen no tienen fecha";
   const ref = section.source_ref;
   if (ref && ref.startsWith(SNAPSHOT_REF_PREFIX)) {
-    return `${asOf} · snapshot ${ref.slice(SNAPSHOT_REF_PREFIX.length, SNAPSHOT_REF_PREFIX.length + 8)}`;
+    return `${asOf} · instantánea ${ref.slice(SNAPSHOT_REF_PREFIX.length, SNAPSHOT_REF_PREFIX.length + 8)}`;
   }
   return asOf;
 }
@@ -450,11 +450,11 @@ function DiscrepancyEvidence({
           >
             <p className="break-words text-muted-foreground">
               {source.role === "original_source_row"
-                ? "Original XLSX row"
-                : "Verified source quote"}
-              {" · "}revision {source.revision_id}
-              {" · "}locator {source.source_locator}
-              {" · "}hash {hash}
+                ? "Fila original del XLSX"
+                : "Cita de origen verificada"}
+              {" · "}versión {source.revision_id}
+              {" · "}localizador {source.source_locator}
+              {" · "}huella {hash}
             </p>
             {source.source_quote ? (
               <blockquote className="border-l-2 pl-2 text-muted-foreground">
@@ -467,8 +467,8 @@ function DiscrepancyEvidence({
               href={discrepancyEvidenceHref(projectId, source)}
             >
               {source.role === "original_source_row"
-                ? "Inspect original row and file hash"
-                : "Inspect pinned source document revision"}
+                ? "Ver la fila original y la huella del archivo"
+                : "Ver la versión fijada del documento de origen"}
             </Link>
           </div>
         );
@@ -478,9 +478,9 @@ function DiscrepancyEvidence({
           data-testid="source-discrepancy-unverified-source"
           className="text-xs text-muted-foreground"
         >
-          Unverified source: this comparison does not yet have two revision-,
-          locator-, and hash-bound source objects. Next: locate and verify the
-          missing source before treating this as a confirmed discrepancy.
+          Fuente sin verificar: esta comparación aún no tiene dos fuentes vinculadas a una versión,
+          un localizador y una huella. Siguiente paso: localizar y verificar la
+          fuente que falta antes de tratarlo como una discrepancia confirmada.
         </p>
       ) : null}
     </div>
@@ -498,8 +498,8 @@ function SourceDiscrepanciesBody({
   return (
     <div data-testid="current-state-source-discrepancies" className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Observations only — not confirmed breaches, not approved budget/schedule
-        baselines and not included in the Coherence Score.
+        Solo observaciones: no son incumplimientos confirmados, ni líneas base aprobadas de presupuesto o cronograma,
+        ni se incluyen en el índice de coherencia.
       </p>
       {data.items.map((finding, index) => (
         <article
@@ -508,7 +508,7 @@ function SourceDiscrepanciesBody({
           className="space-y-2 rounded-md border p-3"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">Provisional · human review required</Badge>
+            <Badge variant="outline">Provisional · requiere revisión humana</Badge>
             <span className="text-xs text-muted-foreground">
               {finding.rule_id}
             </span>
@@ -524,8 +524,8 @@ function SourceDiscrepanciesBody({
           </dl>
           <DiscrepancyEvidence finding={finding} projectId={projectId} />
           <p className="text-xs text-muted-foreground">
-            Links open the pinned revision or re-verify the original XLSX row.
-            Quote highlighting is not guaranteed.
+            Los enlaces abren la versión fijada o vuelven a verificar la fila original del XLSX.
+            No se garantiza que la cita aparezca resaltada.
           </p>
         </article>
       ))}
@@ -553,13 +553,13 @@ function DecisionProposalsBody({
           </p>
           <p>{proposal.proposed_action}</p>
           <p className="text-xs text-muted-foreground">
-            Proposed, human review required · Impact:{" "}
-            {proposal.risk_impact ?? "unassessed"}
+            Propuesta, requiere revisión humana · Impacto:{" "}
+            {proposal.risk_impact ?? "sin evaluar"}
           </p>
           <p className="text-xs text-muted-foreground">
-            Source document {proposal.source_document_id} · revision{" "}
+            Documento de origen {proposal.source_document_id} · versión{" "}
             {proposal.source_revision_id}
-            {proposal.clause_ref ? ` · clause ${proposal.clause_ref}` : ""}
+            {proposal.clause_ref ? ` · cláusula ${proposal.clause_ref}` : ""}
           </p>
           {proposal.source_quote ? (
             <blockquote className="border-l-2 pl-2 text-xs">
@@ -570,11 +570,11 @@ function DecisionProposalsBody({
             className="inline-block text-xs text-primary underline underline-offset-2"
             href={`/projects/${encodeURIComponent(projectId)}/evidence?documentId=${encodeURIComponent(proposal.source_document_id)}&revisionId=${encodeURIComponent(proposal.source_revision_id)}`}
           >
-            Inspect source document revision
+            Ver la versión del documento de origen
           </Link>
           <p className="text-xs text-muted-foreground">
-            Opens the pinned source revision if available; clause/page
-            localization and AI interpretation are not yet verified.
+            Abre la versión de origen fijada si está disponible; la localización de la cláusula o la página
+            y la interpretación de la IA aún no están verificadas.
           </p>
         </li>
       ))}
@@ -628,12 +628,12 @@ function DocumentsBody({ data }: { data: SectionData<"documents"> }) {
   return (
     <>
       <p>
-        <span className="text-lg font-semibold">{data.total}</span> document(s)
+        <span className="text-lg font-semibold">{data.total}</span> documento(s)
       </p>
       <Counts counts={data.by_lifecycle_status} label={documentStatusLabel} />
       {data.counts_are_partial ? (
         <Note testId="partial-note">
-          Counts cover the documents that could be loaded, not all {data.total}.
+          Los recuentos cubren los documentos que se pudieron cargar, no los {data.total}.
         </Note>
       ) : null}
       <ul className="divide-y">
@@ -655,7 +655,7 @@ function DocumentsBody({ data }: { data: SectionData<"documents"> }) {
                 data-rev-no={document.trusted_revision.rev_no}
                 data-blob-hash={document.trusted_revision.blob_hash}
               >
-                Trusted revision {document.trusted_revision.rev_no} · SHA-256{" "}
+                Versión de confianza {document.trusted_revision.rev_no} · SHA-256{" "}
                 {document.trusted_revision.blob_hash.slice(0, 12)}
               </span>
             ) : null}
@@ -666,8 +666,8 @@ function DocumentsBody({ data }: { data: SectionData<"documents"> }) {
                 data-rev-no={document.pending_revision.rev_no}
                 data-blob-hash={document.pending_revision.blob_hash}
               >
-                Revision {document.pending_revision.rev_no} awaits approval
-                (nothing here is derived from it) · SHA-256{" "}
+                La versión {document.pending_revision.rev_no} está pendiente de aprobación
+                (nada de lo mostrado se deriva de ella) · SHA-256{" "}
                 {document.pending_revision.blob_hash.slice(0, 12)}
               </span>
             ) : null}
@@ -675,7 +675,7 @@ function DocumentsBody({ data }: { data: SectionData<"documents"> }) {
         ))}
       </ul>
       {data.truncated ? (
-        <Note>Showing the first {data.items.length} documents.</Note>
+        <Note>Se muestran los primeros {data.items.length} documentos.</Note>
       ) : null}
     </>
   );
@@ -694,10 +694,10 @@ function HealthBody({ data }: { data: SectionData<"health"> }) {
         className="text-xs text-muted-foreground"
       >
         {data.evidence_granularity === "clause"
-          ? "Evidence is clause-level: each count refers to specific clauses of the analysed documents."
+          ? "La evidencia es por cláusula: cada recuento se refiere a cláusulas concretas de los documentos analizados."
           : data.evidence_granularity === "document"
-            ? "Evidence is whole-document only: counts refer to documents, not to specific clauses."
-            : `Evidence granularity: ${data.evidence_granularity}`}
+            ? "La evidencia es solo del documento completo: los recuentos se refieren a documentos, no a cláusulas concretas."
+            : `Nivel de detalle de la evidencia: ${data.evidence_granularity}`}
       </p>
       <ul className="space-y-2">
         {data.categories.map((category) => {
@@ -719,17 +719,17 @@ function HealthBody({ data }: { data: SectionData<"health"> }) {
               </div>
               <p className="text-xs text-muted-foreground">
                 {category.evidence_count > 0
-                  ? `${category.evidence_count} evidence reference(s)`
-                  : "No evidence cited"}
+                  ? `${category.evidence_count} referencia(s) de evidencia`
+                  : "Sin evidencia citada"}
               </p>
               {missing ? (
                 <p className="text-xs text-muted-foreground">
-                  Missing: {missing}
+                  Falta: {missing}
                 </p>
               ) : null}
               {category.gap ? (
                 <p className="text-xs text-muted-foreground">
-                  Next step: {category.gap}
+                  Siguiente paso: {category.gap}
                 </p>
               ) : null}
             </li>
@@ -766,9 +766,9 @@ function CoherenceBody({ data }: { data: SectionData<"coherence"> }) {
   return (
     <>
       <p>
-        Score:{" "}
+        Índice:{" "}
         <span className="font-semibold">
-          {scoreIsUnknown ? "NOT EVALUATED" : formatScore(data.score)}
+          {scoreIsUnknown ? "SIN EVALUAR" : formatScore(data.score)}
         </span>
         {data.score_version ? (
           <span className="text-muted-foreground"> · {data.score_version}</span>
@@ -776,21 +776,21 @@ function CoherenceBody({ data }: { data: SectionData<"coherence"> }) {
       </p>
       {data.score_reason ? (
         <p className="text-muted-foreground">
-          Reason: {humanize(data.score_reason)}
+          Motivo: {humanize(data.score_reason)}
         </p>
       ) : null}
       {(data.missing_dimensions ?? []).length > 0 ? (
         <p className="text-muted-foreground">
-          Missing evidence for:{" "}
+          Falta evidencia de:{" "}
           {(data.missing_dimensions ?? []).map(humanize).join(", ")}
         </p>
       ) : null}
       <p className="text-muted-foreground">
-        Findings in the latest evaluation: {data.evaluation_alert_count}
+        Hallazgos de la última evaluación: {data.evaluation_alert_count}
       </p>
       {data.last_activity_at ? (
         <p className="text-xs text-muted-foreground">
-          Latest project activity considered:{" "}
+          Última actividad del proyecto considerada:{" "}
           {formatDateTime(data.last_activity_at)}
         </p>
       ) : null}
@@ -804,12 +804,12 @@ function AlertsBody({ data }: { data: SectionData<"alerts"> }) {
   return (
     <>
       <p>
-        <span className="text-lg font-semibold">{data.open_count}</span> open ·{" "}
-        {closed} closed
+        <span className="text-lg font-semibold">{data.open_count}</span> abiertas ·{" "}
+        {closed} cerradas
         {data.overdue_open_count > 0 ? (
           <span className="text-amber-700 dark:text-amber-300">
             {" "}
-            · {data.overdue_open_count} past SLA
+            · {data.overdue_open_count} fuera de plazo (SLA)
           </span>
         ) : null}
       </p>
@@ -821,15 +821,15 @@ function AlertsBody({ data }: { data: SectionData<"alerts"> }) {
               <Badge variant="secondary">{humanize(alert.severity)}</Badge>
               {alert.overdue ? (
                 <Badge variant="outline" className={cn(LEVEL_CLASSES.warning)}>
-                  Overdue
+                  Vencida
                 </Badge>
               ) : null}
               <span className="font-medium">{alert.title}</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              {humanize(alert.category)} · raised {formatDate(alert.created_at)}
+              {humanize(alert.category)} · creada el {formatDate(alert.created_at)}
               {alert.sla_due_at
-                ? ` · respond by ${formatDateTime(alert.sla_due_at)}`
+                ? ` · responder antes del ${formatDateTime(alert.sla_due_at)}`
                 : ""}{" "}
               · {TIER_LABELS[alert.evidence_tier] ?? alert.evidence_tier}
             </p>
@@ -837,7 +837,7 @@ function AlertsBody({ data }: { data: SectionData<"alerts"> }) {
         ))}
       </ul>
       {data.truncated ? (
-        <Note>Showing the first {data.items.length} open alerts.</Note>
+        <Note>Se muestran las primeras {data.items.length} alertas abiertas.</Note>
       ) : null}
     </>
   );
@@ -849,12 +849,12 @@ function HitlBody({ data }: { data: SectionData<"hitl"> }) {
     <>
       <p>
         <span className="text-lg font-semibold">{data.pending_count}</span>{" "}
-        awaiting a decision
+        pendientes de decisión
       </p>
       <p data-testid="hitl-overdue" className="text-muted-foreground">
-        Past deadline:{" "}
+        Fuera de plazo:{" "}
         {data.overdue_count === null || data.overdue_count === undefined
-          ? "Unknown (not every pending item could be loaded)"
+          ? "Desconocido (no se pudieron cargar todos los elementos pendientes)"
           : data.overdue_count}
       </p>
       <ul className="divide-y">
@@ -864,8 +864,7 @@ function HitlBody({ data }: { data: SectionData<"hitl"> }) {
             className="flex flex-wrap justify-between gap-2 py-1.5"
           >
             <span>
-              {humanize(review.item_type)} · {humanize(review.impact_level)}{" "}
-              impact
+              {humanize(review.item_type)} · impacto {humanize(review.impact_level)}
             </span>
             <span
               className={cn(
@@ -873,7 +872,7 @@ function HitlBody({ data }: { data: SectionData<"hitl"> }) {
                 review.overdue && "text-amber-700 dark:text-amber-300",
               )}
             >
-              {review.overdue ? "Overdue · " : ""}due{" "}
+              {review.overdue ? "Vencido · " : ""}vence el{" "}
               {formatDateTime(review.sla_due_date)}
             </span>
           </li>
@@ -881,7 +880,7 @@ function HitlBody({ data }: { data: SectionData<"hitl"> }) {
       </ul>
       {data.truncated ? (
         <Note>
-          Showing {data.items.length} of {data.pending_count} items.
+          Se muestran {data.items.length} de {data.pending_count} elementos.
         </Note>
       ) : null}
     </>
@@ -897,19 +896,19 @@ function BudgetBody({ data }: { data: SectionData<"budget"> }) {
           {formatMoney(data.total_budget, data.currency)}
         </Fact>
         <div data-testid="budget-spend">
-          <Fact label="Spend">
+          <Fact label="Gasto">
             {data.spend_recorded &&
             data.spent_amount !== null &&
             data.spent_amount !== undefined
               ? formatMoney(data.spent_amount, data.currency)
-              : "Spend unavailable / Unknown"}
+              : "Gasto no disponible / desconocido"}
           </Fact>
         </div>
         <div data-testid="budget-remaining">
-          <Fact label="Remaining">
+          <Fact label="Pendiente">
             {data.remaining_budget === null ||
             data.remaining_budget === undefined
-              ? "Not shown"
+              ? "No se muestra"
               : formatMoney(data.remaining_budget, data.currency)}
           </Fact>
         </div>
@@ -941,19 +940,19 @@ function WbsBody({ data }: { data: SectionData<"wbs"> }) {
         {data.approved ? null : (
           <span className="font-normal text-muted-foreground">
             {" "}
-            · not approved project scope
+            · alcance del proyecto sin aprobar
           </span>
         )}
       </p>
       <p>
-        <span className="text-lg font-semibold">{data.item_count}</span> item(s)
-        · {data.root_count} top-level · {data.leaf_count} leaf · deepest level{" "}
+        <span className="text-lg font-semibold">{data.item_count}</span> elemento(s)
+        · {data.root_count} de primer nivel · {data.leaf_count} finales · nivel máximo{" "}
         {data.max_level}
       </p>
       <p data-testid="wbs-coverage" className="text-muted-foreground">
-        {data.items_with_budget} of {data.item_count} with a budget ·{" "}
-        {data.items_with_planned_dates} of {data.item_count} with planned start
-        and end
+        {data.items_with_budget} de {data.item_count} con presupuesto ·{" "}
+        {data.items_with_planned_dates} de {data.item_count} con fecha de inicio
+        y fin previstas
       </p>
       <Counts counts={data.by_item_type} />
       <ul className="divide-y">
@@ -974,7 +973,7 @@ function WbsBody({ data }: { data: SectionData<"wbs"> }) {
         ))}
       </ul>
       {data.truncated ? (
-        <Note>Showing the first {data.roots.length} top-level items.</Note>
+        <Note>Se muestran los primeros {data.roots.length} elementos de primer nivel.</Note>
       ) : null}
     </>
   );
@@ -986,18 +985,18 @@ function StakeholdersBody({ data }: { data: SectionData<"stakeholders"> }) {
     <>
       <p>
         <span className="text-lg font-semibold">{data.total}</span>{" "}
-        stakeholder(s)
+        parte(s) interesada(s)
       </p>
       <p data-testid="key-players" className="text-muted-foreground">
-        Key players:{" "}
+        Actores clave:{" "}
         {data.key_player_count === null || data.key_player_count === undefined
-          ? "Unknown (not every stakeholder could be loaded)"
+          ? "Desconocido (no se pudieron cargar todas las partes interesadas)"
           : data.key_player_count}
       </p>
       <Counts counts={data.by_quadrant} />
       {data.counts_are_partial ? (
         <Note testId="partial-note">
-          Counts cover the stakeholders that could be loaded, not all{" "}
+          Los recuentos cubren las partes interesadas que se pudieron cargar, no las{" "}
           {data.total}.
         </Note>
       ) : null}
@@ -1008,7 +1007,7 @@ function StakeholdersBody({ data }: { data: SectionData<"stakeholders"> }) {
             className="flex flex-wrap justify-between gap-2 py-1.5"
           >
             <span>
-              <span className="font-medium">{person.name ?? "Unnamed"}</span>
+              <span className="font-medium">{person.name ?? "Sin nombre"}</span>
               {person.role ? (
                 <span className="text-muted-foreground"> · {person.role}</span>
               ) : null}
@@ -1028,13 +1027,13 @@ function RaciBody({ data }: { data: SectionData<"raci"> }) {
   return (
     <>
       <p>
-        <span className="text-lg font-semibold">{data.task_count}</span> task(s)
-        · {data.assignment_count} assignment(s) ·{" "}
-        {data.verified_assignment_count} verified
+        <span className="text-lg font-semibold">{data.task_count}</span> tarea(s)
+        · {data.assignment_count} asignación(es) ·{" "}
+        {data.verified_assignment_count} verificadas
       </p>
       {data.tasks_without_accountable > 0 ? (
         <p className="text-amber-700 dark:text-amber-300">
-          {data.tasks_without_accountable} task(s) without an accountable party
+          {data.tasks_without_accountable} tarea(s) sin responsable final
         </p>
       ) : null}
       <ul className="divide-y">
@@ -1045,14 +1044,14 @@ function RaciBody({ data }: { data: SectionData<"raci"> }) {
               {task.task_name}
             </span>
             <p className="text-xs text-muted-foreground">
-              Accountable:{" "}
+              Responsable final:{" "}
               {task.accountable.length > 0
                 ? task.accountable.join(", ")
-                : "none"}{" "}
-              · Responsible:{" "}
+                : "ninguno"}{" "}
+              · Ejecuta:{" "}
               {task.responsible.length > 0
                 ? task.responsible.join(", ")
-                : "none"}
+                : "ninguno"}
             </p>
           </li>
         ))}
@@ -1076,7 +1075,7 @@ function EvidenceQuality({ sections }: { sections: Sections }) {
     >
       <CardHeader>
         <h3 id="evidence-quality-heading" className={HEADING_CLASS}>
-          Evidence quality
+          Calidad de la evidencia
         </h3>
       </CardHeader>
       <CardContent>
@@ -1085,16 +1084,16 @@ function EvidenceQuality({ sections }: { sections: Sections }) {
             <thead className="border-b text-xs uppercase text-muted-foreground">
               <tr>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Section
+                  Sección
                 </th>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Status
+                  Estado
                 </th>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Source link
+                  Vínculo con la fuente
                 </th>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Why
+                  Motivo
                 </th>
               </tr>
             </thead>

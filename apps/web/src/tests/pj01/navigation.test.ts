@@ -13,18 +13,18 @@ const PROJECT = "11111111-2222-4333-8444-555555555555";
 
 describe("findProjectTab", () => {
   const baseTabs = [
-    { name: "Overview", href: `/projects/${PROJECT}` },
-    { name: "Documents", href: `/projects/${PROJECT}/documents` },
-    { name: "Evidence", href: `/projects/${PROJECT}/evidence` },
+    { name: "Resumen", href: `/projects/${PROJECT}` },
+    { name: "Documentos", href: `/projects/${PROJECT}/documents` },
+    { name: "Evidencia", href: `/projects/${PROJECT}/evidence` },
   ];
 
   it("finds a Health tab that points at the dedicated health route", () => {
-    const tabs = [...baseTabs, { name: "Health", href: `/projects/${PROJECT}/health` }];
-    expect(findProjectTab(tabs, PROJECT, "health")).toEqual({ name: "Health", href: `/projects/${PROJECT}/health` });
+    const tabs = [...baseTabs, { name: "Salud del proyecto", href: `/projects/${PROJECT}/health` }];
+    expect(findProjectTab(tabs, PROJECT, "health")).toEqual({ name: "Salud del proyecto", href: `/projects/${PROJECT}/health` });
   });
 
   it("finds a Health tab that points at the analysis page", () => {
-    const tabs = [...baseTabs, { name: "Health", href: `/projects/${PROJECT}/analysis` }];
+    const tabs = [...baseTabs, { name: "Salud del proyecto", href: `/projects/${PROJECT}/analysis` }];
     expect(findProjectTab(tabs, PROJECT, "health")?.href).toBe(`/projects/${PROJECT}/analysis`);
   });
 
@@ -33,7 +33,7 @@ describe("findProjectTab", () => {
   });
 
   it("does not accept a Health-looking link for another project", () => {
-    const tabs = [...baseTabs, { name: "Health", href: "/projects/99999999-2222-4333-8444-555555555555/health" }];
+    const tabs = [...baseTabs, { name: "Salud del proyecto", href: "/projects/99999999-2222-4333-8444-555555555555/health" }];
     expect(findProjectTab(tabs, PROJECT, "health")).toBeNull();
   });
 

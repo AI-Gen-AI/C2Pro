@@ -22,9 +22,9 @@ export type TripletChecklistState = {
 };
 
 const REQUIRED_SLOTS: Array<{ type: TripletSlotType; label: string }> = [
-  { type: "contract", label: "Contract" },
-  { type: "budget", label: "Budget" },
-  { type: "schedule", label: "Schedule" },
+  { type: "contract", label: "Contrato" },
+  { type: "budget", label: "Presupuesto" },
+  { type: "schedule", label: "Cronograma" },
 ];
 
 /**
@@ -78,18 +78,19 @@ type TripletChecklistProps = {
 };
 
 function stateLabel(state: TripletSlotState): string {
-  if (state === "ready") return "Ready";
-  if (state === "processing") return "Processing";
-  if (state === "awaiting_approval") return "Awaiting approval";
-  return "Missing";
+  if (state === "ready") return "Listo";
+  if (state === "processing") return "En proceso";
+  if (state === "awaiting_approval") return "Pendiente de aprobación";
+  return "Falta";
 }
 
 /** One sentence per document type that waits for a decision; null when nothing does. */
 export function awaitingApprovalNotice(checklist: TripletChecklistState): string | null {
   const waiting = checklist.slots.filter((slot) => slot.state === "awaiting_approval");
   if (waiting.length === 0) return null;
-  const names = waiting.map((slot) => slot.label.toLowerCase()).join(" and ");
-  return `The ${names} ${waiting.length > 1 ? "are" : "is"} awaiting approval: nothing is evaluated and no score is produced until a reviewer approves ${waiting.length > 1 ? "them" : "it"} in Review.`;
+  const names = waiting.map((slot) => `el ${slot.label.toLowerCase()}`).join(" y ");
+  const plural = waiting.length > 1;
+  return `${names.charAt(0).toUpperCase()}${names.slice(1)} ${plural ? "están pendientes" : "está pendiente"} de aprobación: no se evalúa nada y no se genera ningún índice hasta que un revisor ${plural ? "los" : "lo"} apruebe en Revisión.`;
 }
 
 function stateVariant(state: TripletSlotState) {
@@ -123,11 +124,11 @@ export function TripletChecklist({
 
   if (compact) {
     return (
-      <section className="rounded-lg border bg-card p-4" aria-label="Required document triplet">
+      <section className="rounded-lg border bg-card p-4" aria-label="Tríada de documentos obligatoria">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold">Required document triplet</h2>
+          <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
           <Badge variant={checklist.complete ? "default" : "outline"}>
-            {checklist.complete ? "Complete" : "Incomplete"}
+            {checklist.complete ? "Completa" : "Incompleta"}
           </Badge>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -135,7 +136,7 @@ export function TripletChecklist({
             <div key={slot.type} className="flex items-center gap-2 text-sm">
               <SlotIcon state={slot.state} />
               <span>
-                {slot.label} {slot.state.replace("_", " ")}
+                {slot.label}: {stateLabel(slot.state).toLowerCase()}
               </span>
             </div>
           ))}
@@ -156,10 +157,10 @@ export function TripletChecklist({
           <CheckCircle2 className="h-5 w-5 text-primary" />
           <div>
             <h2 className="text-sm font-semibold">
-              Triplet complete — run the coherence audit
+              Tríada completa: ejecuta la auditoría de coherencia
             </h2>
             <p className="text-sm text-muted-foreground">
-              Contract, budget, and schedule evidence are ready.
+              La evidencia del contrato, el presupuesto y el cronograma está lista.
             </p>
           </div>
         </div>
@@ -170,11 +171,11 @@ export function TripletChecklist({
             disabled={evaluatePending}
             className="rounded-xl"
           >
-            {evaluatePending ? "Evaluating..." : "Evaluate coherence"}
+            {evaluatePending ? "Evaluando..." : "Evaluar coherencia"}
           </Button>
         ) : coherenceHref ? (
           <Button asChild variant="outline" className="rounded-xl">
-            <Link href={coherenceHref}>Open coherence</Link>
+            <Link href={coherenceHref}>Abrir coherencia</Link>
           </Button>
         ) : null}
       </section>
@@ -182,11 +183,11 @@ export function TripletChecklist({
   }
 
   return (
-    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Required document triplet">
+    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Tríada de documentos obligatoria">
       <div className="mb-4 flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">Required document triplet</h2>
+        <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
         <p className="text-sm text-muted-foreground">
-          Upload contract, budget, and schedule documents before running the coherence audit.
+          Sube el contrato, el presupuesto y el cronograma antes de ejecutar la auditoría de coherencia.
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
@@ -208,7 +209,7 @@ export function TripletChecklist({
                 onClick={() => onUploadType?.(slot.type)}
               >
                 <Upload className="mr-2 h-4 w-4" />
-                Upload {slot.type}
+                Subir {slot.label.toLowerCase()}
               </Button>
             ) : null}
           </div>

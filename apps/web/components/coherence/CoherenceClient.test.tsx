@@ -177,7 +177,7 @@ describe("CoherenceClient v1 UX", () => {
 
     await user.click(screen.getAllByRole("button", { name: /^alerts$/i })[0]);
 
-    expect(screen.getByText(/no alert data/i)).toBeInTheDocument();
+    expect(screen.getByText(/sin datos de alertas/i)).toBeInTheDocument();
     expect(screen.queryByText(/alerts chart/i)).not.toBeInTheDocument();
   });
 
@@ -267,10 +267,10 @@ describe("CoherenceClient v1 incomplete score UX", () => {
       />,
     );
 
-    expect(screen.getByText(/score withheld: this audit is missing/i)).toBeInTheDocument();
-    expect(screen.getByText(/schedule, budget/i)).toBeInTheDocument();
+    expect(screen.getByText(/índice retenido: a esta auditoría le falta/i)).toBeInTheDocument();
+    expect(screen.getByText(/cronograma, presupuesto/i)).toBeInTheDocument();
     expect(screen.queryByText(/AUDIT_INCOMPLETE/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /upload schedule and budget/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /subir cronograma y presupuesto/i })).toHaveAttribute(
       "href",
       "/projects/proj-1/documents",
     );
@@ -300,7 +300,7 @@ describe("CoherenceClient v1 incomplete score UX", () => {
     );
 
     expect(
-      screen.getByText(/supply missing dimensions to unlock full coherence score/i),
+      screen.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/gauge 82/i)).not.toBeInTheDocument();
   });

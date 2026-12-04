@@ -18,7 +18,7 @@ import {
 import { findProjectTab, HEALTH_ROUTE_PATTERN, type NavLink, type ProjectTabKey } from "../../../pj01/navigation";
 import type { Pj01RunRecorder } from "./run-recorder";
 
-const PROJECT_TABS = 'nav[aria-label="Project tabs"] a';
+const PROJECT_TABS = 'nav[aria-label="Pestañas del proyecto"] a';
 const HEALTH_ERROR_STATES = ["health-loading", "health-error", "health-unavailable", "health-not-found"] as const;
 
 export async function readProjectTabs(page: Page): Promise<NavLink[]> {
@@ -84,7 +84,7 @@ export async function openHealthThroughNavigation(
       await page.goto(`/projects/${projectId}/analysis`);
     }
     await page.waitForURL(HEALTH_ROUTE_PATTERN, { timeout: 30_000 });
-    await expect(page.getByRole("region", { name: "Document health" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("region", { name: "Salud del documento" })).toBeVisible({ timeout: 60_000 });
     await expect.poll(() => vectors.length, { timeout: 60_000 }).toBeGreaterThan(0);
 
     // The document is already analyzed: the assessment must arrive without a manual refresh.

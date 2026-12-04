@@ -19,7 +19,7 @@ export async function openProjectTab(page: Page, projectId: string, segment: str
   const tabs = await readProjectTabs(page);
   const tab = tabs.find((candidate) => new RegExp(`/projects/${projectId}/${segment}(?:[/?#]|$)`).test(candidate.href));
   expect(tab, `a visible "${segment}" project tab (tabs: ${tabs.map((t) => t.name).join(", ")})`).toBeTruthy();
-  await page.locator(`nav[aria-label="Project tabs"] a[href="${tab?.href}"]`).first().click();
+  await page.locator(`nav[aria-label="Pestañas del proyecto"] a[href="${tab?.href}"]`).first().click();
   await page.waitForURL(new RegExp(`/projects/${projectId}/${segment}`), { timeout: 30_000 });
 }
 const FAILED_STATES = ["error", "failed_retryable", "needs_changes"];
@@ -173,7 +173,7 @@ export async function awaitFindingsPanel(
 ): Promise<FindingsPanelReading> {
   const deadline = Date.now() + Math.min(budgetMs, FINDINGS_PANEL_BUDGET_MS);
   const left = () => Math.max(1, deadline - Date.now());
-  const region = card.getByRole("region", { name: "Findings of this analysis" });
+  const region = card.getByRole("region", { name: "Hallazgos de este análisis" });
   try {
     await expect(region).toBeVisible({ timeout: left() });
   } catch (error) {
@@ -254,7 +254,7 @@ export async function decideFindingsThroughUi(
   const plan: FindingPlan = options.plan ?? { kind: "four-actions" };
   const { expected } = options;
   const { itemId, card } = await openReviewCard(page, recorder, options.projectId, options.documentId);
-  const regionOf = (scope: Locator) => scope.getByRole("region", { name: "Findings of this analysis" });
+  const regionOf = (scope: Locator) => scope.getByRole("region", { name: "Hallazgos de este análisis" });
   let region = regionOf(card);
   let reviewRowId = "";
   if (expected) {
@@ -497,14 +497,14 @@ export async function attemptApproveThroughUi(
   const approve = card.getByTestId(`approve-${itemId}`);
   await expect(approve).toBeEnabled({ timeout: 120_000 });
   await approve.click();
-  const dialog = page.getByRole("dialog", { name: /approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
   const answered = page.waitForResponse(
     (response: Response) =>
       response.request().method() === "POST" && /\/hitl\/queue\/[^/]+\/approve/.test(new URL(response.url()).pathname),
     { timeout: 120_000 },
   );
-  await dialog.getByRole("button", { name: /confirm approve/i }).click();
+  await dialog.getByRole("button", { name: /confirmar aprobación/i }).click();
   const response = await answered;
   const body = (await response.json().catch(() => ({}))) as Json;
   const detail = (body.detail && typeof body.detail === "object" ? body.detail : {}) as Json;
@@ -520,7 +520,7 @@ export async function confirmFindingThroughUi(
   options: { projectId: string; documentId: string; ordinal: number; expected?: ExpectedFindings },
 ): Promise<void> {
   const { itemId, card } = await openReviewCard(page, recorder, options.projectId, options.documentId);
-  const region = card.getByRole("region", { name: "Findings of this analysis" });
+  const region = card.getByRole("region", { name: "Hallazgos de este análisis" });
   if (options.expected) await awaitFindingsPanel(card, options.expected);
   else await expect(region).toBeVisible({ timeout: FINDINGS_PANEL_BUDGET_MS });
   const wait = page.waitForResponse(
@@ -544,14 +544,14 @@ export async function approveThroughUi(
   const approve = card.getByTestId(`approve-${itemId}`);
   await expect(approve).toBeEnabled({ timeout: 120_000 });
   await approve.click();
-  const dialog = page.getByRole("dialog", { name: /approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
   const approved = page.waitForResponse(
     (response: Response) =>
       response.request().method() === "POST" && /\/hitl\/queue\/[^/]+\/approve/.test(new URL(response.url()).pathname),
     { timeout: 120_000 },
   );
-  await dialog.getByRole("button", { name: /confirm approve/i }).click();
+  await dialog.getByRole("button", { name: /confirmar aprobación/i }).click();
   return decisionFrom(await approved);
 }
 
@@ -565,11 +565,11 @@ export async function rejectThroughUi(
   const rejectAction = card.getByTestId(`reject-${itemId}`);
   await expect(rejectAction).toBeEnabled({ timeout: 120_000 });
   await rejectAction.click();
-  const dialog = page.getByRole("dialog", { name: /reject review item/i });
+  const dialog = page.getByRole("dialog", { name: /rechazar elemento de revisión/i });
   await expect(dialog).toBeVisible();
-  const confirm = dialog.getByRole("button", { name: /confirm reject/i });
+  const confirm = dialog.getByRole("button", { name: /confirmar rechazo/i });
   await expect(confirm, "a rejection cannot be confirmed without a reason").toBeDisabled();
-  await dialog.getByLabel(/rejection reason/i).fill(options.reason);
+  await dialog.getByLabel(/motivo del rechazo/i).fill(options.reason);
   await expect(confirm).toBeEnabled();
   const rejected = page.waitForResponse(
     (response: Response) =>
@@ -658,14 +658,14 @@ export async function approveStructuredTrustThroughUi(
   const approve = page.getByTestId(`approve-${options.documentId}`);
   await expect(approve, "the pending trust review of this source").toBeEnabled({ timeout: 60_000 });
   await approve.click();
-  const dialog = page.getByRole("dialog", { name: /approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
   const decided = page.waitForResponse(
     (response: Response) =>
       response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/structured-source-trust/decisions"),
     { timeout: 120_000 },
   );
-  await dialog.getByRole("button", { name: /confirm approve/i }).click();
+  await dialog.getByRole("button", { name: /confirmar aprobación/i }).click();
   const response = await decided;
   expect(response.status(), await response.text().catch(() => "")).toBe(200);
   const body = (await response.json()) as Json;
@@ -1116,10 +1116,10 @@ export async function readWhatChanged(
         new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname),
       { timeout: 60_000 },
     );
-    await card.getByRole("link", { name: /view before, after & evidence/i }).click();
+    await card.getByRole("link", { name: /ver antes, después y alertas/i }).click();
     const detail = (await (await detailResponse).json()) as ChangeDetail;
     await expect(page.getByTestId("change-detail-page")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Source evidence unavailable")).toHaveCount(0);
+    await expect(page.getByText("Evidencia de origen no disponible")).toHaveCount(0);
     return {
       changeEventId: change.event_id,
       sourceRevisionId: str(change.provenance.source_revision_id),

@@ -26,7 +26,7 @@ test("S3-04 RED - full CRUD review journey on alerts route", async ({ page }) =>
   await expect(page.getByText(/approved/i).first()).toBeVisible();
 
   await page.getByRole("button", { name: /reject/i }).nth(1).click();
-  await page.getByLabel(/rejection reason/i).fill("Insufficient evidence");
+  await page.getByLabel(/motivo del rechazo/i).fill("Insufficient evidence");
   await page.getByRole("button", { name: /confirm reject/i }).click();
   await expect(page.getByText(/rejected/i).first()).toBeVisible();
 

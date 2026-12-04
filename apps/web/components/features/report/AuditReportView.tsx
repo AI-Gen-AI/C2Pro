@@ -42,19 +42,19 @@ export function AuditReportView({
 
       <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
         <div>
-          <h1 className="text-2xl font-semibold">Audit Report</h1>
+          <h1 className="text-2xl font-semibold">Informe de auditoría</h1>
           <p className="text-sm text-muted-foreground">
-            Browser print is the PDF path for this report version.
+            Para obtener el PDF de esta versión del informe, imprime desde el navegador.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={onDownloadJson}>
             <Download className="mr-2 h-4 w-4" />
-            Download JSON
+            Descargar JSON
           </Button>
           <Button onClick={onPrint}>
             <Printer className="mr-2 h-4 w-4" />
-            Export report
+            Exportar informe
           </Button>
         </div>
       </div>
@@ -62,7 +62,7 @@ export function AuditReportView({
       <section className="report-sheet space-y-6 rounded-lg border bg-card p-6 print:rounded-none print:border-0 print:p-0">
         <header className="border-b pb-4">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">
-            Generated {formatDateTime(payload.generatedAt)}
+            Generado {formatDateTime(payload.generatedAt)}
           </p>
           <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -70,7 +70,7 @@ export function AuditReportView({
                 {payload.project.name}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Project ID {payload.project.id}
+                ID del proyecto {payload.project.id}
                 {payload.project.code ? ` · ${payload.project.code}` : ""}
               </p>
             </div>
@@ -82,39 +82,39 @@ export function AuditReportView({
 
         <section className="grid gap-4 md:grid-cols-3 print:grid-cols-3">
           <MetricCard
-            label="Coherence Score"
+            label="Índice de coherencia"
             value={payload.score.label}
-            detail={payload.score.scoreVersion ?? "Score version unavailable"}
+            detail={payload.score.scoreVersion ?? "Versión del índice no disponible"}
           />
           <MetricCard
-            label="Open Findings"
+            label="Hallazgos abiertos"
             value={String(payload.alertGroups.open.length)}
-            detail="From project alert records"
+            detail="Según las alertas del proyecto"
           />
           <MetricCard
-            label="Document Register"
+            label="Registro de documentos"
             value={String(payload.documents.length)}
-            detail="Uploaded project documents"
+            detail="Documentos subidos al proyecto"
           />
         </section>
 
         {payload.score.reason ? (
           <p className="rounded-md bg-muted/40 p-3 text-sm">
-            <span className="font-medium">Score reason: </span>
+            <span className="font-medium">Motivo del índice: </span>
             {payload.score.reason}
           </p>
         ) : null}
 
         <Card className="print:break-inside-avoid">
           <CardHeader>
-            <CardTitle>Coherence categories</CardTitle>
+            <CardTitle>Categorías de coherencia</CardTitle>
           </CardHeader>
           <CardContent>
             {payload.categoriesV2 ? (
               <CategoryV2Panel payload={payload.categoriesV2} />
             ) : (
               <p className="text-sm text-muted-foreground">
-                Evidence-aware category detail is not available for this report.
+                El detalle de categorías con evidencia no está disponible en este informe.
               </p>
             )}
           </CardContent>
@@ -122,7 +122,7 @@ export function AuditReportView({
 
         <Card className="print:hidden">
           <CardHeader>
-            <CardTitle>Report contents</CardTitle>
+            <CardTitle>Contenido del informe</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-5 text-sm">
             <label className="flex items-center gap-2">
@@ -133,7 +133,7 @@ export function AuditReportView({
                   onIncludeOpenFindingsChange(event.currentTarget.checked)
                 }
               />
-              Include open findings
+              Incluir hallazgos abiertos
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -143,14 +143,14 @@ export function AuditReportView({
                   onIncludeRejectedFindingsChange(event.currentTarget.checked)
                 }
               />
-              Include rejected findings
+              Incluir hallazgos rechazados
             </label>
           </CardContent>
         </Card>
 
         <Card className="print:break-inside-avoid">
           <CardHeader>
-            <CardTitle>Findings</CardTitle>
+            <CardTitle>Hallazgos</CardTitle>
           </CardHeader>
           <CardContent>
             {visibleAlerts.length > 0 ? (
@@ -161,7 +161,7 @@ export function AuditReportView({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No findings selected for this report.
+                No hay hallazgos seleccionados para este informe.
               </p>
             )}
           </CardContent>
@@ -169,7 +169,7 @@ export function AuditReportView({
 
         <Card className="print:break-inside-avoid">
           <CardHeader>
-            <CardTitle>Document register</CardTitle>
+            <CardTitle>Registro de documentos</CardTitle>
           </CardHeader>
           <CardContent>
             {payload.documents.length > 0 ? (
@@ -177,10 +177,10 @@ export function AuditReportView({
                 <table className="w-full text-left text-sm">
                   <thead className="border-b text-xs uppercase text-muted-foreground">
                     <tr>
-                      <th className="py-2 pr-3 font-medium">File</th>
-                      <th className="py-2 pr-3 font-medium">Type</th>
-                      <th className="py-2 pr-3 font-medium">Uploaded</th>
-                      <th className="py-2 pr-3 font-medium">Status</th>
+                      <th className="py-2 pr-3 font-medium">Archivo</th>
+                      <th className="py-2 pr-3 font-medium">Tipo</th>
+                      <th className="py-2 pr-3 font-medium">Subido</th>
+                      <th className="py-2 pr-3 font-medium">Estado</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -191,10 +191,10 @@ export function AuditReportView({
                         <td className="py-2 pr-3">
                           {document.uploadedAt
                             ? formatDateTime(document.uploadedAt)
-                            : "Upload date unavailable"}
+                            : "Fecha de subida no disponible"}
                         </td>
                         <td className="py-2 pr-3">
-                          {document.status ?? "Status unavailable"}
+                          {document.status ?? "Estado no disponible"}
                         </td>
                       </tr>
                     ))}
@@ -203,7 +203,7 @@ export function AuditReportView({
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No project documents are available for this report.
+                No hay documentos del proyecto disponibles para este informe.
               </p>
             )}
           </CardContent>
@@ -211,7 +211,7 @@ export function AuditReportView({
 
         <Card className="print:break-inside-avoid">
           <CardHeader>
-            <CardTitle>HITL decisions</CardTitle>
+            <CardTitle>Decisiones de revisión</CardTitle>
           </CardHeader>
           <CardContent>
             {payload.reviewDecisions.length > 0 ? (
@@ -234,8 +234,8 @@ export function AuditReportView({
             ) : (
               <p className="text-sm text-muted-foreground">
                 {payload.reviewDecisionSource === "project_scoped"
-                  ? "No completed HITL decisions are available for this project."
-                  : "HITL decisions require a project-scoped queue; the current client does not expose one for this report."}
+                  ? "No hay decisiones de revisión completadas en este proyecto."
+                  : "Las decisiones de revisión requieren una cola propia del proyecto; la aplicación actual no la ofrece para este informe."}
               </p>
             )}
           </CardContent>
@@ -275,13 +275,13 @@ function FindingRow({ alert }: { alert: ReportAlert }) {
       <p className="mt-2">{alert.message}</p>
       {alert.evidenceReferences.length > 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Evidence: {alert.evidenceReferences.join(" · ")}
+          Evidencia: {alert.evidenceReferences.join(" · ")}
         </p>
       ) : null}
       {alert.reviewedBy ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Reviewed by {alert.reviewedBy}
-          {alert.reviewedAt ? ` on ${formatDateTime(alert.reviewedAt)}` : ""}
+          Revisado por {alert.reviewedBy}
+          {alert.reviewedAt ? ` el ${formatDateTime(alert.reviewedAt)}` : ""}
         </p>
       ) : null}
     </article>
@@ -289,7 +289,7 @@ function FindingRow({ alert }: { alert: ReportAlert }) {
 }
 
 function formatDateTime(value: string) {
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat("es-ES", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));

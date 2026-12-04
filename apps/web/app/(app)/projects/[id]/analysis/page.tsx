@@ -13,6 +13,8 @@ import {
   coherenceSubscoreIsIncorporated,
 } from "@/components/features/health/SingleDocumentHealth";
 import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
+import { dimensionList } from "@/lib/dimension-labels";
+import { alertSeverityPresentation } from "@/lib/alerts/alert-presentation";
 import { useProjectCoherenceActions } from "@/hooks/useProjectCoherenceActions";
 import { useProjectDocuments } from "@/hooks/useProjectDocuments";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
@@ -53,7 +55,7 @@ function errorMessage(
     return alertsError.message;
   }
 
-  return "Failed to load analysis summary";
+  return "No se pudo cargar el resumen del análisis";
 }
 
 /**
@@ -107,19 +109,19 @@ function resolveCoherenceSuppressionReason({
 
 /** One copy string per reason, so the mapping stays exhaustive by type. */
 const COHERENCE_SUPPRESSION_COPY: Record<CoherenceSuppressionReason, string> = {
-  loading: "Checking whether Coherence is available for this project…",
-  unverified: "Coherence availability could not be verified.",
+  loading: "Comprobando si la coherencia está disponible para este proyecto…",
+  unverified: "No se pudo comprobar si la coherencia está disponible.",
   coherence_unavailable:
-    "Coherence is not available for this analysis yet. Availability depends on " +
-    "having enough reconcilable evidence to evaluate consistency.",
+    "La coherencia aún no está disponible para este análisis. Depende de que haya " +
+    "evidencia suficiente para contrastar los documentos entre sí.",
   contract_pending_approval:
-    "Contract awaiting approval. Coherence has not been evaluated and no Score is available until the contract is reviewed.",
+    "Contrato pendiente de aprobación. No se ha evaluado la coherencia y no habrá índice hasta que se revise el contrato.",
   contract_rejected:
-    "The contract source was rejected. Coherence has not been evaluated and no Score is available until a replacement is uploaded and approved.",
+    "Se rechazó el contrato. No se ha evaluado la coherencia y no habrá índice hasta que se suba y apruebe uno nuevo.",
   insufficient_evidence:
-    "Coherence was evaluated, but the evidence is not enough to support a Score. No Score is shown; it is not zero.",
+    "Se evaluó la coherencia, pero la evidencia no basta para calcular un índice. No se muestra ninguno; no equivale a cero.",
   not_evaluated:
-    "Coherence has not been evaluated for this project yet. No Score is available, and none is assumed.",
+    "Aún no se ha evaluado la coherencia de este proyecto. No hay índice y no se supone ninguno.",
 };
 
 export default function AnalysisPage() {
@@ -170,7 +172,7 @@ export default function AnalysisPage() {
   if (dashboardLoading || alertsLoading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading analysis summary...
+        Cargando el resumen del análisis...
       </div>
     );
   }
@@ -202,12 +204,16 @@ export default function AnalysisPage() {
   const budgetValue = budgetScore === null ? "—" : String(budgetScore);
   const budgetTitle =
     contractPendingApproval
-      ? "Awaiting contract approval before coherence is evaluated"
+      ? "A la espera de la aprobación del contrato para evaluar la coherencia"
       : budgetScore === null
-        ? "Requires budget document"
+        ? "Requiere un documento de presupuesto"
         : undefined;
   const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => ({
-    severity: alert.severity,
+    severity: alertSeverityPresentation({
+      severity: alert.severity,
+      severityStatus: alert.severity_status,
+      severityProposed: alert.severity_proposed,
+    }).label,
     title: alert.message.split(" — ")[0],
   }));
   const formattedScoreVersion = scoreVersion?.replaceAll("_", " ");
@@ -216,7 +222,7 @@ export default function AnalysisPage() {
     ...(showCoherence
       ? [
           {
-            label: "Coherence Score",
+            label: "Índice de coherencia",
             value: String(coherenceScore),
             icon: Gauge,
             tone: "text-primary",
@@ -224,19 +230,19 @@ export default function AnalysisPage() {
         ]
       : []),
     {
-      label: "Open Alerts",
+      label: "Alertas abiertas",
       value: String(openAlerts.length),
       icon: AlertTriangle,
       tone: "text-warning",
     },
     {
-      label: "Documents",
+      label: "Documentos",
       value: String(documentCount),
       icon: RadioTower,
       tone: "text-chart-quality",
     },
     {
-      label: "Budget coherence",
+      label: "Coherencia del presupuesto",
       value: budgetValue,
       title: budgetTitle,
       icon: Wallet,
@@ -249,11 +255,10 @@ export default function AnalysisPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Analysis Summary
+            Resumen del análisis
           </h1>
           <p className="text-sm text-muted-foreground">
-            Live backend-backed view of coherence, alerts, and analysis entry
-            points for this project.
+            Vista actualizada de la coherencia, las alertas y los accesos al análisis de este proyecto.
           </p>
         </div>
         <div className="space-y-2">
@@ -264,15 +269,15 @@ export default function AnalysisPage() {
             title={
               triplet.complete
                 ? undefined
-                : "Upload contract, budget, and schedule before re-running analysis."
+                : "Sube el contrato, el presupuesto y el cronograma antes de repetir el análisis."
             }
             onClick={() => void rerunAnalysis()}
           >
-            {isRerunningAnalysis ? "Re-running..." : "Re-run analysis"}
+            {isRerunningAnalysis ? "Repitiendo..." : "Repetir análisis"}
           </Button>
           {!triplet.complete ? (
             <p className="max-w-xs text-xs text-muted-foreground">
-              Upload contract, budget, and schedule before re-running analysis.
+              Sube el contrato, el presupuesto y el cronograma antes de repetir el análisis.
             </p>
           ) : null}
         </div>
@@ -312,13 +317,13 @@ export default function AnalysisPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">
-              Analysis Posture
+              Situación del análisis
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             {showCoherence ? (
               <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-                <span>Current coherence</span>
+                <span>Coherencia actual</span>
                 <span
                   data-testid="analysis-coherence-score"
                   className="font-mono font-semibold text-foreground"
@@ -339,7 +344,7 @@ export default function AnalysisPage() {
                     href={`/projects/${id}/documents`}
                     data-testid="analysis-replace-contract-link"
                   >
-                    Open project documents
+                    Abrir los documentos del proyecto
                   </Link>
                 ) : null}
                 {coherenceSuppressionReason === "contract_pending_approval" ? (
@@ -348,26 +353,26 @@ export default function AnalysisPage() {
                     href={`/projects/${id}/review`}
                     data-testid="analysis-review-contract-link"
                   >
-                    Open project review queue
+                    Abrir la cola de revisión del proyecto
                   </Link>
                 ) : null}
               </p>
             )}
             <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-              <span>Open remediation items</span>
+              <span>Acciones correctivas abiertas</span>
               <span className="font-mono font-semibold text-foreground">
                 {openAlerts.length}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-              <span>Document coverage</span>
+              <span>Documentos cargados</span>
               <span className="font-mono font-semibold text-foreground">
                 {documentCount}
               </span>
             </div>
             {formattedScoreVersion ? (
               <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-                <span>Score version</span>
+                <span>Versión del índice</span>
                 <Badge variant="outline" className="capitalize">
                   {formattedScoreVersion}
                 </Badge>
@@ -375,7 +380,7 @@ export default function AnalysisPage() {
             ) : null}
             {missingDimensions.length > 0 ? (
               <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning-foreground">
-                Missing evidence: {missingDimensions.join(", ")}
+                Falta evidencia: {dimensionList(missingDimensions)}
               </p>
             ) : null}
           </CardContent>
@@ -384,7 +389,7 @@ export default function AnalysisPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">
-              Recent Alert Signals
+              Alertas recientes
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -402,7 +407,7 @@ export default function AnalysisPage() {
               ))
             ) : (
               <p className="text-sm text-muted-foreground">
-                No active alert signals for this project.
+                No hay alertas activas en este proyecto.
               </p>
             )}
           </CardContent>

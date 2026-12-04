@@ -286,7 +286,7 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
 
   await gotoStable(page, `/projects/${projectId}/documents`);
   await expect(page.getByTestId("documents-page")).toBeVisible();
-  await expect(page.getByText(/triplet complete/i)).toBeVisible();
+  await expect(page.getByText(/tríada completa/i)).toBeVisible();
   // The rows render after the documents request settles (the checklist above comes first).
   await expect(
     page.getByText("baseline-contract.pdf"),
@@ -295,7 +295,7 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
   await expect(page.getByText("validated-budget.xlsx")).toBeVisible();
   await expect(page.getByText("approved-schedule.xlsx")).toBeVisible();
 
-  await page.getByRole("button", { name: /evaluate coherence/i }).click();
+  await page.getByRole("button", { name: /evaluar coherencia/i }).click();
 
   await gotoStable(page, `/projects/${projectId}/coherence?cohV1Scenario=full-triplet`);
   await expect(page.getByRole("heading", { name: "Coherence Dashboard" })).toBeVisible();
@@ -311,8 +311,8 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
   await expectDataLoaded(page, { ready: "review-page", loading: "review-loading", error: "review-error" });
   await expect(page.getByText(/budget deviation has supporting evidence/i)).toBeVisible();
   await page.getByTestId("approve-review-wedge-1").click();
-  await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-  await page.getByRole("button", { name: /confirm approve/i }).click();
+  await expect(page.getByRole("dialog", { name: /aprobar elemento de revisión/i })).toBeVisible();
+  await page.getByRole("button", { name: /confirmar aprobación/i }).click();
   // The refresh that follows a decision goes through the dev server's API proxy and can trail the POST by
   // several seconds on a loaded runner (Nightly 40832592692: POST 07:05:38, queue GET 07:05:44, answered
   // APPROVED); wait for that data state instead of the 5 s default.
@@ -321,9 +321,9 @@ test("E2E-W1..W5 typed triplet to report export", async ({ page }) => {
   // The Report tab defaults to Current State (P0d slice 8); the Audit Report view is
   // reached only via ?mode=audit, matching what a user gets from clicking "Audit export".
   await gotoStable(page, `/projects/${projectId}/report?mode=audit`);
-  await expect(page.getByRole("heading", { name: /audit report/i })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /informe de auditoría/i })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("heading", { name: projectName }).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /download json/i })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /descargar json/i })).toBeEnabled();
 });
 
 test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => {
@@ -378,8 +378,8 @@ test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => 
     response.url().includes(`/api/hitl/queue/${liveReviewRowId}/approve`),
   );
   await page.getByTestId(`approve-${liveReviewItemId}`).click();
-  await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-  await page.getByRole("button", { name: /confirm approve/i }).click();
+  await expect(page.getByRole("dialog", { name: /aprobar elemento de revisión/i })).toBeVisible();
+  await page.getByRole("button", { name: /confirmar aprobación/i }).click();
   await expect((await approveResponse).status()).toBe(200);
   try {
     await expect(page.getByTestId("stat-approved")).toContainText("1", { timeout: 30_000 });
@@ -399,8 +399,8 @@ test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => 
   // The audit report composes five API reads on a route the dev server compiles on first
   // visit: give it an explicit, bounded budget (the default 5 s failed intermittently).
   const reportReady = { timeout: 30_000 };
-  await expect(page.getByRole("heading", { name: /audit report/i })).toBeVisible(reportReady);
+  await expect(page.getByRole("heading", { name: /informe de auditoría/i })).toBeVisible(reportReady);
   await expect(page.getByRole("heading", { name: projectName }).first()).toBeVisible(reportReady);
-  await expect(page.getByText("HITL decisions")).toBeVisible(reportReady);
-  await expect(page.getByRole("button", { name: /download json/i })).toBeEnabled(reportReady);
+  await expect(page.getByText("Decisiones de revisión")).toBeVisible(reportReady);
+  await expect(page.getByRole("button", { name: /descargar json/i })).toBeEnabled(reportReady);
 });

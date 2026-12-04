@@ -24,7 +24,7 @@ describe("CurrentStateReportView", () => {
     const summary = screen.getByTestId("executive-summary");
     const items = within(summary).getAllByTestId("attention-item");
     expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent("Critical");
+    expect(items[0]).toHaveTextContent("Crítico");
     expect(items[0]).toHaveTextContent(
       "2 open critical or high-severity alert(s).",
     );
@@ -66,7 +66,7 @@ describe("CurrentStateReportView", () => {
       },
     });
     expect(screen.getByTestId("executive-summary")).toHaveTextContent(
-      "Nothing requires attention in the data that is available.",
+      "Con los datos disponibles, nada requiere atención.",
     );
   });
 
@@ -90,10 +90,10 @@ describe("CurrentStateReportView", () => {
       },
     });
     expect(screen.getByTestId("attention-not-evaluated")).toHaveTextContent(
-      /NOT a clean result/,
+      /NO es un resultado limpio/,
     );
     expect(screen.getByTestId("executive-summary")).not.toHaveTextContent(
-      "Nothing requires attention",
+      "Nada requiere atención",
     );
   });
 
@@ -101,15 +101,15 @@ describe("CurrentStateReportView", () => {
     renderReport();
     const summary = screen.getByTestId("executive-summary");
     expect(summary).toHaveTextContent(
-      "Not modeled yet: Risks, Obligations, Schedule",
+      "Aún no modelado: Riesgos, Obligaciones, Cronograma",
     );
-    expect(summary).toHaveTextContent("Could not load: WBS");
+    expect(summary).toHaveTextContent("No se pudo cargar: Desglose (WBS)");
   });
 
   it("explains a document count whose processing status is only partially known", () => {
     renderReport();
     expect(screen.getByTestId("executive-summary")).toHaveTextContent(
-      "45 uploaded (document status partially loaded)",
+      "45 subidos (estado de los documentos cargado parcialmente)",
     );
   });
 
@@ -119,19 +119,19 @@ describe("CurrentStateReportView", () => {
     expect(header).toHaveTextContent("Hospital North");
     expect(header).toHaveTextContent(formatDate("2026-09-13T12:00:00Z"));
     expect(header).toHaveTextContent("a3f1c9d2e4b5");
-    expect(header).toHaveTextContent("same fingerprint means the same state");
+    expect(header).toHaveTextContent("la misma huella significa el mismo estado");
   });
 
   it("gives every section a navigable heading", () => {
     renderReport();
     expect(
-      screen.getByRole("heading", { level: 3, name: "Budget" }),
+      screen.getByRole("heading", { level: 3, name: "Presupuesto" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { level: 3, name: "Awaiting decision" }),
+      screen.getByRole("heading", { level: 3, name: "Pendientes de decisión" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { level: 3, name: "Evidence quality" }),
+      screen.getByRole("heading", { level: 3, name: "Calidad de la evidencia" }),
     ).toBeInTheDocument();
   });
 
@@ -140,7 +140,7 @@ describe("CurrentStateReportView", () => {
     for (const key of ["risks", "obligations", "schedule"]) {
       const card = section(key);
       expect(within(card).getByTestId("section-status")).toHaveTextContent(
-        "Not modeled yet",
+        "Aún no modelado",
       );
       expect(
         within(card).getByTestId("section-reason"),
@@ -155,7 +155,7 @@ describe("CurrentStateReportView", () => {
     renderReport();
     const card = section("wbs");
     expect(within(card).getByTestId("section-status")).toHaveTextContent(
-      "Could not load",
+      "No se pudo cargar",
     );
     expect(card).toHaveTextContent(
       "This source could not be read when the report was generated.",
@@ -174,7 +174,7 @@ describe("CurrentStateReportView", () => {
       "LEGAL",
       "QUALITY",
     ]);
-    expect(card).toHaveTextContent("Unknown / Insufficient evidence");
+    expect(card).toHaveTextContent("Desconocido / evidencia insuficiente");
     expect(card).not.toHaveTextContent("0%");
     expect(card).toHaveTextContent(
       "budget / bill of quantities (BoQ) not detected",
@@ -189,13 +189,13 @@ describe("CurrentStateReportView", () => {
     renderReport();
     expect(
       within(section("documents")).getByTestId("evidence-tier"),
-    ).toHaveTextContent("Source document record");
+    ).toHaveTextContent("Registro del documento de origen");
     expect(
       within(section("stakeholders")).getByTestId("evidence-tier"),
-    ).toHaveTextContent("Weak source link");
+    ).toHaveTextContent("Vínculo débil con la fuente");
     expect(
       within(section("budget")).getByTestId("evidence-tier"),
-    ).toHaveTextContent("No source link");
+    ).toHaveTextContent("Sin vínculo con la fuente");
     expect(
       within(section("budget")).getByTestId("evidence-note"),
     ).toHaveTextContent(
@@ -207,24 +207,24 @@ describe("CurrentStateReportView", () => {
     renderReport();
     expect(
       within(section("budget")).getByTestId("section-source"),
-    ).toHaveTextContent("Source records carry no timestamp");
+    ).toHaveTextContent("Los registros de origen no tienen fecha");
     expect(
       within(section("documents")).getByTestId("section-source"),
-    ).toHaveTextContent(`As of ${formatDateTime("2026-09-12T08:00:00Z")}`);
+    ).toHaveTextContent(`A fecha de ${formatDateTime("2026-09-12T08:00:00Z")}`);
   });
 
   it("does not present unrecorded spend or remaining budget as fact", () => {
     renderReport();
     const card = section("budget");
-    expect(card).toHaveTextContent("€1,250.50");
+    expect(card).toHaveTextContent("1250,50 €");
     expect(within(card).getByTestId("budget-spend")).toHaveTextContent(
-      "Spend unavailable / Unknown",
+      "Gasto no disponible / desconocido",
     );
     expect(within(card).getByTestId("budget-spend")).not.toHaveTextContent(
       "€0.00",
     );
     expect(within(card).getByTestId("budget-remaining")).toHaveTextContent(
-      "Not shown",
+      "No se muestra",
     );
     expect(card).toHaveTextContent("Currency is configured on the project");
   });
@@ -234,14 +234,14 @@ describe("CurrentStateReportView", () => {
     expect(
       within(section("documents")).getByTestId("partial-note"),
     ).toHaveTextContent(
-      "Counts cover the documents that could be loaded, not all 45",
+      "Los recuentos cubren los documentos que se pudieron cargar, no los 45",
     );
     expect(
       within(section("stakeholders")).getByTestId("key-players"),
-    ).toHaveTextContent("Unknown");
+    ).toHaveTextContent("Desconocido");
     expect(
       within(section("hitl")).getByTestId("hitl-overdue"),
-    ).toHaveTextContent("Unknown");
+    ).toHaveTextContent("Desconocido");
   });
 
   it("flags overdue alerts and shows their evidence link strength", () => {
@@ -249,16 +249,16 @@ describe("CurrentStateReportView", () => {
     const card = section("alerts");
     const rows = within(card).getAllByTestId("alert-row");
     expect(rows[0]).toHaveTextContent("Penalty clause conflicts with schedule");
-    expect(rows[0]).toHaveTextContent("Overdue");
-    expect(rows[0]).toHaveTextContent("Strong source link");
-    expect(rows[1]).not.toHaveTextContent("Overdue");
-    expect(rows[1]).toHaveTextContent("No source link");
+    expect(rows[0]).toHaveTextContent("Vencida");
+    expect(rows[0]).toHaveTextContent("Vínculo sólido con la fuente");
+    expect(rows[1]).not.toHaveTextContent("Vencida");
+    expect(rows[1]).toHaveTextContent("Sin vínculo con la fuente");
   });
 
   it("surfaces RACI accountability gaps", () => {
     renderReport();
     expect(section("raci")).toHaveTextContent(
-      "1 task(s) without an accountable party",
+      "1 tarea(s) sin responsable final",
     );
   });
 
@@ -268,7 +268,7 @@ describe("CurrentStateReportView", () => {
     expect(within(table).getAllByTestId("evidence-quality-row")).toHaveLength(
       13,
     );
-    expect(table).toHaveTextContent("Stakeholders");
+    expect(table).toHaveTextContent("Partes interesadas");
     expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
   });
 
@@ -293,18 +293,18 @@ describe("CurrentStateReportView", () => {
       },
     });
     const spend = within(section("budget")).getByTestId("budget-spend");
-    expect(spend).toHaveTextContent("€400.00");
-    expect(spend).not.toHaveTextContent("Spend unavailable / Unknown");
+    expect(spend).toHaveTextContent("400,00 €");
+    expect(spend).not.toHaveTextContent("Gasto no disponible / desconocido");
     expect(
       within(section("budget")).getByTestId("budget-remaining"),
-    ).toHaveTextContent("Not shown");
+    ).toHaveTextContent("No se muestra");
   });
 
   it("cites the health snapshot the section was projected from", () => {
     renderReport();
     expect(
       within(section("health")).getByTestId("section-source"),
-    ).toHaveTextContent("snapshot 7e1d2c3b");
+    ).toHaveTextContent("instantánea 7e1d2c3b");
   });
 
   it("shows which revision is trusted and which one still awaits approval, with hashes", () => {
@@ -316,14 +316,14 @@ describe("CurrentStateReportView", () => {
     );
     expect(
       documents.getByTestId("document-trusted-revision"),
-    ).toHaveTextContent("Trusted revision 1");
+    ).toHaveTextContent("Versión de confianza 1");
     expect(documents.getByTestId("document-pending-revision")).toHaveAttribute(
       "data-blob-hash",
       "b".repeat(64),
     );
     expect(
       documents.getByTestId("document-pending-revision"),
-    ).toHaveTextContent("awaits approval");
+    ).toHaveTextContent("pendiente de aprobación");
   });
 
   it("labels documents by lifecycle, keeping analyzed, awaiting analysis and parsed apart", () => {
@@ -352,12 +352,12 @@ describe("CurrentStateReportView", () => {
       },
     });
     const card = section("documents");
-    expect(card).toHaveTextContent("Contract · Analyzed");
-    expect(card).toHaveTextContent("Analyzed: 12");
-    expect(card).toHaveTextContent("Analysis pending: 5");
-    expect(card).toHaveTextContent("Parsed: 3");
-    expect(card).toHaveTextContent("Uploaded: 3");
-    expect(card).toHaveTextContent("Processing: 1");
+    expect(card).toHaveTextContent("Contrato · Analizado");
+    expect(card).toHaveTextContent("Analizado: 12");
+    expect(card).toHaveTextContent("Análisis pendiente: 5");
+    expect(card).toHaveTextContent("Leído: 3");
+    expect(card).toHaveTextContent("Subido: 3");
+    expect(card).toHaveTextContent("En proceso: 1");
     expect(card).toHaveTextContent("Error: 2");
     expect(card).not.toHaveTextContent("Processed");
     expect(card).not.toHaveTextContent("Queued");
@@ -385,7 +385,7 @@ describe("CurrentStateReportView", () => {
     });
     const card = screen.getByTestId("executive-summary");
     expect(card).toHaveTextContent(
-      "20 uploaded · 12 analyzed · 8 awaiting analysis",
+      "20 subidos · 12 analizados · 8 pendientes de análisis",
     );
     expect(card).not.toHaveTextContent("processed");
   });
@@ -446,18 +446,18 @@ describe("CurrentStateReportView", () => {
     const card = section("wbs");
     // PC-2a.3: a legacy WBS is shown, explicitly unapproved
     expect(within(card).getByTestId("wbs-scope")).toHaveTextContent(
-      "Unapproved / Legacy WBS · not approved project scope",
+      "Unapproved / Legacy WBS · alcance del proyecto sin aprobar",
     );
     expect(card).toHaveTextContent(
-      "3 item(s) · 1 top-level · 2 leaf · deepest level 2",
+      "3 elemento(s) · 1 de primer nivel · 2 finales · nivel máximo 2",
     );
     expect(within(card).getByTestId("wbs-coverage")).toHaveTextContent(
-      "1 of 3 with a budget · 0 of 3 with planned start and end",
+      "1 de 3 con presupuesto · 0 de 3 con fecha de inicio y fin previstas",
     );
     expect(card).toHaveTextContent("Harbour Extension");
-    expect(card).toHaveTextContent("Deliverable · Strong source link");
+    expect(card).toHaveTextContent("Deliverable · Vínculo sólido con la fuente");
     expect(within(card).getByTestId("section-source")).toHaveTextContent(
-      "Source records carry no timestamp",
+      "Los registros de origen no tienen fecha",
     );
   });
 
@@ -520,13 +520,13 @@ describe("CurrentStateReportView", () => {
     renderReport(withEvidence);
     const card = section("source_discrepancies");
     expect(within(card).getByTestId("section-status")).toHaveTextContent(
-      "Available",
+      "Disponible",
     );
     expect(card).toHaveTextContent("Provisional");
-    expect(card).toHaveTextContent("not approved budget/schedule baselines");
+    expect(card).toHaveTextContent("ni líneas base aprobadas de presupuesto o cronograma");
     expect(card).toHaveTextContent("92 days");
     expect(card).toHaveTextContent(
-      `revision ${revQuote} · locator verified-quote:abcdef123 · hash ${"a".repeat(64)}`,
+      `versión ${revQuote} · localizador verified-quote:abcdef123 · huella ${"a".repeat(64)}`,
     );
     expect(within(card).getAllByTestId("source-discrepancy-item")).toHaveLength(
       1,
@@ -541,7 +541,7 @@ describe("CurrentStateReportView", () => {
     expect(links[1].getAttribute("href")).toBe(
       `/projects/${report.project.id}/evidence?documentId=${rowId}&revisionId=${revRow}&locator=Schedule!4&expectedHash=${"b".repeat(64)}`,
     );
-    expect(card).toHaveTextContent("Quote highlighting is not guaranteed");
+    expect(card).toHaveTextContent("No se garantiza que la cita aparezca resaltada");
   });
 
   it("does not invent a second evidence link when a compared source is incomplete", () => {
@@ -598,10 +598,10 @@ describe("CurrentStateReportView", () => {
     expect(
       within(card).getByTestId("source-discrepancy-unverified-source"),
     ).toHaveTextContent(
-      "Unverified source: this comparison does not yet have two revision-, locator-, and hash-bound source objects.",
+      "Fuente sin verificar: esta comparación aún no tiene dos fuentes vinculadas a una versión, un localizador y una huella.",
     );
     expect(card).toHaveTextContent(
-      "Next: locate and verify the missing source",
+      "Siguiente paso: localizar y verificar la fuente que falta",
     );
     expect(card).not.toHaveTextContent("revision null");
   });
@@ -629,11 +629,11 @@ describe("CurrentStateReportView", () => {
       },
     });
     const card = section("coherence");
-    expect(card).toHaveTextContent("Score: NOT EVALUATED");
-    expect(card).not.toHaveTextContent("Score: 0");
+    expect(card).toHaveTextContent("Índice: SIN EVALUAR");
+    expect(card).not.toHaveTextContent("Índice: 0");
     expect(card).not.toHaveTextContent("0%");
     expect(screen.getByTestId("attention-not-evaluated")).toHaveTextContent(
-      "incomplete Coherence",
+      "una coherencia incompleta",
     );
   });
 
@@ -694,7 +694,7 @@ describe("CurrentStateReportView", () => {
     expect(list).toHaveTextContent("Clarify liquidated damages cap · high");
     expect(list).toHaveTextContent("Request a capped LD clause");
     expect(list).toHaveTextContent(
-      `Source document ${sourceDocumentId} · revision ${sourceRevisionId}`,
+      `Documento de origen ${sourceDocumentId} · versión ${sourceRevisionId}`,
     );
     expect(list).not.toHaveTextContent("PROPOSED_REQUIRES_HUMAN_REVIEW");
     expect(list).not.toHaveTextContent("undefined");
@@ -720,13 +720,13 @@ describe("CurrentStateReportView", () => {
     renderReport(emptyAlerts);
     const card = section("alerts");
     expect(within(card).getByTestId("section-status")).toHaveTextContent(
-      "Nothing recorded",
+      "Sin registros",
     );
     expect(card).toHaveTextContent(
       "No alerts have been raised for this project.",
     );
     expect(within(card).getByTestId("evidence-tier")).toHaveTextContent(
-      "No data to assess",
+      "Sin datos para evaluar",
     );
   });
 });

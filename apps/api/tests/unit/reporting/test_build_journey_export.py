@@ -1189,3 +1189,44 @@ def test_bound_confirmation_does_not_upgrade_withheld_evidence():
     assert result.exact_quote == ""
     assert result.page is None
     assert result.evidence_status == "PAGE_UNRESOLVED"
+
+
+@pytest.mark.asyncio
+async def test_load_source_documents_is_tenant_scoped_and_shortens_identifiers() -> None:
+    from src.reporting.application.build_journey_export import SqlAlchemyJourneyExportSources
+
+    project_id, tenant_id, revision_id = uuid4(), uuid4(), uuid4()
+    seen: list[tuple[str, dict[str, Any] | None]] = []
+
+    class _Docs(_SavepointSession):
+        async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _MockQueryResult:
+            seen.append((str(statement), params))
+            return _MockQueryResult([
+                {"filename": "contrato.pdf", "document_type": "contract", "revision_id": revision_id,
+                 "blob_hash": "ab" * 32},
+                {"filename": None, "document_type": None, "revision_id": uuid4(), "blob_hash": None},
+            ])
+
+    sources = SqlAlchemyJourneyExportSources(session=_Docs())  # type: ignore[arg-type]
+    docs = await sources._load_source_documents(project_id, tenant_id)
+
+    sql, params = seen[0]
+    assert "d.tenant_id = CAST(:tenant_id AS uuid)" in sql and "r.tenant_id = d.tenant_id" in sql
+    assert "r.valid_to IS NULL" in sql
+    assert params is not None and params["project_id"] == str(project_id) and params["tenant_id"] == str(tenant_id)
+    assert docs[0].label == "contrato.pdf" and docs[0].document_type == "contract"
+    assert docs[0].revision_id == revision_id.hex[:8] and len(docs[0].revision_id) == 8
+    assert docs[0].sha256 == "ab" * 6
+    assert docs[1].label is None and docs[1].sha256 is None
+
+
+@pytest.mark.asyncio
+async def test_load_source_documents_failure_degrades_to_empty() -> None:
+    from src.reporting.application.build_journey_export import SqlAlchemyJourneyExportSources
+
+    class _Boom(_SavepointSession):
+        async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _MockQueryResult:
+            raise RuntimeError("db down")
+
+    sources = SqlAlchemyJourneyExportSources(session=_Boom())  # type: ignore[arg-type]
+    assert await sources._load_source_documents(uuid4(), uuid4()) == ()

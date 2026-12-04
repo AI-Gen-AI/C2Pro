@@ -37,6 +37,7 @@ langsmith>=0.9.3,<1.0.0  # LangSmith observability; compatible with langchain-co
 # Document Parsing
 pymupdf==1.28.0  # PDF
 openpyxl==3.1.5   # Excel
+reportlab==4.5.1  # Executive PDF report (BSD, pure-Python + Pillow; JV1-A20)
 python-docx==1.2.0  # Word
 # BC3/FIEBDC has no supported package source here. Uploads fail explicitly
 # when the parser is unavailable; never replace this with synthetic data.
@@ -105,6 +106,7 @@ Faker==40.36.0  # For factory-boy
 docker>=7.2.0  # Required by testcontainers-backed persistence tests
 testcontainers>=4.14.0  # PostgreSQL integration tests
 freezegun==1.5.5  # Deterministic time control for boundary-sensitive tests
+pypdf==7.2.0  # Parse generated PDFs in tests (BSD; test-only use)
 
 # Linting & Formatting
 ruff==0.16.1

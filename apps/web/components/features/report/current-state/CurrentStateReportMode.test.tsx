@@ -44,7 +44,7 @@ describe("CurrentStateReportMode", () => {
   it("shows a loading state while the report is generated", () => {
     currentStateMock.mockReturnValue({ ...baseQuery, isLoading: true });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
-    expect(screen.getByTestId("current-state-loading")).toHaveTextContent("Generating current state report");
+    expect(screen.getByTestId("current-state-loading")).toHaveTextContent("Generando el informe del estado actual");
   });
 
   it("shows a not-found state for a 404", () => {
@@ -55,7 +55,7 @@ describe("CurrentStateReportMode", () => {
     });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
     expect(screen.getByTestId("current-state-error")).toHaveTextContent(
-      "This project was not found, or you do not have access to it.",
+      "No se encontró este proyecto o no tienes acceso a él.",
     );
   });
 
@@ -69,9 +69,9 @@ describe("CurrentStateReportMode", () => {
     });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
     const error = screen.getByTestId("current-state-error");
-    expect(error).toHaveTextContent("The current state report could not be generated.");
+    expect(error).toHaveTextContent("No se pudo generar el informe del estado actual.");
     expect(error).not.toHaveTextContent("500");
-    screen.getByRole("button", { name: "Try again" }).click();
+    screen.getByRole("button", { name: "Reintentar" }).click();
     expect(refetch).toHaveBeenCalled();
   });
 
@@ -85,7 +85,7 @@ describe("CurrentStateReportMode", () => {
     const refetch = vi.fn();
     currentStateMock.mockReturnValue({ ...baseQuery, data: buildCurrentStateReport(), refetch });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
-    screen.getByRole("button", { name: "Regenerate" }).click();
+    screen.getByRole("button", { name: "Volver a generar" }).click();
     expect(refetch).toHaveBeenCalled();
   });
 
@@ -94,14 +94,14 @@ describe("CurrentStateReportMode", () => {
     currentStateMock.mockReturnValue({ ...baseQuery, data: report });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
 
-    screen.getByRole("button", { name: "Download JSON" }).click();
+    screen.getByRole("button", { name: "Descargar JSON" }).click();
     expect(downloadMock).toHaveBeenCalledWith(
       "current-state-report-HN-01-20260913T120000Z.json",
       JSON.stringify(report, null, 2),
       "application/json;charset=utf-8",
     );
 
-    screen.getByRole("button", { name: "Download CSV" }).click();
+    screen.getByRole("button", { name: "Descargar CSV" }).click();
     const [filename, content, mime] = downloadMock.mock.calls[1];
     expect(filename).toBe("current-state-report-HN-01-20260913T120000Z.csv");
     expect(content.startsWith("report_schema_version,")).toBe(true);
@@ -134,7 +134,7 @@ describe("CurrentStateReportMode", () => {
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
     expect(screen.getByTestId("report-header")).toHaveTextContent("Hospital North");
     expect(screen.getByTestId("regenerate-failed")).toHaveTextContent(
-      "Could not regenerate the report; showing the report generated",
+      "No se pudo volver a generar el informe; se muestra el generado",
     );
     expect(screen.queryByTestId("current-state-error")).toBeNull();
   });
@@ -142,11 +142,11 @@ describe("CurrentStateReportMode", () => {
   it("announces loading and errors to assistive technology", () => {
     currentStateMock.mockReturnValue({ ...baseQuery, isLoading: true });
     const { unmount } = renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
-    expect(screen.getByRole("status")).toHaveTextContent("Generating current state report");
+    expect(screen.getByRole("status")).toHaveTextContent("Generando el informe del estado actual");
     unmount();
     currentStateMock.mockReturnValue({ ...baseQuery, isError: true, error: { response: { status: 500 } } });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
-    expect(screen.getByRole("alert")).toHaveTextContent("The current state report could not be generated.");
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo generar el informe del estado actual.");
   });
 
   it("says so when there is no project to report on", () => {
@@ -156,12 +156,12 @@ describe("CurrentStateReportMode", () => {
       "",
       expect.objectContaining({ query: expect.objectContaining({ enabled: false }) }),
     );
-    expect(screen.getByTestId("current-state-no-project")).toHaveTextContent("No project selected.");
+    expect(screen.getByTestId("current-state-no-project")).toHaveTextContent("No hay ningún proyecto seleccionado.");
   });
 
   it("does not offer downloads before a report exists", () => {
     currentStateMock.mockReturnValue({ ...baseQuery, isLoading: true });
     renderWithProviders(<CurrentStateReportMode projectId="proj-42" />);
-    expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Descargar CSV" })).toBeNull();
   });
 });

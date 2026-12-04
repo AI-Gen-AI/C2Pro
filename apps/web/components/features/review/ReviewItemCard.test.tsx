@@ -41,7 +41,7 @@ describe('ReviewItemCard', () => {
 
     expect(screen.getByText('Budget mismatch requires review')).toBeInTheDocument();
     expect(screen.getByText(/detected budget evidence/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View evidence' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver evidencia' })).toHaveAttribute(
       'href',
       '/projects/project-1/evidence?documentId=doc-123&returnReviewItemId=item-1',
     );
@@ -61,7 +61,7 @@ describe('ReviewItemCard', () => {
     );
 
     await userEvent.click(screen.getByTestId('expand-item-1'));
-    await userEvent.click(screen.getByText('Raw data'));
+    await userEvent.click(screen.getByText('Datos en bruto'));
 
     expect(screen.getByText(/"document_id"/)).toBeInTheDocument();
   });
@@ -111,7 +111,7 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     );
 
     expect(
-      screen.getByText('Approve analysis of contract_english_only.pdf'),
+      screen.getByText('Aprobar el análisis de contract_english_only.pdf'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/flagged as high impact and requires human review/i),
@@ -136,8 +136,8 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
       />,
     );
 
-    expect(screen.queryByText(/Confidence 0%/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Confidence: not evaluated/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Confianza 0%/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Confianza: sin evaluar/i).length).toBeGreaterThan(0);
   });
 
   it('distinguishes an explicitly assessed zero from unknown confidence', () => {
@@ -154,8 +154,8 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
       />,
     );
 
-    expect(screen.getByText('Confidence 0%')).toBeInTheDocument();
-    expect(screen.queryByText('Confidence: not evaluated')).not.toBeInTheDocument();
+    expect(screen.getByText('Confianza 0%')).toBeInTheDocument();
+    expect(screen.queryByText('Confianza: sin evaluar')).not.toBeInTheDocument();
   });
 
   it('hides row_id and other identifiers behind Technical details', async () => {
@@ -175,7 +175,7 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     await userEvent.click(screen.getByTestId('expand-doc-456'));
 
     expect(screen.getByText('row-789')).toBeInTheDocument();
-    expect(screen.getByText('Technical details')).toBeInTheDocument();
+    expect(screen.getByText('Detalles técnicos')).toBeInTheDocument();
   });
 });
 
@@ -189,7 +189,7 @@ describe('ReviewItemCard - final decision after individual risks', () => {
     const button = screen.getByTestId('approve-doc-456');
     expect(button).toHaveTextContent('Cerrar revisión y aprobar análisis');
     expect(button).toBeDisabled();
-    expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(/Review all individual findings/i);
+    expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(/Revisa todos los hallazgos de arriba/i);
     const cardText = screen.getByTestId('review-item-doc-456').textContent ?? '';
     expect(cardText.indexOf('Individual risks listed first')).toBeLessThan(cardText.indexOf('Cerrar revisión y aprobar análisis'));
     rerender(<ReviewItemCard {...props} finalApprovalReady />);
@@ -216,12 +216,12 @@ describe('ReviewItemCard - progressive disclosure of unverified AI critique', ()
       />,
     );
 
-    expect(screen.getByText(/2 unverified AI critique observations/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 observaciones de la crítica de IA sin verificar/i)).toBeInTheDocument();
     expect(screen.getByText(/MISSING CLAUSE REFERENCES/i)).toBeInTheDocument();
     expect(screen.getByText(/DEFECT RECTIFICATION/i)).toBeInTheDocument();
-    expect(screen.queryByText(/^Verified findings$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Hallazgos verificados$/i)).not.toBeInTheDocument();
     expect(screen.getByText(/^Cerrar revisión y aprobar análisis$/i)).toBeInTheDocument();
-    expect(screen.getByText(/original source evidence/i)).toBeInTheDocument();
+    expect(screen.getByText(/evidencia de la fuente original/i)).toBeInTheDocument();
   });
 });
 
@@ -296,13 +296,13 @@ describe('PQ-HITL-06 review item source navigation', () => {
         onReject={vi.fn()}
       />,
     );
-    expect(screen.getByRole('link', { name: 'Inspect cited clause §5.2' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver la cláusula citada §5.2' })).toHaveAttribute(
       'href', '/projects/project-1/evidence?documentId=doc-123&revisionId=rev-a&highlightId=clause-52&returnReviewItemId=item-1',
     );
-    expect(screen.getByRole('link', { name: 'Inspect cited clause §1.3' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ver la cláusula citada §1.3' })).toHaveAttribute(
       'href', '/projects/project-1/evidence?documentId=doc-123&revisionId=rev-a&highlightId=clause-13&returnReviewItemId=item-1',
     );
-    expect(screen.getByRole('link', { name: 'View evidence' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver evidencia' })).toBeInTheDocument();
   });
 
   it('preserves three distinct multi-document §6.1/§6.3/§6.4 source addresses', () => {
@@ -329,7 +329,7 @@ describe('PQ-HITL-06 review item source navigation', () => {
       />,
     );
 
-    const sourceLinks = screen.getAllByRole('link', { name: /^Inspect cited clause §/ });
+    const sourceLinks = screen.getAllByRole('link', { name: /^Ver la cláusula citada §/ });
     expect(sourceLinks).toHaveLength(3);
     expect(sourceLinks.map((link) => link.getAttribute('href'))).toEqual([
       '/projects/project-1/evidence?documentId=doc-a&revisionId=rev-a&highlightId=a-61&returnReviewItemId=item-1',
@@ -370,9 +370,9 @@ describe('ReviewItemCard structured-source trust review', () => {
       <ReviewItemCard item={structured} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />,
     );
 
-    expect(screen.getByText('Trust structured source (budget)')).toBeInTheDocument();
-    expect(screen.getByText(/does not approve costs, dates, a WBS baseline, Health or Coherence/i)).toBeInTheDocument();
-    expect(screen.getByText(/stays untrusted and cannot be linked to the WBS/i)).toBeInTheDocument();
+    expect(screen.getByText('Confiar en la fuente estructurada (budget)')).toBeInTheDocument();
+    expect(screen.getByText(/No aprueba costes, fechas, una línea base del WBS, la salud del proyecto ni la coherencia/i)).toBeInTheDocument();
+    expect(screen.getByText(/no se considerará fiable y no se podrá vincular al WBS/i)).toBeInTheDocument();
   });
 });
 
@@ -419,7 +419,7 @@ describe('ACC-01 review critique disclosure', () => {
     );
     const details = screen.getByTestId('critique-disclosure-doc-456');
     expect(details).not.toHaveAttribute('open');
-    expect(details.querySelector('summary')).toHaveTextContent('7 observations');
+    expect(details.querySelector('summary')).toHaveTextContent('7 observaciones');
     expect(details.querySelector('summary')).toHaveTextContent(/sin verificar/i);
     await userEvent.click(details.querySelector('summary')!);
     expect(details).toHaveAttribute('open');
@@ -464,13 +464,13 @@ describe('ReviewItemCard - G1 source-bound technical WBS', () => {
         onReject={vi.fn()}
       />,
     );
-    expect(screen.getByText('WBS source-text matches: 1/2')).toBeInTheDocument();
+    expect(screen.getByText('Coincidencias con el texto de origen del WBS: 1/2')).toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('reject-doc-456')).not.toBeDisabled();
-    await userEvent.click(screen.getByText('Inspect WBS source quotations'));
+    await userEvent.click(screen.getByText('Ver las citas de origen del WBS'));
     expect(screen.getByText(/Factory acceptance testing shall be completed/)).toBeInTheDocument();
-    expect(screen.getByText(/No matching literal source quotation/)).toBeInTheDocument();
-    expect(screen.getByText(/literal match in the analyzed text is not a semantic approval/i)).toBeInTheDocument();
+    expect(screen.getByText(/No hay una cita literal que coincida/)).toBeInTheDocument();
+    expect(screen.getByText(/una coincidencia literal en el texto analizado no es una aprobación de fondo/i)).toBeInTheDocument();
   });
 
   it('keeps the review action available when the pre-HITL WBS citations all match', () => {
@@ -569,7 +569,7 @@ describe('A21 final approval with N4 coverage', () => {
   ])('displays the waiver with approvable=%s and findings ready=%s (can approve=%s)', async (approvable, findingsReady, canApprove) => {
     const onApprove = renderWaiver([waiver], approvable, findingsReady);
     const record = screen.getByTestId('n4-human-waiver-1');
-    expect(record).toHaveTextContent('Human waiver recorded (not AI-examined)');
+    expect(record).toHaveTextContent('dispensa humana registrada (no examinada por la IA)');
     expect(record).toHaveTextContent(waiver.closed_reason);
     expect(record).toHaveTextContent(waiver.closed_by);
     expect(record).toHaveTextContent(waiver.closed_at);
@@ -584,7 +584,7 @@ describe('A21 final approval with N4 coverage', () => {
     } else {
       expect(approve).toBeDisabled();
       expect(screen.getByTestId('review-final-blocked-doc-456')).toHaveTextContent(
-        approvable ? /review all individual findings/i : /not available according to the server/i,
+        approvable ? /revisa todos los hallazgos de arriba/i : /no está disponible según el servidor/i,
       );
       await userEvent.click(approve);
       expect(onApprove).not.toHaveBeenCalled();
@@ -669,7 +669,7 @@ describe('A30a end-user view hides technical internals', () => {
   it('presents a null confidence as not evaluated, never as a score', () => {
     const item = { ...graphGatedItem, confidence: null as unknown as number };
     render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
-    expect(screen.getByText('Confidence: not evaluated')).toBeInTheDocument();
+    expect(screen.getByText('Confianza: sin evaluar')).toBeInTheDocument();
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent(/NaN|Confidence 0%/);
   });
 });

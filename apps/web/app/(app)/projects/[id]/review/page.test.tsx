@@ -154,8 +154,8 @@ describe('ReviewPage', () => {
     setupMock();
     render(<ReviewPage />);
 
-    expect(screen.getByRole('heading', { name: /review queue/i })).toBeInTheDocument();
-    expect(screen.getByText(/Human-in-the-loop review for Test Project/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /cola de revisión/i })).toBeInTheDocument();
+    expect(screen.getByText(/Revisión de Test Project/i)).toBeInTheDocument();
   });
 
   it('passes project_id to the queue hook', () => {
@@ -256,7 +256,7 @@ describe('ReviewPage', () => {
     expect(screen.getByTestId('reject-item-1')).toBeDisabled();
     expect(screen.getByTestId('approve-item-1')).toHaveAttribute(
       'title',
-      expect.stringMatching(/do not have permission to approve or reject/i),
+      expect.stringMatching(/no tienes permiso para aprobar o rechazar/i),
     );
   });
 
@@ -324,9 +324,9 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    expect(screen.getByText('Approve Review Item')).toBeInTheDocument();
+    expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
     await waitFor(() => {
       // Reviewer identity is server-derived from the authenticated session
       // (EPIC-OPS-DOCFLOW Stream C); the client must never supply it.
@@ -343,7 +343,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     await waitFor(() => {
       expect(mockInvalidateQueries).toHaveBeenCalledWith({
@@ -358,7 +358,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
@@ -370,10 +370,10 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Approval failed');
-    expect(screen.getByText('Approve Review Item')).toBeInTheDocument();
+    expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
     expect(mockShowToast).toHaveBeenCalledWith('Approval failed');
   });
 
@@ -388,15 +388,15 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Candidate not ready: checkpoint pending');
     expect(mockShowToast).toHaveBeenCalledWith('Candidate not ready: checkpoint pending');
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: /confirm approve/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /confirmar aprobación/i })).not.toBeDisabled();
 
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     await waitFor(() => expect(mockApproveMutate).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText('Approve Review Item')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Aprobar elemento de revisión')).not.toBeInTheDocument());
   });
 
   it('surfaces an unrelated HTTP 400 detail without auto-retrying or marking approved', async () => {
@@ -408,11 +408,11 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Approval denied: tenant mismatch');
     expect(mockShowToast).toHaveBeenCalledWith('Approval denied: tenant mismatch');
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Approve Review Item')).toBeInTheDocument();
+    expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
     expect(mockRefetch).not.toHaveBeenCalled();
   });
 
@@ -425,8 +425,8 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Approval refused: INVALID');
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Aprobación rechazada: INVALID');
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(mockRefetch).not.toHaveBeenCalled();
   });
@@ -437,14 +437,14 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('reject-item-1'));
-    expect(screen.getByText('Reject Review Item')).toBeInTheDocument();
+    expect(screen.getByText('Rechazar elemento de revisión')).toBeInTheDocument();
 
     // Button should be disabled without reason
-    const confirmBtn = screen.getByText('Confirm Reject');
+    const confirmBtn = screen.getByText('Confirmar rechazo');
     expect(confirmBtn).toBeDisabled();
 
     // Type reason
-    const textarea = screen.getByPlaceholderText(/explain why/i);
+    const textarea = screen.getByPlaceholderText(/explica por qué/i);
     await userEvent.type(textarea, 'Insufficient evidence');
 
     expect(confirmBtn).not.toBeDisabled();
@@ -469,7 +469,7 @@ describe('ReviewPage', () => {
     setupMock({ data: { items: fullPage, total: 50 } });
     render(<ReviewPage />);
 
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cargar más' })).toBeInTheDocument();
   });
 
   it('expands the page limit when load more is clicked', async () => {
@@ -480,7 +480,7 @@ describe('ReviewPage', () => {
     setupMock({ data: { items: fullPage, total: 50 } });
     render(<ReviewPage />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
 
     await waitFor(() => {
       expect(mockUseQueue).toHaveBeenCalledWith(
@@ -506,7 +506,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-doc-budget'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     await waitFor(() => {
       expect(mockStructuredDecide).toHaveBeenCalledWith({
@@ -530,7 +530,7 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('reject-doc-budget'));
     await userEvent.type(screen.getByRole('textbox'), 'Wrong file');
-    await userEvent.click(screen.getByText('Confirm Reject'));
+    await userEvent.click(screen.getByText('Confirmar rechazo'));
 
     await waitFor(() => {
       expect(mockStructuredDecide).toHaveBeenCalledWith({
@@ -545,7 +545,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-doc-budget'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     await waitFor(() => expect(mockShowToast).toHaveBeenCalled());
     expect(mockStructuredDecide).not.toHaveBeenCalled();
@@ -565,7 +565,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByText('Confirm Approve'));
+    await userEvent.click(screen.getByText('Confirmar aprobación'));
 
     await waitFor(() => {
       expect(mockApproveMutate).toHaveBeenCalledWith({
@@ -593,7 +593,7 @@ describe('ReviewPage', () => {
     expect(screen.getByTestId('reject-item-1')).toBeDisabled();
     expect(screen.getByTestId('approve-item-1')).toHaveAttribute(
       'title',
-      expect.stringMatching(/exact review identity unavailable/i),
+      expect.stringMatching(/la identidad exacta de la revisión no está disponible/i),
     );
     expect(mockApproveMutate).not.toHaveBeenCalled();
     expect(mockRejectMutate).not.toHaveBeenCalled();
@@ -610,7 +610,7 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     expect(
-      screen.getByText(/this will resume the analysis workflow/i),
+      screen.getByText(/se reanudará el análisis/i),
     ).toBeInTheDocument();
   });
 
@@ -624,7 +624,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    expect(screen.getByText(/this will mark the item as approved/i)).toBeInTheDocument();
+    expect(screen.getByText(/el elemento quedará marcado como aprobado/i)).toBeInTheDocument();
   });
 
   it('describes a resumable item rejection as terminating the workflow', async () => {
@@ -638,7 +638,7 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('reject-item-1'));
     expect(
-      screen.getByText(/this will terminate the analysis workflow/i),
+      screen.getByText(/se detendrá el análisis/i),
     ).toBeInTheDocument();
   });
 
@@ -652,7 +652,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('reject-item-1'));
-    expect(screen.getByText(/this will mark the item as rejected/i)).toBeInTheDocument();
+    expect(screen.getByText(/el elemento quedará marcado como rechazado/i)).toBeInTheDocument();
   });
 
   it('keeps reject dialog open and surfaces the 502 resume-failure message', async () => {
@@ -661,11 +661,11 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('reject-item-1'));
-    await userEvent.type(screen.getByPlaceholderText(/explain why/i), 'Bad extraction');
-    await userEvent.click(screen.getByText('Confirm Reject'));
+    await userEvent.type(screen.getByPlaceholderText(/explica por qué/i), 'Bad extraction');
+    await userEvent.click(screen.getByText('Confirmar rechazo'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Resume failed: workflow error (502)');
-    expect(screen.getByText('Reject Review Item')).toBeInTheDocument();
+    expect(screen.getByText('Rechazar elemento de revisión')).toBeInTheDocument();
     expect(mockShowToast).toHaveBeenCalledWith('Resume failed: workflow error (502)');
   });
 
@@ -690,7 +690,7 @@ describe('ReviewPage', () => {
       render(<ReviewPage />);
 
       await userEvent.click(screen.getByTestId('approve-item-1'));
-      const confirm = screen.getByRole('button', { name: /confirm approve/i });
+      const confirm = screen.getByRole('button', { name: /confirmar aprobación/i });
       fireEvent.click(confirm);
       fireEvent.click(confirm);
       fireEvent.click(confirm);
@@ -700,10 +700,10 @@ describe('ReviewPage', () => {
       // Visible, non-actionable pending state; the dialog cannot be dismissed
       // (and re-opened for a second submit) while the decision is in flight.
       expect(confirm).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent(/approving/i);
-      expect(screen.getByRole('button', { name: /cancel/i })).toBeDisabled();
+      expect(screen.getByRole('status')).toHaveTextContent(/aprobando/i);
+      expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled();
       await userEvent.keyboard('{Escape}');
-      expect(screen.getByText('Approve Review Item')).toBeInTheDocument();
+      expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
 
       await act(async () => {
         inFlight.resolve({});
@@ -720,13 +720,13 @@ describe('ReviewPage', () => {
       render(<ReviewPage />);
 
       await userEvent.click(screen.getByTestId('approve-item-1'));
-      await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
-      await waitFor(() => expect(screen.queryByText('Approve Review Item')).not.toBeInTheDocument());
+      await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
+      await waitFor(() => expect(screen.queryByText('Aprobar elemento de revisión')).not.toBeInTheDocument());
 
       expect(screen.getByTestId('approve-item-1')).toBeDisabled();
       expect(screen.getByTestId('reject-item-1')).toBeDisabled();
       await userEvent.click(screen.getByTestId('approve-item-1'));
-      expect(screen.queryByText('Approve Review Item')).not.toBeInTheDocument();
+      expect(screen.queryByText('Aprobar elemento de revisión')).not.toBeInTheDocument();
       expect(mockApproveMutate).toHaveBeenCalledTimes(1);
       expect(mockRefetch).toHaveBeenCalled();
     });
@@ -739,12 +739,12 @@ describe('ReviewPage', () => {
       render(<ReviewPage />);
 
       await userEvent.click(screen.getByTestId('approve-item-1'));
-      await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+      await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Resuming the analysis workflow failed');
 
-      const retry = screen.getByRole('button', { name: /confirm approve/i });
+      const retry = screen.getByRole('button', { name: /confirmar aprobación/i });
       expect(retry).not.toBeDisabled();
-      expect(screen.getByRole('button', { name: /cancel/i })).not.toBeDisabled();
+      expect(screen.getByRole('button', { name: /cancelar/i })).not.toBeDisabled();
       await userEvent.click(retry);
       await waitFor(() => expect(mockApproveMutate).toHaveBeenCalledTimes(2));
     });
@@ -756,15 +756,15 @@ describe('ReviewPage', () => {
       render(<ReviewPage />);
 
       await userEvent.click(screen.getByTestId('reject-item-1'));
-      await userEvent.type(screen.getByPlaceholderText(/explain why/i), 'Bad extraction');
-      const confirm = screen.getByRole('button', { name: /confirm reject/i });
+      await userEvent.type(screen.getByPlaceholderText(/explica por qué/i), 'Bad extraction');
+      const confirm = screen.getByRole('button', { name: /confirmar rechazo/i });
       fireEvent.click(confirm);
       fireEvent.click(confirm);
       await userEvent.click(confirm);
 
       expect(mockRejectMutate).toHaveBeenCalledTimes(1);
       expect(confirm).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent(/rejecting/i);
+      expect(screen.getByRole('status')).toHaveTextContent(/rechazando/i);
 
       await act(async () => {
         inFlight.resolve({});
@@ -798,7 +798,7 @@ describe('ReviewPage', () => {
 
     render(<ReviewPage />);
     expect(screen.getByTestId('review-target-unavailable')).toHaveTextContent(
-      /no other review was selected/i,
+      /no se ha seleccionado ninguna otra revisión/i,
     );
     expect(document.getElementById('review-item-item-1')).not.toHaveClass('ring-2');
   });
@@ -821,7 +821,7 @@ describe('ReviewPage', () => {
 
     mockApproveMutate.mockResolvedValue({ current_status: 'APPROVED' });
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     await waitFor(() => expect(mockApproveMutate).toHaveBeenCalledWith({
       itemId: 'revision-b-row',
       data: {},
@@ -834,11 +834,11 @@ describe('ReviewPage', () => {
     const { rerender } = render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
 
     const receipt = await screen.findByTestId('review-decision-receipt');
-    expect(receipt).toHaveTextContent(/approval was sent, not yet confirmed as saved/i);
-    expect(receipt).toHaveTextContent(/do not treat the document as analyzed/i);
+    expect(receipt).toHaveTextContent(/tu aprobación se ha enviado, pero aún no está confirmado como guardado/i);
+    expect(receipt).toHaveTextContent(/no des el documento por analizado/i);
     expect(screen.getByTestId('review-receipt-title')).toHaveTextContent(/alert/);
     expect(screen.getByTestId('approve-item-1')).toBeDisabled();
     expect(mockInvalidateQueries).toHaveBeenCalledWith({
@@ -855,9 +855,9 @@ describe('ReviewPage', () => {
       { ...MOCK_ITEMS[0], current_status: 'APPROVED' },
     ], total: 1 } });
     rerender(<ReviewPage />);
-    expect(receipt).toHaveTextContent(/approved and saved/i);
-    expect(screen.getByTestId('review-receipt-server-status')).toHaveTextContent(/server status.*: approved/i);
-    expect(receipt).toHaveTextContent(/document processing and health may still be updating/i);
+    expect(receipt).toHaveTextContent(/aprobado y guardado/i);
+    expect(screen.getByTestId('review-receipt-server-status')).toHaveTextContent(/estado en el servidor.*: aprobado/i);
+    expect(receipt).toHaveTextContent(/el procesamiento del documento y la salud del proyecto pueden seguir actualizándose/i);
   });
 
   it('S5 — a 502 after resume does not invite a blind duplicate decision', async () => {
@@ -871,14 +871,14 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     await waitFor(() => expect(screen.getByTestId('review-decision-receipt')).toHaveTextContent(
-      /needs verification/i,
+      /hay que verificar el resultado/i,
     ));
     expect(screen.getByRole('alert')).toHaveTextContent(/resuming the analysis workflow failed/i);
-    expect(screen.getByRole('button', { name: /confirm approve/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /confirmar aprobación/i })).toBeDisabled();
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
-    await userEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await userEvent.click(screen.getByRole('button', { name: /cancelar/i }));
     expect(screen.getByTestId('approve-item-1')).toBeDisabled();
     expect(mockRefetch).toHaveBeenCalled();
   });
@@ -889,16 +889,16 @@ describe('ReviewPage', () => {
     const { rerender } = render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('reject-item-1'));
-    await userEvent.type(screen.getByPlaceholderText(/explain why/i), 'Original contract clause contradicts the summary.');
-    await userEvent.click(screen.getByRole('button', { name: /confirm reject/i }));
+    await userEvent.type(screen.getByPlaceholderText(/explica por qué/i), 'Original contract clause contradicts the summary.');
+    await userEvent.click(screen.getByRole('button', { name: /confirmar rechazo/i }));
     const receipt = await screen.findByTestId('review-decision-receipt');
-    expect(receipt).toHaveTextContent(/rejection was sent, not yet confirmed as saved/i);
+    expect(receipt).toHaveTextContent(/tu rechazo se ha enviado, pero aún no está confirmado como guardado/i);
 
     setupMock({ data: { items: [
       { ...MOCK_ITEMS[0], current_status: 'REJECTED' },
     ], total: 1 } });
     rerender(<ReviewPage />);
-    expect(receipt).toHaveTextContent(/rejected and saved/i);
+    expect(receipt).toHaveTextContent(/rechazado y guardado/i);
     expect(screen.queryByTestId('approve-item-1')).not.toBeInTheDocument();
   });
 
@@ -913,7 +913,7 @@ describe('ReviewPage', () => {
     })) as unknown as typeof useListReviewQueueApiV1HitlQueueGet);
     render(<ReviewPage />);
 
-    await userEvent.click(screen.getByRole('button', { name: /^approved$/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^aprobado$/i }));
 
     // The list is filtered to the single approved row, the counters still read the whole queue.
     expect(screen.getAllByTestId(/^review-item-/)).toHaveLength(1);
@@ -931,16 +931,16 @@ describe('ReviewPage', () => {
     render(<ReviewPage />);
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
-    await userEvent.click(screen.getByRole('button', { name: /confirm approve/i }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
     await screen.findByTestId('review-decision-receipt');
 
     await userEvent.click(screen.getByTestId('review-refresh-status'));
     await waitFor(() =>
       expect(screen.getByTestId('review-receipt-server-status')).toHaveTextContent(
-        /server status at .*: pending/i,
+        /estado en el servidor a las .*: pendiente/i,
       ),
     );
-    expect(screen.getByTestId('review-decision-receipt')).not.toHaveTextContent(/approved and saved/i);
+    expect(screen.getByTestId('review-decision-receipt')).not.toHaveTextContent(/aprobado y guardado/i);
   });
 
   it('P0 — says out loud (not only in a tooltip) why the decision buttons are disabled', () => {
@@ -948,7 +948,7 @@ describe('ReviewPage', () => {
     mockCapabilities.mockReturnValue({ approve_candidate: false });
     render(<ReviewPage />);
 
-    expect(screen.getByTestId('actions-blocked-item-1')).toHaveTextContent(/do not have permission/i);
+    expect(screen.getByTestId('actions-blocked-item-1')).toHaveTextContent(/no tienes permiso/i);
     expect(screen.getByTestId('approve-item-1')).toBeDisabled();
   });
 

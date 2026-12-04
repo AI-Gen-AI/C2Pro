@@ -815,3 +815,252 @@ export function useGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsx
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+/**
+ * Return the Journey V1 executive PDF (journey.pdf).
+ *
+ * Same ownership check and export read model as the Excel endpoint: a project
+ * of another tenant is a 404 and no export data is read.
+ * @summary Get Journey V1 Executive PDF Report
+ */
+export const getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet = (
+  projectId: string,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<Blob>({
+    url: `/api/v1/projects/${projectId}/reports/journey.pdf`,
+    method: "GET",
+    responseType: "blob",
+    signal,
+  });
+};
+
+export const getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/reports/journey.pdf`] as const;
+  };
+
+export const getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+        >
+      >
+    > = ({ signal }) =>
+      getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type GetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+      >
+    >
+  >;
+export type GetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryError =
+  void | HTTPValidationError;
+
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Journey V1 Executive PDF Report
+ */
+
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

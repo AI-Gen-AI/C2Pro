@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 
 import type { Pj01ContractFixtureManifest } from "../../../pj01/fixture-contract";
 import type { Pj01RevisionFixtureManifest } from "../../../pj01/revision-fixture";
@@ -97,8 +97,8 @@ export async function assertWhatChangedThroughNavigation(
 
     const card = page.getByTestId(`change-item-${change.event_id}`);
     await expect(card).toBeVisible({ timeout: 30_000 });
-    await expect(card.getByText("Project evidence changed")).toBeVisible();
-    await expect(card.getByText("Business state changed")).toBeVisible();
+    await expect(card.getByText("El contenido del proyecto cambió")).toBeVisible();
+    await expect(card.getByText("Hay cambios")).toBeVisible();
     await recorder.screenshot(page, "h1-what-changed");
 
     const detailResponse = page.waitForResponse(
@@ -109,19 +109,19 @@ export async function assertWhatChangedThroughNavigation(
         ),
       { timeout: 60_000 },
     );
-    await card.getByRole("link", { name: /view before, after & evidence/i }).click();
+    await card.getByRole("link", { name: /ver antes, después y alertas/i }).click();
     const detail = (await (await detailResponse).json()) as ChangeDetail;
     for (const violation of evaluateChangeDetail(detail, expectation)) recorder.violation(`WHAT_CHANGED_${violation.code}`, violation.detail);
 
     const page2 = page.getByTestId("change-detail-page");
     await expect(page2).toBeVisible({ timeout: 30_000 });
-    await expect(page2.getByRole("heading", { name: "Before" }).first()).toBeVisible();
-    await expect(page2.getByRole("heading", { name: "After" }).first()).toBeVisible();
+    await expect(page2.getByRole("heading", { name: "Antes" }).first()).toBeVisible();
+    await expect(page2.getByRole("heading", { name: "Después" }).first()).toBeVisible();
     for (const fact of expectation.changedFacts) {
       await expect(page2.getByText(fact.after_text, { exact: false }).first()).toBeVisible();
       await expect(page2.getByText(fact.before_text, { exact: false }).first()).toBeVisible();
     }
-    await expect(page2.getByText("Source evidence unavailable")).toHaveCount(0);
+    await expect(page2.getByText("Evidencia de origen no disponible")).toHaveCount(0);
     await recorder.screenshot(page, "h2-change-detail");
 
     const result = {
@@ -175,4 +175,64 @@ export async function assertNoDuplicateChangeEvent(
     );
   }
   recorder.record("changeEventsAfterApproval", changes.map((item) => item.event_id));
+}
+
+/**
+ * After revision B is approved its change detail must say what happened to the alerts raised on
+ * revision A. The contract fixtures keep the retention clause (and its quote) identical in A and B,
+ * so that alert must be reported as still open, linked to version 2, never as resolved or lost.
+ */
+export async function assertAlertsFollowRevision(
+  page: Page,
+  recorder: Pj01RunRecorder,
+  options: { projectId: string; documentId: string; targetRevisionId: string },
+): Promise<void> {
+  const { projectId, documentId, targetRevisionId } = options;
+  const isDetail = (response: Response): boolean =>
+    response.request().method() === "GET" &&
+    new RegExp(`/projects/${projectId}/documents/${documentId}/changes/${targetRevisionId}/?$`).test(new URL(response.url()).pathname);
+  type Status = { trust_state?: string; materialization?: { state?: string; alert_reconciliation?: unknown } | null } | null | undefined;
+  const read = async (response: Response): Promise<Status> => ((await response.json()) as { revision_status?: Status }).revision_status;
+
+  await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
+  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  const first = page.waitForResponse(isDetail, { timeout: 60_000 });
+  await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
+  let status = await read(await first);
+
+  // The decision materializes asynchronously: re-read the detail until the alert changes are recorded, and
+  // keep the last status the application returned so a failure says what the backend actually reported.
+  const budget = Date.now() + 90_000;
+  while (!status?.materialization?.alert_reconciliation && Date.now() < budget) {
+    await page.waitForTimeout(3_000);
+    const [response] = await Promise.all([page.waitForResponse(isDetail, { timeout: 60_000 }), page.reload()]);
+    status = await read(response);
+  }
+  if (!status?.materialization?.alert_reconciliation) {
+    recorder.violation("ALERTS_NOT_RECONCILED", `revision B recorded no alert reconciliation against revision A; revision_status=${JSON.stringify(status ?? null)}`);
+    throw new Error("PJ01_ALERTS_NOT_RECONCILED");
+  }
+  const card = page.getByTestId("alert-changes");
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await assertAlertCard(page, recorder, card);
+}
+
+async function assertAlertCard(page: Page, recorder: Pj01RunRecorder, card: Locator): Promise<void> {
+  const kept = card.getByTestId("alert-change-kept");
+  if ((await kept.count()) === 0) {
+    recorder.violation("ALERT_NOT_CARRIED_TO_B", `no alert stayed open on revision B although its quote is unchanged: ${(await card.innerText()).replace(/\s+/g, " ")}`);
+  } else {
+    await expect(kept.first()).toContainText(/Sigue presente en la versión/);
+  }
+  const resolved = await card.getByTestId("alert-change-resolved").allInnerTexts();
+  if (resolved.length > 0) {
+    recorder.violation("ALERT_RESOLVED_WITHOUT_CAUSE", `alerts resolved although B keeps their quotes: ${resolved.join(" | ")}`);
+  }
+  await recorder.screenshot(page, "s16-alert-changes");
+  recorder.record("alertReconciliation", {
+    kept: await kept.count(),
+    resolved: resolved.length,
+    reopened: await card.getByTestId("alert-change-reopened").count(),
+    created: await card.getByTestId("alert-changes-created").count(),
+  });
 }

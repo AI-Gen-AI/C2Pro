@@ -20,7 +20,7 @@ export async function navigateTowardEvidence(
 ): Promise<void> {
   const { projectId, documentId, health } = options;
 
-  const healthRegion = page.getByRole("region", { name: "Document health" });
+  const healthRegion = page.getByRole("region", { name: "Salud del documento" });
   const clauseLinks = healthRegion.getByTestId("health-evidence-link");
   const clauseLinkCount = (await healthRegion.count()) > 0 ? await clauseLinks.count() : 0;
   recorder.record("healthEvidenceClauseLinks", clauseLinkCount);

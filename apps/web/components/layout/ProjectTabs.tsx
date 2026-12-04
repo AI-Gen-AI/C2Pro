@@ -18,19 +18,19 @@ import {
 } from "lucide-react";
 
 const tabs = [
-  { href: "", label: "Overview", icon: LayoutDashboard },
-  { href: "/coherence", label: "Coherence", icon: Gauge },
-  { href: "/documents", label: "Documents", icon: FileText },
-  { href: "/evidence", label: "Evidence", icon: Gauge },
-  { href: "/changes", label: "What Changed?", icon: GitCompareArrows },
-  { href: "/alerts", label: "Alerts", icon: AlertTriangle },
-  { href: "/review", label: "Review", icon: ClipboardCheck },
-  { href: "/stakeholders", label: "Stakeholders", icon: Users },
-  { href: "/wbs", label: "WBS", icon: ListTree },
-  { href: "/analysis", label: "Health", icon: ClipboardCheck },
-  { href: "/budget", label: "Budget", icon: Gauge },
-  { href: "/report", label: "Report", icon: ScrollText },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "", label: "Resumen", icon: LayoutDashboard },
+  { href: "/coherence", label: "Coherencia", icon: Gauge },
+  { href: "/documents", label: "Documentos", icon: FileText },
+  { href: "/evidence", label: "Evidencia", icon: Gauge },
+  { href: "/changes", label: "¿Qué cambió?", icon: GitCompareArrows },
+  { href: "/alerts", label: "Alertas", icon: AlertTriangle },
+  { href: "/review", label: "Revisión", icon: ClipboardCheck },
+  { href: "/stakeholders", label: "Partes interesadas", icon: Users },
+  { href: "/wbs", label: "Desglose (WBS)", icon: ListTree },
+  { href: "/analysis", label: "Salud del proyecto", icon: ClipboardCheck },
+  { href: "/budget", label: "Presupuesto", icon: Gauge },
+  { href: "/report", label: "Informe", icon: ScrollText },
+  { href: "/settings", label: "Ajustes", icon: Settings },
 ];
 
 interface ProjectTabsProps {
@@ -41,7 +41,7 @@ export function ProjectTabs({ projectId }: ProjectTabsProps) {
   const pathname = usePathname() || "";
 
   return (
-    <nav className="mt-3 flex flex-wrap gap-1" aria-label="Project tabs">
+    <nav className="mt-3 flex flex-wrap gap-1" aria-label="Pestañas del proyecto">
       {tabs.filter(tab => {
         // The canonical WBS is a shipped, governed surface (ADR-029): always reachable. Only Stakeholders is Phase 2.
         if (tab.href === "/stakeholders") {
