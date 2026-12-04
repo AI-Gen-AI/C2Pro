@@ -851,8 +851,8 @@ test.describe("Issue #706 production synthetic acceptance", () => {
     const granularity = health.single_document_evidence_granularity;
     expect(granularity, "Health must disclose evidence granularity").toBeTruthy();
     const granularityText = await page.getByTestId("health-granularity").innerText();
-    if (granularity === "clause") expect(granularityText).toMatch(/clause-level/i);
-    if (granularity === "document") expect(granularityText).toMatch(/whole-document/i);
+    if (granularity === "clause") expect(granularityText).toMatch(/por cláusula/i);
+    if (granularity === "document") expect(granularityText).toMatch(/solo del documento completo/i);
 
     for (const assessment of assessments) {
       const tile = page.getByTestId(`health-category-${assessment.category}`);

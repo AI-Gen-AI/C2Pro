@@ -401,6 +401,6 @@ test("E2E-W3..W5 @real-backend validates the seeded wedge", async ({ page }) => 
   const reportReady = { timeout: 30_000 };
   await expect(page.getByRole("heading", { name: /audit report/i })).toBeVisible(reportReady);
   await expect(page.getByRole("heading", { name: projectName }).first()).toBeVisible(reportReady);
-  await expect(page.getByText("HITL decisions")).toBeVisible(reportReady);
+  await expect(page.getByText("Decisiones de revisión")).toBeVisible(reportReady);
   await expect(page.getByRole("button", { name: /download json/i })).toBeEnabled(reportReady);
 });

@@ -34,7 +34,7 @@ export async function uploadDocumentThroughUi(
 
   // The staged file's type is a Select trigger (shadcn): confirm the type the user sees and
   // change it through the visible options only when the default is not the wanted type.
-  const typeControl = page.getByLabel(`Document type for ${fileName}`);
+  const typeControl = page.getByLabel(`Tipo de documento de ${fileName}`);
   await expect(typeControl, "the staged file must expose its document type").toBeVisible({ timeout: 15_000 });
   // A canonical API enum can have a different visible option label.
   const selectedLabel = documentType === "technical_spec" ? "Technical specification" : documentType;

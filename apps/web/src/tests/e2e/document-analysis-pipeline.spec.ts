@@ -439,7 +439,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Review required");
+    await expect(row).toContainText("Requiere revisión");
     await expect(row).not.toContainText(/not started/i);
     // Paused-for-review is not active processing -- no polling tracker.
     await expect(page.getByTestId("documents-page")).not.toContainText(
@@ -508,7 +508,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Retry needed");
+    await expect(row).toContainText("Hay que reintentar");
     await expect(
       page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeVisible();
@@ -530,7 +530,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Needs changes");
+    await expect(row).toContainText("Requiere cambios");
     await expect(
       page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toHaveCount(0);
@@ -570,7 +570,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
 
     const row = page.getByTestId("document-row-doc-712-fixture");
     await expect(row).toContainText("Analyzed");
-    await expect(row).not.toContainText("Review required");
+    await expect(row).not.toContainText("Requiere revisión");
     await expect(page.getByTestId("document-review-cta")).toHaveCount(0);
   });
 });
