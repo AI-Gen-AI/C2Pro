@@ -42,7 +42,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     path: path.join(screenshotDir, "phase9-v0-historical.png"),
   });
 
-  await page.getByRole("button", { name: /subir cronograma y presupuesto/i }).click();
+  await page.getByRole("button", { name: /supply schedule and budget/i }).click();
 
   await expect(page.getByText(/coherence score v1 is active/i).first()).toBeVisible();
   await expect(page.getByLabel(/v1 coherence score/i)).toBeVisible();
