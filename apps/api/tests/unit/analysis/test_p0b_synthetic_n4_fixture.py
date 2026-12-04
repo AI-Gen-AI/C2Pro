@@ -50,11 +50,11 @@ def test_nightly_fixture_matches_only_committed_triplet_and_pj01_contract_source
     )) == 1
     assert len(proposed_nightly_fixture_risks(
         pj01_contract_a, document_type="contract",
-        source_blob_sha256="6b43ed21751bc768d8159097f0e085772ae952792537be520f6f4b8c0ba13062",
+        source_blob_sha256="1fe1b2c340a2212ce2ba278bb0228f1bc930c1f002e0ea0f55e27bc4b47a8606",
     )) == 1
     assert len(proposed_nightly_fixture_risks(
         pj01_contract_b, document_type="contract",
-        source_blob_sha256="82af9d0d1786fd4090a507df7a5fde7bf5e2d90899ffa80b7aefed070b972bb6",
+        source_blob_sha256="8891661fd0aedf8f8f4e893dea3a7bc53ad5f3de8bbddfe472675b92486f6c02",
     )) == 1
     assert proposed_nightly_fixture_risks(
         triplet_contract.replace("1.000.000", "900.000"), document_type="contract",
@@ -62,7 +62,7 @@ def test_nightly_fixture_matches_only_committed_triplet_and_pj01_contract_source
     ) == []
     assert proposed_nightly_fixture_risks(
         pj01_contract_a.replace("contract price", "contract value"), document_type="contract",
-        source_blob_sha256="6b43ed21751bc768d8159097f0e085772ae952792537be520f6f4b8c0ba13062",
+        source_blob_sha256="1fe1b2c340a2212ce2ba278bb0228f1bc930c1f002e0ea0f55e27bc4b47a8606",
     ) == []
     assert proposed_nightly_fixture_risks(
         triplet_contract, document_type="technical_spec",
@@ -77,8 +77,8 @@ def test_nightly_fixture_allowlist_hashes_bind_the_committed_files() -> None:
     fixture_root = Path(__file__).resolve().parents[4] / "web/src/tests/e2e/test-data"
     expected = {
         "triplet/triplet-contract.docx": "5d85acdfc54601e174383361acbb5ef4126a9d1a0b181d3bebeeb82371ff7c4a",
-        "pj01/contract-a.pdf": "6b43ed21751bc768d8159097f0e085772ae952792537be520f6f4b8c0ba13062",
-        "pj01/contract-b.pdf": "82af9d0d1786fd4090a507df7a5fde7bf5e2d90899ffa80b7aefed070b972bb6",
+        "pj01/contract-a.pdf": "1fe1b2c340a2212ce2ba278bb0228f1bc930c1f002e0ea0f55e27bc4b47a8606",
+        "pj01/contract-b.pdf": "8891661fd0aedf8f8f4e893dea3a7bc53ad5f3de8bbddfe472675b92486f6c02",
     }
     for relative_path, expected_sha256 in expected.items():
         assert sha256((fixture_root / relative_path).read_bytes()).hexdigest() == expected_sha256
