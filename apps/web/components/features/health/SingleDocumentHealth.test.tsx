@@ -373,7 +373,7 @@ describe("5 — evidence traceability", () => {
     const link = within(
       within(budget).getByTestId("health-evidence-links"),
     ).getByRole("link", {
-      name: /view supporting clause #1/i,
+      name: /ver cláusula de apoyo n.º 1/i,
     });
     expect(link).toHaveAttribute(
       "href",
@@ -383,7 +383,7 @@ describe("5 — evidence traceability", () => {
       `health-category-${CoherenceCategory.LEGAL}`,
     );
     expect(
-      within(legal).getByRole("link", { name: /view supporting clause #1/i }),
+      within(legal).getByRole("link", { name: /ver cláusula de apoyo n.º 1/i }),
     ).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${LEGAL_CLAUSE}&origin=health`,
@@ -407,7 +407,7 @@ describe("5 — evidence traceability", () => {
     renderHealth();
 
     for (const link of screen.getAllByRole("link", {
-      name: /view supporting clause/i,
+      name: /ver cláusula de apoyo/i,
     })) {
       expect(link.getAttribute("href")).toContain(`documentId=${DOCUMENT_B}`);
       expect(link.getAttribute("href")).not.toContain("documentId=aaaaaaaa");
@@ -426,13 +426,13 @@ describe("5 — evidence traceability", () => {
     );
     const links = within(budget).getByTestId("health-evidence-links");
     expect(
-      within(links).getByRole("link", { name: /view document evidence/i }),
+      within(links).getByRole("link", { name: /ver la evidencia del documento/i }),
     ).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&origin=health`,
     );
     expect(
-      within(links).queryByRole("link", { name: /supporting clause/i }),
+      within(links).queryByRole("link", { name: /cláusula de apoyo/i }),
     ).not.toBeInTheDocument();
   });
 
