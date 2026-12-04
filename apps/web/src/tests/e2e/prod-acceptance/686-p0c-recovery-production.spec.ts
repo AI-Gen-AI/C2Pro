@@ -181,7 +181,7 @@ test.describe("Issue #686 P0c production recovery", () => {
           if (!target || target === source) throw new Error("P0C_NO_CHANGE_REVISION_IDENTITY_INVALID");
 
           const card = page.getByTestId(`change-item-${outcome.event_id}`);
-          await expect(card.getByText("No material change found")).toBeVisible({ timeout: 30_000 });
+          await expect(card.getByText("No se encontraron cambios relevantes")).toBeVisible({ timeout: 30_000 });
           await recorder.screenshot(page, "h3-no-material-change");
 
           return {

@@ -224,7 +224,7 @@ test.describe("Issue #686 P0c production qualification", () => {
           }
 
           const card = page.getByTestId(`change-item-${outcome.event_id}`);
-          await expect(card.getByText("No material change found")).toBeVisible({
+          await expect(card.getByText("No se encontraron cambios relevantes")).toBeVisible({
             timeout: 30_000,
           });
           await recorder.screenshot(page, "h3-no-material-change");
