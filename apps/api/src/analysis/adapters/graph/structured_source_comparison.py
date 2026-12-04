@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from src.analysis.adapters.graph.source_clause_evidence import OM_SCOPE_EXCLUSION_PATTERN
 from src.analysis.domain.contracts import DocumentArtifact
 from src.coherence.cross_document.comparators import (
     budget_exceeds_contract,
@@ -37,6 +38,15 @@ _COMPLETION = re.compile(
 )
 _PRICE = re.compile(r"(?:contract\s+(?:price|sum|value)|total\s+contract\s+value|"
     r"precio\s+del\s+contrato|importe\s+del\s+contrato|valor\s+del\s+contrato)", re.IGNORECASE)
+_OM_BUDGET = re.compile(
+    r"^\s*(?:operations?\s*(?:and|&)\s*maintenance|O\s*&\s*M)\s+"
+    r"(?:year\s+\d+|after\s+(?:the\s+)?(?:taking[-\s]+over|handover)|post[-\s]+handover)\b",
+    re.IGNORECASE,
+)
+_SCOPE_EXCEPTION = re.compile(
+    r"\b(?:except|unless|not|subject\s+to|provided\s+that|notwithstanding|however|but)\b",
+    re.IGNORECASE,
+)
 _SPEC_MILESTONES = ("factory acceptance", "site acceptance", "commissioning", "performance test",
                     "pruebas de aceptación en fábrica", "puesta en marcha", "pruebas de rendimiento")
 _CODES = {"€": "EUR", "$": "USD", "£": "GBP", "EURO": "EUR", "EUROS": "EUR" }
@@ -289,6 +299,37 @@ def compare_original_source_rows(
             reasons.append("BUDGET_CURRENCY_OR_TOTAL_UNASSESSED")
     else:
         reasons.append("CONTRACT_PRICE_OR_BUDGET_TOTAL_NOT_UNAMBIGUOUS")
+
+    # A priced operational service may fall outside the construction scope.
+    # This is a candidate for human review, never a confirmed scope/legal finding.
+    exclusions = [src for src in contract_quotes
+                  if OM_SCOPE_EXCLUSION_PATTERN.search(src["source_quote"])
+                  and not _SCOPE_EXCEPTION.search(src["source_quote"])]
+    if len({(src["document_id"], src["revision_id"]) for src in exclusions}) == 1:
+        exclusion = min(exclusions, key=lambda src: (src["source_locator"], src["source_quote"]))
+        for row in rows:
+            payload = row["payload"]
+            item = str(payload.get("item") or "")
+            if (row["family"] != "budget" or payload.get("kind") not in {"line_item", "budget_line"}
+                    or not _OM_BUDGET.search(item)):
+                continue
+            try:
+                amount = Decimal(str(payload.get("total")))
+                currency = str(payload.get("currency") or "").strip().upper()
+                if not amount.is_finite() or amount <= 0 or currency not in {"EUR", "USD", "GBP"}:
+                    continue
+                numeric_amount = float(amount)
+                if numeric_amount == float("inf"):
+                    continue
+            except (InvalidOperation, ValueError, OverflowError):
+                continue
+            findings.append(_finding(
+                "SCOPE-OM-EXCLUSION-VS-BUDGET",
+                "Potential out-of-scope O&M budget line; contract excludes post-handover O&M. "
+                "Confirm the service period and any contractual exceptions.",
+                exclusion, row, values={"budget_item": item, "budget_amount": numeric_amount,
+                                         "currency": currency},
+            ))
 
     # Specification-specific milestone conflicts: require a verified quote,
     # identical named activity in a source row and an unambiguous explicit date.
