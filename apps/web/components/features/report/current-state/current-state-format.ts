@@ -4,11 +4,11 @@
  */
 
 /** Shared honest-null wording: unknown is never rendered as 0 or 0%. */
-export const UNKNOWN_LABEL = "Unknown / Insufficient evidence";
+export const UNKNOWN_LABEL = "Desconocido / evidencia insuficiente";
 
 /** Canonical Health category states; anything unrecognised is shown as unknown, never as evidence. */
 export const HEALTH_STATE_LABELS: Record<string, string> = {
-  present: "Evidence found",
+  present: "Evidencia encontrada",
   insufficient_evidence: UNKNOWN_LABEL,
 };
 
@@ -17,31 +17,31 @@ export function healthStateLabel(state: string): string {
 }
 
 export const SECTION_LABELS: Record<string, string> = {
-  executive_summary: "Summary",
-  documents: "Documents",
-  health: "Health",
-  missing_evidence: "Missing evidence",
-  coherence: "Coherence",
-  alerts: "Alerts",
-  source_discrepancies: "Discrepancies · provisional",
-  decision_proposals: "Decision recommendations · review required",
-  hitl: "Awaiting decision",
-  budget: "Budget",
-  wbs: "WBS",
-  stakeholders: "Stakeholders",
+  executive_summary: "Resumen",
+  documents: "Documentos",
+  health: "Salud del proyecto",
+  missing_evidence: "Evidencia que falta",
+  coherence: "Coherencia",
+  alerts: "Alertas",
+  source_discrepancies: "Discrepancias · provisional",
+  decision_proposals: "Propuestas de decisión · requieren revisión",
+  hitl: "Pendientes de decisión",
+  budget: "Presupuesto",
+  wbs: "Desglose (WBS)",
+  stakeholders: "Partes interesadas",
   raci: "RACI",
-  risks: "Risks",
-  obligations: "Obligations",
-  schedule: "Schedule",
-  evidence_quality: "Evidence quality",
+  risks: "Riesgos",
+  obligations: "Obligaciones",
+  schedule: "Cronograma",
+  evidence_quality: "Calidad de la evidencia",
 };
 
 export const STATUS_LABELS: Record<string, string> = {
-  available: "Available",
-  empty: "Nothing recorded",
-  unavailable: "Unavailable",
-  not_modeled: "Not modeled yet",
-  error: "Could not load",
+  available: "Disponible",
+  empty: "Sin registros",
+  unavailable: "No disponible",
+  not_modeled: "Aún no modelado",
+  error: "No se pudo cargar",
 };
 
 export const STATUS_CLASSES: Record<string, string> = {
@@ -56,10 +56,10 @@ export const STATUS_CLASSES: Record<string, string> = {
 };
 
 export const TIER_LABELS: Record<string, string> = {
-  strong_linked: "Strong source link",
-  weak_linked: "Weak source link",
-  unlinked: "No source link",
-  unavailable: "No data to assess",
+  strong_linked: "Vínculo sólido con la fuente",
+  weak_linked: "Vínculo débil con la fuente",
+  unlinked: "Sin vínculo con la fuente",
+  unavailable: "Sin datos para evaluar",
 };
 
 export const TIER_CLASSES: Record<string, string> = {
@@ -71,9 +71,9 @@ export const TIER_CLASSES: Record<string, string> = {
 };
 
 export const LEVEL_LABELS: Record<string, string> = {
-  critical: "Critical",
-  warning: "Warning",
-  info: "Info",
+  critical: "Crítico",
+  warning: "Aviso",
+  info: "Información",
 };
 
 export const LEVEL_CLASSES: Record<string, string> = {
@@ -87,11 +87,11 @@ export const LEVEL_CLASSES: Record<string, string> = {
  * analysis completed; parsed and analysis-pending documents are named as such.
  */
 export const DOCUMENT_STATUS_LABELS: Record<string, string> = {
-  uploaded: "Uploaded",
-  processing: "Processing",
-  parsed: "Parsed",
-  analysis_pending: "Analysis pending",
-  analyzed: "Analyzed",
+  uploaded: "Subido",
+  processing: "En proceso",
+  parsed: "Leído",
+  analysis_pending: "Análisis pendiente",
+  analyzed: "Analizado",
   error: "Error",
 };
 
@@ -106,7 +106,7 @@ export function sectionLabel(key: string): string {
 /** The document register is itself the source record, not a clause link. */
 export function tierLabel(sectionKey: string, tier: string): string {
   if (sectionKey === "documents" && tier === "strong_linked") {
-    return "Source document record";
+    return "Registro del documento de origen";
   }
   return TIER_LABELS[tier] ?? tier;
 }
@@ -116,7 +116,7 @@ export function formatDateTime(value: string): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 export function formatDate(value: string): string {
@@ -124,7 +124,7 @@ export function formatDate(value: string): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(date);
+  return new Intl.DateTimeFormat("es-ES", { dateStyle: "medium" }).format(date);
 }
 
 export function formatMoney(value: string | number, currency: string): string {
@@ -132,14 +132,38 @@ export function formatMoney(value: string | number, currency: string): string {
   if (!Number.isFinite(amount)) {
     return String(value);
   }
-  return new Intl.NumberFormat("en", { style: "currency", currency }).format(amount);
+  return new Intl.NumberFormat("es-ES", { style: "currency", currency }).format(amount);
 }
 
 export function formatScore(score: number | null | undefined): string {
   return score === null || score === undefined ? UNKNOWN_LABEL : String(Math.round(score));
 }
 
+/** Spanish for the plain-word codes the backend reports (severities, document types, domains). */
+const HUMAN_VALUES: Record<string, string> = {
+  critical: "Crítica",
+  high: "Alta",
+  medium: "Media",
+  low: "Baja",
+  contract: "Contrato",
+  budget: "Presupuesto",
+  schedule: "Cronograma",
+  technical_spec: "Especificación técnica",
+  specification: "Especificación",
+  drawing: "Plano",
+  other: "Otro",
+  scope: "Alcance",
+  quality: "Calidad",
+  time: "Plazo",
+  technical: "Técnico",
+  legal: "Legal",
+};
+
 export function humanize(value: string): string {
+  const known = HUMAN_VALUES[value.trim().toLowerCase()];
+  if (known) {
+    return known;
+  }
   const spaced = value.replace(/_/g, " ").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

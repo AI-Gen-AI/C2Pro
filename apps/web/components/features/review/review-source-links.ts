@@ -47,8 +47,8 @@ function sourceLink(
   return {
     key,
     label: source.clauseCode
-      ? "Inspect cited clause §" + source.clauseCode
-      : "Inspect cited source",
+      ? "Ver la cláusula citada §" + source.clauseCode
+      : "Ver la fuente citada",
     href: "/projects/" + encodeURIComponent(projectId) +
       "/evidence?" + query.toString(),
   };

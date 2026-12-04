@@ -52,7 +52,7 @@ function WBSAlertsPanel({ projectId }: { projectId: string }) {
     return (
       <Card data-testid="wbs-alerts-panel">
         <CardContent className="py-4 text-sm text-muted-foreground">
-          Loading project alerts…
+          Cargando las alertas del proyecto…
         </CardContent>
       </Card>
     );
@@ -62,7 +62,7 @@ function WBSAlertsPanel({ projectId }: { projectId: string }) {
     return (
       <Card data-testid="wbs-alerts-panel">
         <CardContent className="py-4 text-sm text-red-800" data-testid="wbs-alerts-error">
-          Failed to load project alerts: {error.message}
+          No se pudieron cargar las alertas del proyecto: {error.message}
         </CardContent>
       </Card>
     );
@@ -71,14 +71,14 @@ function WBSAlertsPanel({ projectId }: { projectId: string }) {
   return (
     <Card data-testid="wbs-alerts-panel">
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Project Alerts</CardTitle>
+        <CardTitle>Alertas del proyecto</CardTitle>
         <span className="text-sm text-muted-foreground" data-testid="wbs-alerts-count">
-          {alerts.length === 1 ? "1 alert" : `${alerts.length} alerts`}
+          {alerts.length === 1 ? "1 alerta" : `${alerts.length} alertas`}
         </span>
       </CardHeader>
       <CardContent className="space-y-2">
         {alerts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No alerts recorded for this project.</p>
+          <p className="text-sm text-muted-foreground">No hay alertas registradas en este proyecto.</p>
         ) : (
           alerts.map((alert) => (
             <div
@@ -99,7 +99,7 @@ function WBSAlertsPanel({ projectId }: { projectId: string }) {
                         `&highlightId=${encodeURIComponent(alert.addressableClauseId)}`
                       }
                       className="shrink-0 font-mono text-xs underline"
-                      aria-label={`View evidence for ${alert.addressableClauseId}`}
+                      aria-label={`Ver la evidencia de ${alert.addressableClauseId}`}
                       data-testid={`wbs-alert-${alert.id}-evidence-link`}
                     >
                       {alert.clauseId}
@@ -130,7 +130,7 @@ function WBSAlertsPanel({ projectId }: { projectId: string }) {
                           (source.blobSha256 ? `&expectedHash=${encodeURIComponent(source.blobSha256)}` : "")
                         }
                       >
-                        {source.family === "budget" ? "Budget row" : "Schedule activity"} {source.sourceLocator}
+                        {source.family === "budget" ? "Partida del presupuesto" : "Actividad del cronograma"} {source.sourceLocator}
                       </Link>
                     </li>
                   ))}
@@ -168,7 +168,7 @@ function WBSAuthorityBanner({ authority }: { authority: ProjectWBSAuthority }) {
           </p>
           {authority.display_state === "APPROVED_BASELINE" && authority.applied_at ? (
             <p className="text-xs opacity-80" data-testid="wbs-authority-applied-at">
-              Approved {authority.applied_at.slice(0, 10)}
+              Aprobado el {authority.applied_at.slice(0, 10)}
             </p>
           ) : null}
         </div>
@@ -177,13 +177,12 @@ function WBSAuthorityBanner({ authority }: { authority: ProjectWBSAuthority }) {
             className="rounded border px-2 py-0.5 text-xs"
             data-testid="wbs-authority-draft-pending"
           >
-            Open WBS change set
+            Cambio de WBS abierto
           </span>
         ) : null}
       </div>
       <p className="mt-1 text-xs opacity-80" data-testid="wbs-authority-disclaimer">
-        Dates and budget below are informational only -- not approved schedule or cost
-        authority.
+        Las fechas y el presupuesto de abajo son solo informativos: no son un cronograma ni un coste aprobados.
       </p>
     </div>
   );
@@ -198,7 +197,7 @@ function labelItemType(itemType: string | null | undefined): string | null {
 function plannedWindow(item: WBSTreeItem): string {
   const start = item.plannedStart?.slice(0, 10);
   const end = item.plannedEnd?.slice(0, 10);
-  if (!start && !end) return "Not scheduled";
+  if (!start && !end) return "Sin planificar";
   return `${start ?? "?"} → ${end ?? "?"}`;
 }
 
@@ -241,7 +240,7 @@ function WBSTreeRow({
             onClick={() => onToggleExpand(item.id)}
             className="rounded p-1 hover:bg-muted"
             data-testid={`wbs-expand-${item.id}`}
-            aria-label={`${isExpanded ? "Collapse" : "Expand"} ${item.code}`}
+            aria-label={`${isExpanded ? "Contraer" : "Expandir"} ${item.code}`}
           >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4" />
@@ -320,7 +319,7 @@ export default function ProjectWBSPage() {
   if (isError) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-        <p className="text-red-800">Failed to load WBS: {error?.message}</p>
+        <p className="text-red-800">No se pudo cargar el desglose (WBS): {error?.message}</p>
       </div>
     );
   }
@@ -329,9 +328,9 @@ export default function ProjectWBSPage() {
     <div className="space-y-6" data-testid="wbs-tree-view">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Work Breakdown Structure</h1>
+          <h1 className="text-2xl font-bold">Desglose de trabajo (WBS)</h1>
           <p className="text-muted-foreground">
-            Canonical WBS view with separately governed candidate change sets
+            Vista del WBS oficial, con los cambios propuestos gestionados por separado
           </p>
         </div>
         <Button
@@ -340,7 +339,7 @@ export default function ProjectWBSPage() {
           data-testid="wbs-expand-all-button"
         >
           <Expand className="mr-2 h-4 w-4" />
-          Expand All
+          Expandir todo
         </Button>
       </div>
 
@@ -348,13 +347,13 @@ export default function ProjectWBSPage() {
 
       {coverage ? (
         <p className="text-sm text-muted-foreground" data-testid="wbs-coverage-summary">
-          {coverage.total_items === 1 ? "1 item" : `${coverage.total_items} items`} total ·{" "}
-          {coverage.items_with_budget} with budget · {coverage.items_with_dates} with dates
+          {coverage.total_items === 1 ? "1 elemento" : `${coverage.total_items} elementos`} en total ·{" "}
+          {coverage.items_with_budget} con presupuesto · {coverage.items_with_dates} con fechas
           {coverage.approved_scope_items ? (
-            <> · {coverage.approved_scope_items} in the approved baseline</>
+            <> · {coverage.approved_scope_items} en la línea base aprobada</>
           ) : null}
           {coverage.unapproved_legacy_items ? (
-            <> · {coverage.unapproved_legacy_items} unapproved legacy</>
+            <> · {coverage.unapproved_legacy_items} heredados sin aprobar</>
           ) : null}
         </p>
       ) : null}
@@ -369,10 +368,10 @@ export default function ProjectWBSPage() {
 
       <Card data-testid="wbs-tree">
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Project Structure</CardTitle>
+          <CardTitle>Estructura del proyecto</CardTitle>
           {totalItems !== null && items.length > 0 ? (
             <span className="text-sm text-muted-foreground">
-              {totalItems === 1 ? "1 item" : `${totalItems} items`}
+              {totalItems === 1 ? "1 elemento" : `${totalItems} elementos`}
             </span>
           ) : null}
         </CardHeader>
@@ -388,7 +387,7 @@ export default function ProjectWBSPage() {
             ))
           ) : (
             <div className="py-8 text-center text-muted-foreground">
-              No WBS items recorded for this project.
+              No hay elementos de WBS registrados en este proyecto.
             </div>
           )}
         </CardContent>

@@ -35,24 +35,24 @@ function findingBusinessArea(finding: ReviewFindingResponse): string {
   const raw = finding.risk.category;
   const code = typeof raw === "string" ? raw.trim().toUpperCase() : "";
   const labels: Record<string, string> = {
-    TIME: "Schedule", SCHEDULE: "Schedule",
-    COST: "Budget", BUDGET: "Budget",
-    SCOPE: "Scope", QUALITY: "Quality",
-    LEGAL: "Contract conditions", CONTRACTUAL: "Contract conditions",
-    PROCUREMENT: "Supply chain", SUPPLY_CHAIN: "Supply chain",
+    TIME: "Plazo", SCHEDULE: "Plazo",
+    COST: "Presupuesto", BUDGET: "Presupuesto",
+    SCOPE: "Alcance", QUALITY: "Calidad",
+    LEGAL: "Condiciones contractuales", CONTRACTUAL: "Condiciones contractuales",
+    PROCUREMENT: "Cadena de suministro", SUPPLY_CHAIN: "Cadena de suministro",
   };
-  return labels[code] ?? "Area not evaluated";
+  return labels[code] ?? "Área sin evaluar";
 }
 
 const REFUSAL: Record<string, string> = {
-  stale_ledger_revision: "Another decision was recorded meanwhile. The list was refreshed; decide again.",
+  stale_ledger_revision: "Mientras tanto se registró otra decisión. Se ha actualizado la lista; decide de nuevo.",
   stale_or_unbound_candidate:
-    "This analysis changed or was superseded. The list was refreshed; nothing was recorded.",
-  idempotency_conflict: "That request was already used with different content. Nothing was recorded.",
-  ledger_guard_refused: "The review is no longer pending. Nothing was recorded.",
-  reviewer_not_authorized: "Only an active human reviewer of this workspace can record decisions.",
-  project_capability_required: "You do not have permission to record decisions on this project's review.",
-  review_unavailable: "This review is no longer open. Nothing was recorded.",
+    "Este análisis ha cambiado o ha sido sustituido. Se ha actualizado la lista; no se ha registrado nada.",
+  idempotency_conflict: "Esa solicitud ya se usó con otro contenido. No se ha registrado nada.",
+  ledger_guard_refused: "La revisión ya no está pendiente. No se ha registrado nada.",
+  reviewer_not_authorized: "Solo un revisor activo de este espacio de trabajo puede registrar decisiones.",
+  project_capability_required: "No tienes permiso para registrar decisiones en la revisión de este proyecto.",
+  review_unavailable: "Esta revisión ya no está abierta. No se ha registrado nada.",
 };
 
 /** Server-authored refusal of a derivation (409 with a code, a message and the blocking findings): shown as said. */
@@ -60,7 +60,7 @@ function derivationRefusalFrom(error: unknown): string {
   if (isAxiosError(error)) {
     const detail = (error.response?.data as { detail?: { code?: string; message?: string } } | undefined)?.detail;
     if (detail?.code && REFUSAL[detail.code]) return REFUSAL[detail.code];
-    if (detail?.message) return `${detail.message} Nothing was derived.`;
+    if (detail?.message) return `${detail.message} No se ha creado nada.`;
   }
   return "No se pudo crear la versión corregida. No se ha modificado nada.";
 }
@@ -70,7 +70,7 @@ function refusalFrom(error: unknown): string {
     const code = (error.response?.data as { detail?: { code?: string } } | undefined)?.detail?.code;
     if (code && REFUSAL[code]) return REFUSAL[code];
   }
-  return "The decision could not be recorded.";
+  return "No se pudo registrar la decisión.";
 }
 
 const needsReason = (action: FindingDecisionAction) => action !== "CONFIRMED";
@@ -322,13 +322,13 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
   }, [readyForFinalApproval, onReadinessChange]);
 
   if (!isLoaded || !userId || query.isLoading) {
-    return <p className="mt-3 text-sm text-muted-foreground" role="status" data-testid={`review-findings-loading-${reviewRowId}`}>Loading individual findings before final approval…</p>;
+    return <p className="mt-3 text-sm text-muted-foreground" role="status" data-testid={`review-findings-loading-${reviewRowId}`}>Cargando los hallazgos individuales antes de la aprobación final…</p>;
   }
   if (query.isError || !query.data) {
     return (
       <div className="mt-3 rounded border border-destructive/40 p-3 text-sm" role="alert" data-testid={`review-findings-error-${reviewRowId}`}>
-        <p>Findings are unavailable for this review. El análisis puede haber cambiado o no estar accesible. La aprobación final no está disponible; solicita al administrador que compruebe la revisión y su fuente.</p>
-        <Button size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Retry loading findings</Button>
+        <p>No se pueden cargar los hallazgos de esta revisión. El análisis puede haber cambiado o no estar accesible. La aprobación final no está disponible; solicita al administrador que compruebe la revisión y su fuente.</p>
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Reintentar la carga de hallazgos</Button>
       </div>
     );
   }
@@ -355,7 +355,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       !isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId });
     return {
       finding,
-      title: String(finding.risk.title ?? `Finding ${finding.ordinal + 1}`),
+      title: String(finding.risk.title ?? `Hallazgo ${finding.ordinal + 1}`),
       area: findingBusinessArea(finding),
       severity: findingSeverityPresentation(finding.risk),
       decision: stale ? "CONFIRMATION_INVALID" : action ?? "PENDING",
@@ -367,8 +367,8 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
 
   const renderFinding = (finding: ReviewFindingResponse, index: number, compact = false) => {
     const draft = drafts[finding.ordinal];
-    const title = String(finding.risk.title ?? `Finding ${finding.ordinal + 1}`);
-    const accessibleFinding = `Finding ${finding.ordinal + 1}: ${title}`;
+    const title = String(finding.risk.title ?? `Hallazgo ${finding.ordinal + 1}`);
+    const accessibleFinding = `Hallazgo ${finding.ordinal + 1}: ${title}`;
     const brief = shortAnalysis(finding.risk.description);
     const consequence = [finding.risk.consequences, finding.risk.consequence].map(optionalReviewText).find(Boolean);
     // RiskItem.impact is a legacy severity label: do not report it as quantified business impact.
@@ -401,7 +401,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         {newArea ? (
           <li role="presentation" className="pt-2">
             <h3 className="font-semibold">{area}</h3>
-            <p className="text-xs text-muted-foreground">Business area proposed by AI, not yet validated.</p>
+            <p className="text-xs text-muted-foreground">Área de negocio propuesta por la IA, aún sin validar.</p>
           </li>
         ) : null}
         <li className="rounded border bg-background p-2" data-testid={ `finding-${finding.ordinal}` }>
@@ -456,16 +456,16 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
           <span className="font-medium">Acción sugerida: </span>{shortAnalysis(suggestion)}
         </p> : null}
         <details className="mt-2 rounded border border-dashed p-2" data-testid={`finding-evidence-${finding.ordinal}`}>
-          <summary className="cursor-pointer text-sm font-medium" aria-label={`View evidence and full AI analysis — ${accessibleFinding}`}>View evidence and full AI analysis</summary>
+          <summary className="cursor-pointer text-sm font-medium" aria-label={`Ver evidencia y análisis completo de la IA — ${accessibleFinding}`}>Ver evidencia y análisis completo de la IA</summary>
           {finding.risk.description ? (
             <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-description-${finding.ordinal}`}>
-              <span className="mr-1 text-xs font-medium uppercase tracking-wide">Analysis (AI-generated):</span>{" "}
+              <span className="mr-1 text-xs font-medium uppercase tracking-wide">Análisis (generado por IA):</span>{" "}
               {String(finding.risk.description)}
             </p>
           ) : null}
           {typeof suggestion === "string" && shortAnalysis(suggestion) !== suggestion.trim() ? (
             <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-action-detail-${finding.ordinal}`}>
-              <span className="font-medium">Full suggested action: </span>{suggestion}
+              <span className="font-medium">Acción sugerida completa: </span>{suggestion}
             </p>
           ) : null}
         </details>
@@ -484,7 +484,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                     setSourceReviewed((current) => ({ ...current, [sourceComparisonKey]: event.target.checked }));
                   }}
                   data-testid={`finding-source-reviewed-${finding.ordinal}`}
-                  aria-label={`Source quotation compared — ${accessibleFinding}`}
+                  aria-label={`Cita de origen comparada — ${accessibleFinding}`}
                 />
                 He comparado la interpretación de la IA con la cita literal visible.
               </label>
@@ -497,14 +497,14 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
           ) : null}
         </div>
         {finding.current?.reason ? (
-          <p className="mt-1 text-xs">Reason: {finding.current.reason}</p>
+          <p className="mt-1 text-xs">Motivo: {finding.current.reason}</p>
         ) : null}
         {finding.current?.proposed_text ? (
-          <p className="mt-1 text-xs">Proposed text: {finding.current.proposed_text}</p>
+          <p className="mt-1 text-xs">Texto propuesto: {finding.current.proposed_text}</p>
         ) : null}
         {finding.history.length > 1 ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            {finding.history.length} decisions recorded; the latest stands.
+            {finding.history.length} decisiones registradas; prevalece la última.
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap gap-2">
@@ -555,14 +555,14 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         {draft ? (
           <div className="mt-2 space-y-2">
             <label className="block text-xs font-medium" htmlFor={`finding-reason-${finding.ordinal}`}>
-              Reason ({REVIEW_COPY.actions[draft.action].button})
+              Motivo ({REVIEW_COPY.actions[draft.action].button})
             </label>
             <textarea
               id={`finding-reason-${finding.ordinal}`}
               data-testid={`finding-reason-${finding.ordinal}`}
               className="w-full rounded border bg-background p-2"
               rows={2}
-              aria-label={`Reason for ${REVIEW_COPY.actions[draft.action].button} — ${accessibleFinding}`}
+              aria-label={`Motivo de ${REVIEW_COPY.actions[draft.action].button} — ${accessibleFinding}`}
               value={draft.reason}
               disabled={record.isPending}
               onChange={(event) => {
@@ -581,14 +581,14 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
             {draft.action === "CORRECTION_PROPOSED" ? (
               <>
                 <label className="block text-xs font-medium" htmlFor={`finding-text-${finding.ordinal}`}>
-                  Proposed replacement text
+                  Texto de sustitución propuesto
                 </label>
                 <textarea
                   id={`finding-text-${finding.ordinal}`}
                   data-testid={`finding-text-${finding.ordinal}`}
                   className="w-full rounded border bg-background p-2"
                   rows={2}
-                  aria-label={`Proposed replacement text — ${accessibleFinding}`}
+                  aria-label={`Texto de sustitución propuesto — ${accessibleFinding}`}
                   value={draft.proposedText}
                   disabled={record.isPending}
                   onChange={(event) => {
@@ -640,10 +640,10 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     <section
       className="mt-3 rounded-md border bg-muted/30 p-3 text-sm"
       data-testid={`review-findings-${reviewRowId}`}
-      aria-label="Findings of this analysis"
+      aria-label="Hallazgos de este análisis"
     >
       <p className="font-medium">
-        {view.findings.length} finding{view.findings.length === 1 ? "" : "s"} in this analysis
+        {view.findings.length} hallazgo{view.findings.length === 1 ? "" : "s"} en este análisis
       </p>
       <p className="mt-1 text-xs text-muted-foreground" data-testid={`review-findings-scope-${reviewRowId}`}>
         Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión.
@@ -661,7 +661,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       ) : null}
       {!mayReview ? (
         <p className="mt-2 text-xs text-muted-foreground" data-testid={`review-findings-readonly-${reviewRowId}`}>
-          You can read these findings but you do not have permission to record decisions on this project.
+          Puedes leer estos hallazgos, pero no tienes permiso para registrar decisiones en este proyecto.
         </p>
       ) : null}
       {refusal ? (
@@ -683,16 +683,16 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       {derived ? (
         <div className="mt-3 rounded border border-emerald-500 p-2" role="status" data-testid={`derived-result-${reviewRowId}`}>
           <p className="font-medium">
-            {derived.replayed ? "Versión corregida ya creada" : "Versión corregida creada"}: version{" "}
+            {derived.replayed ? "Versión corregida ya creada" : "Versión corregida creada"}: versión{" "}
             {derived.derived_artifact_version} (pendiente de revisión)
           </p>
           <p className="mt-1 text-xs" data-testid={`derived-counts-${reviewRowId}`}>
-            Kept {derived.retained}, excluded {derived.excluded}, corrected {derived.corrected}. Derived from version{" "}
-            {derived.source_artifact_version} at decision revision {derived.source_ledger_revision}.
+            Conservados {derived.retained}, excluidos {derived.excluded}, corregidos {derived.corrected}. Deriva de la versión{" "}
+            {derived.source_artifact_version}, en la revisión de decisiones {derived.source_ledger_revision}.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Nothing was approved or trusted and no score was computed. The new version starts with every finding
-            undecided: review it again, then approve or reject it as a separate decision.
+            No se ha aprobado ni dado por fiable nada y no se ha calculado ningún índice. La nueva versión empieza con todos los hallazgos
+            sin decidir: revísala de nuevo y luego apruébala o recházala como una decisión aparte.
           </p>
         </div>
       ) : null}
@@ -704,14 +704,13 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       {needsDerivation && !derived && mayReview ? (
         <div className="mt-3 rounded border border-dashed p-2" data-testid={`derive-panel-${reviewRowId}`}>
           <p className="text-xs text-muted-foreground">
-            You dismissed or corrected at least one finding. The analysis cannot be approved as it stands: derive a new
-            proposed version that leaves out dismissed findings and applies your corrections.
+            Has descartado o corregido al menos un hallazgo. El análisis no se puede aprobar tal como está: crea una nueva
+            versión propuesta que deje fuera los hallazgos descartados y aplique tus correcciones.
           </p>
           {confirmingDerive ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-xs">
-                This creates a new version pending review. It approves nothing and your current decisions are not carried
-                over.
+                Esto crea una nueva versión pendiente de revisión. No aprueba nada y tus decisiones actuales no se trasladan.
               </span>
               <Button
                 size="sm"
@@ -723,7 +722,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
                 Confirmar creación de versión corregida
               </Button>
               <Button size="sm" variant="outline" disabled={derive.isPending} onClick={() => setConfirmingDerive(false)}>
-                Cancel
+                Cancelar
               </Button>
             </div>
           ) : (

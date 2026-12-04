@@ -53,7 +53,7 @@ function errorMessage(dashboardError: unknown, alertsError: unknown) {
     return alertsError.message;
   }
 
-  return 'Failed to load project overview';
+  return 'No se pudo cargar el resumen del proyecto';
 }
 
 function alertDotClass(severity: string | null | undefined) {
@@ -107,7 +107,7 @@ export default function ProjectOverviewPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading project overview…
+        Cargando el resumen del proyecto…
       </div>
     );
   }
@@ -139,7 +139,7 @@ export default function ProjectOverviewPage() {
     typeof subScores['BUDGET'] === 'number' ? subScores['BUDGET'] : null;
   const budgetValue = budgetScore === null ? '—' : String(budgetScore);
   const budgetTitle =
-    budgetScore === null ? 'Requires budget document' : undefined;
+    budgetScore === null ? 'Requiere un documento de presupuesto' : undefined;
 
   const openAlertCount = alertsUnavailable
     ? Number(dashboard.alert_count ?? 0)
@@ -164,19 +164,19 @@ export default function ProjectOverviewPage() {
 
   const statCards = [
     {
-      label: 'Coherence Score',
+      label: 'Índice de coherencia',
       value: coherenceEvaluated ? String(coherenceScore) : coherenceLabel,
       icon: Gauge,
       color: 'text-primary',
     },
     {
-      label: 'Open Alerts',
+      label: 'Alertas abiertas',
       value: alertsNotEvaluated ? NOT_EVALUATED_LABEL : String(openAlertCount),
       icon: AlertTriangle,
       color: 'text-warning',
     },
-    { label: 'Documents', value: String(documentCount), icon: FileText, color: 'text-chart-quality' },
-    { label: 'Budget coherence', value: budgetValue, title: budgetTitle, icon: DollarSign, color: 'text-chart-budget' },
+    { label: 'Documentos', value: String(documentCount), icon: FileText, color: 'text-chart-quality' },
+    { label: 'Coherencia del presupuesto', value: budgetValue, title: budgetTitle, icon: DollarSign, color: 'text-chart-budget' },
   ];
 
   return (
@@ -212,17 +212,17 @@ export default function ProjectOverviewPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold">Project Summary</CardTitle>
+            <CardTitle className="text-sm font-semibold">Resumen del proyecto</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             {project?.status ? (
               <div className="flex justify-between">
-                <span>Status</span>
+                <span>Estado</span>
                 <Badge variant="default">{project.status}</Badge>
               </div>
             ) : null}
             <div className="flex justify-between">
-              <span>Budget coherence</span>
+              <span>Coherencia del presupuesto</span>
               <span
                 className="font-mono font-medium text-foreground"
                 title={budgetTitle}
@@ -234,7 +234,7 @@ export default function ProjectOverviewPage() {
               <Progress value={budgetScore} className="h-1.5" />
             )}
             <div className="flex justify-between">
-              <span>Coherence Score</span>
+              <span>Índice de coherencia</span>
               <span className="font-mono font-medium text-foreground" data-testid="overview-coherence-score">
                 {coherenceEvaluated ? coherenceScore : coherenceLabel}
               </span>
@@ -246,19 +246,19 @@ export default function ProjectOverviewPage() {
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-semibold">Recent Alerts</CardTitle>
+              <CardTitle className="text-sm font-semibold">Alertas recientes</CardTitle>
               <Link
                 href={`/projects/${id}/alerts`}
                 className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
               >
-                View All <ArrowRight className="h-3 w-3" />
+                Ver todas <ArrowRight className="h-3 w-3" />
               </Link>
             </div>
           </CardHeader>
           <CardContent className="space-y-2">
             {alertsUnavailable ? (
               <p className="text-sm text-muted-foreground">
-                Recent alerts unavailable right now.
+                Las alertas recientes no están disponibles en este momento.
               </p>
             ) : null}
             {recentAlerts.map((alert) => (
@@ -286,7 +286,7 @@ export default function ProjectOverviewPage() {
                   {ALERTS_NOT_EVALUATED_MESSAGE}
                 </p>
               ) : (
-                <p className="text-sm text-muted-foreground">No open alerts</p>
+                <p className="text-sm text-muted-foreground">No hay alertas abiertas</p>
               )
             ) : null}
           </CardContent>

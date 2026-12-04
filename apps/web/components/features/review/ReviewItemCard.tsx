@@ -50,19 +50,19 @@ type ReviewItemCardProps = {
 function statusLabel(status: string): string {
   switch (status) {
     case ReviewStatus.DRAFT:
-      return 'Draft';
+      return 'Borrador';
     case ReviewStatus.PENDING_REVIEW_REQUIRED:
-      return 'Pending Review';
+      return 'Pendiente de revisión';
     case ReviewStatus.PENDING_REVIEW_CONDITIONAL:
-      return 'Conditional Review';
+      return 'Revisión condicionada';
     case ReviewStatus.APPROVED:
-      return 'Approved';
+      return 'Aprobado';
     case ReviewStatus.REJECTED:
-      return 'Rejected';
+      return 'Rechazado';
     case ReviewStatus.ESCALATED:
-      return 'Escalated';
+      return 'Escalado';
     case ReviewStatus.CLOSED:
-      return 'Closed';
+      return 'Cerrado';
     default:
       return status;
   }
@@ -190,13 +190,13 @@ function readWbsEvidence(data: ReviewItemResponse['item_data']): WbsReviewEviden
 // item_data.approve_meaning / reject_meaning (older review rows created
 // before this field existed). Never shown for a graph-resumable review,
 // whose approve/reject meanings always come from the backend.
-const DEFAULT_APPROVE_MEANING = 'Mark this item as approved.';
-const DEFAULT_REJECT_MEANING = 'Mark this item as rejected and record the reason given.';
+const DEFAULT_APPROVE_MEANING = 'Marca este elemento como aprobado.';
+const DEFAULT_REJECT_MEANING = 'Marca este elemento como rechazado y registra el motivo indicado.';
 // ADR-032: a structured-source review gates trust in ONE immutable Budget/Schedule file only.
 const STRUCTURED_APPROVE_MEANING =
-  'Trust this exact Budget/Schedule file as an approved source. It does not approve costs, dates, a WBS baseline, Health or Coherence, and it creates no WBS link.';
+  'Da por buena como fuente aprobada este archivo exacto de presupuesto o cronograma. No aprueba costes, fechas, una línea base del WBS, la salud del proyecto ni la coherencia, y no crea ningún vínculo con el WBS.';
 const STRUCTURED_REJECT_MEANING =
-  'Reject this source: it stays untrusted and cannot be linked to the WBS. The reason is recorded.';
+  'Rechaza esta fuente: no se considerará fiable y no se podrá vincular al WBS. Se registra el motivo.';
 
 /** Why Approve/Reject are disabled, first reason wins; undefined when enabled. */
 function actionsBlockedReason(state: {
@@ -207,14 +207,14 @@ function actionsBlockedReason(state: {
   finalDecisionNotGranted: boolean;
 }): string | undefined {
   if (state.finalDecisionNotGranted) {
-    return 'You do not have permission to approve or reject this project\'s review. Ask a project administrator for the approval capability.';
+    return 'No tienes permiso para aprobar o rechazar la revisión de este proyecto. Pide a un administrador del proyecto el permiso de aprobación.';
   }
-  if (state.actionsLocked) return 'Decision submitted. Refreshing the queue...';
+  if (state.actionsLocked) return 'Decisión enviada. Actualizando la cola...';
   if (state.exactIdentityMissing) {
-    return 'Exact review identity unavailable. Refresh the queue before deciding.';
+    return 'La identidad exacta de la revisión no está disponible. Actualiza la cola antes de decidir.';
   }
   if (state.candidatePending) return 'Preparando el análisis para su revisión...';
-  if (!state.reviewerIdentityReady) return 'Loading your identity...';
+  if (!state.reviewerIdentityReady) return 'Cargando tu identidad...';
   return undefined;
 }
 
@@ -319,9 +319,9 @@ export function ReviewItemCard({
         : DEFAULT_REJECT_MEANING);
 
   const title = structuredSource
-    ? `Trust structured source (${item.item_type})`
+    ? `Confiar en la fuente estructurada (${item.item_type})`
     : documentFilename
-    ? `Approve analysis of ${documentFilename}`
+    ? `Aprobar el análisis de ${documentFilename}`
     : (firstString(item.item_data, ['title', 'summary', 'message', 'description', 'category']) ??
       item.item_type);
 
@@ -374,13 +374,13 @@ export function ReviewItemCard({
               <Badge className={impactColor(item.impact_level)}>{item.impact_level}</Badge>
             ) : null}
             {confidenceIsMeaningful ? (
-              <Badge variant="outline">Confidence {(item.confidence * 100).toFixed(0)}%</Badge>
+              <Badge variant="outline">Confianza {(item.confidence * 100).toFixed(0)}%</Badge>
             ) : (
-              <Badge variant="outline" title="Not evaluated for this review type">
-                Confidence: not evaluated
+              <Badge variant="outline" title="No se evalúa para este tipo de revisión">
+                Confianza: sin evaluar
               </Badge>
             )}
-            {overdue && isPending ? <Badge variant="destructive">Overdue</Badge> : null}
+            {overdue && isPending ? <Badge variant="destructive">Vencido</Badge> : null}
           </div>
 
           {reason ? <p className="mt-1 text-sm">{reason}</p> : null}
@@ -391,18 +391,18 @@ export function ReviewItemCard({
           {modelConclusion && !critiqueDisabled ? (
             <details className="mt-2 rounded-md border bg-muted/30 p-3 text-sm" data-testid={`critique-disclosure-${item.item_id}`}>
               <summary className="cursor-pointer font-medium">
-                Observaciones de IA (sin verificar) · {critiqueObservations ? `${critiqueObservations.length} observations` : "review notes"}
-                <span className="ml-2 text-xs font-normal text-muted-foreground">View model comments</span>
+                Observaciones de IA (sin verificar) · {critiqueObservations ? `${critiqueObservations.length} observaciones` : "notas de revisión"}
+                <span className="ml-2 text-xs font-normal text-muted-foreground">Ver comentarios del modelo</span>
               </summary>
               <div className="mt-2">
               {critiqueObservations ? (
                 <div className="space-y-2">
                   <p className="font-medium">
-                    {critiqueObservations.length} unverified AI critique observations
+                    {critiqueObservations.length} observaciones de la crítica de IA sin verificar
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Preliminary model comments, not verified findings. Check the original source
-                    evidence before approving or rejecting the whole analysis.
+                    Comentarios preliminares del modelo, no son hallazgos verificados. Comprueba la evidencia
+                    de la fuente original antes de aprobar o rechazar el análisis completo.
                   </p>
                   {critiqueObservations.map((observation) => (
                     <details
@@ -421,7 +421,7 @@ export function ReviewItemCard({
               ) : (
                 <>
                   <span className="font-medium text-muted-foreground">
-                    Unverified model critique:{' '}
+                    Crítica del modelo sin verificar:{' '}
                   </span>
                   <span className="whitespace-pre-wrap break-words">{modelConclusion}</span>
                 </>
@@ -433,30 +433,30 @@ export function ReviewItemCard({
           {wbsEvidenceSupplied ? (
             <div className="mt-2 rounded-md border p-3 text-sm" data-testid={`review-wbs-evidence-${item.item_id}`}>
               <p className="font-medium">
-                WBS source-text matches: {wbsVerified}/{wbsEvidence.length}
+                Coincidencias con el texto de origen del WBS: {wbsVerified}/{wbsEvidence.length}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                A literal match in the analyzed text is not a semantic approval or a verified signature of the original file.
+                Una coincidencia literal en el texto analizado no es una aprobación de fondo ni una firma verificada del archivo original.
               </p>
               {wbsApprovalBlocked ? (
                 <p className="mt-1 text-xs text-amber-700" data-testid={`review-wbs-unverified-${item.item_id}`}>
-                  Source evidence is incomplete. Approval is blocked; review and reject or request correction.
+                  La evidencia de origen está incompleta. La aprobación está bloqueada: revisa y rechaza, o pide una corrección.
                 </p>
               ) : null}
               {wbsEvidence.length ? (
                 <details className="mt-2">
-                  <summary className="cursor-pointer font-medium">Inspect WBS source quotations</summary>
+                  <summary className="cursor-pointer font-medium">Ver las citas de origen del WBS</summary>
                   <ul className="mt-2 space-y-2">
                     {wbsEvidence.map((entry, index) => (
                       <li key={`${entry.code}-${index}`} className="rounded border p-2">
                         <span className="font-medium">{entry.code} — {entry.name}</span>
                         {entry.foundInAnalysisText && entry.sourceQuote ? (
                           <p className="mt-1 whitespace-pre-wrap break-words text-xs">
-                            Text matched in analyzed document: “{entry.sourceQuote}”
+                            Texto encontrado en el documento analizado: «{entry.sourceQuote}»
                           </p>
                         ) : (
                           <p className="mt-1 text-xs text-amber-700">
-                            No matching literal source quotation. This is an unverified model proposal.
+                            No hay una cita literal que coincida. Es una propuesta del modelo sin verificar.
                           </p>
                         )}
                       </li>
@@ -468,17 +468,17 @@ export function ReviewItemCard({
           ) : null}
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {category ? <span>Category: {category}</span> : null}
-            {slaDueDate ? <span>SLA: {slaDueDate}</span> : null}
-            {createdAt ? <span>Created: {createdAt}</span> : null}
-            {item.approved_by ? <span>Reviewer: {item.approved_by}</span> : null}
-            {reviewedAt ? <span>Reviewed: {reviewedAt}</span> : null}
+            {category ? <span>Categoría: {category}</span> : null}
+            {slaDueDate ? <span>Plazo (SLA): {slaDueDate}</span> : null}
+            {createdAt ? <span>Creado: {createdAt}</span> : null}
+            {item.approved_by ? <span>Revisor: {item.approved_by}</span> : null}
+            {reviewedAt ? <span>Revisado: {reviewedAt}</span> : null}
             {documentId ? (
               <Link
                 className="font-medium text-primary underline-offset-4 hover:underline"
                 href={`/projects/${encodeURIComponent(projectId)}/evidence?documentId=${encodeURIComponent(documentId)}&returnReviewItemId=${encodeURIComponent(item.item_id)}`}
               >
-                View evidence
+                Ver evidencia
               </Link>
             ) : null}
             {citedSourceLinks.map((source) => (
@@ -486,7 +486,7 @@ export function ReviewItemCard({
                 key={source.key}
                 href={`${source.href}&returnReviewItemId=${encodeURIComponent(item.item_id)}`}
                 className="font-medium text-primary underline-offset-4 hover:underline"
-                title="Pending server verification of document revision and source clause"
+                title="Pendiente de que el servidor verifique la versión del documento y la cláusula de origen"
               >
                 {source.label}
               </Link>
@@ -499,23 +499,23 @@ export function ReviewItemCard({
 
           {isPending && coverageIncomplete ? (
             <div className="mt-2 space-y-2 rounded-md border p-3 text-sm" role="status">
-              <p>Analysis coverage is incomplete or unverified. A human waiver does not establish AI examination.</p>
+              <p>La cobertura del análisis está incompleta o sin verificar. Una dispensa humana no demuestra que la IA haya examinado la sección.</p>
               {gapOrdinals.map(ordinal => {
                 const closure = readN4GapClosure(n4, ordinal);
                 if (closure) {
                   return closure.valid ? (
                     <div key={ordinal} className="space-y-1 rounded border p-2" data-testid={`n4-human-waiver-${ordinal}`}>
-                      <p className="font-medium">Section {ordinal + 1} of {String(total)} — Human waiver recorded (not AI-examined)</p>
+                      <p className="font-medium">Sección {ordinal + 1} de {String(total)}: dispensa humana registrada (no examinada por la IA)</p>
                       <dl className="space-y-1 text-xs">
-                        <div><dt className="font-medium">Reason</dt><dd className="whitespace-pre-wrap break-words">{closure.reason}</dd></div>
-                        <div><dt className="font-medium">Recorded by (reviewer ID)</dt><dd className="break-all">{closure.reviewer}</dd></div>
-                        <div><dt className="font-medium">Recorded at (UTC)</dt><dd><time dateTime={closure.closedAt}>{closure.closedAt}</time></dd></div>
+                        <div><dt className="font-medium">Motivo</dt><dd className="whitespace-pre-wrap break-words">{closure.reason}</dd></div>
+                        <div><dt className="font-medium">Registrado por (identificador del revisor)</dt><dd className="break-all">{closure.reviewer}</dd></div>
+                        <div><dt className="font-medium">Registrado el (UTC)</dt><dd><time dateTime={closure.closedAt}>{closure.closedAt}</time></dd></div>
                       </dl>
-                      <p className="text-xs text-muted-foreground">This is a human disposition of a coverage gap, not evidence that the section was examined or approved.</p>
+                      <p className="text-xs text-muted-foreground">Es una decisión humana sobre una laguna de cobertura, no prueba de que la sección se haya examinado o aprobado.</p>
                     </div>
                   ) : (
                     <p key={ordinal} data-testid={`n4-closure-unverified-${ordinal}`}>
-                      Section {ordinal + 1} of {String(total)} — Closure record incomplete or unverified. Section not AI-examined.
+                      Sección {ordinal + 1} de {String(total)}: el registro de cierre está incompleto o sin verificar. La IA no examinó la sección.
                     </p>
                   );
                 }
@@ -532,12 +532,12 @@ export function ReviewItemCard({
             <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               {approveMeaning ? (
                 <p>
-                  <span className="font-medium text-green-700">Approve:</span> {approveMeaning}
+                  <span className="font-medium text-green-700">Aprobar:</span> {approveMeaning}
                 </p>
               ) : null}
               {rejectMeaning ? (
                 <p>
-                  <span className="font-medium text-red-700">Reject:</span> {rejectMeaning}
+                  <span className="font-medium text-red-700">Rechazar:</span> {rejectMeaning}
                 </p>
               ) : null}
             </div>
@@ -553,11 +553,11 @@ export function ReviewItemCard({
                 variant="outline"
                 className="h-auto whitespace-normal text-green-600 hover:bg-green-50"
                 disabled={actionsDisabled || wbsApprovalBlocked || finalApprovalBlocked}
-                title={actionsTitle ?? (finalApprovalBlocked ? (n4ApprovalBlocked ? 'Final approval is not available according to the server' : 'Review and confirm every individual finding first. If findings cannot load, retry before final approval.') : wbsApprovalBlocked ? 'WBS source-text evidence incomplete; approval blocked' : undefined)}
+                title={actionsTitle ?? (finalApprovalBlocked ? (n4ApprovalBlocked ? 'La aprobación final no está disponible según el servidor' : 'Revisa y confirma primero cada hallazgo. Si los hallazgos no cargan, reintenta antes de la aprobación final.') : wbsApprovalBlocked ? 'Evidencia de origen del WBS incompleta: aprobación bloqueada' : undefined)}
                 onClick={() => onApprove(item)}
                 data-testid={`approve-${item.item_id}`}
               >
-                {isAnalysisReview ? REVIEW_COPY.final : 'Approve'}
+                {isAnalysisReview ? REVIEW_COPY.final : 'Aprobar'}
               </Button>
               <Button
                 size="sm"
@@ -568,13 +568,13 @@ export function ReviewItemCard({
                 onClick={() => onReject(item)}
                 data-testid={`reject-${item.item_id}`}
               >
-                Reject
+                Rechazar
               </Button>
               {finalApprovalBlocked ? (
                 <p className="w-full text-xs text-amber-700" role="status" data-testid={`review-final-blocked-${item.item_id}`}>
                   {n4ApprovalBlocked
-                    ? 'Final approval is not available according to the server.'
-                    : 'Review all individual findings above before approving this analysis. An unavailable findings panel never means there are no risks.'}
+                    ? 'La aprobación final no está disponible según el servidor.'
+                    : 'Revisa todos los hallazgos de arriba antes de aprobar este análisis. Si el panel de hallazgos no está disponible, no significa que no haya riesgos.'}
                 </p>
               ) : null}
               {candidatePending ? (
@@ -592,7 +592,7 @@ export function ReviewItemCard({
                   role="status"
                   data-testid={`actions-blocked-${item.item_id}`}
                 >
-                  Decision buttons are disabled: {actionsTitle}
+                  Los botones de decisión están desactivados: {actionsTitle}
                 </p>
               ) : null}
             </>
@@ -603,7 +603,7 @@ export function ReviewItemCard({
               variant="ghost"
               onClick={() => setExpanded((current) => !current)}
               data-testid={`expand-${item.item_id}`}
-              aria-label={expanded ? 'Collapse technical details' : 'Expand technical details'}
+              aria-label={expanded ? 'Ocultar detalles técnicos' : 'Mostrar detalles técnicos'}
             >
               {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </Button>
@@ -614,32 +614,32 @@ export function ReviewItemCard({
       {showTechnicalDetails && expanded ? (
         <div className="border-t px-4 py-3 text-sm" data-testid={`detail-${item.item_id}`}>
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Technical details
+            Detalles técnicos
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <span className="font-medium text-muted-foreground">Item ID:</span>{' '}
+              <span className="font-medium text-muted-foreground">Identificador del elemento:</span>{' '}
               <code className="break-all text-xs">{item.item_id}</code>
             </div>
             {item.row_id ? (
               <div>
-                <span className="font-medium text-muted-foreground">Review row ID:</span>{' '}
+                <span className="font-medium text-muted-foreground">Identificador de la fila de revisión:</span>{' '}
                 <code className="break-all text-xs">{item.row_id}</code>
               </div>
             ) : null}
             <div>
-              <span className="font-medium text-muted-foreground">Item Type:</span> {item.item_type}
+              <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {item.item_type}
             </div>
             <div>
               <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {item.impact_level}
             </div>
             <div>
-              <span className="font-medium text-muted-foreground">Confidence:</span>{' '}
-              {confidenceIsMeaningful ? `${(item.confidence * 100).toFixed(1)}%` : 'Not evaluated'}
+              <span className="font-medium text-muted-foreground">Confianza:</span>{' '}
+              {confidenceIsMeaningful ? `${(item.confidence * 100).toFixed(1)}%` : 'Sin evaluar'}
             </div>
             <div>
-              <span className="font-medium text-muted-foreground">Resumable workflow:</span>{' '}
-              {item.resumable ? 'Yes' : 'No'}
+              <span className="font-medium text-muted-foreground">Flujo reanudable:</span>{' '}
+              {item.resumable ? 'Sí' : 'No'}
             </div>
           </div>
 
@@ -650,7 +650,7 @@ export function ReviewItemCard({
                 className="text-sm font-medium text-muted-foreground underline-offset-4 hover:underline"
                 onClick={() => setRawOpen((current) => !current)}
               >
-                Raw data
+                Datos en bruto
               </button>
               {rawOpen ? (
                 <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-3 text-xs">
