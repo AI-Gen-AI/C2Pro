@@ -737,10 +737,11 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
     provider: N4WindowProvider
     if primary == "openai":
         from src.analysis.adapters.ai.n4_direct_openai_window_provider import (
+            N4_OPENAI_OUTPUT_TOKENS,
             DirectOpenAIN4WindowProvider,
         )
         provider = DirectOpenAIN4WindowProvider(
-            max_output_tokens=2048, reservation_usd=per_call,
+            max_output_tokens=N4_OPENAI_OUTPUT_TOKENS, reservation_usd=per_call,
             model_name=configured_model, max_attempts=max_attempts,
         )
     elif primary == "anthropic":

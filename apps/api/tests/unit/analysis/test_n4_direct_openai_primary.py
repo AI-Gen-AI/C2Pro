@@ -121,3 +121,75 @@ async def test_a6_direct_route_model_and_attempt_cap(monkeypatch, setup):
     with pytest.raises(p.FallbackUnavailable, match="approved OpenAI route"):
         await bridge.run_governed_n4_in_graph({})
     assert len(calls) == 1
+
+
+def _route_env(monkeypatch, output_tokens=32768):
+    monkeypatch.setenv("C2PRO_N4_DIRECT_OPENAI_ROUTE", json.dumps({
+        "provider": "openai", "model": "gpt-4.1", "context_tokens": 1000000,
+        "output_tokens": output_tokens, "input_usd_m": "2", "output_usd_m": "8",
+    }))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key-for-no-network-tests")
+
+
+@pytest.mark.asyncio
+async def test_graph_openai_output_budget_fits_full_window(monkeypatch):
+    """2026-12-04: 2048 tokens truncated a real 12k-char window (finish_reason=length)."""
+    from src.analysis.adapters.graph import n4_governed_bridge as bridge
+
+    _route_env(monkeypatch)
+    authority = type("Authority", (), {"revision_id": uuid4(), "tenant_id": uuid4()})()
+    monkeypatch.setenv("C2PRO_N4_GRAPH_LEDGER_ENABLED", "1")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER", "openai")
+    monkeypatch.setenv("C2PRO_N4_MODEL", "gpt-4.1")
+    monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+    monkeypatch.setattr(bridge, "_identity", lambda _: (authority, uuid4(), "Synthetic."))
+    monkeypatch.setattr(bridge, "_limits", lambda: (Decimal("2"), Decimal("0.40"), 12000, 400))
+    monkeypatch.setattr(bridge, "_uat_inherited_scopes", lambda _: False)
+    monkeypatch.setattr(bridge, "get_session_factory", lambda: None)
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    class Runner:
+        def __init__(self, *, provider, **kwargs):
+            seen["provider"] = provider
+
+        async def run(self, **kwargs):
+            raise Stop
+
+    monkeypatch.setattr(bridge, "N4IncrementalRunner", Runner)
+    with pytest.raises(Stop):
+        await bridge.run_governed_n4_in_graph({})
+    assert seen["provider"].max_output_tokens == p.N4_OPENAI_OUTPUT_TOKENS == 8192
+
+
+@pytest.mark.asyncio
+async def test_openai_output_budget_stays_inside_pilot_window_escrow(monkeypatch):
+    _route_env(monkeypatch)
+    provider = p.DirectOpenAIN4WindowProvider(
+        max_output_tokens=p.N4_OPENAI_OUTPUT_TOKENS, reservation_usd=Decimal("0.40"),
+    )
+    calls = []
+
+    async def fake_invoke(route, request, *, key, client):
+        calls.append(request)
+        return LLMResponse(content="{}", model=route.model, input_tokens=1,
+                           output_tokens=1, cost_usd=0.0, request_id=request.request_id,
+                           execution_time_ms=1, retries=0)
+
+    monkeypatch.setattr(p, "_invoke", fake_invoke)
+    window = plan_n4_source_windows("Clause 9.6. Delivery notice. " * 400,
+                                    revision_id=str(uuid4()), max_context_chars=12000)[0]
+    await provider.generate(window=window, tenant_id=uuid4(), request_id=str(uuid4()))
+    assert calls[0].max_tokens == 8192
+
+
+def test_openai_output_budget_never_exceeds_route_capacity(monkeypatch):
+    _route_env(monkeypatch, output_tokens=4096)
+    provider = p.DirectOpenAIN4WindowProvider(
+        max_output_tokens=p.N4_OPENAI_OUTPUT_TOKENS, reservation_usd=Decimal("0.40"),
+    )
+    assert provider.max_output_tokens == 4096
+    with pytest.raises(p.FallbackUnavailable, match="bounded output"):
+        p.DirectOpenAIN4WindowProvider(max_output_tokens=32768, reservation_usd=Decimal("0.40"))
