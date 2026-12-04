@@ -20,6 +20,7 @@ from src.alerts.adapters.persistence.alert_repository import SqlAlchemyAlertRepo
 from src.alerts.domain.models import Alert
 from src.analysis.adapters.persistence.models import Analysis, DocumentArtifactORM
 from src.analysis.domain.enums import AnalysisStatus
+from src.analysis.domain.relative_deadline import relative_parts, relative_row_matches
 from src.config import get_settings
 from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
@@ -285,7 +286,7 @@ class SqlAlchemyCurrentStateSources:
             canonical = {
                 (str(row.get("document_id")), str(row.get("revision_id")),
                  str(row.get("source_locator")), str(row.get("blob_hash")),
-                 str(row.get("unit_sha256")))
+                 str(row.get("unit_sha256"))): row
                 for row in rows
             }
             exact_quotes = await load_revision_bound_source_quotes(
@@ -303,49 +304,50 @@ class SqlAlchemyCurrentStateSources:
                     or item.get("requires_human_review") is not True
                 ):
                     continue
-                sources = item.get("sources")
-                if not isinstance(sources, list) or len(sources) != 2:
+                parts = relative_parts(item)
+                if parts is None:
                     continue
-                quote = next((s for s in sources if isinstance(s, dict)
-                              and s.get("role") == "verified_document_quote"), None)
-                row = next((s for s in sources if isinstance(s, dict)
-                            and s.get("role") == "original_source_row"), None)
-                if quote is None or row is None:
+                quotes, row = parts
+                all_quotes_valid = True
+                for quote in quotes:
+                    try:
+                        qid, qrev = UUID(str(quote["document_id"])), UUID(str(quote["revision_id"]))
+                    except (KeyError, TypeError, ValueError, AttributeError):
+                        all_quotes_valid = False
+                        break
+                    trust = trusted.get(qid)
+                    if trust is None or trust.trusted is None or trust.trusted[0] != qrev:
+                        all_quotes_valid = False
+                        break
+                    original_quote, quote_sha = quote.get("source_quote"), quote.get("source_quote_sha256")
+                    if (not isinstance(original_quote, str) or not original_quote
+                            or not isinstance(quote_sha, str)
+                            or hashlib.sha256(original_quote.encode("utf-8")).hexdigest() != quote_sha):
+                        all_quotes_valid = False
+                        break
+                    if str(quote.get("source_locator") or "").startswith("chunk:"):
+                        quote_key = (
+                            str(quote["document_id"]), str(quote["revision_id"]),
+                            str(quote["source_locator"]), original_quote, quote_sha,
+                        )
+                        if quote_key not in literal_authority:
+                            all_quotes_valid = False
+                            break
+                if not all_quotes_valid:
                     continue
-                try:
-                    qid, qrev = UUID(str(quote["document_id"])), UUID(str(quote["revision_id"]))
-                except (KeyError, TypeError, ValueError, AttributeError):
-                    continue
-                trust = trusted.get(qid)
-                if trust is None or trust.trusted is None or trust.trusted[0] != qrev:
-                    continue
-                original_quote, quote_sha = quote.get("source_quote"), quote.get("source_quote_sha256")
-                if (not isinstance(original_quote, str) or not original_quote
-                        or not isinstance(quote_sha, str)
-                        or hashlib.sha256(original_quote.encode("utf-8")).hexdigest() != quote_sha):
-                    continue
-                # Source-chunk quotes must still exist verbatim in their
-                # revision-stamped parsed text; a self-hash is not authority.
-                if str(quote.get("source_locator") or "").startswith("chunk:"):
-                    quote_key = (
-                        str(quote["document_id"]), str(quote["revision_id"]),
-                        str(quote["source_locator"]), original_quote, quote_sha,
-                    )
-                    if quote_key not in literal_authority:
-                        continue
                 key = (
                     str(row.get("document_id")), str(row.get("revision_id")),
                     str(row.get("source_locator")), str(row.get("blob_sha256")),
                     str(row.get("unit_sha256")),
                 )
-                if key not in canonical:
+                if key not in canonical or not relative_row_matches(item, canonical[key]):
                     continue
                 current.append({
                     "rule_id": item.get("rule_id"), "summary": item.get("summary"),
                     "state": "PROVISIONAL", "scored": False,
                     "requires_human_review": True,
                     "compared_values": item.get("compared_values") or {},
-                    "sources": [quote, row],
+                    "sources": [*quotes, row],
                 })
                 if len(current) >= 25:
                     break

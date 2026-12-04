@@ -15,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.analysis.domain.relative_deadline import DURATION_PATTERN, START_PATTERN
 from src.temporal.adapters.persistence.current_revision_sql import current_revision_lateral
 
 # Limited, conservative evidence discovery only. Ambiguous or unsupported
@@ -37,6 +38,8 @@ _FIELDS: dict[str, tuple[re.Pattern[str], ...]] = {
         r'\s*(?:\([^()]{1,140}\)\s*)?(?:,\s*[^.;!?()]{0,100})?'
         r'\s*\(\s*the\s+["“]Contract\s+Price["”]\s*\)',
         OM_SCOPE_EXCLUSION_PATTERN.pattern,
+        START_PATTERN.pattern,
+        DURATION_PATTERN.pattern,
         r"\b(?:el\s+)?precio\s+del\s+contrato\s+(?:asciende\s+a|es\s+de)\s+\d[\d.,]*\s*(?:euros?|EUR|USD|GBP|€)",
         r"\bcontractual\s+completion\s+deadline\s+is\s+20\d{2}-\d{2}-\d{2}",
         r"\bfecha\s+de\s+finalizaci[oó]n[^.]{0,100}?(?:20\d{2}-\d{2}-\d{2}|\d{1,2}\s+de\s+\w+\s+de\s+20\d{2})",

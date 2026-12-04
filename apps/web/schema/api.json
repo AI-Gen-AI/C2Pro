@@ -19605,16 +19605,11 @@
             "title": "Compared Values"
           },
           "sources": {
-            "prefixItems": [
-              {
-                "$ref": "#/components/schemas/SourceDiscrepancyEvidence"
-              },
-              {
-                "$ref": "#/components/schemas/SourceDiscrepancyEvidence"
-              }
-            ],
+            "items": {
+              "$ref": "#/components/schemas/SourceDiscrepancyEvidence"
+            },
             "type": "array",
-            "maxItems": 2,
+            "maxItems": 3,
             "minItems": 2,
             "title": "Sources"
           }

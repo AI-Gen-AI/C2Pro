@@ -30,6 +30,7 @@ from src.analysis.adapters.persistence.document_artifact_repository import (
 from src.analysis.adapters.persistence.trusted_artifact_graph_materializer import (
     SqlAlchemyTrustedArtifactGraphMaterializer,
 )
+from src.analysis.domain.relative_deadline import relative_parts
 from src.analysis.ports.document_artifact_repository import IDocumentArtifactRepository
 from src.core.database import get_raw_session, init_db
 from src.core.dlq.dlq_service import DLQService
@@ -115,7 +116,7 @@ async def persist_provisional_source_discrepancies(
     if any(
         item.get("state") != "PROVISIONAL"
         or item.get("scored") is not False
-        or len(item.get("sources") or []) != 2
+        or relative_parts(item) is None
         for item in findings
     ):
         raise ValueError("SOURCE_DISCREPANCY_MUST_BE_PROVISIONAL_AND_BI_SOURCED")
