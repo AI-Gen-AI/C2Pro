@@ -26,6 +26,7 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { approveSyntheticReviewThroughUi } from "./support/nightly-synthetic-review";
 import { openProjects, requireExpectedOrganization, signInWithClerk } from "./support/p0b-auth";
 import { readProjectTabs } from "./support/pj01/health";
 import { Pj01RunRecorder } from "./support/pj01/run-recorder";
@@ -434,20 +435,12 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
         // Real AI may analyse without a review; with the mock this branch is a failure above.
         return;
       }
-      await cta.first().click();
-      await expect(page.getByTestId("review-page")).toBeVisible({ timeout: 30_000 });
-      const approve = page.locator('[data-testid^="approve-"]').first();
-      await expect(approve, "a review item with an approve action").toBeVisible({ timeout: 60_000 });
-      await expect(approve).toBeEnabled({ timeout: 120_000 });
-      const approved = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && /\/hitl\/queue\/[^/]+\/approve/.test(response.url()),
-        { timeout: 120_000 },
-      );
-      await approve.click();
-      await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-      await page.getByRole("button", { name: /confirm approve/i }).click();
-      const response = await approved;
+      const response = await approveSyntheticReviewThroughUi(page, {
+        projectId,
+        documentId: contract.documentId,
+        expectedGeneration: 1,
+        openReview: () => cta.first().click(),
+      });
       const approvalBody = (await response.text().catch(() => "")).slice(0, 400);
       test.info().annotations.push({
         type: "hitl-approval",
@@ -639,7 +632,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
 
       // S4: an alert must lead to its source. Only the clause link exists today (the XLSX row is named in
       // the evidence text, not linked), so this checks the clause -> evidence navigation.
-      const evidenceLink = page.getByRole("link", { name: /^view evidence for /i }).first();
+      const evidenceLink = page.getByRole("link", { name: /^Ver evidencia en el documento: / }).first();
       await expect(evidenceLink, "a persisted alert must link to its contract clause").toBeVisible({
         timeout: 30_000,
       });
