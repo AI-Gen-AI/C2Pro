@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from src.analysis.domain.n4_clause_inventory import build_n4_clause_inventory
 from src.analysis.domain.n4_compact_window_response import (
     N4WindowContractError,
     n4_window_source_message,
@@ -236,21 +237,98 @@ def test_v2_supporting_quotes_are_independently_anchored_and_bounded():
 
 
 
-def test_v2_rejects_wrong_epc_dimension_and_unknown_control():
+def test_v2_routes_epc_misclassification_to_review_without_rejecting_window():
+    """P0 2026-12-04: one mismatched control must not discard the contract."""
     source = "9.6 The supplier shall comply with governing law."
     payload = _v2_payload(
         quote="The supplier shall comply with governing law.",
         reason="The provision may require legal review.",
     )
+    window = _window(source)
+
     payload["findings"][0]["epc_control_id"] = "EPC-05"  # TIME, not LEGAL
-    with pytest.raises(N4WindowContractError, match="EPC control and dimension"):
-        parse_n4_window_output(payload, window=_window(source))
+    parsed = parse_n4_window_output(payload, window=window)
+    claim = parsed.proposed_findings[0]["claim"]
+    assert claim["classification_status"] == "DIMENSION_MISMATCH_NEEDS_REVIEW"
+    assert claim["dimension"] == "LEGAL"
+    assert claim["epc_control_id"] == "EPC-05"
+    assert claim["epc_control_dimension"] == "TIME"
+    assert claim["review_status"] == "PROPOSED"
+    assert claim["source_quote"] == "The supplier shall comply with governing law."
+    assert parsed.proposed_findings[0]["source_refs"][0]["evidence_status"] == (
+        "EXACT_MODEL_SAFE_MATCH"
+    )
+    assert parsed.can_commit_as_examined
+
     payload["findings"][0]["epc_control_id"] = "EPC-99"
-    with pytest.raises(N4WindowContractError, match="unknown EPC control"):
-        parse_n4_window_output(payload, window=_window(source))
+    claim = parse_n4_window_output(payload, window=window).proposed_findings[0]["claim"]
+    assert claim["classification_status"] == "UNKNOWN_CONTROL_NEEDS_REVIEW"
+    assert claim["epc_control_id"] is None
+    assert claim["epc_control_reported"] == "EPC-99"
+
     payload["findings"][0]["epc_control_id"] = "EPC-07"
+    claim = parse_n4_window_output(payload, window=window).proposed_findings[0]["claim"]
+    assert claim["classification_status"] == "CONSISTENT"
+    assert claim["epc_control_id"] == "EPC-07"
+
+    payload["findings"][0]["epc_control_id"] = None
+    claim = parse_n4_window_output(payload, window=window).proposed_findings[0]["claim"]
+    assert claim["classification_status"] == "NO_CONTROL"
+
+
+def test_v2_keeps_valid_findings_when_one_is_misclassified():
+    source = (
+        "9.6 The supplier shall comply with governing law.\n"
+        "9.7 Delay damages are 0.5% per week."
+    )
+    payload = _v2_payload(
+        quote="The supplier shall comply with governing law.",
+        reason="The provision may require legal review.",
+    )
+    bad = dict(payload["findings"][0])
+    bad.update(
+        title="Delay damages", category="BUDGET", epc_control_id="EPC-05",
+        source_quote="Delay damages are 0.5% per week.",
+        risk_reason="Liquidated damages of 0.5% per week.",
+    )
+    payload["findings"].append(bad)
+    payload["examined_clauses"] = [
+        {"clause_ref": ref, "examined": True, "has_risk": True}
+        for ref in {item.clause_ref for item in build_n4_clause_inventory(source)}
+    ]
     parsed = parse_n4_window_output(payload, window=_window(source))
-    assert parsed.proposed_findings[0]["claim"]["epc_control_id"] == "EPC-07"
+    statuses = [f["claim"]["classification_status"] for f in parsed.proposed_findings]
+    assert len(parsed.proposed_findings) == 2
+    assert "DIMENSION_MISMATCH_NEEDS_REVIEW" in statuses
+
+
+def test_v2_unrecognized_category_is_kept_for_review():
+    source = "9.6 The supplier shall comply with governing law."
+    payload = _v2_payload(
+        quote="The supplier shall comply with governing law.",
+        reason="The provision may require legal review.",
+    )
+    payload["findings"][0]["category"] = "other"
+    payload["findings"][0]["epc_control_id"] = None
+    claim = parse_n4_window_output(
+        payload, window=_window(source),
+    ).proposed_findings[0]["claim"]
+    assert claim["dimension"] == "UNCLASSIFIED"
+    assert claim["classification_status"] == "UNCLASSIFIED_DIMENSION_NEEDS_REVIEW"
+
+
+def test_v2_still_fails_closed_on_structural_errors():
+    source = "9.6 The supplier shall comply with governing law."
+    payload = _v2_payload(
+        quote="The supplier shall comply with governing law.",
+        reason="The provision may require legal review.",
+    )
+    del payload["findings"][0]["epc_control_id"]
+    with pytest.raises(N4WindowContractError, match="requires epc_control_id"):
+        parse_n4_window_output(payload, window=_window(source))
+    payload["findings"][0]["epc_control_id"] = 7
+    with pytest.raises(N4WindowContractError, match="text or null"):
+        parse_n4_window_output(payload, window=_window(source))
 
 
 

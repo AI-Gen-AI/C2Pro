@@ -255,21 +255,49 @@ def _validated_window_payload(raw: str | dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def _category_control(
-    finding: dict[str, Any], *, v2: bool,
-) -> tuple[str, str, str | None]:
+@dataclass(frozen=True, slots=True)
+class _Classification:
+    category: str
+    dimension: str
+    control: str | None
+    # Semantic doubts never invalidate the window: the finding is kept as
+    # PROPOSED and the doubt is surfaced to the human reviewer instead.
+    status: str
+    reported_control: str | None
+    control_dimension: str | None
+
+
+def _category_control(finding: dict[str, Any], *, v2: bool) -> _Classification:
+    """Validate structure strictly; route semantic misclassification to review.
+
+    A missing or non-text field is a malformed envelope (fail closed). An
+    unknown control, an unrecognized category or a control whose canonical
+    dimension differs from the model's dimension is a *classification doubt*
+    about one finding: rejecting the whole window for it would discard every
+    valid finding of the contract.
+    """
     category = _required_text(finding, "category")
-    dimension = _DIMENSIONS.get(category.lower(), "UNCLASSIFIED")
-    if v2 and dimension == "UNCLASSIFIED":
-        raise N4WindowContractError("N4 v2 requires one of six EPC dimensions")
     if v2 and "epc_control_id" not in finding:
         raise N4WindowContractError("N4 v2 requires epc_control_id field")
-    control = _optional_text(finding, "epc_control_id")
-    if control is not None and control not in EPC_CONTROL_DIMENSIONS:
-        raise N4WindowContractError("unknown EPC control identifier")
-    if v2 and control is not None and EPC_CONTROL_DIMENSIONS[control] != dimension:
-        raise N4WindowContractError("EPC control and dimension mismatch")
-    return category, dimension, control
+    reported = _optional_text(finding, "epc_control_id")
+    dimension = _DIMENSIONS.get(category.lower(), "UNCLASSIFIED")
+    control = reported if reported in EPC_CONTROL_DIMENSIONS else None
+    control_dimension = EPC_CONTROL_DIMENSIONS.get(control) if control else None
+    if reported is not None and control is None:
+        status = "UNKNOWN_CONTROL_NEEDS_REVIEW"
+    elif v2 and dimension == "UNCLASSIFIED":
+        status = "UNCLASSIFIED_DIMENSION_NEEDS_REVIEW"
+    elif v2 and control_dimension is not None and control_dimension != dimension:
+        status = "DIMENSION_MISMATCH_NEEDS_REVIEW"
+    elif control is None:
+        status = "NO_CONTROL"
+    else:
+        status = "CONSISTENT"
+    return _Classification(
+        category=category, dimension=dimension, control=control,
+        status=status, reported_control=reported,
+        control_dimension=control_dimension,
+    )
 
 
 def _source_reference(
@@ -338,7 +366,8 @@ def _candidate_from_finding(
 ) -> dict[str, Any]:
     title = _required_text(finding, "title")
     reason = _required_text(finding, "risk_reason")
-    category, dimension, control = _category_control(finding, v2=v2)
+    classification = _category_control(finding, v2=v2)
+    category = classification.category
     severity = _optional_text(finding, "severity_proposed")
     if severity is not None and severity not in _SEVERITIES:
         raise N4WindowContractError("invalid N4 severity_proposed")
@@ -360,8 +389,11 @@ def _candidate_from_finding(
         "claim": {
             "title": title,
             "category": category,
-            "dimension": dimension,
-            "epc_control_id": control,
+            "dimension": classification.dimension,
+            "epc_control_id": classification.control,
+            "epc_control_reported": classification.reported_control,
+            "epc_control_dimension": classification.control_dimension,
+            "classification_status": classification.status,
             "severity_proposed": severity,
             "quote_omits_figures": _quote_omits_figures(reason, literal),
             "supporting_quotes": supporting,
