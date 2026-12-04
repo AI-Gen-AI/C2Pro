@@ -32,6 +32,14 @@ from src.core.ai.direct_provider_fallback import (
 )
 from src.core.ai.llm_client import LLMRequest
 
+# A 12k-char window with full verbatim quotes (up to 1200 chars each), reasons
+# and the examined-clause inventory does not fit in 2048 output tokens:
+# gate0_contract.pdf window 2 ended with finish_reason=length (2026-12-04).
+# Same initial budget as the Anthropic N4 provider; the per-window escrow
+# check below still bounds the worst-case charge before any call.
+N4_OPENAI_OUTPUT_TOKENS = 8192
+N4_OPENAI_MAX_OUTPUT_TOKENS = 16384
+
 
 class DirectOpenAIN4WindowProvider:
     provider_name = "openai"
@@ -58,10 +66,10 @@ class DirectOpenAIN4WindowProvider:
         if type(max_attempts) is not int or not 1 <= max_attempts <= 10:
             raise ValueError("N4 max_attempts must be an integer in [1,10]")
         self.max_attempts = max_attempts
-        if not (256 <= max_output_tokens <= 4096):
+        if not (256 <= max_output_tokens <= N4_OPENAI_MAX_OUTPUT_TOKENS):
             raise FallbackUnavailable("N4 bounded output required")
-        if max_output_tokens > route.output_tokens:
-            raise FallbackUnavailable("N4 output exceeds verified model capacity")
+        # Never request more than the verified route capacity.
+        max_output_tokens = min(max_output_tokens, route.output_tokens)
         if not reservation_usd.is_finite() or reservation_usd <= 0:
             raise FallbackUnavailable("Positive per-window escrow required")
         self.route = route
