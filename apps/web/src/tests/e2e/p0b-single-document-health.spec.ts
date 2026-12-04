@@ -121,7 +121,7 @@ async function approveP0bReview(page: Page, projectId: string, reviewItemId: str
   // review → ledger → final approval; it is NOT a validation of model recall.
   const findings = card.getByTestId(`review-findings-${reviewRowId}`);
   await expect(findings).toBeVisible({ timeout: 30_000 });
-  await expect(findings.getByText('1 finding in this analysis')).toBeVisible();
+  await expect(findings.getByText('1 hallazgo en este análisis')).toBeVisible();
   await expect(findings.getByTestId('finding-quote-0')).toBeVisible();
   const reviewed = findings.getByTestId('finding-source-reviewed-0');
   const confirmFinding = findings.getByTestId('finding-action-0-CONFIRMED');
@@ -142,12 +142,12 @@ async function approveP0bReview(page: Page, projectId: string, reviewItemId: str
   await expect(approveAll).toHaveText('Cerrar revisión y aprobar análisis');
   await expect(approveAll).toBeEnabled({ timeout: 30_000 });
   await approveAll.click();
-  const dialog = page.getByRole("dialog", { name: /cerrar revisión y aprobar análisis|approve review item/i });
+  const dialog = page.getByRole("dialog", { name: /cerrar revisión y aprobar análisis|aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
   // The review row may become visible before LangGraph has durably bound its
   // resumable checkpoint. Retry only that explicitly transient failure; all
   // other approval failures remain fail-closed and surface immediately.
-  const confirm = dialog.getByRole("button", { name: /confirm approve/i });
+  const confirm = dialog.getByRole("button", { name: /confirmar aprobación/i });
   await approveWithHttpResponse({
     now: () => Date.now(),
     submitOnce: async (rowId, remaining) => {
@@ -284,11 +284,11 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //     dialog, so it must be opened first, and staging a file is separate
     //     from uploading it. A .pdf defaults to the "contract" document type
     //     (defaultDocumentTypeForFile), which is what this journey needs.
-    await page.getByRole("button", { name: /upload document/i }).click();
+    await page.getByRole("button", { name: /subir documento/i }).click();
     await expect(page.getByTestId("document-upload-surface")).toBeVisible({ timeout: 15_000 });
     await page.setInputFiles('input[type="file"]', CONTRACT_FIXTURE);
 
-    const uploadButton = page.getByRole("button", { name: /^upload 1 file$/i });
+    const uploadButton = page.getByRole("button", { name: /^subir 1 archivo$/i });
     await expect(uploadButton, "the staged file must be uploadable").toBeEnabled({
       timeout: 15_000,
     });
@@ -440,7 +440,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
         /\b0\s*%/,
       );
 
-      const isUnknown = tileText.includes("Unknown / Insufficient evidence");
+      const isUnknown = tileText.includes("Desconocido / evidencia insuficiente");
       if (isUnknown) {
         await expect(
           tile.getByTestId("health-missing-data"),
@@ -488,7 +488,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //         asserted nothing while looking like it did. The tracker also
     //         reopens its SSE stream on reload, after this analysis already
     //         finished, so its live state is not this journey's to assert.
-    const healthRegion = page.getByRole("region", { name: "Document health" });
+    const healthRegion = page.getByRole("region", { name: "Salud del documento" });
     await expect(healthRegion).toBeVisible();
     await expect(page.getByTestId("health-loading")).toHaveCount(0);
     await expect(page.getByTestId("health-error")).toHaveCount(0);

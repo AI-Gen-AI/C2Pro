@@ -17,11 +17,11 @@ export type ProjectTabKey = "health" | "evidence" | "documents" | "report" | "ch
 export const HEALTH_ROUTE_PATTERN = /\/projects\/[0-9a-f-]{36}\/(?:health|analysis)(?:[/?#]|$)/i;
 
 const TAB_RULES: Record<ProjectTabKey, { name: RegExp; paths: string[] }> = {
-  health: { name: /health/i, paths: ["health", "analysis"] },
-  evidence: { name: /evidence/i, paths: ["evidence"] },
-  documents: { name: /documents/i, paths: ["documents"] },
-  report: { name: /report/i, paths: ["report"] },
-  changes: { name: /changed|changes|cambi/i, paths: ["changes"] },
+  health: { name: /salud/i, paths: ["health", "analysis"] },
+  evidence: { name: /evidencia/i, paths: ["evidence"] },
+  documents: { name: /documentos/i, paths: ["documents"] },
+  report: { name: /informe/i, paths: ["report"] },
+  changes: { name: /cambi/i, paths: ["changes"] },
 };
 
 function pathnameOf(href: string): string {

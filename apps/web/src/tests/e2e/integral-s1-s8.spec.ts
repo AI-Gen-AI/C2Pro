@@ -299,7 +299,7 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
           }
         };
         pageA.on("request", onRequest);
-        await pageA.getByRole("button", { name: /upload document/i }).click();
+        await pageA.getByRole("button", { name: /subir documento/i }).click();
         const surface = pageA.getByTestId("document-upload-surface");
         await expect(surface).toBeVisible({ timeout: 15_000 });
         await pageA.setInputFiles('input[type="file"]', {
@@ -629,7 +629,7 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
         ledger.milestone("health-six-dimensions");
 
         await openProjectTab(pageA, projectId, "coherence");
-        const evaluateButton = pageA.getByRole("button", { name: /^evaluate coherence$/i });
+        const evaluateButton = pageA.getByRole("button", { name: /^evaluar coherencia$/i });
         await expect(evaluateButton, "evaluation is available once the sources are trusted").toBeEnabled({ timeout: 60_000 });
         const answered = pageA.waitForResponse(
           (response) => response.request().method() === "POST" && /\/coherence\/evaluate/.test(response.url()),
@@ -684,7 +684,7 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
         const projectId = state.projectA;
         await openProjectTab(pageA, projectId, "alerts");
         await expect.poll(async () => pageA.locator("table tbody tr").count(), { timeout: 30_000, message: "the Alerts table lists the persisted alerts" }).toBeGreaterThan(0);
-        const evidenceLink = pageA.getByRole("link", { name: /^view evidence for /i }).first();
+        const evidenceLink = pageA.getByRole("link", { name: /^ver la evidencia de /i }).first();
         await expect(evidenceLink, "an alert links to its source").toBeVisible({ timeout: 30_000 });
         await evidenceLink.click();
         await pageA.waitForURL(new RegExp(`/projects/${projectId}/evidence\\?documentId=`), { timeout: 30_000 });

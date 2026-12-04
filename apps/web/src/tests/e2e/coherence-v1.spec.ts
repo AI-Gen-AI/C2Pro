@@ -16,7 +16,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
   await page.goto("/demo/coherence-v1");
 
   await expect(
-    page.getByText(/supply missing dimensions to unlock full coherence score/i),
+    page.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
   ).toBeVisible();
   await expect(page.getByText(/schedule, budget/i)).toBeVisible();
   await page.screenshot({
@@ -42,13 +42,13 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     path: path.join(screenshotDir, "phase9-v0-historical.png"),
   });
 
-  await page.getByRole("button", { name: /supply schedule and budget/i }).click();
+  await page.getByRole("button", { name: /subir cronograma y presupuesto/i }).click();
 
   await expect(page.getByText(/coherence score v1 is active/i).first()).toBeVisible();
   await expect(page.getByLabel(/v1 coherence score/i)).toBeVisible();
   await expect(page.getByText(/82/)).toBeVisible();
   await expect(
-    page.getByText(/supply missing dimensions to unlock full coherence score/i),
+    page.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
   ).toHaveCount(0);
   await page.screenshot({
     fullPage: true,

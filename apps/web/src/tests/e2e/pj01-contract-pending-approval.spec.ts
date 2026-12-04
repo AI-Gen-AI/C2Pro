@@ -104,7 +104,7 @@ test.describe("TS-E2E-S3-001: a contract awaiting approval is stated, not a 404 
     await expect(notice).toContainText(/nothing is evaluated and no score is produced/i);
     await expect(page.getByText("Awaiting approval").first()).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /evaluate coherence/i }),
+      page.getByRole("button", { name: /evaluar coherencia/i }),
       "no evaluation is offered while the contract awaits approval",
     ).toHaveCount(0);
 

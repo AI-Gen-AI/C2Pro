@@ -14,7 +14,7 @@ const ROW = "11111111-1111-4111-8111-111111111111";
 async function mountPanel(page: Page, options: { row?: string; initial: number; later?: number; afterMs?: number }) {
   await page.setContent(`
     <div id="card">
-      <section aria-label="Findings of this analysis" data-testid="review-findings-${options.row ?? ROW}">
+      <section aria-label="Hallazgos de este análisis" data-testid="review-findings-${options.row ?? ROW}">
         <p>${options.initial} findings in this analysis</p>
         <p data-testid="review-findings-scope-${options.row ?? ROW}">Decisions here are provisional notes by you.</p>
         <ul id="list">${Array.from({ length: options.initial }, (_, i) => `<li data-testid="finding-${i}">f${i}</li>`).join("")}</ul>
@@ -38,7 +38,7 @@ test.describe("integral runner: findings panel wait", () => {
 
   test("RED reproduction: counting at the first paint (the pre-fix runner) reads ZERO on the very same page", async ({ page }) => {
     const card = await mountPanel(page, { initial: 0, later: 5, afterMs: 800 });
-    const region = card.getByRole("region", { name: "Findings of this analysis" });
+    const region = card.getByRole("region", { name: "Hallazgos de este análisis" });
     await region.waitFor({ state: "visible" });
     const atFirstPaint = await region.locator("li[data-testid^='finding-']").count();
     expect(atFirstPaint, "the old runner took its decisions from this number").toBe(0);

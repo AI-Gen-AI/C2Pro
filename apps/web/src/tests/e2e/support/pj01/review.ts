@@ -69,8 +69,8 @@ export async function approvePendingReviewThroughUi(
     { timeout: 120_000 },
   );
   await approve.first().click();
-  await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-  await page.getByRole("button", { name: /confirm approve/i }).click();
+  await expect(page.getByRole("dialog", { name: /aprobar elemento de revisión/i })).toBeVisible();
+  await page.getByRole("button", { name: /confirmar aprobación/i }).click();
   const response = await approved;
   if (!response.ok()) {
     const body = (await response.text().catch(() => "")).slice(0, 300);

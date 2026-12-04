@@ -65,7 +65,7 @@ describe("useProjectCoherenceActions", () => {
     expect(invalidateQueriesMock).toHaveBeenCalledWith({
       queryKey: ["/api/v1/alerts/projects/proj-real-1"],
     });
-    expect(showToastMock).toHaveBeenCalledWith("Evaluated 0 clauses, 2 findings.");
+    expect(showToastMock).toHaveBeenCalledWith("Evaluadas 0 cláusulas, 2 hallazgos.");
   });
 
   it("reports a contract awaiting approval as such, never as an evaluation of zero clauses", async () => {
@@ -87,8 +87,8 @@ describe("useProjectCoherenceActions", () => {
 
     expect(result.current.contractPendingApproval).toBe(true);
     expect(showToastMock).toHaveBeenCalledTimes(1);
-    expect(showToastMock.mock.calls[0][0]).toMatch(/contract is awaiting approval/i);
-    expect(showToastMock.mock.calls[0][0]).not.toMatch(/Evaluated 0 clauses/);
+    expect(showToastMock.mock.calls[0][0]).toMatch(/contrato pendiente de aprobación/i);
+    expect(showToastMock.mock.calls[0][0]).not.toMatch(/Evaluadas 0 cláusulas/);
   });
 
   it("clears the pending state once an evaluation answers normally", async () => {
@@ -108,7 +108,7 @@ describe("useProjectCoherenceActions", () => {
     });
 
     expect(result.current.contractPendingApproval).toBe(false);
-    expect(showToastMock).toHaveBeenLastCalledWith("Evaluated 0 clauses, 1 findings.");
+    expect(showToastMock).toHaveBeenLastCalledWith("Evaluadas 0 cláusulas, 1 hallazgos.");
   });
 
   it("re-runs analysis with the backend request contract and refreshes project state", async () => {
@@ -132,6 +132,6 @@ describe("useProjectCoherenceActions", () => {
     expect(invalidateQueriesMock).toHaveBeenCalledWith({
       queryKey: ["/api/v1/alerts/projects/proj-real-2"],
     });
-    expect(showToastMock).toHaveBeenCalledWith("Analysis preview completed.");
+    expect(showToastMock).toHaveBeenCalledWith("Análisis completado.");
   });
 });

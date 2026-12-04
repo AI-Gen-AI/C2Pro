@@ -78,7 +78,7 @@ describe("ProjectReportPage", () => {
 
   it("opens on the current state report for the project", () => {
     openWithQuery("");
-    expect(screen.getByRole("tab", { name: "Current state" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Estado actual" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("current-state-mode")).toHaveTextContent("current state for proj-report-9");
     expect(screen.getByRole("button", { name: "Descargar Excel proj-report-9" })).toBeInTheDocument();
     expect(screen.queryByTestId("audit-mode")).toBeNull();
@@ -88,7 +88,7 @@ describe("ProjectReportPage", () => {
   it("keeps the audit export reachable as a second mode and reflects it in the URL", async () => {
     const user = userEvent.setup();
     openWithQuery("");
-    await user.click(screen.getByRole("tab", { name: "Audit export" }));
+    await user.click(screen.getByRole("tab", { name: "Exportación de auditoría" }));
     expect(replaceMock).toHaveBeenLastCalledWith(`${PATHNAME}?mode=audit`, { scroll: false });
     expect(screen.getByTestId("audit-mode")).toHaveTextContent("audit for proj-report-9");
     expect(screen.getByRole("button", { name: "Descargar Excel proj-report-9" })).toBeInTheDocument();
@@ -97,19 +97,19 @@ describe("ProjectReportPage", () => {
 
   it("opens the audit export directly from ?mode=audit", () => {
     openWithQuery("mode=audit");
-    expect(screen.getByRole("tab", { name: "Audit export" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Exportación de auditoría" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("audit-mode")).toBeInTheDocument();
   });
 
   it("falls back to the current state report for an unknown mode", () => {
     openWithQuery("mode=pdf");
-    expect(screen.getByRole("tab", { name: "Current state" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Estado actual" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("drops the mode parameter when returning to the current state and keeps other parameters", async () => {
     const user = userEvent.setup();
     openWithQuery("mode=audit&ref=email");
-    await user.click(screen.getByRole("tab", { name: "Current state" }));
+    await user.click(screen.getByRole("tab", { name: "Estado actual" }));
     expect(replaceMock).toHaveBeenLastCalledWith(`${PATHNAME}?ref=email`, { scroll: false });
     expect(screen.getByTestId("current-state-mode")).toBeInTheDocument();
   });
@@ -120,11 +120,11 @@ describe("ProjectReportPage", () => {
 
     // e.g. the Report tab link (no mode) is clicked while the audit export is open
     act(() => url.set(""));
-    expect(screen.getByRole("tab", { name: "Current state" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Estado actual" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("current-state-mode")).toBeInTheDocument();
 
     // e.g. browser back to an audit-export entry
     act(() => url.set("mode=audit"));
-    expect(screen.getByRole("tab", { name: "Audit export" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Exportación de auditoría" })).toHaveAttribute("aria-selected", "true");
   });
 });

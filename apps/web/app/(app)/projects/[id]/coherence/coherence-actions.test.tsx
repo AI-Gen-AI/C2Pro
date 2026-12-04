@@ -18,7 +18,7 @@ vi.mock("@/hooks/useProjectCoherenceActions", () => ({
     isEvaluating: false,
     isRerunningAnalysis: false,
   }),
-  CONTRACT_PENDING_MESSAGE: "A contract is awaiting approval, so nothing was evaluated.",
+  CONTRACT_PENDING_MESSAGE: "Hay un contrato pendiente de aprobación, así que no se ha evaluado nada.",
 }));
 
 describe("CoherenceActions", () => {
@@ -40,9 +40,9 @@ describe("CoherenceActions", () => {
     render(<CoherenceActions projectId="proj-real-1" />);
 
     expect(screen.getByTestId("contract-pending-approval")).toHaveTextContent(
-      /contract is awaiting approval/i,
+      /contrato pendiente de aprobación/i,
     );
-    expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no se encontr/i)).not.toBeInTheDocument();
   });
 
   it("shows no pending-approval notice by default", () => {
@@ -71,9 +71,9 @@ describe("CoherenceActions", () => {
     render(<CoherenceActions projectId="proj-real-1" />);
 
     expect(
-      screen.getByRole("button", { name: /evaluate coherence/i }),
+      screen.getByRole("button", { name: /evaluar coherencia/i }),
     ).toBeDisabled();
-    expect(screen.getByText(/upload contract, budget, and schedule/i)).toBeInTheDocument();
+    expect(screen.getByText(/sube el contrato, el presupuesto y el cronograma/i)).toBeInTheDocument();
   });
 
   it("runs coherence evaluation when the triplet is complete", async () => {
@@ -91,7 +91,7 @@ describe("CoherenceActions", () => {
 
     render(<CoherenceActions projectId="proj-real-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: /evaluate coherence/i }));
+    fireEvent.click(screen.getByRole("button", { name: /evaluar coherencia/i }));
 
     await waitFor(() => expect(evaluateCoherenceMock).toHaveBeenCalledTimes(1));
   });

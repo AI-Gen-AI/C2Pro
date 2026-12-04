@@ -88,16 +88,16 @@ describe("AnalysisProgressTracker", () => {
     });
 
     expect(handleAuthErrorStatus).toHaveBeenCalledWith(401);
-    expect(screen.getByText(/session expired/i)).toBeInTheDocument();
+    expect(screen.getByText(/la sesión ha caducado/i)).toBeInTheDocument();
   });
 
   it("maps technical stage events into four user-facing progress buckets", () => {
     render(<AnalysisProgressTracker projectId="proj-123" />);
 
-    expect(screen.getByText("Reading documents")).toBeInTheDocument();
-    expect(screen.getByText("Extracting & cross-checking")).toBeInTheDocument();
-    expect(screen.getByText("Quality review")).toBeInTheDocument();
-    expect(screen.getByText("Finalizing")).toBeInTheDocument();
+    expect(screen.getByText("Lectura de documentos")).toBeInTheDocument();
+    expect(screen.getByText("Extracción y contraste")).toBeInTheDocument();
+    expect(screen.getByText("Revisión de calidad")).toBeInTheDocument();
+    expect(screen.getByText("Finalización")).toBeInTheDocument();
     expect(screen.queryByText(/17-node LangGraph pipeline/i)).not.toBeInTheDocument();
 
     act(() => {
@@ -108,7 +108,7 @@ describe("AnalysisProgressTracker", () => {
       });
     });
 
-    expect(screen.getByText(/currently: extracting & cross-checking/i)).toBeInTheDocument();
+    expect(screen.getByText(/en curso: extracción y contraste/i)).toBeInTheDocument();
     expect(screen.getByText("35%")).toBeInTheDocument();
   });
 
@@ -120,8 +120,8 @@ describe("AnalysisProgressTracker", () => {
     act(() => {
       source.emit("stage", { stage: 16, name: "Final Assembly", progress: 100 });
     });
-    expect(screen.getByText(/currently: finalizing/i)).toBeInTheDocument();
-    expect(screen.getByText("In Progress")).toBeInTheDocument(); // progress=100 alone is NOT completion
+    expect(screen.getByText(/en curso: finalización/i)).toBeInTheDocument();
+    expect(screen.getByText("En curso")).toBeInTheDocument(); // progress=100 alone is NOT completion
     expect(container.querySelector(".animate-spin")).not.toBeNull(); // finalizing spinner is running
 
     // The complete event flips the whole tracker to COMPLETED.
@@ -129,8 +129,8 @@ describe("AnalysisProgressTracker", () => {
       source.emit("complete", { result: "ok" });
     });
 
-    expect(screen.queryByText(/currently: finalizing/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/en curso: finalización/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Completado").length).toBeGreaterThan(0);
     expect(container.querySelector(".animate-spin")).toBeNull(); // spinner stopped
   });
 
@@ -151,8 +151,8 @@ describe("AnalysisProgressTracker", () => {
       source.emitRaw("complete", "not-json{");
     });
 
-    expect(screen.queryByText(/currently: finalizing/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/en curso: finalización/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Completado").length).toBeGreaterThan(0);
     expect(container.querySelector(".animate-spin")).toBeNull();
     expect(onComplete).toHaveBeenCalledWith(null);
   });
