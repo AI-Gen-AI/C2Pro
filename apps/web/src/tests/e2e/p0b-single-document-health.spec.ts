@@ -440,7 +440,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
         /\b0\s*%/,
       );
 
-      const isUnknown = tileText.includes("Unknown / Insufficient evidence");
+      const isUnknown = tileText.includes("No disponible:");
       if (isUnknown) {
         await expect(
           tile.getByTestId("health-missing-data"),
@@ -456,9 +456,9 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     // --- 10. Granularity disclosed in the UI, matching the API's claim.
     const granularityText = await granularityDisclosure.innerText();
     if (granularity === "clause") {
-      expect(granularityText).toMatch(/clause-level/i);
+      expect(granularityText).toMatch(/por cláusula/i);
     } else if (granularity === "document") {
-      expect(granularityText).toMatch(/whole-document/i);
+      expect(granularityText).toMatch(/documento completo/i);
     }
 
     // --- 11. Coherence: a number only when positive evidence says it is available.
