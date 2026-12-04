@@ -45,6 +45,9 @@ export default function ChangeDetailPage() {
   const base = `/projects/${projectId}/changes/${documentId}/${revisionId}`;
   const { data, isLoading, error } = useQuery({
     queryKey: ["revision-change", projectId, documentId, revisionId, eventId],
+    // Approving the revision changes this detail (trust, alert changes): never serve a cached copy.
+    staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async () => (await apiClient.get<Detail>(`/projects/${projectId}/documents/${documentId}/changes/${revisionId}`, eventId ? { params: { event_id: eventId } } : undefined)).data,
   });
   if (isLoading) return <div className="py-24 text-center text-muted-foreground">Cargando la evidencia…</div>;

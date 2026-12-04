@@ -209,10 +209,12 @@ export async function assertAlertsFollowRevision(
 
     const card = page.getByTestId("alert-changes");
     const budget = Date.now() + 90_000;
-    let shown = await card.isVisible({ timeout: 10_000 }).catch(() => false);
+    const settled = async (): Promise<boolean> =>
+      (await card.isVisible({ timeout: 10_000 }).catch(() => false)) && !/se actualizarán cuando apruebes/.test(await card.innerText());
+    let shown = await settled();
     while (!shown && Date.now() < budget) {
       await page.reload();
-      shown = await card.isVisible({ timeout: 10_000 }).catch(() => false);
+      shown = await settled();
     }
     if (!shown) {
       recorder.violation("ALERTS_NOT_RECONCILED", `revision B shows no alert changes against revision A; revision_status=${JSON.stringify(lastStatus)}`);
