@@ -11,10 +11,15 @@ from src.documents.adapters.parsers import table_extractor as table_module
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 from src.documents.adapters.parsers.source_inventory import inspect_pdf_source_inventory
 from src.documents.adapters.parsers.table_extractor import (
-    ExtractedTable, PyMuPDFTableExtractor, extract_page_tables,
+    ExtractedTable,
+    PyMuPDFTableExtractor,
+    configured_table_budgets,
+    extract_page_tables,
+    summarize_table_timeouts,
 )
 from src.documents.application.page_span_lineage import (
-    read_a9_physical_page_map, record_revision_page_spans,
+    read_a9_physical_page_map,
+    record_revision_page_spans,
 )
 
 
@@ -139,13 +144,13 @@ def test_expired_budget_does_not_call_extractor_and_late_result_is_discarded(mon
     monkeypatch.setattr(table_module, "perf_counter", lambda: 5.0)
     output, info = extract_page_tables(page, baseline, extractor, document_deadline=4.0)
     assert output is baseline
-    assert info["status"] == "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
+    assert info["status"] == "FALLBACK_TIME_BUDGET"
     extractor.extract.assert_not_called()
     ticks = iter([0.0, 0.1, 2.1, 2.2])
     monkeypatch.setattr(table_module, "perf_counter", lambda: next(ticks))
     output, info = extract_page_tables(page, baseline, extractor, page_budget_seconds=2.0)
     assert output is baseline
-    assert info["status"] == "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
+    assert info["status"] == "FALLBACK_TIME_BUDGET"
     assert info["extracted_tables"] == 0
     extractor.extract.assert_called_once_with(page)
 
@@ -178,3 +183,52 @@ def test_two_tables_preserve_middle_text_and_each_row_once():
         assert [b["text"] for b in output if b.get("kind") != "table"] == [
             "Introduction", "Between tables", "Conclusion"
         ]
+
+
+@pytest.mark.parametrize("page_value,document_value,expected", [
+    ("3.5", "30", (3.5, 30.0)),
+    ("nan", "-1", (2.0, 15.0)),
+    ("invalid", "inf", (2.0, 15.0)),
+    ("0", "0", (2.0, 15.0)),
+])
+def test_configured_budgets(monkeypatch, page_value, document_value, expected):
+    monkeypatch.setenv("C2PRO_TABLES_MAX_SECONDS_PAGE", page_value)
+    monkeypatch.setenv("C2PRO_TABLES_MAX_SECONDS", document_value)
+    assert configured_table_budgets() == expected
+
+
+def test_timeout_summary_separates_confirmed_from_unknown_and_complexity():
+    rows = [
+        {"page": 1, "tables": {"status": "FALLBACK_TIME_BUDGET", "detected_tables": 2}},
+        {"page": 2, "tables": {"status": "FALLBACK_TIME_BUDGET", "detected_tables": None}},
+        {"page": 3, "tables": {"status": "FALLBACK_TIME_BUDGET", "detected_tables": 0}},
+        {"page": 4, "tables": {"status": "FALLBACK_COMPLEXITY_BUDGET", "detected_tables": None}},
+        {"page": 5, "tables": {"status": "EXTRACTED", "detected_tables": 1}},
+    ]
+    assert summarize_table_timeouts(rows) == {
+        "confirmed_table_pages_skipped_by_time": 1,
+        "confirmed_table_page_numbers": [1],
+        "unknown_table_presence_pages_skipped_by_time": 1,
+        "unknown_table_presence_page_numbers": [2],
+    }
+
+
+@pytest.mark.asyncio
+async def test_parser_passes_configured_budgets(monkeypatch):
+    monkeypatch.setenv("C2PRO_N4_ENGINE", "review_global_v1")
+    monkeypatch.setenv("C2PRO_TABLES_MAX_SECONDS_PAGE", "3.5")
+    monkeypatch.setenv("C2PRO_TABLES_MAX_SECONDS", "30")
+    captured = []
+
+    def spy(page, blocks, extractor, *, document_deadline, page_budget_seconds):
+        captured.append((document_deadline, page_budget_seconds))
+        return blocks, {"status": "NO_TABLES", "detected_tables": 0,
+                        "extracted_tables": 0, "elapsed_ms": 0.0}
+
+    from src.documents.adapters.parsers import pdf_file_parser
+
+    monkeypatch.setattr(pdf_file_parser, "extract_page_tables", spy)
+    monkeypatch.setattr(pdf_file_parser, "perf_counter", lambda: 10.0)
+    await PDFFileParser().extract_text_and_offsets(_gate0())
+    assert captured
+    assert all(pair == (40.0, 3.5) for pair in captured)
