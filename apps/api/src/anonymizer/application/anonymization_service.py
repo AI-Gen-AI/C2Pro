@@ -4,6 +4,7 @@ TS-UC-SEC-ANO-002: Anonymization strategies application service.
 
 import hashlib
 from enum import Enum, auto
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -125,7 +126,7 @@ class AnonymizationService:
 
 
 def map_span_to_original(
-    start: int, end: int, redactions: list[dict]
+    start: int, end: int, redactions: list[dict[str, Any]]
 ) -> tuple[int, int]:
     """Map a half-open N2 REDACT span back to original character offsets.
 
