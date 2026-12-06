@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from src.core.ai.review.contracts import (
     OutputTruncated,
     ProviderOutcomeUnknown,
+    ProviderUsageObservation,
     ReviewReceipt,
     ReviewResult,
     ReviewRoute,
@@ -108,7 +109,9 @@ class MockProvider:
         assert record is not None and record.status == "RESERVED"
         finish = self.finishes.pop(0)
         if finish == "unknown":
-            raise ProviderOutcomeUnknown()
+            raise ProviderOutcomeUnknown(ProviderUsageObservation(
+                "openai", "unverified-model", 40, 10, "synthetic-receipt",
+            ))
         receipt = ReviewReceipt(
             "openai", self.route.model, 40, 10, self.route.charge(40, 10), finish, 1,
         )
@@ -184,6 +187,10 @@ async def test_wp1_unknown_reconciliation_real_postgres():
         first = await service.execute(**_args(task))
         assert isinstance(first, ReviewReconciliation)
         assert first.record.status == "UNKNOWN"
+        assert first.record.observed_usage == ProviderUsageObservation(
+            "openai", "unverified-model", 40, 10, "synthetic-receipt",
+        )
+        assert first.record.spent_usd is None
         assert await service.execute(**_args(task)) == first
         assert provider.calls == [32]
         assert await _receipt_totals(engine, ledger, task) == {

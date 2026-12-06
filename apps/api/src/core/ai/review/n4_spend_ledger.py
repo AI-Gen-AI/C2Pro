@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from decimal import Decimal
 from hashlib import sha256
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import text
@@ -27,7 +28,7 @@ from src.analysis.adapters.persistence.n4_incremental_store import (
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.core.processing_authority import ProcessingAuthority, verify_in_transaction
 
-from .contracts import ReviewReceipt, ReviewTask
+from .contracts import ProviderName, ProviderUsageObservation, ReviewReceipt, ReviewTask
 from .spend import N4Findings, ReservationGrant, ReviewBudgetExceeded, SpendRecord
 
 SessionFactory = Callable[[], AsyncSession]
@@ -115,7 +116,9 @@ class N4SpendLedger:
         params = {**self._params(task), "key": task.key(attempt)}
         row = (await session.execute(text("""
             SELECT u.reservation_id, u.status, u.reserved_usd, u.spent_usd,
-                   u.model_name, w.status AS window_status, w.findings_sha256,
+                   u.model_name, u.actual_model_name, u.actual_provider,
+                   u.input_tokens, u.output_tokens, u.provider_request_id,
+                   w.status AS window_status, w.findings_sha256,
                    w.unresolved_refs, w.blocked_reason
               FROM public.n4_usage_reservations u
               JOIN public.n4_extraction_windows w
@@ -152,6 +155,10 @@ class N4SpendLedger:
             Decimal(row["reserved_usd"]),
             None if row["spent_usd"] is None else Decimal(row["spent_usd"]),
             row["blocked_reason"], result,
+            ProviderUsageObservation(
+                cast(ProviderName, row["actual_provider"]), row["actual_model_name"],
+                row["input_tokens"], row["output_tokens"], row["provider_request_id"],
+            ) if row["actual_provider"] in ("openai", "anthropic", "gemini") else None,
         )
 
     async def lookup(self, task: ReviewTask, attempt: int) -> SpendRecord | None:
@@ -195,11 +202,14 @@ class N4SpendLedger:
         self, task: ReviewTask, attempt: int, grant: ReservationGrant,
         *, receipt: ReviewReceipt | None, findings: N4Findings | None = None,
         failure_reason: str | None = None,
+        observed_usage: ProviderUsageObservation | None = None,
     ) -> SpendRecord:
         if grant.replay or grant.record.key != task.key(attempt):
             raise N4LedgerError("only the holder of a new reservation may settle")
         if (findings is None) == (failure_reason is None):
             raise ValueError("exactly one findings or failure outcome required")
+        if receipt is not None and observed_usage is not None:
+            raise N4LedgerError("observed usage is not a priced receipt")
         if receipt is None and findings is not None:
             raise N4LedgerError("findings require a verified receipt")
         if receipt is not None and receipt.model != task.model:
@@ -223,11 +233,16 @@ class N4SpendLedger:
             await account_call(
                 session, authority=self.authority, reservation_id=current.reservation_id,
                 billed_usd=receipt.cost_usd if receipt else None,
-                input_tokens=receipt.input_tokens if receipt else None,
-                output_tokens=receipt.output_tokens if receipt else None,
-                provider_request_id=receipt.provider_request_id if receipt else None,
-                actual_model_name=receipt.model if receipt else None,
-                actual_provider=receipt.provider if receipt else None,
+                input_tokens=receipt.input_tokens if receipt else (
+                    observed_usage.input_tokens if observed_usage else None),
+                output_tokens=receipt.output_tokens if receipt else (
+                    observed_usage.output_tokens if observed_usage else None),
+                provider_request_id=receipt.provider_request_id if receipt else (
+                    observed_usage.provider_request_id if observed_usage else None),
+                actual_model_name=receipt.model if receipt else (
+                    observed_usage.model if observed_usage else None),
+                actual_provider=receipt.provider if receipt else (
+                    observed_usage.provider if observed_usage else None),
             )
             if reason is not None:
                 await block_window(session, authority=self.authority, run_id=task.run_id,
@@ -254,6 +269,10 @@ class N4SpendLedger:
             record = await self._lookup(session, task, attempt)
             if record is None or record.status != "UNKNOWN":
                 raise N4LedgerError("no UNKNOWN reservation to reconcile")
+            if record.observed_usage is not None and record.observed_usage.model is None:
+                # The existing pessimistic helper fills a missing actual model
+                # from the requested model. Never manufacture observed identity.
+                raise N4LedgerError("provider model identity requires operator verification")
             await settle_unknown_pessimistically(
                 session, authority=self.authority, reservation_id=record.reservation_id,
                 actual_provider=actual_provider, reason=reason,

@@ -6,6 +6,7 @@ OpenAI and Gemini use direct REST; Anthropic uses the async SDK client.
 from __future__ import annotations
 
 import copy
+import re
 import time
 from typing import Any
 
@@ -16,6 +17,7 @@ from .contracts import (
     InvalidReviewOutput,
     OutputTruncated,
     ProviderOutcomeUnknown,
+    ProviderUsageObservation,
     ReviewReceipt,
     ReviewResult,
     ReviewRoute,
@@ -80,6 +82,18 @@ def _token_count(value: Any) -> int:
     return value
 
 
+def _observed_tokens(value: Any) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def _observed_identifier(value: Any, maximum: int) -> str | None:
+    if isinstance(value, str) and 2 <= len(value) <= maximum and re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9_.:-]*", value
+    ):
+        return value
+    return None
+
+
 async def _post(client: httpx.AsyncClient, url: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         response = await client.post(url, json=body)
@@ -103,13 +117,22 @@ class _Adapter:
             raise ValueError("request does not match the approved model/output cap")
 
     def _receipt(
-        self, *, model: str, input_tokens: Any, output_tokens: Any,
-        finish: str, started: float, request_id: str | None,
+        self, *, model: Any, input_tokens: Any, output_tokens: Any,
+        finish: str, started: float, request_id: Any,
     ) -> ReviewReceipt:
-        if model != self.route.model:
-            # Price identity is not verified for an unexpected provider model.
-            raise ProviderOutcomeUnknown()
-        inputs, outputs = _token_count(input_tokens), _token_count(output_tokens)
+        observed = ProviderUsageObservation(
+            provider=self.route.provider,
+            model=_observed_identifier(model, 128),
+            input_tokens=_observed_tokens(input_tokens),
+            output_tokens=_observed_tokens(output_tokens),
+            provider_request_id=_observed_identifier(request_id, 128),
+        )
+        inputs, outputs = observed.input_tokens, observed.output_tokens
+        if observed.model != self.route.model or inputs is None or outputs is None:
+            # Do not price an absent, unverified or different model.
+            raise ProviderOutcomeUnknown(observed)
+        model = observed.model
+        request_id = observed.provider_request_id
         return ReviewReceipt(
             provider=self.route.provider, model=model, input_tokens=inputs,
             output_tokens=outputs, cost_usd=self.route.charge(inputs, outputs),
@@ -162,10 +185,11 @@ class OpenAIReviewProvider(_Adapter):
             finish = ("length" if status == "incomplete" and
                       incomplete.get("reason") == "max_output_tokens" else
                       "stop" if status == "completed" else "invalid")
-            usage = result["usage"]
+            usage = result.get("usage")
+            usage = usage if isinstance(usage, dict) else {}
             receipt = self._receipt(
-                model=result["model"], input_tokens=usage["input_tokens"],
-                output_tokens=usage["output_tokens"], finish=finish, started=started,
+                model=result.get("model"), input_tokens=usage.get("input_tokens"),
+                output_tokens=usage.get("output_tokens"), finish=finish, started=started,
                 request_id=result.get("id"),
             )
         except (KeyError, TypeError, AttributeError):
@@ -230,10 +254,13 @@ class AnthropicReviewProvider(_Adapter):
             finish = ("length" if response.stop_reason == "max_tokens" else
                       "stop" if response.stop_reason == "tool_use" else "invalid")
             receipt = self._receipt(
-                model=response.model, input_tokens=response.usage.input_tokens,
-                output_tokens=response.usage.output_tokens, finish=finish, started=started,
-                request_id=response.id,
+                model=getattr(response, "model", None),
+                input_tokens=getattr(getattr(response, "usage", None), "input_tokens", None),
+                output_tokens=getattr(getattr(response, "usage", None), "output_tokens", None),
+                finish=finish, started=started, request_id=getattr(response, "id", None),
             )
+        except ProviderOutcomeUnknown:
+            raise
         except Exception:
             raise ProviderOutcomeUnknown() from None
         if finish == "length":
@@ -295,13 +322,17 @@ class GeminiReviewProvider(_Adapter):
             reason = candidate.get("finishReason")
             finish = ("length" if reason == "MAX_TOKENS" else
                       "stop" if reason == "STOP" else "invalid")
-            usage = result["usageMetadata"]
-            outputs = _token_count(usage["candidatesTokenCount"]) + _token_count(
-                usage.get("thoughtsTokenCount", 0)
+            usage = result.get("usageMetadata")
+            usage = usage if isinstance(usage, dict) else {}
+            candidates_count = _observed_tokens(usage.get("candidatesTokenCount"))
+            thoughts_count = _observed_tokens(usage.get("thoughtsTokenCount", 0))
+            outputs = (
+                candidates_count + thoughts_count
+                if candidates_count is not None and thoughts_count is not None else None
             )
             receipt = self._receipt(
-                model=result.get("modelVersion", model),
-                input_tokens=usage["promptTokenCount"], output_tokens=outputs,
+                model=result.get("modelVersion"),
+                input_tokens=usage.get("promptTokenCount"), output_tokens=outputs,
                 finish=finish, started=started, request_id=result.get("responseId"),
             )
         except (KeyError, TypeError, AttributeError):

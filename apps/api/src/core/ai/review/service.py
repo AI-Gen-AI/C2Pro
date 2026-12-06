@@ -8,6 +8,8 @@ from collections.abc import Callable
 from .contracts import (
     InvalidReviewOutput,
     OutputTruncated,
+    ProviderOutcomeUnknown,
+    ProviderUsageObservation,
     ReviewProvider,
     ReviewReceipt,
     ReviewResult,
@@ -34,14 +36,19 @@ def _existing(record: SpendRecord) -> ReplayedReview | ReviewReconciliation:
 def _log_call(
     task: ReviewTask, attempt: int, estimated: int, limit: int,
     started: float, receipt: ReviewReceipt | None,
+    observed: ProviderUsageObservation | None = None,
 ) -> None:
     _log.info("review_provider_call", extra={
         "model": task.model,
         "idempotency_key": task.key(attempt),
         "estimated_input_tokens": estimated,
         "reserved_output_tokens": limit,
-        "actual_input_tokens": receipt.input_tokens if receipt else None,
-        "actual_output_tokens": receipt.output_tokens if receipt else None,
+        "actual_input_tokens": receipt.input_tokens if receipt else (
+            observed.input_tokens if observed else None),
+        "actual_output_tokens": receipt.output_tokens if receipt else (
+            observed.output_tokens if observed else None),
+        "observed_model": receipt.model if receipt else (observed.model if observed else None),
+        "observed_provider": receipt.provider if receipt else (observed.provider if observed else None),
         "cost_usd": str(receipt.cost_usd) if receipt else None,
         "latency_ms": receipt.latency_ms if receipt else int((time.monotonic() - started) * 1000),
         "finish_reason": receipt.finish_reason if receipt else "unknown",
@@ -108,6 +115,13 @@ class ReviewService:
                 record = await self.ledger.settle(
                     task, attempt, grant, receipt=exc.receipt,
                     failure_reason="INVALID_PROVIDER_ENVELOPE",
+                )
+                return _existing(record)
+            except ProviderOutcomeUnknown as exc:
+                _log_call(task, attempt, estimated, limit, started, None, exc.observation)
+                record = await self.ledger.settle(
+                    task, attempt, grant, receipt=None, failure_reason="UNCERTAIN_HOLD",
+                    observed_usage=exc.observation,
                 )
                 return _existing(record)
             except Exception:

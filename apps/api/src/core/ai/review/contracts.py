@@ -91,8 +91,22 @@ class InvalidReviewOutput(ReviewProviderError):
     """The provider returned no valid complete structured output."""
 
 
+@dataclass(frozen=True)
+class ProviderUsageObservation:
+    """Observed metadata without an accredited tariff; never a billed receipt."""
+    provider: ProviderName
+    model: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    provider_request_id: str | None = None
+
+
 class ProviderOutcomeUnknown(ReviewProviderError):
     """No authoritative usage receipt was available."""
+
+    def __init__(self, observation: ProviderUsageObservation | None = None) -> None:
+        super().__init__()
+        self.observation = observation
 
 
 class ReviewProvider(Protocol):

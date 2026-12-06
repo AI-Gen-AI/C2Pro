@@ -19,6 +19,7 @@ from src.core.ai.review.contracts import (
     InvalidReviewOutput,
     OutputTruncated,
     ProviderOutcomeUnknown,
+    ProviderUsageObservation,
     ReviewReceipt,
     ReviewResult,
     ReviewRoute,
@@ -240,10 +241,10 @@ class FakeLedger:
             self.records[key] = rec
             return ReservationGrant(rec, False)
 
-    async def settle(self, task, attempt, grant, *, receipt, findings=None, failure_reason=None):
+    async def settle(self, task, attempt, grant, *, receipt, findings=None, failure_reason=None, observed_usage=None):
         self.events.append(("settle", attempt))
         if receipt is None:
-            record = replace(grant.record, status="UNKNOWN", blocked_reason="UNCERTAIN_HOLD")
+            record = replace(grant.record, status="UNKNOWN", blocked_reason="UNCERTAIN_HOLD", observed_usage=observed_usage)
         else:
             self.charges += 1
             self.budget += grant.record.reserved_usd - receipt.cost_usd
@@ -378,3 +379,45 @@ async def test_unknown_does_not_repeat_or_release_hold():
     assert await service.execute(**args) == first
     assert provider.limits == [32] and provider.count_calls == 1
     assert ledger.charges == 0 and ledger.holds == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model_field", [{}, {"modelVersion": None}, {"modelVersion": "other-model"}])
+async def test_gemini_unverified_model_never_prices_or_replays(model_field, caplog):
+    r = route("gemini", "gemini-test")
+    paths = []
+
+    def respond(req):
+        paths.append(req.url.path)
+        if req.url.path.endswith(":countTokens"):
+            return httpx.Response(200, json={"totalTokens": 43})
+        return httpx.Response(200, json={
+            **model_field, "responseId": "gem_mock",
+            "usageMetadata": {"promptTokenCount": 43, "candidatesTokenCount": 9,
+                              "thoughtsTokenCount": 3},
+            "candidates": [{"finishReason": "STOP",
+                            "content": {"parts": [{"text": '{"answer":"ok"}'}]}}],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = GeminiReviewProvider(client, r)
+        ledger = FakeLedger()
+        task = ReviewTask(uuid4(), uuid4(), "n4", r.model, "v1")
+        args = {"task": task, "system_prompt": "synthetic system",
+                "user_prompt": "synthetic user", "output_schema": Output,
+                "max_output_tokens": 32, "map_findings": map_findings}
+        service = ReviewService(provider, ledger)
+        with caplog.at_level("INFO"):
+            first = await service.execute(**args)
+        assert isinstance(first, ReviewReconciliation)
+        assert first.record.status == "UNKNOWN"
+        assert first.record.reserved_usd == r.reserve(43, 32)
+        assert first.record.spent_usd is None and first.record.findings is None
+        assert first.record.observed_usage == ProviderUsageObservation(
+            "gemini", model_field.get("modelVersion"), 43, 12, "gem_mock",
+        )
+        log = next(rec for rec in caplog.records if rec.message == "review_provider_call")
+        assert log.cost_usd is None and log.actual_input_tokens == 43
+        assert log.observed_model == model_field.get("modelVersion")
+        assert await service.execute(**args) == first
+        assert len(paths) == 2 and ledger.charges == 0 and ledger.holds == 1
