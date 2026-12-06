@@ -22,16 +22,49 @@ import yaml
 from src.core.ai.review.prompts.leakage import leaked_items, short_item_leaks
 from src.core.ai.review.prompts.material import all_prompt_material, taxonomy_labels
 
-# Every text value of at least one word is checked: long ones by shared 6-word runs,
-# short ones by whole-phrase containment (EPC control ids and names are allowed).
+# Every text value is checked: 6+ words by shared 6-word runs, shorter ones by
+# whole-phrase containment. Exempt by declaration only: the xlsx header row, columns
+# whose header is an enumeration (ids, SI/NO, dimensions, pages), yaml enumeration keys,
+# taxonomy labels and shared enumeration values (see leakage.short_item_leaks).
 MIN_WORDS = 1
+ENUM_HEADERS = {
+    "control",
+    "tipo",
+    "crítico",
+    "critico",
+    "dimensión",
+    "dimension",
+    "prioridad revisión",
+    "coincidencia openai/claude",
+    "pág openai",
+    "pág claude",
+    "► presente (si/no)",
+    "► crítico (si/no)",
+    "► página pdf",
+}
+ENUM_KEYS = {
+    "id",
+    "category",
+    "severity",
+    "document",
+    "page",
+    "pages",
+    "file",
+    "files",
+    "schema",
+    "synthetic",
+    "page_convention",
+    "perspective",
+    "notice",
+}
 ALLOWED_SUFFIXES = {".yaml", ".yml", ".xlsx"}
 
 
 def _yaml_strings(node: Any, path: str, out: list[tuple[str, str]]) -> None:
     if isinstance(node, dict):
         for key, value in node.items():
-            _yaml_strings(value, f"{path}.{key}", out)
+            if str(key) not in ENUM_KEYS:
+                _yaml_strings(value, f"{path}.{key}", out)
     elif isinstance(node, list):
         for i, value in enumerate(node):
             _yaml_strings(value, f"{path}[{i}]", out)
@@ -56,9 +89,16 @@ def _oracle_texts(path: Path) -> list[tuple[str, str]]:
 
     workbook = load_workbook(path, read_only=True, data_only=True)
     for sheet in workbook.worksheets:
-        for row in sheet.iter_rows():
-            for cell in row:
-                if isinstance(cell.value, str) and len(cell.value.split()) >= MIN_WORDS:
+        rows = list(sheet.iter_rows())
+        if not rows:
+            continue
+        headers = [str(c.value or "").strip().lower() for c in rows[0]]
+        skip_cols = {i for i, h in enumerate(headers) if h in ENUM_HEADERS}
+        for row in rows[1:]:
+            for i, cell in enumerate(row):
+                if i in skip_cols or not isinstance(cell.value, str):
+                    continue
+                if len(cell.value.split()) >= MIN_WORDS:
                     out.append((f"{sheet.title}!{cell.coordinate}", cell.value))
     return out
 

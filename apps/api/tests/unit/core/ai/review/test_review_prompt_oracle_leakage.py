@@ -62,6 +62,14 @@ def test_every_pack_and_jurisdiction_composition_is_covered() -> None:
 
 
 def test_short_items_leak_unless_they_are_taxonomy_labels() -> None:
-    prompt = ["El contratista asume penalizaciones sin tope alguno. Seguros y fianzas. SI"]
-    oracle = ["penalizaciones sin tope", "Seguros y fianzas", "SI", "frase ajena del todo"]
-    assert short_item_leaks(oracle, prompt, allowed={"Seguros y fianzas"}) == [0]
+    prompt = ["Penalizaciones sin tope del 10 % para Acme Energy. Seguros y fianzas. SI, página 7"]
+    oracle = [
+        "penalizaciones sin tope",
+        "Seguros y fianzas",
+        "SI",
+        "7",
+        "10 %",
+        "Acme Energy",
+        "para",
+    ]
+    assert short_item_leaks(oracle, prompt, allowed={"Seguros y fianzas"}) == [0, 4, 5]

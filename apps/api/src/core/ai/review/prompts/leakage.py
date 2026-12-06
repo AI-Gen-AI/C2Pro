@@ -11,11 +11,52 @@ import re
 import unicodedata
 
 DEFAULT_NGRAM = 6
-MIN_SHORT_WORDS = 3
+_BARE_NUMBER = re.compile(r"^[\d.,]+$")
+_FIGURE = re.compile(r"[\d%€$]")
+# Enumeration values shared by any review schema and oracle; never answers on their own.
+ENUMERATION_VALUES = frozenset(
+    {
+        "si",
+        "no",
+        "sí",
+        "yes",
+        "n/a",
+        "na",
+        "critica",
+        "crítica",
+        "critico",
+        "crítico",
+        "alta",
+        "media",
+        "baja",
+        "ninguna",
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "legal",
+        "time",
+        "budget",
+        "technical",
+        "scope",
+        "quality",
+        "riesgo",
+        "incoherencia",
+        "ausencia",
+        "risk",
+        "inconsistency",
+        "absence",
+        "conforme",
+        "con_riesgo",
+        "ausente",
+        "presente",
+    }
+)
 
 
 def _words(text: str) -> list[str]:
-    return re.findall(r"[\w%€$.,]+", unicodedata.normalize("NFKC", text).lower())
+    tokens = re.findall(r"[\w%€$.,]+", unicodedata.normalize("NFKC", text).lower())
+    return [t for t in (tok.strip(".,") for tok in tokens) if t]
 
 
 def _ngrams(words: list[str], n: int) -> set[tuple[str, ...]]:
@@ -42,22 +83,29 @@ def _normalised(text: str) -> str:
 
 
 def short_item_leaks(
-    oracle_texts: list[str], prompt_texts: list[str], allowed: set[str], n: int = DEFAULT_NGRAM
+    oracle_texts: list[str],
+    prompt_texts: list[str],
+    allowed: set[str],
+    n: int = DEFAULT_NGRAM,
 ) -> list[int]:
-    """Items of ``MIN_SHORT_WORDS``..``n-1`` words leak if they appear whole in the prompt
-    material, unless they are an allowed taxonomy label (e.g. a playbook control name).
+    """Items shorter than ``n`` words leak if they appear whole in the prompt material.
 
-    One- and two-word values (SI/NO, a dimension, a control id, a page number, a column
-    header) are enumerations shared by design and cannot carry an answer on their own.
+    Exempt: allowed taxonomy labels (playbook control ids and names), shared enumeration
+    values (SI/NO, severities, dimensions, statuses) and bare numbers (page or clause
+    numbers) and lone words without a digit or currency/percent sign, which would match
+    any prose. Checked: every 2-5 word phrase (names, clause titles) and any short figure
+    with a unit ("10 %", "$5,000").
     """
     haystack = [f" {_normalised(t)} " for t in prompt_texts]
-    allowed_norm = {_normalised(a) for a in allowed}
+    exempt = {_normalised(a) for a in allowed} | set(ENUMERATION_VALUES)
     leaked: list[int] = []
     for idx, text in enumerate(oracle_texts):
         norm = _normalised(text)
         words = norm.split()
-        if len(words) < MIN_SHORT_WORDS or len(words) >= n or norm in allowed_norm:
+        if not words or len(words) >= n or norm in exempt or _BARE_NUMBER.match(norm):
             continue
+        if len(words) == 1 and not _FIGURE.search(norm):
+            continue  # a lone common word matches any prose; lone figures are still checked
         if any(f" {norm} " in h for h in haystack):
             leaked.append(idx)
     return leaked
