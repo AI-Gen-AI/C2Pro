@@ -121,6 +121,19 @@ def test_absence_severity_is_capped_by_code(
     assert (capped.severity if capped else None) == expected
 
 
+def test_absence_without_control_is_dropped_by_the_cap() -> None:
+    finding = ReviewFinding.model_validate(
+        _finding(
+            finding_type="AUSENCIA",
+            quotes=[],
+            sections_reviewed=["1"],
+            epc_control_id=None,
+            severity="CRITICA",
+        )
+    )
+    assert cap_absence_severity(finding, load_playbook()) is None
+
+
 def test_cap_never_touches_non_absence_findings() -> None:
     finding = ReviewFinding.model_validate(_finding(epc_control_id="EPC-03", severity="CRITICA"))
     assert cap_absence_severity(finding, load_playbook()) is finding
@@ -162,6 +175,19 @@ def test_valid_output_parses() -> None:
         ),
         ({"quotes": [_quote(), _quote(), _quote(), _quote()]}, "TOO_MANY_QUOTES"),
         ({"quotes": [_quote(page=0)]}, "INVALID_QUOTE"),
+        (
+            {"finding_type": "AUSENCIA", "quotes": [], "sections_reviewed": ["  ", ""]},
+            "AUSENCIA_WITHOUT_SECTIONS_REVIEWED",
+        ),
+        (
+            {
+                "finding_type": "AUSENCIA",
+                "quotes": [],
+                "sections_reviewed": ["1"],
+                "epc_control_id": None,
+            },
+            "AUSENCIA_WITHOUT_CONTROL",
+        ),
     ],
 )
 def test_inadmissible_findings_are_flagged_individually(

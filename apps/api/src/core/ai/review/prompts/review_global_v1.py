@@ -115,8 +115,11 @@ def finding_evidence_problem(finding: ReviewFinding) -> str | None:
         return "RIESGO_WITHOUT_QUOTE"
     if finding.finding_type == "INCOHERENCIA" and len(finding.quotes) < 2:
         return "INCOHERENCIA_WITHOUT_TWO_QUOTES"
-    if finding.finding_type == "AUSENCIA" and not finding.sections_reviewed:
-        return "AUSENCIA_WITHOUT_SECTIONS_REVIEWED"
+    if finding.finding_type == "AUSENCIA":
+        if finding.epc_control_id is None:
+            return "AUSENCIA_WITHOUT_CONTROL"
+        if not any(section.strip() for section in finding.sections_reviewed):
+            return "AUSENCIA_WITHOUT_SECTIONS_REVIEWED"
     if len(finding.quotes) > 3:
         return "TOO_MANY_QUOTES"
     if any(q.page < 1 or not q.text.strip() for q in finding.quotes):
@@ -248,8 +251,10 @@ def cap_absence_severity(finding: ReviewFinding, playbook: Playbook) -> ReviewFi
     Returns ``None`` when the cap is NINGUNA (the absence is coverage-only, not a
     finding); otherwise the finding, downgraded if needed. Other types pass through.
     """
-    if finding.finding_type != "AUSENCIA" or finding.epc_control_id is None:
+    if finding.finding_type != "AUSENCIA":
         return finding
+    if finding.epc_control_id is None:
+        return None  # inadmissible: an absence must name the control it is capped by
     cap = playbook.absence_cap(finding.epc_control_id)
     if cap == "NINGUNA":
         return None

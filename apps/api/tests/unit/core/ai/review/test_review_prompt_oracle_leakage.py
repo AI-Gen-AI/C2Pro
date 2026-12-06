@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.core.ai.review.prompts.leakage import leaked_items
-from src.core.ai.review.prompts.review_global_v1 import (
-    PLAYBOOK_DIR,
-    build_system_prompt,
-    load_playbook,
+from src.core.ai.review.prompts.leakage import leaked_items, short_item_leaks
+from src.core.ai.review.prompts.material import (
+    all_compositions,
+    all_prompt_material,
+    taxonomy_labels,
 )
 
 pytestmark = pytest.mark.unit
@@ -36,17 +36,6 @@ def _gate0_texts() -> list[str]:
     return texts
 
 
-def prompt_material() -> list[str]:
-    """Every prompt text a review can send: core and fully composed prompts plus raw files."""
-    files = sorted(PLAYBOOK_DIR.rglob("*.yaml"))
-    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob("*.yaml")))
-    composed = [
-        build_system_prompt(load_playbook((), None)),
-        build_system_prompt(load_playbook(packs, "es")),
-    ]
-    return composed + [f.read_text(encoding="utf-8") for f in files]
-
-
 def test_detector_catches_a_planted_leak() -> None:
     prompt = "Revisa el contrato. La tasa de penalización es del 0,5 % diario sin tope alguno."
     oracle = ["la tasa de penalización es del 0,5 % diario sin tope", "texto ajeno"]
@@ -57,6 +46,22 @@ def test_gate0_oracle_does_not_leak_into_prompt_or_playbook() -> None:
     assert _GATE0_ORACLE.is_file(), _GATE0_ORACLE
     texts = _gate0_texts()
     assert texts
-    leaked = leaked_items(texts, prompt_material())
+    material = all_prompt_material()
+    leaked = leaked_items(texts, material)
+    leaked += short_item_leaks(texts, material, taxonomy_labels())
     # Report only indexes, never the oracle text itself.
     assert leaked == [], f"oracle items leaking into prompt: {leaked}"
+
+
+def test_every_pack_and_jurisdiction_composition_is_covered() -> None:
+    compositions = all_compositions()
+    assert ((), None) in compositions
+    assert (("energia_planta",), None) in compositions
+    assert ((), "es") in compositions
+    assert (("energia_planta",), "es") in compositions
+
+
+def test_short_items_leak_unless_they_are_taxonomy_labels() -> None:
+    prompt = ["El contratista asume penalizaciones sin tope alguno. Seguros y fianzas. SI"]
+    oracle = ["penalizaciones sin tope", "Seguros y fianzas", "SI", "frase ajena del todo"]
+    assert short_item_leaks(oracle, prompt, allowed={"Seguros y fianzas"}) == [0]

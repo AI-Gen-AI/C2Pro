@@ -5,7 +5,7 @@ Run outside CI, where the oracle lives (never commit the oracle):
     cd apps/api && PYTHONPATH=. python ../../evals/review_engine/check_oracle_leakage.py \
         --oracle /private/path/oracle.xlsx
 
-Reads every text cell (xlsx) or every string value (yaml) of at least 6 words, and
+Reads every text cell (xlsx) or every string value (yaml), and
 prints only counts and positions (sheet/row or item index) — never oracle text.
 Exit code 1 if anything leaks.
 """
@@ -19,17 +19,12 @@ from typing import Any
 
 import yaml
 
-from src.core.ai.review.prompts.leakage import leaked_items
-from src.core.ai.review.prompts.review_global_v1 import (
-    PLAYBOOK_DIR,
-    build_system_prompt,
-    load_playbook,
-)
+from src.core.ai.review.prompts.leakage import leaked_items, short_item_leaks
+from src.core.ai.review.prompts.material import all_prompt_material, taxonomy_labels
 
-# Items under 6 words are taxonomy labels (e.g. EPC control names), which the
-# playbook shares with the oracle by design; answers and anchor quotes are longer.
-MIN_WORDS = 6
-YAML_GLOB = "*.yaml"
+# Every text value of at least one word is checked: long ones by shared 6-word runs,
+# short ones by whole-phrase containment (EPC control ids and names are allowed).
+MIN_WORDS = 1
 ALLOWED_SUFFIXES = {".yaml", ".yml", ".xlsx"}
 
 
@@ -73,14 +68,12 @@ def main() -> int:
     parser.add_argument("--oracle", required=True)
     args = parser.parse_args()
     items = _oracle_texts(_checked_oracle_path(args.oracle))
-    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob(YAML_GLOB)))
-    jurisdictions = sorted(p.stem for p in (PLAYBOOK_DIR / "jurisdictions").glob(YAML_GLOB))
-    prompt_material = [build_system_prompt(load_playbook())]
-    prompt_material += [build_system_prompt(load_playbook(packs, j)) for j in jurisdictions]
-    prompt_material += [
-        f.read_text(encoding="utf-8") for f in sorted(PLAYBOOK_DIR.rglob(YAML_GLOB))
-    ]
-    leaked = leaked_items([text for _, text in items], prompt_material)
+    prompt_material = all_prompt_material()
+    texts = [text for _, text in items]
+    leaked = sorted(
+        set(leaked_items(texts, prompt_material))
+        | set(short_item_leaks(texts, prompt_material, taxonomy_labels()))
+    )
     print(f"oracle_items_checked={len(items)} leaked={len(leaked)}")
     for idx in leaked:
         print(f"LEAK at {items[idx][0]}")
