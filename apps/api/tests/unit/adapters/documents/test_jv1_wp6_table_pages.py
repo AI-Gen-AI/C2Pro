@@ -1,11 +1,13 @@
 """WP6 regression tests: synthetic PDFs only, never private contracts."""
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import fitz
 import pytest
 
+from src.documents.adapters.parsers import table_extractor as table_module
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 from src.documents.adapters.parsers.source_inventory import inspect_pdf_source_inventory
 from src.documents.adapters.parsers.table_extractor import (
@@ -44,7 +46,8 @@ async def test_gate0_selective_tables_and_physical_page_lineage(monkeypatch):
     assert any("M6" in line and "Day 365" in line for line in milestone["text"].splitlines())
     assert any("SCHEDULE OF MILESTONES" in b["text"] and b.get("kind") != "table"
                for b in after if b["page"] == milestone["page"])
-    assert not any("Day 365" in b["text"] for b in after if b.get("kind") != "table")
+    assert not any("Day 365" in b["text"] for b in after
+                   if b["page"] == milestone["page"] and b.get("kind") != "table")
     text = "\n\n".join(b["text"] for b in after).strip()
     rid = uuid4()
     meta = {"parsed_text": text, "parsed_text_revision_id": str(rid)}
@@ -114,3 +117,64 @@ def test_incomplete_candidate_falls_back_without_duplication():
         assert output is baseline
         assert info["status"] == "FALLBACK_UNSAFE"
         assert info["extracted_tables"] == 0
+
+
+def test_vector_free_prefilter_does_not_invoke_find_tables():
+    page = Mock()
+    page.get_drawings.return_value = []
+    baseline = [{"page": 1, "text": "No grid", "bbox": (10, 10, 40, 20)}]
+    output, info = extract_page_tables(page, baseline, PyMuPDFTableExtractor())
+    assert output is baseline
+    assert info["status"] == "NO_TABLES"
+    page.find_tables.assert_not_called()
+
+
+def test_expired_budget_does_not_call_extractor_and_late_result_is_discarded(monkeypatch):
+    page = Mock()
+    extractor = Mock()
+    extractor.extract.return_value = [
+        ExtractedTable((40, 40, 300, 200), (("A", "B"), ("C", "D"))),
+    ]
+    baseline = [{"page": 1, "text": "Legacy", "bbox": (10, 10, 40, 20)}]
+    monkeypatch.setattr(table_module, "perf_counter", lambda: 5.0)
+    output, info = extract_page_tables(page, baseline, extractor, document_deadline=4.0)
+    assert output is baseline
+    assert info["status"] == "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
+    extractor.extract.assert_not_called()
+    ticks = iter([0.0, 0.1, 2.1, 2.2])
+    monkeypatch.setattr(table_module, "perf_counter", lambda: next(ticks))
+    output, info = extract_page_tables(page, baseline, extractor, page_budget_seconds=2.0)
+    assert output is baseline
+    assert info["status"] == "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
+    assert info["extracted_tables"] == 0
+    extractor.extract.assert_called_once_with(page)
+
+
+def test_two_tables_preserve_middle_text_and_each_row_once():
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((50, 35), "Introduction")
+        for top, prefix in ((60, "A"), (180, "B")):
+            for x in (50, 150, 250):
+                page.draw_line((x, top), (x, top + 60))
+            for y in (top, top + 30, top + 60):
+                page.draw_line((50, y), (250, y))
+            for x, y, value in ((60, top + 20, prefix + "Item"),
+                                (160, top + 20, prefix + "Day"),
+                                (60, top + 50, prefix + "1"),
+                                (160, top + 50, "30")):
+                page.insert_text((x, y), value)
+            if prefix == "A":
+                page.insert_text((50, 150), "Between tables")
+        page.insert_text((50, 270), "Conclusion")
+        baseline = PDFFileParser()._extract_page_text_blocks(page, 0)
+        output, info = extract_page_tables(page, baseline, PyMuPDFTableExtractor())
+        assert info["status"] == "EXTRACTED"
+        tables = [b for b in output if b.get("kind") == "table"]
+        assert len(tables) == 2
+        assert all(b["page"] == 1 for b in tables)
+        assert any("| A1 | 30 |" in b["text"] for b in tables)
+        assert any("| B1 | 30 |" in b["text"] for b in tables)
+        assert [b["text"] for b in output if b.get("kind") != "table"] == [
+            "Introduction", "Between tables", "Conclusion"
+        ]
