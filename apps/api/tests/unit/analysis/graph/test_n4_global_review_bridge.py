@@ -1,5 +1,6 @@
 """WP3 opt-in bridge and frozen artifact checks using synthetic inputs."""
 from decimal import Decimal
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -54,7 +55,7 @@ def test_global_proposals_survive_artifact_without_promoting_severity():
     risks = [
         bridge._candidate_payload(
             f["claim"], f["source_refs"], _SOURCE, revision_id=_REVISION,
-            page_spans=_SPANS, map_claimed=True,
+            page_spans=_SPANS, map_claimed=True, original_sha=sha256(_SOURCE.encode()).hexdigest(),
         )
         for f in result.findings.findings
     ]
@@ -101,8 +102,6 @@ async def test_global_failure_does_not_log_private_exception_message(monkeypatch
 
 
 def test_run_diagnostics_survive_existing_artifact_json_without_legacy_drift():
-    from hashlib import sha256
-
     from src.analysis.application.n4_global_review import GlobalReviewRun, parse_review_profile
     from src.analysis.application.n4_incremental_runner import N4RunOutcome
 
@@ -135,3 +134,55 @@ def test_replayed_report_does_not_invent_diagnostics():
 
     report = GlobalReviewRun(N4RunOutcome(uuid4(), "COMPLETE", 1, 1), None, None, None, Decimal(0), 0, 0)
     assert report.result_snapshot(playbook=parse_review_profile(None), source_sha256="a" * 64) is None
+
+
+def test_wp41_original_and_unverified_survive_artifact_and_hitl_without_fake_literals():
+    from src.analysis.application.n4_global_review import (
+        ReviewEvidenceContext,
+        parse_review_profile,
+        physical_pages,
+        process_global_output,
+    )
+    from src.documents.domain.quote_page_locator import PageSpan
+    from src.modules.hitl.application.review_findings_view import _project
+
+    original = "Synthetic clause. The obliga-\ntion is definitive."
+    pages = physical_pages(original, [PageSpan(1, 0, len(original))], 1)
+    result = process_global_output(
+        _output([
+            _finding("RIESGO", quotes=[_quote("The obligation is definitive.", 1)]),
+            _finding("RIESGO", quotes=[_quote("Invented unrelated literal", 1)]),
+        ]),
+        playbook=parse_review_profile(None), source=original, pages=pages, revision_id=_REVISION,
+        original=ReviewEvidenceContext(original, pages, [], lambda start, end: (start, end)),
+    )
+    risks = [
+        bridge._candidate_payload(
+            f["claim"], f["source_refs"], original, revision_id=_REVISION, page_spans=pages.spans,
+            map_claimed=True, original_sha=sha256(original.encode()).hexdigest(),
+        )
+        for f in result.findings.findings
+    ]
+    artifact = build_document_artifact({
+        "document_id": "doc-synthetic", "document_revision_id": _REVISION,
+        "doc_type": "contract", "extracted_risks": risks,
+    })
+    by_status = {risk.cross_check_status: risk for risk in artifact.extracted_risks}
+    verified, missing = by_status["VERIFIED"], by_status["NOT_VERIFIED"]
+    assert verified.source_evidence_status == "VERIFIED_ORIGINAL_PAGE"
+    assert verified.source_quote_status == "VERIFIED_ORIGINAL_PAGE"
+    assert verified.source_quote is None and verified.page_number == 1
+    assert verified.page_verification_status == "VERIFIED_ORIGINAL_PAGE"
+    assert missing.source_evidence_status == "MISSING_SOURCE_QUOTE"
+    assert missing.source_quote is None and missing.page_number is None
+    assert verified.severity is None and missing.severity is None
+    for item in (verified, missing):
+        view = _project(item.model_dump(mode="json"))
+        assert view["cross_check_status"] == item.cross_check_status
+        assert view["verification_citations"] == item.verification_citations
+    bad = result.findings.findings[0]
+    with pytest.raises(bridge.N4GraphBridgeBlocked, match="provenance"):
+        bridge._candidate_payload(
+            bad["claim"], bad["source_refs"], original, revision_id=_REVISION, page_spans=pages.spans,
+            original_sha="a" * 64,
+        )

@@ -19,7 +19,9 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-_CHECKOUT = Path(__file__).resolve().parents[3]
+# Worker images may copy apps/api to /app instead of preserving the monorepo.
+_APP_ROOT = Path(__file__).resolve().parents[1]
+_CHECKOUT = _APP_ROOT.parent.parent if _APP_ROOT.parent.name == "apps" else _APP_ROOT
 _VERIFIED = frozenset({"VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED"})
 _SEVERITY = {"CRITICAL": "CRITICA", "HIGH": "ALTA", "MEDIUM": "MEDIA", "LOW": "BAJA"}
 
@@ -88,6 +90,11 @@ def _finding(row: Mapping[str, Any]) -> dict[str, Any]:
         "finding_type": claim["finding_type"], "severity": _SEVERITY[claim["severity_proposed"]],
         "title": claim["title"], "analysis": claim["risk_reason"],
         "cross_check_status": status, "citations": exported,
+        "negotiation_ask": claim.get("negotiation_ask"),
+        "sections_reviewed": claim.get("sections_reviewed", []),
+        "verification_warnings": claim.get("verification_warnings", []),
+        "source_evidence_status": claim.get("source_evidence_status"),
+        "review_status": claim.get("review_status", "PROPOSED"),
     }
 
 

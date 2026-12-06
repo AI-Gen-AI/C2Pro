@@ -114,6 +114,9 @@ class RiskItem(BaseModel):
     cross_check_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
     supporting_quotes: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
     sections_reviewed: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    source_evidence_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_citations: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_warnings: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="before")
     @classmethod

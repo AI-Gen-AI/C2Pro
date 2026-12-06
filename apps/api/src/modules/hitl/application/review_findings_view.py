@@ -110,6 +110,9 @@ _RISK_FIELDS = (
     "cross_check_status",
     "supporting_quotes",
     "sections_reviewed",
+    "source_evidence_status",
+    "verification_citations",
+    "verification_warnings",
 )
 
 
@@ -162,6 +165,9 @@ def _project(risk: dict[str, Any]) -> dict[str, Any]:
         elif (
             key in ("supporting_quotes", "sections_reviewed") and isinstance(value, list)
             and all(isinstance(item, str) for item in value)
+        ) or (
+            key in ("verification_citations", "verification_warnings") and isinstance(value, list)
+            and all(isinstance(item, dict) for item in value)
         ):
             out[key] = list(value)
     return out

@@ -13,6 +13,7 @@ import pytest
 from src.analysis.application.n4_global_review import (
     GlobalReviewBlocked,
     GlobalReviewSettings,
+    ReviewEvidenceContext,
     ReviewInputLimitExceeded,
     TimedReviewProvider,
     map_page_spans_to_projection,
@@ -62,9 +63,11 @@ def _output(findings, *, coverage=True, examined=True):
 
 
 def _process(output):
+    pages = physical_pages(_SOURCE, _SPANS, 2)
     return process_global_output(
         output, playbook=parse_review_profile(None), source=_SOURCE,
-        pages=physical_pages(_SOURCE, _SPANS, 2), revision_id=_REVISION,
+        pages=pages, revision_id=_REVISION,
+        original=ReviewEvidenceContext(_SOURCE, pages, [], lambda start, end: (start, end)),
     )
 
 
@@ -143,7 +146,7 @@ def test_three_finding_types_and_caps():
     assert risk["risk_reason"] == "Synthetic consequence"
     assert risk["source_quote"] == _P1 and risk["clause_ref"] == "4"
     assert risk["negotiation_ask"] == "Synthetic change"
-    assert risk["cross_check_status"] is None and risk["epc_control_id"] == "EPC-02"
+    assert risk["cross_check_status"] == "VERIFIED" and risk["epc_control_id"] == "EPC-02"
     incoherence = claims["INCOHERENCIA"]
     assert incoherence["claim"]["supporting_quotes"] == [_P2]
     assert len(incoherence["source_refs"]) == 2
@@ -173,9 +176,11 @@ def test_invalid_evidence_rejects_only_the_finding():
         _finding("AUSENCIA", control=None, sections=["Synthetic section"]),
         _finding("RIESGO", quotes=[_quote(_P2, 2)], severity="BAJA"),
     ], coverage=False))
-    assert result.diagnostics.accepted == 1
+    assert result.diagnostics.accepted == 3
+    assert result.diagnostics.not_verified_findings == 1
+    assert result.diagnostics.not_verified_quotes == 1
     assert result.diagnostics.rejected == {
-        "RIESGO_WITHOUT_QUOTE": 1, "QUOTE_NOT_FOUND_ON_PAGE": 2,
+        "RIESGO_WITHOUT_QUOTE": 1,
         "INCOHERENCIA_WITHOUT_DISTINCT_QUOTES": 1, "AUSENCIA_WITHOUT_SECTIONS_REVIEWED": 1,
         "AUSENCIA_WITHOUT_CONTROL": 1,
     }
@@ -193,7 +198,8 @@ def test_additive_json_contract_does_not_change_legacy_serialization():
     legacy = RiskItem(title="Synthetic", description="Synthetic")
     dump = legacy.model_dump()
     for field in ("finding_type", "epc_control_id", "negotiation_ask", "cross_check_status",
-                  "supporting_quotes", "sections_reviewed"):
+                  "supporting_quotes", "sections_reviewed", "verification_citations",
+                  "verification_warnings", "source_evidence_status"):
         assert field not in dump
     item = RiskItem(title="Synthetic", description="Synthetic", finding_type="INCOHERENCIA",
                     epc_control_id="EPC-04", negotiation_ask="Synthetic", supporting_quotes=[_P2])
@@ -315,3 +321,122 @@ async def test_independent_input_limit_blocks_before_reserving_or_calling(monkey
             map_findings=lambda output: _process(output).findings,
         )
     assert ledger.holds == 0 and provider.calls == 0
+
+
+def _process_original(quote_text, original, *, claimed_page=1, projection=None, redactions=None):
+    """Exercise the actual WP4.1 API with synthetic physical pages and N2."""
+    from src.anonymizer.application.anonymization_service import map_span_to_original
+
+    source = original if projection is None else projection
+    detections = redactions or []
+    original_pages = physical_pages(original, [PageSpan(1, 0, len(original))], 1)
+    pages = physical_pages(source, [PageSpan(1, 0, len(source))], 1)
+
+    def mapper(start, end):
+        return map_span_to_original(start, end, detections) if detections else (start, end)
+
+    return process_global_output(
+        _output([_finding("RIESGO", quotes=[_quote(quote_text, claimed_page)])]),
+        playbook=parse_review_profile(None), source=source, pages=pages, revision_id=_REVISION,
+        original=ReviewEvidenceContext(original, original_pages, detections, mapper),
+    )
+
+
+def test_wp41_normalized_original_keeps_actual_offsets_without_n2_span():
+    original = "Synthetic clause. The obliga-\ntion is definitive."
+    quote = "The obligation is definitive."
+    result = _process_original(quote, original)
+    item = result.findings.findings[0]
+    citation = item["claim"]["verification_citations"][0]
+    ref = item["source_refs"][0]
+    start = original.index("The obliga-")
+    assert item["claim"]["cross_check_status"] == "VERIFIED"
+    assert citation["status"] == "VERIFIED_NORMALIZED"
+    assert ref["evidence_status"] == "VERIFIED_ORIGINAL_PAGE"
+    assert ref["source_kind"] == "ORIGINAL_DOCUMENT"
+    assert citation["actual_page"] == 1
+    assert ref["analysis_span"] is None and citation["analysis_span"] is None
+    assert citation["original_spans"] == [{"page": 1, "start": start, "end": len(original)}]
+    assert ref["original_spans"] == citation["original_spans"]
+
+
+def test_wp41_corrected_page_uses_real_projection_anchor_when_literal_exists():
+    result = _process(_output([_finding("RIESGO", quotes=[_quote(_P2, 1)])]))
+    item = result.findings.findings[0]
+    citation = item["claim"]["verification_citations"][0]
+    ref = item["source_refs"][0]
+    assert citation["status"] == "PAGE_CORRECTED"
+    assert citation["claimed_page"] == 1 and citation["actual_page"] == 2
+    assert ref["evidence_status"] == "EXACT_MODEL_SAFE_MATCH"
+    assert ref["analysis_span"] == [len(_P1) + 2, len(_SOURCE)]
+
+
+def test_wp41_ambiguous_retains_first_real_occurrence_and_warns():
+    original = _P1 + "\n" + _P1
+    result = _process_original(_P1, original)
+    item = result.findings.findings[0]
+    citation = item["claim"]["verification_citations"][0]
+    assert citation["ambiguous"] is True and citation["occurrences"] == 2
+    assert citation["original_spans"] == [{"page": 1, "start": 0, "end": len(_P1)}]
+    assert item["source_refs"][0]["analysis_span"] == [0, len(_P1)]
+    assert result.diagnostics.ambiguous_quotes == 1
+
+
+def test_wp41_keeps_not_verified_and_partial_as_proposals():
+    result = _process(_output([
+        _finding("RIESGO", quotes=[_quote("Invented contractual clause", 1)]),
+        _finding("INCOHERENCIA", quotes=[_quote(_P1, 1), _quote("Invented contradictory clause", 2)]),
+    ]))
+    assert result.diagnostics.accepted == 2 and result.diagnostics.rejected == {}
+    assert result.diagnostics.not_verified_findings == 1
+    assert result.diagnostics.partial_findings == 1 and result.diagnostics.not_verified_quotes == 2
+    for item in result.findings.findings:
+        assert item["claim"]["review_status"] == "PROPOSED"
+        citation = item["claim"]["verification_citations"][-1]
+        ref = item["source_refs"][-1]
+        assert citation["status"] == "NOT_VERIFIED" and citation["actual_page"] is None
+        assert citation["original_spans"] == [] and citation["analysis_span"] is None
+        assert ref["evidence_status"] == "MISSING_SOURCE_QUOTE" and ref["analysis_span"] is None
+
+
+def test_wp41_redacted_quote_does_not_restore_original_text():
+    private = "synthetic@example.test"
+    original = "Notice is sent to " + private + " on receipt."
+    safe = original.replace(private, "[REDACTED]")
+    start = original.index(private)
+    detections = [{"text": private, "type": "EMAIL", "start": start, "end": start + len(private)}]
+    result = _process_original(safe, original, projection=safe, redactions=detections)
+    item = result.findings.findings[0]
+    citation = item["claim"]["verification_citations"][0]
+    assert citation["status"] in {"VERIFIED_EXACT", "VERIFIED_NORMALIZED"}
+    assert item["source_refs"][0]["analysis_span"] == [0, len(safe)]
+    assert citation["original_spans"] == [{"page": 1, "start": 0, "end": len(original)}]
+    assert private not in json.dumps(item)
+
+
+def test_wp41_split_quote_excludes_header_footer_without_synthetic_projection_span():
+    left = "The guarantee shall be maintained"
+    right = "for thirty days."
+    bodies = [
+        "Synthetic contract\n" + left + "\nConfidential",
+        "Synthetic contract\n" + right + "\nConfidential",
+        "Synthetic contract\nOther conditions.\nConfidential",
+    ]
+    original = "\n\n".join(bodies)
+    spans = []
+    cursor = 0
+    for page, body in enumerate(bodies, 1):
+        spans.append(PageSpan(page, cursor, cursor + len(body)))
+        cursor += len(body) + 2
+    pages = physical_pages(original, spans, 3)
+    result = process_global_output(
+        _output([_finding("RIESGO", quotes=[_quote(left + " " + right, 1)])]),
+        playbook=parse_review_profile(None), source=original, pages=pages, revision_id=_REVISION,
+        original=ReviewEvidenceContext(original, pages, [], lambda start, end: (start, end)),
+    )
+    ref = result.findings.findings[0]["source_refs"][0]
+    assert ref["evidence_status"] == "VERIFIED_ORIGINAL_PAGE" and ref["analysis_span"] is None
+    assert ref["actual_pages"] == [1, 2]
+    assert [pages.text[span["page"] - 1][span["start"]:span["end"]] for span in ref["original_spans"]] == [
+        left, right,
+    ]
