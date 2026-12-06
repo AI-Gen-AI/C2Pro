@@ -261,14 +261,30 @@ class N4SpendLedger:
 
     async def reconcile_unknown(
         self, task: ReviewTask, attempt: int, *, actual_provider: str, reason: str,
+        confirmed_attempt_stopped: bool = False,
     ) -> SpendRecord:
-        """Explicit operator reconciliation; never called as an automatic retry."""
+        """Explicit operator reconciliation; never called as an automatic retry.
+
+        A RESERVED orphan whose UNKNOWN cleanup failed may only be recovered
+        after the operator independently confirms the invocation has stopped.
+        """
         async with self.sessions() as session, session.begin():
             await self._context(session)
             await self._validate_run(session, task)
             record = await self._lookup(session, task, attempt)
-            if record is None or record.status != "UNKNOWN":
-                raise N4LedgerError("no UNKNOWN reservation to reconcile")
+            if record is None or record.status not in ("UNKNOWN", "RESERVED"):
+                raise N4LedgerError("no UNKNOWN or orphaned reservation to reconcile")
+            if record.status == "RESERVED":
+                if confirmed_attempt_stopped is not True:
+                    raise N4LedgerError("operator must verify the reserved attempt has stopped")
+                status = await account_call(
+                    session, authority=self.authority, reservation_id=record.reservation_id,
+                    billed_usd=None,
+                )
+                if status != "UNKNOWN":
+                    raise N4LedgerError("reservation changed during orphan reconciliation")
+                await block_window(session, authority=self.authority, run_id=task.run_id,
+                                   window_ordinal=0, reason="UNCERTAIN_HOLD")
             if record.observed_usage is not None and record.observed_usage.model is None:
                 # The existing pessimistic helper fills a missing actual model
                 # from the requested model. Never manufacture observed identity.

@@ -19,6 +19,7 @@ from .contracts import (
 from .spend import (
     N4Findings,
     ReplayedReview,
+    ReservationGrant,
     ReviewReconciliation,
     SpendLedger,
     SpendRecord,
@@ -60,6 +61,29 @@ class ReviewService:
         self.provider = provider
         self.ledger = ledger
 
+    async def _mark_unknown_after_failure(
+        self, task: ReviewTask, attempt: int, grant: ReservationGrant,
+        observed_usage: ProviderUsageObservation | None,
+    ) -> None:
+        """Best effort before re-raising; never mask the original exception."""
+        try:
+            await self.ledger.settle(
+                task, attempt, grant, receipt=None, failure_reason="UNCERTAIN_HOLD",
+                observed_usage=observed_usage,
+            )
+        except BaseException:
+            # The commit may have completed just before cancellation. The
+            # real ledger refuses to reopen it. Check before reporting an orphan.
+            try:
+                current = await self.ledger.lookup(task, attempt)
+                if current is not None and current.status in ("SETTLED", "UNKNOWN"):
+                    return
+            except BaseException:
+                pass
+            # No exception, traceback, prompt, source or provider data in this
+            # recovery record. An operator can find the orphan by this key.
+            _log.error("review_reservation_unknown_failed", extra={"idempotency_key": task.key(attempt)})
+
     async def execute(
         self, *, task: ReviewTask, system_prompt: str, user_prompt: str,
         output_schema: type[T], max_output_tokens: int,
@@ -91,62 +115,72 @@ class ReviewService:
             grant = await self.ledger.reserve(task, attempt, maximum)
             if grant.replay:
                 return _existing(grant.record)
-            started = time.monotonic()
+            closed = False
+            observed_usage: ProviderUsageObservation | None = None
             try:
-                result = await self.provider.review(
-                    system_prompt=system_prompt, user_prompt=user_prompt,
-                    output_schema=output_schema, model=task.model, max_output_tokens=limit,
-                )
-            except OutputTruncated as exc:
-                receipt = exc.receipt
-                _log_call(task, attempt, estimated, limit, started, receipt)
-                record = await self.ledger.settle(
-                    task, attempt, grant, receipt=receipt, failure_reason="REVIEW_OUTPUT_TRUNCATED",
-                )
-                if record.status != "SETTLED" or record.blocked_reason != "REVIEW_OUTPUT_TRUNCATED":
+                started = time.monotonic()
+                try:
+                    result = await self.provider.review(
+                        system_prompt=system_prompt, user_prompt=user_prompt,
+                        output_schema=output_schema, model=task.model, max_output_tokens=limit,
+                    )
+                except OutputTruncated as exc:
+                    receipt = exc.receipt
+                    _log_call(task, attempt, estimated, limit, started, receipt)
+                    record = await self.ledger.settle(
+                        task, attempt, grant, receipt=receipt, failure_reason="REVIEW_OUTPUT_TRUNCATED",
+                    )
+                    closed = True
+                    if record.status != "SETTLED" or record.blocked_reason != "REVIEW_OUTPUT_TRUNCATED":
+                        return _existing(record)
+                    doubled = min(2 * limit, route.output_tokens)
+                    if attempt == 2 or doubled == limit:
+                        raise
+                    limit = doubled
+                    continue
+                except InvalidReviewOutput as exc:
+                    _log_call(task, attempt, estimated, limit, started, exc.receipt)
+                    record = await self.ledger.settle(
+                        task, attempt, grant, receipt=exc.receipt,
+                        failure_reason="INVALID_PROVIDER_ENVELOPE",
+                    )
+                    closed = True
                     return _existing(record)
-                doubled = min(2 * limit, route.output_tokens)
-                if attempt == 2 or doubled == limit:
+                except ProviderOutcomeUnknown as exc:
+                    observed_usage = exc.observation
+                    _log_call(task, attempt, estimated, limit, started, None, exc.observation)
+                    record = await self.ledger.settle(
+                        task, attempt, grant, receipt=None, failure_reason="UNCERTAIN_HOLD",
+                        observed_usage=exc.observation,
+                    )
+                    closed = True
+                    return _existing(record)
+                except BaseException:
+                    # A cancellation/interrupt or unexpected provider exception
+                    # is potentially billable. Its cleanup is outside this block.
+                    _log_call(task, attempt, estimated, limit, started, None)
                     raise
-                limit = doubled
-                continue
-            except InvalidReviewOutput as exc:
-                _log_call(task, attempt, estimated, limit, started, exc.receipt)
+                _log_call(task, attempt, estimated, limit, started, result.receipt)
+                try:
+                    findings = map_findings(result.output)
+                    if not isinstance(findings, N4Findings):
+                        raise TypeError("expected N4Findings")
+                except Exception:
+                    record = await self.ledger.settle(
+                        task, attempt, grant, receipt=result.receipt,
+                        failure_reason="INVALID_PROVIDER_ENVELOPE",
+                    )
+                    closed = True
+                    return _existing(record)
                 record = await self.ledger.settle(
-                    task, attempt, grant, receipt=exc.receipt,
-                    failure_reason="INVALID_PROVIDER_ENVELOPE",
+                    task, attempt, grant, receipt=result.receipt, findings=findings,
                 )
-                return _existing(record)
-            except ProviderOutcomeUnknown as exc:
-                _log_call(task, attempt, estimated, limit, started, None, exc.observation)
-                record = await self.ledger.settle(
-                    task, attempt, grant, receipt=None, failure_reason="UNCERTAIN_HOLD",
-                    observed_usage=exc.observation,
-                )
-                return _existing(record)
-            except Exception:
-                # Any unclassified exception after reserving could be billable.
-                # Do not log provider exceptions (may include document text).
-                _log_call(task, attempt, estimated, limit, started, None)
-                record = await self.ledger.settle(
-                    task, attempt, grant, receipt=None, failure_reason="UNCERTAIN_HOLD",
-                )
-                return _existing(record)
-            _log_call(task, attempt, estimated, limit, started, result.receipt)
-            try:
-                findings = map_findings(result.output)
-                if not isinstance(findings, N4Findings):
-                    raise TypeError("expected N4Findings")
-            except Exception:
-                record = await self.ledger.settle(
-                    task, attempt, grant, receipt=result.receipt,
-                    failure_reason="INVALID_PROVIDER_ENVELOPE",
-                )
-                return _existing(record)
-            record = await self.ledger.settle(
-                task, attempt, grant, receipt=result.receipt, findings=findings,
-            )
-            if record.status != "SETTLED" or record.findings is None or record.blocked_reason:
-                return _existing(record)
-            return result
+                closed = True
+                if record.status != "SETTLED" or record.findings is None or record.blocked_reason:
+                    return _existing(record)
+                return result
+            except BaseException:
+                if not closed:
+                    await self._mark_unknown_after_failure(task, attempt, grant, observed_usage)
+                raise
         raise AssertionError("bounded review attempts exhausted")

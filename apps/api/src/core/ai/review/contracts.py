@@ -23,6 +23,9 @@ class ReviewRoute:
     output_tokens: int
     input_usd_m: Decimal
     output_usd_m: Decimal
+    long_context_threshold_tokens: int | None = None
+    long_input_usd_m: Decimal | None = None
+    long_output_usd_m: Decimal | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -35,11 +38,31 @@ class ReviewRoute:
             or any(not p.is_finite() or p <= 0 for p in (self.input_usd_m, self.output_usd_m))
         ):
             raise ValueError("review requires an explicitly priced, bounded route")
+        threshold = self.long_context_threshold_tokens
+        input_price = self.long_input_usd_m
+        output_price = self.long_output_usd_m
+        if threshold is None and input_price is None and output_price is None:
+            return
+        if (
+            type(threshold) is not int or not 0 < threshold < self.context_tokens
+            or input_price is None or output_price is None
+            or any(not p.is_finite() or p <= 0 for p in (input_price, output_price))
+        ):
+            raise ValueError("long-context pricing requires a complete, bounded tier")
 
     def charge(self, input_tokens: int, output_tokens: int) -> Decimal:
         if any(type(n) is not int or n < 0 for n in (input_tokens, output_tokens)):
             raise ValueError("invalid provider token count")
-        return (input_tokens * self.input_usd_m + output_tokens * self.output_usd_m) / _MILLION
+        input_price, output_price = self.input_usd_m, self.output_usd_m
+        if (
+            self.long_context_threshold_tokens is not None
+            and input_tokens > self.long_context_threshold_tokens
+        ):
+            # A long context uses its tariff for the WHOLE request (both token
+            # directions), not just for the tokens above the threshold.
+            assert self.long_input_usd_m is not None and self.long_output_usd_m is not None
+            input_price, output_price = self.long_input_usd_m, self.long_output_usd_m
+        return (input_tokens * input_price + output_tokens * output_price) / _MILLION
 
     def reserve(self, input_tokens: int, output_limit: int) -> Decimal:
         if not 0 < output_limit <= self.output_tokens:

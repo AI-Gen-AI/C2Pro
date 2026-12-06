@@ -216,3 +216,55 @@ async def test_wp1_no_credit_no_generation_real_postgres():
         assert await _receipt_totals(engine, ledger, task) == {
             "attempts": 0, "spent": None, "open": 0,
         }
+
+
+async def test_wp1_cancelled_invocation_keeps_unknown_real_postgres():
+    async with _setup() as (ledger, task, route, engine):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        class PausedProvider(MockProvider):
+            async def review(self, **kwargs):
+                self.calls.append(kwargs["max_output_tokens"])
+                record = await ledger.lookup(task, 1)
+                assert record is not None and record.status == "RESERVED"
+                entered.set()
+                await release.wait()
+
+        provider = PausedProvider(ledger, task, route, [])
+        service = ReviewService(provider, ledger)
+        job = asyncio.create_task(service.execute(**_args(task)))
+        await asyncio.wait_for(entered.wait(), 10)
+        job.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await job
+        record = await ledger.lookup(task, 1)
+        assert record is not None and record.status == "UNKNOWN"
+        assert record.spent_usd is None and record.findings is None
+        replay = await service.execute(**_args(task))
+        assert isinstance(replay, ReviewReconciliation) and replay.record == record
+        assert provider.calls == [32]
+        assert await _receipt_totals(engine, ledger, task) == {
+            "attempts": 1, "spent": None, "open": 1,
+        }
+
+
+async def test_wp1_reconcile_orphan_requires_explicit_stopped_confirmation():
+    from src.analysis.adapters.persistence.n4_incremental_store import N4LedgerError
+
+    async with _setup() as (ledger, task, route, engine):
+        hold = await ledger.reserve(task, 1, route.reserve(40, 32))
+        assert hold.record.status == "RESERVED"
+        with pytest.raises(N4LedgerError, match="operator must verify"):
+            await ledger.reconcile_unknown(task, 1, actual_provider="openai", reason="synthetic recovery")
+        record = await ledger.lookup(task, 1)
+        assert record is not None and record.status == "RESERVED"
+        closed = await ledger.reconcile_unknown(
+            task, 1, actual_provider="openai", reason="synthetic recovery",
+            confirmed_attempt_stopped=True,
+        )
+        assert closed.status == "SETTLED" and closed.spent_usd == hold.record.reserved_usd
+        assert closed.findings is None
+        assert await _receipt_totals(engine, ledger, task) == {
+            "attempts": 1, "spent": hold.record.reserved_usd, "open": 0,
+        }
