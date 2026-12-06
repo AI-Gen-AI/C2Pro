@@ -8,11 +8,16 @@ using PyMuPDF (Fitz), with OCR fallback for scanned documents using Tesseract.
 """
 
 import io
+import os
 from pathlib import Path
 from typing import Any
 
 import fitz  # PyMuPDF
 import structlog
+
+from src.documents.adapters.parsers.table_extractor import (
+    PyMuPDFTableExtractor, TableExtractor, extract_page_tables,
+)
 
 logger = structlog.get_logger()
 
@@ -121,7 +126,8 @@ class PDFFileParser:
     Includes OCR fallback for scanned/image-based PDFs.
     """
 
-    def __init__(self, ocr_language: str = "spa+eng"):
+    def __init__(self, ocr_language: str = "spa+eng", *,
+                 table_extractor: TableExtractor | None = None):
         """
         Initialize PDF parser.
 
@@ -129,6 +135,7 @@ class PDFFileParser:
             ocr_language: Tesseract language code(s) for OCR. Default is Spanish + English.
         """
         self.ocr_language = ocr_language
+        self.table_extractor = table_extractor
 
     async def extract_text_and_offsets(self, pdf_path: Path) -> list[dict[str, Any]]:
         """
@@ -153,6 +160,8 @@ class PDFFileParser:
 
         text_blocks = PDFExtractionBlocks()
         ocr_pages = 0
+        tables_enabled = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+        extractor = (self.table_extractor or PyMuPDFTableExtractor()) if tables_enabled else None
 
         try:
             document = fitz.open(pdf_path)
@@ -237,6 +246,15 @@ class PDFFileParser:
                                 "unavailable": "OCR_UNAVAILABLE",
                             }.get(outcome, "OCR_UNCLASSIFIED")
                     text_blocks.ocr_diagnostics.append(observation)
+                table_diagnostic = None
+                if extractor is not None:
+                    if status == "NATIVE_TEXT":
+                        page_text_blocks, table_diagnostic = extract_page_tables(
+                            page, page_text_blocks, extractor,
+                        )
+                    else:
+                        table_diagnostic = {"status": "SKIPPED_NON_NATIVE", "detected_tables": None,
+                                            "extracted_tables": 0, "elapsed_ms": None}
                 text_blocks.page_diagnostics.append({
                     "page": page_num + 1,
                     "status": status,
@@ -244,6 +262,7 @@ class PDFFileParser:
                     "has_images": has_images,
                     "native_chars": native_chars,
                     "ocr_chars": ocr_chars,
+                    **({"tables": table_diagnostic} if table_diagnostic is not None else {}),
                 })
 
                 text_blocks.extend(page_text_blocks)
