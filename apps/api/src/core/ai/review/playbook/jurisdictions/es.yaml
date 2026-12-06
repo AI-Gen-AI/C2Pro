@@ -32,5 +32,5 @@ additions:
       - Sin régimen pactado rigen los plazos legales generales (art. 1964.2 CC) y, en edificación, los de la LOE.
   - control: EPC-19
     check:
-      - ICIO y tasas de licencias a cargo del dueño de la obra como contribuyente (TRLRHL); el contratista solo como sustituto con reembolso.
+      - Si hay obra o instalación, ICIO y tasas de licencias a cargo del dueño de la obra como contribuyente (TRLRHL); el contratista solo como sustituto con reembolso.
       - Régimen de IVA aplicable (incluida la inversión del sujeto pasivo) y quién asume su coste financiero.

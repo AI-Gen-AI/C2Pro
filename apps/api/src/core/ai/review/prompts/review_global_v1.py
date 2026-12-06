@@ -188,7 +188,10 @@ def _merge(controls: list[dict[str, object]], overlay: dict[str, object], tag: s
         if unknown:
             raise ValueError(f"{tag}: unsupported fields {sorted(unknown)}")
         for field in _LIST_FIELDS:
-            extra = [f"[{tag}] {v}" for v in addition.get(field, [])]
+            values = addition.get(field, [])
+            if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+                raise ValueError(f"{tag}: {field} for {addition['control']} must be a list of text")
+            extra = [f"[{tag}] {v}" for v in values]
             target[field] = [*target[field], *extra]  # type: ignore[misc]
 
 

@@ -27,8 +27,9 @@ controls:
       - Mismos importes en condiciones, cuadros de precios, hitos y anexos.
     critical_triggers:
       - Importes del precio contradictorios entre documentos sin regla que lo resuelva.
-      - Precio fijo sin fecha límite de inicio ni revisión si el cliente retrasa el arranque.
+      - Inicio diferido o condicionado al cliente, con precio fijo sin fecha tope ni revisión.
     red_flags:
+      - Precio fijo sin fórmula de revisión en contratos de larga duración.
       - Suma alzada que incluye riesgos no cuantificables sin contingencia ni ajuste.
       - Cobro en moneda distinta de la de los costes sin cobertura ni ajuste.
     absence_severity_cap: CRITICA
@@ -45,7 +46,7 @@ controls:
       - Anticipo, retenciones (porcentaje y devolución) y curva de cobros frente a costes.
       - Solvencia del pagador y garantía de pago (matriz, carta de crédito, cuenta reserva).
     critical_triggers:
-      - Sin derecho a suspender ni a resolver por impago.
+      - Prohibición o renuncia del derecho a suspender por impago (la resolución por impago es de EPC-09).
       - Derecho del cliente a compensar o retener pagos por reclamaciones no reconocidas ni acordadas.
     red_flags:
       - Plazos que obligan a financiar los trabajos meses sin anticipo compensatorio.
@@ -67,9 +68,10 @@ controls:
       - Garantía de la matriz y compromisos frente a financiadores del cliente (acuerdos directos).
     critical_triggers:
       - Garantía de matriz con obligaciones mayores o más largas que las del propio contrato o fuera del tope de responsabilidad.
+      - Avales o garantías sin vencimiento ni condición objetiva de devolución.
     red_flags:
       - Aval de cumplimiento y retención en efectivo a la vez sin reducción escalonada.
-      - Garantías sin vencimiento o que siguen vigentes tras la recepción.
+      - Garantías que siguen vigentes tras la recepción sin causa.
       - Obligación de firmar acuerdos con financiadores en el formato que estos exijan, sin límites.
     absence_severity_cap: NINGUNA
     absence: Que no se exijan garantías no perjudica al contratista.
@@ -87,12 +89,12 @@ controls:
     critical_triggers:
       - Plazo contado desde la firma cuando el inicio real depende del cliente.
       - Pérdida del derecho a prórroga por avisos con plazos perentorios configurados como caducidad automática.
+      - Contradicción de plazos finales o hitos clave entre documentos sin regla que la resuelva.
     red_flags:
-      - Fechas o duraciones que no coinciden entre documentos.
       - Sin prórroga si hay retraso concurrente; holgura reservada al cliente.
       - Inicio condicionado sin fecha tope a partir de la cual se revisa precio y plazo o se puede desistir.
-    absence_severity_cap: MEDIA
-    absence: Media si no se puede determinar la fecha de terminación exigible.
+    absence_severity_cap: ALTA
+    absence: Alta si no se puede determinar la fecha de terminación exigible.
     typical_ask: Plazos desde un inicio efectivo con fecha tope, prórroga por causas del cliente y en retraso concurrente, y avisos razonables sin caducidad automática.
 
   - id: EPC-05
@@ -125,7 +127,7 @@ controls:
       - Umbral mínimo por debajo del cual el cliente puede rechazar o exigir rehacer.
       - Exclusión de fallos de equipos, datos o diseños aportados por el cliente.
     critical_triggers:
-      - Derecho a rechazar la obra u obligación de rehacer sin límite de coste por no alcanzar un mínimo.
+      - Derecho a rechazar los trabajos, la obra o los entregables, u obligación de rehacer sin límite de coste por no alcanzar un mínimo.
       - Penalizaciones por prestaciones sin tope.
     red_flags:
       - Garantías sin método de ensayo ni correcciones por condiciones reales.
@@ -146,6 +148,7 @@ controls:
     critical_triggers:
       - Sin tope global, o tope superior al precio.
       - Sin exclusión de lucro cesante o daños indirectos.
+      - Excepciones al tope tan amplias (negligencia simple, cualquier incumplimiento) que lo vacían en la práctica.
     red_flags:
       - Penalizaciones, indemnidades o sobrecoste de terminación fuera del tope.
       - Culpa grave sin definir o asimilada a negligencia ordinaria.
@@ -181,9 +184,10 @@ controls:
       - Sobrecoste por terminar los trabajos con terceros y su límite.
       - Cesión del contrato por el cliente (a compradores o financiadores) y solvencia del cesionario.
     critical_triggers:
-      - Resolución por conveniencia sin pago de lo ejecutado ni de los costes de salida.
+      - Resolución por conveniencia sin pago de lo ejecutado.
       - Contratista sin derecho a resolver por impago o suspensión prolongada.
     red_flags:
+      - Resolución por conveniencia sin pago de los costes irrevocables de salida ni del beneficio.
       - Causas vagas o sin plazo de subsanación.
       - Sobrecoste de terminación con terceros fuera del tope.
       - Cesión libre por el cliente sin solvencia acreditada.
@@ -216,9 +220,9 @@ controls:
       - Definición (cerrada o abierta) y eventos excluidos.
       - Efectos — prórroga, costes, resolución tras una duración.
       - Eventos que afectan a proveedores clave y al transporte.
-      - Hallazgos arqueológicos, ambientales o de contaminación preexistente.
+      - Si hay obra o instalación, hallazgos arqueológicos, ambientales o de contaminación preexistente.
     critical_triggers:
-      - Exclusión de eventos habituales (huelgas generales, epidemias, actos de autoridad, hallazgos en el emplazamiento) sin otra vía de prórroga.
+      - Exclusión de eventos habituales (huelgas generales, epidemias, actos de autoridad y, si hay obra o instalación, hallazgos en el emplazamiento) sin otra vía de prórroga.
     red_flags:
       - Solo prórroga, sin derecho a resolver tras una duración larga.
       - Avisos con plazos perentorios y caducidad automática.
@@ -279,7 +283,7 @@ controls:
       - Momento de la transmisión del riesgo y de la propiedad, y vínculo con el cobro.
     critical_triggers:
       - Recepción a criterio discrecional del cliente o condicionada a terceros, sin recepción ficta.
-      - Uso o explotación por el cliente sin recepción.
+      - Derecho del cliente a usar o explotar los trabajos sin que implique recepción ni transferencia del riesgo.
     red_flags:
       - Defectos menores que impiden la recepción.
       - Propiedad al cliente antes del cobro y riesgo en el contratista hasta la recepción.
@@ -310,17 +314,17 @@ controls:
     name: Seguros
     primary_scope: Pólizas, sumas, franquicias, asegurados y subrogación.
     check:
-      - Pólizas a cargo de cada parte (todo riesgo de obra/montaje, responsabilidad civil, transporte).
+      - Pólizas a cargo de cada parte según el objeto (todo riesgo de obra o montaje si hay obra o instalación; responsabilidad civil general o profesional; transporte).
       - Sumas, franquicias y quién las asume según la causa.
       - Inclusión del contratista y subcontratistas como asegurados y renuncia a la subrogación.
     critical_triggers:
-      - Seguro de obra del cliente sin el contratista como asegurado ni renuncia a la subrogación.
+      - Seguro de obra o montaje del cliente sin el contratista como asegurado ni renuncia a la subrogación.
     red_flags:
       - Coberturas o importes no disponibles en el mercado.
       - Franquicias siempre a cargo del contratista.
       - Seguros de obra exigidos más allá de la recepción sin acotarlos.
     absence_severity_cap: MEDIA
-    absence: Media — sin seguro de obra, los daños antes de la recepción quedan sin cobertura asignada.
+    absence: Media — sin seguros asignados, los daños antes de la recepción y la responsabilidad frente a terceros quedan sin cobertura definida.
     typical_ask: Coberturas de mercado, contratista y subcontratistas asegurados con renuncia a la subrogación, y franquicias a cargo de quien causa el daño.
 
   - id: EPC-17
@@ -334,8 +338,9 @@ controls:
       - Duración y excepciones de la confidencialidad.
     critical_triggers:
       - Obligación de entregar código fuente o derechos de terceros que el contratista no posee.
+      - Cesión exclusiva del conocimiento previo del contratista que le impida reutilizarlo.
     red_flags:
-      - Cesión total, incluido el conocimiento previo.
+      - Cesión total de lo desarrollado para el proyecto sin licencia de uso para el contratista.
       - Confidencialidad indefinida sin excepciones legales.
       - Responsabilidad abierta por ciberseguridad tras la entrega.
     absence_severity_cap: BAJA
@@ -369,8 +374,9 @@ controls:
       - Ajuste por cambios legales, fiscales o de normas técnicas posteriores a la oferta.
     critical_triggers:
       - Permisos que solo puede obtener el cliente a cargo del contratista.
-      - Precio cerrado sin ajuste por cambio normativo o fiscal.
+      - Asunción expresa por el contratista de cambios normativos o fiscales futuros, o traslado de tributos propios del cliente de gran importe.
     red_flags:
+      - Silencio sobre el ajuste por cambio normativo o fiscal en un precio cerrado.
       - Tributos propios del dueño de la obra trasladados al contratista.
       - Aranceles o restricciones de importación sobrevenidos a cargo del contratista.
     absence_severity_cap: ALTA
