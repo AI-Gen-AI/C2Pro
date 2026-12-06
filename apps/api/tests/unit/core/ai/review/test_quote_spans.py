@@ -50,7 +50,7 @@ def test_normalized_unicode_dehyphenation_and_whitespace_offsets():
     ("\u1100\u1161", "\uac00"),
     ("A\u0301\u0327", unicodedata.normalize("NFKC", "A\u0301\u0327")),
     ("El “precio”", 'El "precio"'),
-    ("10\u00a0%", "10%"),
+    ("10\u00a0%", "10 %"),
 ])
 def test_normalization_provenance(original, quote):
     body = f"Anexo.\n{original}.\nFin."
@@ -177,3 +177,10 @@ def test_not_verified_has_no_offsets_or_occurrences():
     assert result.spans == ()
     assert result.occurrences == 0
     assert not result.ambiguous
+
+
+def test_preserve_existing_fuzzy_cutoff_for_short_percentage_quote():
+    result = _one("10%", {1: "Anexo. 10\u00a0%. Fin."})
+    assert result.status == "NOT_VERIFIED"
+    assert result.spans == ()
+    assert result.occurrences == 0
