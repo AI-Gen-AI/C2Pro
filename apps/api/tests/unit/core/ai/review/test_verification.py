@@ -290,3 +290,42 @@ def test_division_by_zero_and_ambiguous_decimals_cannot_support_results():
     )
     assert result.cross_check_status == "VERIFIED"
     assert {warning.figure for warning in result.warnings} == {"8", "1100"}
+
+
+def test_public_wp3b_contract_preserves_order_pages_and_status():
+    from dataclasses import dataclass
+
+    from src.core.ai.review import verification
+
+    @dataclass(frozen=True)
+    class ConsumerQuote:
+        text: str
+        page: int
+        clause_ref: str | None = None
+
+    assert "verify_finding" in verification.__all__
+    pages = {
+        1: "Introducción.",
+        2: "El precio es fijo.",
+        3: "La entrega tendrá lugar en mayo.",
+    }
+    result = verification.verify_finding(
+        [
+            ConsumerQuote("La entrega tendrá lugar en mayo.", 1, "3.1"),
+            ConsumerQuote("El precio es fijo.", 2),
+            ConsumerQuote("El anticipo es obligatorio.", 3),
+        ],
+        pages,
+        [],
+    )
+    assert isinstance(result, verification.FindingVerification)
+    assert result.cross_check_status == "PARTIAL"
+    assert [
+        (quote.status, quote.claimed_page, quote.actual_page, quote.actual_pages)
+        for quote in result.quotes
+    ] == [
+        ("PAGE_CORRECTED", 1, 3, (3,)),
+        ("VERIFIED_EXACT", 2, 2, (2,)),
+        ("NOT_VERIFIED", 3, None, ()),
+    ]
+    assert result.warnings == ()
