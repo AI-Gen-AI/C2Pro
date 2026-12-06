@@ -212,13 +212,14 @@ def score_json_runs(
     )
     ids = {r.run_id for r in runs}
     ordinals = {r.ordinal for r in runs}
-    identities = {
-        (r.experiment_id, r.document_id, r.project_id, r.revision_id, r.profile)
-        for r in runs
-    }
+    # Each UI upload has a fresh revision. Group by logical case/experiment,
+    # never by the product's physical document identity.
+    identities = {(r.experiment_id, r.profile) for r in runs}
+    revisions = {r.revision_id for r in runs}
     if (
         len(ids) != len(runs)
         or len(ordinals) != len(runs)
+        or len(revisions) != len(runs)
         or len(identities) > 1
         or any(r.ordinal > expected for r in runs)
     ):

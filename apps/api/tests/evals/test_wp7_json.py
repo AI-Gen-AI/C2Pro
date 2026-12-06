@@ -16,9 +16,9 @@ def payload(n=1):
         "schema": "review_eval_run/v1",
         "engine": "review_global_v1",
         "experiment_id": "experiment",
-        "document_id": "document",
-        "project_id": "project",
-        "revision_id": "revision",
+        "document_id": f"document-{n}",
+        "project_id": f"project-{n}",
+        "revision_id": f"revision-{n}",
         "run_id": f"run-{n}",
         "profile": "epc",
         "ordinal": n,
@@ -117,3 +117,12 @@ def test_shared_budget_guard(spent, estimate, allowed):
     else:
         with pytest.raises(ValueError):
             require_budget(a, b)
+
+
+def test_distinct_run_ids_cannot_reuse_same_revision(tmp_path):
+    a = payload(1)
+    b = payload(2)
+    b["revision_id"] = a["revision_id"]
+    paths = (save(tmp_path, a, "a.json"), save(tmp_path, b, "b.json"))
+    with pytest.raises(ValueError, match="duplicate run"):
+        score_json_runs(paths, tmp_path, oracle(), "controls")
