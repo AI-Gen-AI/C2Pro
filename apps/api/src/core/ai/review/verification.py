@@ -2,6 +2,9 @@
 
 Physical pages must be original pre-N2 parser text. The optional document
 and offset arguments bind page slices to the exact global N2 input.
+Verification establishes literal support, not truth of a finding's analysis,
+legal interpretation, or semantic entailment. The context guard deliberately
+rejects excerpts omitting a nearby sentence's negation or exception.
 No source text, recovered PII, model calls, logging or persistence here.
 """
 from __future__ import annotations
@@ -29,13 +32,15 @@ FindingStatus = Literal["VERIFIED", "PARTIAL", "NOT_VERIFIED"]
 _REDACTED = "[REDACTED]"
 _MASK = "\ue000"
 _NEGATIONS = frozenset({
-    "no", "ni", "sin", "salvo", "excepto", "nunca",
-    "not", "nor", "without", "unless", "except", "never",
+    "no", "ni", "sin", "salvo", "excepto", "nunca", "jamás",
+    "ningún", "ninguna", "ninguno", "tampoco",
+    "not", "nor", "without", "unless", "except", "never", "neither",
 })
-_QUOTE_TRANSLATION = str.maketrans({
+_QUOTE_REPLACEMENTS: dict[str, str | int | None] = {
     "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'",
     "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"',
-})
+}
+_QUOTE_TRANSLATION = str.maketrans(_QUOTE_REPLACEMENTS)
 # Keep decimal punctuation, signs and percentages in the same token.
 # Word boundaries prevent a quote of 5 from matching 15 or 5.2.
 _TOKEN = re.compile(r"\ue000|(?<!\w)[+\-\u2212]?\d+(?:[.,]\d+)*(?:[ \t]*%)?(?!\w)|\w+|[^\w\s]")
@@ -98,22 +103,28 @@ def _token_values(text: str) -> tuple[str, ...]:
     return tuple(_token_value(m.group()) for m in _TOKEN.finditer(text))
 
 
-def _context_ok(tokens: Sequence[re.Match[str]], first: int) -> bool:
-    # Deliberately conservative: don't accept an excerpt that starts just
-    # after a negation in the same clause, including "no se abonará".
-    words = 0
+def _context_ok(tokens: Sequence[re.Match[str]], first: int, last: int) -> bool:
+    """Reject omitted negations and exceptions in the same sentence.
+
+    Commas, colons, semicolons and parentheses do not prove a change of
+    proposition. Check both ends, with no arbitrary word-distance cutoff.
+    This conservative lexical check is not a semantic/contractual analysis.
+    """
+    sentence_end = {".", "!", "?"}
     for token in reversed(tokens[:first]):
         value = token.group()
-        if value in {".", ",", ";", ":", "!", "?"}:
+        if value in sentence_end:
             break
         if value.casefold() in _NEGATIONS:
             return False
-        if any(c.isalnum() for c in value):
-            words += 1
-            if words >= 3:
+    if tokens[last - 1].group() not in sentence_end:
+        for token in tokens[last:]:
+            value = token.group()
+            if value in sentence_end:
                 break
+            if value.casefold() in _NEGATIONS:
+                return False
     return True
-
 
 def _span_matches(
     source: str,
@@ -137,7 +148,7 @@ def _span_matches(
         if len(selected) != len(expected) or selected[-1].end() != end:
             return False
         actual = tuple(_token_value(item.group()) for item in selected)
-        return actual == expected and _context_ok(tokens, index)
+        return actual == expected and _context_ok(tokens, index, index + len(expected))
     return False
 
 
@@ -409,10 +420,11 @@ def _decimal(value: str) -> Decimal:
 
 def _evaluate_expression(expression: str, supported: set[str]) -> Decimal:
     """Tiny arithmetic grammar; no eval, names, exponentiation or code execution."""
-    expression = expression.translate(str.maketrans({
+    replacements: dict[str, str | int | None] = {
         "\u20ac": "", "$": "", "\u00a3": "", "\u2212": "-",
         "\u00d7": "*", "\u00f7": "/", "x": "*", "X": "*",
-    }))
+    }
+    expression = expression.translate(str.maketrans(replacements))
     tokens = [m.group() for m in _CALC_TOKEN.finditer(expression)]
     if not tokens or len(tokens) > 100 or "".join("".join(t.split()) for t in tokens) != "".join(expression.split()):
         raise ValueError("unsupported calculation syntax")
@@ -508,6 +520,8 @@ def verify_finding(
     the exact N2 input and physical page start offsets. Invalid redaction
     provenance fails closed for masked quotes; other quotes remain verifiable.
     Empty citations never establish verification (including absence findings).
+    VERIFIED is a lexical citation status, not a validation of analysis,
+    contractual interpretation or evidence completeness.
     """
     if any(type(page) is not int or page < 1 or not isinstance(body, str)
            for page, body in original_pages.items()):
