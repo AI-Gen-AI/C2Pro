@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
-from .contracts import ReviewReceipt, ReviewTask
+from .contracts import ProviderUsageObservation, ReviewReceipt, ReviewTask
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class SpendRecord:
     spent_usd: Decimal | None = None
     blocked_reason: str | None = None
     findings: N4Findings | None = None
+    observed_usage: ProviderUsageObservation | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class SpendLedger(Protocol):
         self, task: ReviewTask, attempt: int, grant: ReservationGrant,
         *, receipt: ReviewReceipt | None, findings: N4Findings | None = None,
         failure_reason: str | None = None,
+        observed_usage: ProviderUsageObservation | None = None,
     ) -> SpendRecord: ...
 
 
