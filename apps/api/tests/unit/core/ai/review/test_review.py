@@ -1,0 +1,380 @@
+"""WP1 offline unit tests. No provider requests leave the process."""
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import replace
+from decimal import Decimal
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import httpx
+import pytest
+import tiktoken
+from pydantic import BaseModel
+
+from src.core.ai.review.contracts import (
+    InvalidReviewOutput,
+    OutputTruncated,
+    ProviderOutcomeUnknown,
+    ReviewReceipt,
+    ReviewResult,
+    ReviewRoute,
+    ReviewTask,
+    input_token_delta,
+)
+from src.core.ai.review.providers import (
+    AnthropicReviewProvider,
+    GeminiReviewProvider,
+    OpenAIReviewProvider,
+)
+from src.core.ai.review.service import ReviewService
+from src.core.ai.review.spend import (
+    N4Findings,
+    ReplayedReview,
+    ReservationGrant,
+    ReviewBudgetExceeded,
+    ReviewReconciliation,
+    SpendRecord,
+)
+from src.core.ai.review.token_counter import openai_encoding
+
+pytestmark = pytest.mark.unit
+
+
+class Output(BaseModel):
+    answer: str
+
+
+def route(provider="openai", model="gpt-4.1-2025-04-14", maximum=128):
+    # Synthetic tariffs, NOT vendor prices or production configuration.
+    return ReviewRoute(provider, model, 100_000, maximum, Decimal("2"), Decimal("8"))
+
+
+def request(r, limit=32):
+    return {"system_prompt": "Return a structured result.", "user_prompt": "Synthetic clause.",
+            "output_schema": Output, "model": r.model, "max_output_tokens": limit}
+
+
+def test_route_price_and_task_key():
+    r = route()
+    assert r.charge(100, 25) == Decimal("0.0004")
+    assert r.reserve(100, 25) == Decimal("0.000440")
+    with pytest.raises(ValueError):
+        r.reserve(1, 129)
+    with pytest.raises(ValueError):
+        r.reserve(100_000, 1)
+    t = ReviewTask(uuid4(), uuid4(), "n4", r.model, "v1")
+    expected = f"review:{t.run_id}:{t.document_id}:n4:{r.model}:v1"
+    assert t.key() == sha256(expected.encode()).hexdigest()
+    assert t.key(2) == sha256(f"{expected}:2".encode()).hexdigest()
+    assert t.key() != t.key(2)
+
+
+def test_tokenizer_modern_and_unknown(monkeypatch, caplog):
+    assert openai_encoding("gpt-4.1-2025-04-14").name == "o200k_base"
+    assert openai_encoding("gpt-4o").name == "o200k_base"
+    assert openai_encoding("gpt-5").name == "o200k_base"
+
+    def unknown(_model):
+        raise KeyError("unrecognized")
+
+    monkeypatch.setattr(tiktoken, "encoding_for_model", unknown)
+    assert openai_encoding("gpt-6.2-sol").name == "o200k_base"
+    assert "review_tokenizer_fallback" in caplog.text
+    assert caplog.records[-1].model == "gpt-6.2-sol"
+
+
+@pytest.mark.parametrize("estimated,billed,expected", [(85, 100, "-0.15"), (115, 100, "0.15")])
+def test_accuracy_metric(estimated, billed, expected):
+    assert input_token_delta(estimated, billed) == Decimal(expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["stop", "length", "refusal", "invalid", "unknown"])
+async def test_openai_responses(finish):
+    r = route()
+    requests = []
+
+    def respond(req):
+        requests.append(req)
+        assert req.url.path == "/v1/responses"
+        body = json.loads(req.content)
+        assert body["model"] == r.model
+        assert body["max_output_tokens"] == 32
+        assert body["store"] is False
+        fmt = body["text"]["format"]
+        assert fmt["type"] == "json_schema" and fmt["strict"] is True
+        assert fmt["schema"]["additionalProperties"] is False
+        content = {"type": "output_text", "text": '{"answer":"ok"}'}
+        if finish == "refusal":
+            content = {"type": "refusal", "refusal": "no"}
+        elif finish == "invalid":
+            content = {"type": "output_text", "text": '{"wrong":1}'}
+        body = {
+            "id": "resp_mock", "model": r.model,
+            "status": "incomplete" if finish == "length" else "completed",
+            "incomplete_details": {"reason": "max_output_tokens"} if finish == "length" else None,
+            "usage": {"input_tokens": 40, "output_tokens": 10},
+            "output": [{"type": "message", "content": [content]}],
+        }
+        if finish == "unknown":
+            del body["usage"]
+        return httpx.Response(200, json=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = OpenAIReviewProvider(client, r)
+        estimated = await provider.count_tokens(**request(r))
+        assert estimated > 0 and not requests
+        if finish == "stop":
+            result = await provider.review(**request(r))
+            assert result.output.answer == "ok"
+            assert result.receipt.input_tokens == 40
+            assert result.receipt.output_tokens == 10
+            assert result.receipt.cost_usd == r.charge(40, 10)
+            assert result.receipt.finish_reason == "stop"
+        else:
+            error = {
+                "length": OutputTruncated, "refusal": InvalidReviewOutput,
+                "invalid": InvalidReviewOutput, "unknown": ProviderOutcomeUnknown,
+            }[finish]
+            with pytest.raises(error) as exc:
+                await provider.review(**request(r))
+            if finish != "unknown":
+                assert exc.value.receipt.cost_usd == r.charge(40, 10)
+        assert len(requests) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("truncated", [False, True])
+async def test_anthropic_mock_sdk(truncated):
+    r = route("anthropic", "claude-test")
+    client = SimpleNamespace(messages=SimpleNamespace(
+        count_tokens=AsyncMock(return_value=SimpleNamespace(input_tokens=42)),
+        create=AsyncMock(return_value=SimpleNamespace(
+            id="msg_mock", model=r.model,
+            stop_reason="max_tokens" if truncated else "tool_use",
+            usage=SimpleNamespace(input_tokens=42, output_tokens=10),
+            content=[SimpleNamespace(type="tool_use", name="record_review",
+                                     input={"answer": "ok"})],
+        )),
+    ))
+    client.with_options = lambda **_options: client
+    provider = AnthropicReviewProvider(client, r)
+    assert await provider.count_tokens(**request(r)) == 42
+    count_call = client.messages.count_tokens.call_args.kwargs
+    assert count_call["model"] == r.model and count_call["tools"]
+    if truncated:
+        with pytest.raises(OutputTruncated) as exc:
+            await provider.review(**request(r))
+        assert exc.value.receipt.finish_reason == "length"
+    else:
+        result = await provider.review(**request(r))
+        assert result.output.answer == "ok"
+        assert result.receipt.cost_usd == r.charge(42, 10)
+    assert client.messages.create.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("truncated", [False, True])
+async def test_gemini_mock_rest(truncated):
+    r = route("gemini", "gemini-test")
+    paths = []
+
+    def respond(req):
+        paths.append(req.url.path)
+        body = json.loads(req.content)
+        if req.url.path.endswith(":countTokens"):
+            assert body["generateContentRequest"]["generationConfig"]["responseJsonSchema"]
+            return httpx.Response(200, json={"totalTokens": 43})
+        assert req.url.path.endswith(":generateContent")
+        assert body["generationConfig"]["maxOutputTokens"] == 32
+        return httpx.Response(200, json={
+            "responseId": "gem_mock", "modelVersion": r.model,
+            "usageMetadata": {"promptTokenCount": 43, "candidatesTokenCount": 9,
+                              "thoughtsTokenCount": 3},
+            "candidates": [{"finishReason": "MAX_TOKENS" if truncated else "STOP",
+                            "content": {"parts": [{"text": '{"answer":"ok"}'}]}}],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        provider = GeminiReviewProvider(client, r)
+        assert await provider.count_tokens(**request(r)) == 43
+        if truncated:
+            with pytest.raises(OutputTruncated):
+                await provider.review(**request(r))
+        else:
+            result = await provider.review(**request(r))
+            assert result.output.answer == "ok"
+            assert result.receipt.cost_usd == r.charge(43, 12)
+        assert len(paths) == 2
+
+
+class FakeLedger:
+    """Test double for the port; not a second application ledger."""
+
+    def __init__(self, budget=Decimal("1")):
+        self.budget = budget
+        self.records = {}
+        self.charges = 0
+        self.holds = 0
+        self.events = []
+        self.lock = asyncio.Lock()
+
+    async def lookup(self, task, attempt):
+        return self.records.get(task.key(attempt))
+
+    async def reserve(self, task, attempt, maximum_usd):
+        async with self.lock:
+            self.events.append(("reserve", attempt, maximum_usd))
+            key = task.key(attempt)
+            if key in self.records:
+                return ReservationGrant(self.records[key], True)
+            if maximum_usd > self.budget:
+                raise ReviewBudgetExceeded()
+            self.budget -= maximum_usd
+            self.holds += 1
+            rec = SpendRecord(uuid4(), key, "RESERVED", maximum_usd)
+            self.records[key] = rec
+            return ReservationGrant(rec, False)
+
+    async def settle(self, task, attempt, grant, *, receipt, findings=None, failure_reason=None):
+        self.events.append(("settle", attempt))
+        if receipt is None:
+            record = replace(grant.record, status="UNKNOWN", blocked_reason="UNCERTAIN_HOLD")
+        else:
+            self.charges += 1
+            self.budget += grant.record.reserved_usd - receipt.cost_usd
+            if receipt.cost_usd > grant.record.reserved_usd:
+                findings, failure_reason = None, "ATTEMPT_ESCROW_EXCEEDED"
+            record = replace(grant.record, status="SETTLED", spent_usd=receipt.cost_usd,
+                             findings=findings, blocked_reason=failure_reason)
+        self.records[task.key(attempt)] = record
+        return record
+
+
+def map_findings(value):
+    return N4Findings(({"finding_key": "a" * 64, "source_refs": ["synthetic"],
+                        "claim": {"answer": value.answer}},))
+
+
+class FakeProvider:
+    def __init__(self, ledger, finishes, maximum=128):
+        self.route = route(maximum=maximum)
+        self.ledger = ledger
+        self.finishes = list(finishes)
+        self.limits = []
+        self.count_calls = 0
+
+    async def count_tokens(self, **_kwargs):
+        self.count_calls += 1
+        await asyncio.sleep(0)
+        return 40
+
+    async def review(self, **kwargs):
+        self.limits.append(kwargs["max_output_tokens"])
+        assert self.ledger.events[-1][0] == "reserve"
+        finish = self.finishes.pop(0)
+        await asyncio.sleep(0)
+        if finish == "unknown":
+            raise ProviderOutcomeUnknown()
+        receipt = ReviewReceipt("openai", self.route.model, 40, 10,
+                                self.route.charge(40, 10), finish, 1)
+        if finish == "length":
+            raise OutputTruncated(receipt)
+        return ReviewResult(Output(answer="ok"), receipt)
+
+
+def service_case(finishes, *, budget=Decimal("1"), maximum=128):
+    ledger = FakeLedger(budget)
+    provider = FakeProvider(ledger, finishes, maximum)
+    service = ReviewService(provider, ledger)
+    task = ReviewTask(uuid4(), uuid4(), "n4", provider.route.model, "v1")
+    args = dict(task=task, map_findings=map_findings, **request(provider.route))
+    del args["model"]
+    return service, ledger, provider, args
+
+
+@pytest.mark.asyncio
+async def test_idempotent_replay_one_charge(caplog):
+    service, ledger, provider, args = service_case(["stop"])
+    with caplog.at_level("INFO"):
+        first = await service.execute(**args)
+    assert first.output.answer == "ok"
+    replay = await service.execute(**args)
+    assert isinstance(replay, ReplayedReview)
+    assert replay.record.findings == map_findings(first.output)
+    assert provider.limits == [32] and provider.count_calls == 1
+    assert ledger.charges == ledger.holds == 1
+    log = next(r for r in caplog.records if r.message == "review_provider_call")
+    assert log.actual_input_tokens == 40 and log.estimated_input_tokens == 40
+    assert log.idempotency_key == args["task"].key()
+    assert args["user_prompt"] not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_concurrent_replay_one_charge():
+    service, ledger, provider, args = service_case(["stop"])
+    results = await asyncio.gather(service.execute(**args), service.execute(**args))
+    assert any(isinstance(result, ReviewResult) for result in results)
+    assert provider.limits == [32] and ledger.charges == ledger.holds == 1
+
+
+@pytest.mark.asyncio
+async def test_truncation_one_reserved_retry_then_replay():
+    service, ledger, provider, args = service_case(["length", "stop"])
+    result = await service.execute(**args)
+    assert result.output.answer == "ok"
+    assert provider.limits == [32, 64]
+    assert ledger.charges == ledger.holds == 2
+    assert [event[:2] for event in ledger.events] == [
+        ("reserve", 1), ("settle", 1), ("reserve", 2), ("settle", 2),
+    ]
+    replay = await service.execute(**args)
+    assert isinstance(replay, ReplayedReview)
+    assert replay.record.key == args["task"].key(2)
+    assert provider.limits == [32, 64] and ledger.charges == 2
+
+
+@pytest.mark.asyncio
+async def test_truncation_terminal_and_model_maximum():
+    service, ledger, provider, args = service_case(["length", "length"], maximum=48)
+    with pytest.raises(OutputTruncated):
+        await service.execute(**args)
+    assert provider.limits == [32, 48] and ledger.charges == 2
+    replay = await service.execute(**args)
+    assert isinstance(replay, ReviewReconciliation)
+    assert provider.limits == [32, 48]
+    service, ledger, provider, args = service_case(["length"], maximum=32)
+    with pytest.raises(OutputTruncated):
+        await service.execute(**args)
+    assert provider.limits == [32] and ledger.charges == 1
+
+
+@pytest.mark.asyncio
+async def test_no_credit_before_generation():
+    service, ledger, provider, args = service_case(["stop"], budget=Decimal("0"))
+    with pytest.raises(ReviewBudgetExceeded):
+        await service.execute(**args)
+    assert provider.limits == [] and ledger.charges == ledger.holds == 0
+
+
+@pytest.mark.asyncio
+async def test_retry_no_credit_after_first_receipt():
+    service, ledger, provider, args = service_case(["length"], budget=Decimal("0.000370"))
+    with pytest.raises(ReviewBudgetExceeded):
+        await service.execute(**args)
+    assert provider.limits == [32] and ledger.charges == ledger.holds == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_does_not_repeat_or_release_hold():
+    service, ledger, provider, args = service_case(["unknown"])
+    first = await service.execute(**args)
+    assert isinstance(first, ReviewReconciliation)
+    assert first.record.status == "UNKNOWN" and first.record.spent_usd is None
+    assert await service.execute(**args) == first
+    assert provider.limits == [32] and provider.count_calls == 1
+    assert ledger.charges == 0 and ledger.holds == 1

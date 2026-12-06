@@ -1,0 +1,264 @@
+"""Door A: reuse N4's existing scope locks, receipts, and window result store.
+
+All transactions are owned here. No graph imports, new tables, or generic
+result cache. A caller must hold the live ANALYSIS processing authority.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from decimal import Decimal
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.analysis.adapters.persistence.n4_incremental_store import (
+    ESCROW_REVIEW_REQUIRED,
+    N4BudgetError,
+    N4LedgerError,
+    account_call,
+    block_window,
+    commit_window,
+    create_run,
+    reserve_call,
+    settle_unknown_pessimistically,
+)
+from src.analysis.domain.n4_source_windows import plan_n4_source_windows
+from src.core.processing_authority import ProcessingAuthority, verify_in_transaction
+
+from .contracts import ReviewReceipt, ReviewTask
+from .spend import N4Findings, ReservationGrant, ReviewBudgetExceeded, SpendRecord
+
+SessionFactory = Callable[[], AsyncSession]
+
+
+class N4SpendLedger:
+    def __init__(
+        self, sessions: SessionFactory, authority: ProcessingAuthority,
+        *, model_safe_text: str, period_key: str, inherit_approved_scopes: bool = False,
+    ) -> None:
+        self.sessions = sessions
+        self.authority = authority
+        self.period_key = period_key
+        self.inherit_approved_scopes = inherit_approved_scopes
+        self.source_length = len(model_safe_text)
+        self.source_sha = sha256(model_safe_text.encode("utf-8")).hexdigest()
+        if not model_safe_text.strip() or authority.revision_id is None:
+            raise ValueError("pinned nonempty N2 projection required")
+
+    async def _context(self, session: AsyncSession) -> None:
+        await session.execute(
+            text("SELECT set_config('app.current_tenant', :tenant, true)"),
+            {"tenant": str(self.authority.tenant_id)},
+        )
+        await verify_in_transaction(session, self.authority)
+
+    async def create_global_run(
+        self, *, model_safe_text: str, project_id: UUID,
+        config_sha256: str, budget_cap_usd: Decimal,
+    ) -> UUID:
+        """Register exactly one full-source window via the existing store."""
+        if sha256(model_safe_text.encode("utf-8")).hexdigest() != self.source_sha:
+            raise ValueError("N2 source differs from the pinned projection")
+        windows = plan_n4_source_windows(
+            model_safe_text, revision_id=str(self.authority.revision_id),
+            max_context_chars=max(200, len(model_safe_text)), overlap_chars=0,
+        )
+        if len(windows) != 1 or windows[0].context_sha256 != self.source_sha:
+            raise N4LedgerError("expected exactly one full-document window")
+        async with self.sessions() as session, session.begin():
+            await self._context(session)
+            return await create_run(
+                session, authority=self.authority, project_id=project_id,
+                config_sha256=config_sha256, windows=windows, budget_cap_usd=budget_cap_usd,
+            )
+
+    def _params(self, task: ReviewTask) -> dict[str, str]:
+        if task.document_id != self.authority.document_id:
+            raise N4LedgerError("review task document differs from processing authority")
+        return {"tenant": str(self.authority.tenant_id), "run": str(task.run_id)}
+
+    async def _validate_run(self, session: AsyncSession, task: ReviewTask) -> None:
+        row = (await session.execute(text("""
+            SELECT r.document_id, r.document_revision_id, r.generation,
+                   r.source_sha256, r.total_windows, w.context_sha256,
+                   w.core_start, w.core_end, w.context_start, w.context_end
+              FROM public.n4_extraction_runs r
+              JOIN public.n4_extraction_windows w USING (tenant_id, run_id)
+             WHERE r.tenant_id = CAST(:tenant AS uuid)
+               AND r.run_id = CAST(:run AS uuid) AND w.ordinal = 0
+        """), self._params(task))).mappings().one_or_none()
+        if (
+            row is None or str(row["document_id"]) != str(task.document_id)
+            or str(row["document_revision_id"]) != str(self.authority.revision_id)
+            or int(row["generation"]) != self.authority.generation
+            or int(row["total_windows"]) != 1
+            or row["source_sha256"] != self.source_sha
+            or row["context_sha256"] != self.source_sha
+            or (row["core_start"], row["core_end"], row["context_start"], row["context_end"])
+               != (0, self.source_length, 0, self.source_length)
+        ):
+            raise N4LedgerError("review requires a pinned single full-source N4 window")
+        # A global N4 run belongs to one task (at most two paid attempts).
+        # The processing authority row is already locked by _context.
+        existing = (await session.execute(text("""
+            SELECT idempotency_key FROM public.n4_usage_reservations
+             WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+        """), self._params(task))).scalars().all()
+        if any(key not in (task.key(1), task.key(2)) for key in existing):
+            raise N4LedgerError("global N4 run is already bound to another task")
+
+    async def _lookup(
+        self, session: AsyncSession, task: ReviewTask, attempt: int,
+    ) -> SpendRecord | None:
+        params = {**self._params(task), "key": task.key(attempt)}
+        row = (await session.execute(text("""
+            SELECT u.reservation_id, u.status, u.reserved_usd, u.spent_usd,
+                   u.model_name, w.status AS window_status, w.findings_sha256,
+                   w.unresolved_refs, w.blocked_reason
+              FROM public.n4_usage_reservations u
+              JOIN public.n4_extraction_windows w
+                ON w.tenant_id = u.tenant_id AND w.run_id = u.run_id
+               AND w.ordinal = u.window_ordinal
+             WHERE u.tenant_id = CAST(:tenant AS uuid) AND u.run_id = CAST(:run AS uuid)
+               AND u.idempotency_key = :key AND u.window_ordinal = 0
+        """), params)).mappings().one_or_none()
+        if row is None:
+            return None
+        if row["model_name"] != task.model:
+            raise N4LedgerError("review receipt model mismatch")
+        result = None
+        if row["status"] == "SETTLED" and row["findings_sha256"] is not None:
+            # Only the last attempt may own a committed result.
+            later = await session.scalar(text("""
+                SELECT 1 FROM public.n4_usage_reservations
+                 WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+                   AND idempotency_key = :retry_key
+            """), {**self._params(task), "retry_key": task.key(2)}) if attempt == 1 else None
+            if later is None:
+                rows = (await session.execute(text("""
+                    SELECT finding_key, source_refs, claim
+                      FROM public.n4_candidate_findings
+                     WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+                       AND window_ordinal = 0 ORDER BY finding_key
+                """), self._params(task))).mappings().all()
+                result = N4Findings(
+                    tuple(dict(finding) for finding in rows),
+                    tuple(row["unresolved_refs"] or ()), row["blocked_reason"],
+                )
+        return SpendRecord(
+            UUID(str(row["reservation_id"])), params["key"], str(row["status"]),
+            Decimal(row["reserved_usd"]),
+            None if row["spent_usd"] is None else Decimal(row["spent_usd"]),
+            row["blocked_reason"], result,
+        )
+
+    async def lookup(self, task: ReviewTask, attempt: int) -> SpendRecord | None:
+        async with self.sessions() as session, session.begin():
+            await self._context(session)
+            await self._validate_run(session, task)
+            return await self._lookup(session, task, attempt)
+
+    async def reserve(
+        self, task: ReviewTask, attempt: int, maximum_usd: Decimal,
+    ) -> ReservationGrant:
+        try:
+            async with self.sessions() as session, session.begin():
+                await self._context(session)
+                await self._validate_run(session, task)
+                old = await self._lookup(session, task, attempt)
+                if old is not None:
+                    return ReservationGrant(old, True)
+                prior = await self._lookup(session, task, 1)
+                if attempt == 2 and (
+                    prior is None or prior.status != "SETTLED"
+                    or prior.blocked_reason != "REVIEW_OUTPUT_TRUNCATED"
+                    or prior.findings is not None
+                ):
+                    raise N4LedgerError("retry requires a settled truncated first attempt")
+                reservation = await reserve_call(
+                    session, authority=self.authority, run_id=task.run_id,
+                    window_ordinal=0, idempotency_key=task.key(attempt),
+                    provider_model=task.model, estimated_max_usd=maximum_usd,
+                    period_key=self.period_key,
+                    inherit_approved_scopes=self.inherit_approved_scopes,
+                )
+                record = await self._lookup(session, task, attempt)
+                if record is None or record.reservation_id != reservation.reservation_id:
+                    raise N4LedgerError("reservation missing from its own transaction")
+                return ReservationGrant(record, reservation.replay)
+        except N4BudgetError:
+            raise ReviewBudgetExceeded("N4 reservation unavailable") from None
+
+    async def settle(
+        self, task: ReviewTask, attempt: int, grant: ReservationGrant,
+        *, receipt: ReviewReceipt | None, findings: N4Findings | None = None,
+        failure_reason: str | None = None,
+    ) -> SpendRecord:
+        if grant.replay or grant.record.key != task.key(attempt):
+            raise N4LedgerError("only the holder of a new reservation may settle")
+        if (findings is None) == (failure_reason is None):
+            raise ValueError("exactly one findings or failure outcome required")
+        if receipt is None and findings is not None:
+            raise N4LedgerError("findings require a verified receipt")
+        if receipt is not None and receipt.model != task.model:
+            raise N4LedgerError("unexpected receipt model")
+        async with self.sessions() as session, session.begin():
+            await self._context(session)
+            await self._validate_run(session, task)
+            current = await self._lookup(session, task, attempt)
+            if (
+                current is None or current.reservation_id != grant.record.reservation_id
+                or current.status != "RESERVED"
+            ):
+                raise N4LedgerError("attempt no longer owns an open reservation")
+            reason = failure_reason
+            if receipt is None:
+                reason = "UNCERTAIN_HOLD"
+            elif receipt.cost_usd > current.reserved_usd:
+                reason = ESCROW_REVIEW_REQUIRED
+            elif findings is not None and receipt.finish_reason != "stop":
+                raise N4LedgerError("non-complete provider output cannot be committed")
+            await account_call(
+                session, authority=self.authority, reservation_id=current.reservation_id,
+                billed_usd=receipt.cost_usd if receipt else None,
+                input_tokens=receipt.input_tokens if receipt else None,
+                output_tokens=receipt.output_tokens if receipt else None,
+                provider_request_id=receipt.provider_request_id if receipt else None,
+                actual_model_name=receipt.model if receipt else None,
+                actual_provider=receipt.provider if receipt else None,
+            )
+            if reason is not None:
+                await block_window(session, authority=self.authority, run_id=task.run_id,
+                                   window_ordinal=0, reason=reason)
+            else:
+                assert findings is not None
+                await commit_window(
+                    session, authority=self.authority, run_id=task.run_id, window_ordinal=0,
+                    findings=list(findings.findings), unresolved_refs=findings.unresolved_refs,
+                    incomplete_reason=findings.incomplete_reason,
+                )
+            settled = await self._lookup(session, task, attempt)
+            if settled is None:
+                raise N4LedgerError("settled reservation missing")
+            return settled
+
+    async def reconcile_unknown(
+        self, task: ReviewTask, attempt: int, *, actual_provider: str, reason: str,
+    ) -> SpendRecord:
+        """Explicit operator reconciliation; never called as an automatic retry."""
+        async with self.sessions() as session, session.begin():
+            await self._context(session)
+            await self._validate_run(session, task)
+            record = await self._lookup(session, task, attempt)
+            if record is None or record.status != "UNKNOWN":
+                raise N4LedgerError("no UNKNOWN reservation to reconcile")
+            await settle_unknown_pessimistically(
+                session, authority=self.authority, reservation_id=record.reservation_id,
+                actual_provider=actual_provider, reason=reason,
+            )
+            settled = await self._lookup(session, task, attempt)
+            if settled is None:
+                raise N4LedgerError("reconciled reservation missing")
+            return settled
