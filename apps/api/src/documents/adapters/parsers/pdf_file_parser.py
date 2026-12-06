@@ -17,8 +17,11 @@ import fitz  # PyMuPDF
 import structlog
 
 from src.documents.adapters.parsers.table_extractor import (
-    DOCUMENT_TABLE_BUDGET_SECONDS,
-    PyMuPDFTableExtractor, TableExtractor, extract_page_tables,
+    PyMuPDFTableExtractor,
+    TableExtractor,
+    configured_table_budgets,
+    extract_page_tables,
+    summarize_table_timeouts,
 )
 
 logger = structlog.get_logger()
@@ -164,7 +167,7 @@ class PDFFileParser:
         ocr_pages = 0
         tables_enabled = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
         extractor = (self.table_extractor or PyMuPDFTableExtractor()) if tables_enabled else None
-        table_seconds_remaining = DOCUMENT_TABLE_BUDGET_SECONDS
+        page_table_budget, table_seconds_remaining = configured_table_budgets() if tables_enabled else (0.0, 0.0)
 
         try:
             document = fitz.open(pdf_path)
@@ -256,6 +259,7 @@ class PDFFileParser:
                         page_text_blocks, table_diagnostic = extract_page_tables(
                             page, page_text_blocks, extractor,
                             document_deadline=table_started + table_seconds_remaining,
+                            page_budget_seconds=page_table_budget,
                         )
                         table_seconds_remaining = max(
                             0.0, table_seconds_remaining - (perf_counter() - table_started),
@@ -276,6 +280,9 @@ class PDFFileParser:
                 text_blocks.extend(page_text_blocks)
 
             document.close()
+
+            if tables_enabled:
+                logger.info("pdf_table_timeouts", **summarize_table_timeouts(text_blocks.page_diagnostics))
 
             if ocr_pages > 0:
                 logger.info(
