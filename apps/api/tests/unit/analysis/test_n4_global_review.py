@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from hashlib import sha256
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -12,6 +13,7 @@ import pytest
 from src.analysis.application.n4_global_review import (
     GlobalReviewBlocked,
     GlobalReviewSettings,
+    ReviewInputLimitExceeded,
     TimedReviewProvider,
     map_page_spans_to_projection,
     parse_review_profile,
@@ -69,7 +71,9 @@ def _process(output):
 def _settings(timeout=None):
     return GlobalReviewSettings.from_config(json.dumps({
         "provider": "openai", "model": "gpt-6.2-sol", "context_tokens": 100000,
-        "output_tokens": 512, "input_usd_m": "2", "output_usd_m": "10",
+        "output_tokens": 512, "max_input_tokens": 99488,
+        "input_usd_m": "2", "output_usd_m": "10",
+        "long_context_threshold_tokens": 50000, "long_input_usd_m": "4", "long_output_usd_m": "15",
     }), "64", timeout)
 
 
@@ -173,7 +177,7 @@ def test_invalid_evidence_rejects_only_the_finding():
     assert result.diagnostics.rejected == {
         "RIESGO_WITHOUT_QUOTE": 1, "QUOTE_NOT_FOUND_ON_PAGE": 2,
         "INCOHERENCIA_WITHOUT_DISTINCT_QUOTES": 1, "AUSENCIA_WITHOUT_SECTIONS_REVIEWED": 1,
-        "ABSENCE_WITHOUT_CONTROL_OR_SECTIONS": 1,
+        "AUSENCIA_WITHOUT_CONTROL": 1,
     }
     assert result.diagnostics.coverage_problem == "CONTROL_COVERAGE_INCOMPLETE_OR_DUPLICATED"
     assert result.findings.incomplete_reason is None
@@ -223,7 +227,7 @@ async def test_simulated_provider_mapping_via_review_service():
     provider = SimulatedProvider()
     ledger = FakeLedger()
     task = ReviewTask(uuid4(), uuid4(), "n4-global", provider.route.model, "v1")
-    service = ReviewService(TimedReviewProvider(provider, 1), ledger)
+    service = ReviewService(TimedReviewProvider(provider, 1, _settings().max_input_tokens), ledger)
     result = await service.execute(
         task=task, system_prompt="synthetic", user_prompt=_SOURCE,
         output_schema=ReviewGlobalOutput, max_output_tokens=64,
@@ -240,15 +244,74 @@ async def test_wall_clock_timeout_keeps_reservation_unknown_without_retry():
     ledger = FakeLedger()
     task = ReviewTask(uuid4(), uuid4(), "n4-global", provider.route.model, "v1")
     mapper = AsyncMock()
-    service = ReviewService(TimedReviewProvider(provider, 0.01), ledger)
+    service = ReviewService(TimedReviewProvider(provider, 0.01, _settings().max_input_tokens), ledger)
     args = {
         "task": task, "system_prompt": "synthetic", "user_prompt": _SOURCE,
         "output_schema": ReviewGlobalOutput, "max_output_tokens": 64,
         "map_findings": mapper,
     }
-    result = await service.execute(**args)
-    assert isinstance(result, ReviewReconciliation)
-    assert result.record.status == "UNKNOWN" and result.record.spent_usd is None
-    assert await service.execute(**args) == result
+    with pytest.raises(TimeoutError):
+        await service.execute(**args)
+    record = ledger.records[task.key()]
+    assert record.status == "UNKNOWN" and record.spent_usd is None
+    replay = await service.execute(**args)
+    assert isinstance(replay, ReviewReconciliation) and replay.record == record
     assert provider.calls == 1 and ledger.holds == 1 and ledger.charges == 0
     mapper.assert_not_called()
+
+
+def _configured_route():
+    # The approved pilot configuration; values belong to the config, not the engine.
+    return {
+        "provider": "openai", "model": "gpt-6.2-sol", "context_tokens": 1050000,
+        "max_input_tokens": 922000, "output_tokens": 128000, "input_usd_m": "2.00",
+        "output_usd_m": "10.00", "long_context_threshold_tokens": 272000,
+        "long_input_usd_m": "4.00", "long_output_usd_m": "15.00",
+    }
+
+
+def test_configured_route_and_initial_output_cap():
+    settings = GlobalReviewSettings.from_config(json.dumps(_configured_route()), "32000", None)
+    assert settings.route.context_tokens == 1050000
+    assert settings.route.output_tokens == 128000
+    assert settings.max_input_tokens == 922000
+    assert settings.initial_output_tokens == 32000
+    assert min(settings.initial_output_tokens * 2, settings.route.output_tokens) == 64000
+    assert settings.route.reserve(100000, 32000) == Decimal("0.572000")
+    assert settings.route.reserve(300000, 32000) == Decimal("1.848000")
+    assert settings.route.reserve(272000, 32000) == Decimal("0.950400")
+    assert settings.route.reserve(272001, 32000) == Decimal("1.724805")
+
+
+@pytest.mark.parametrize("key", [
+    "long_context_threshold_tokens", "long_input_usd_m", "long_output_usd_m",
+    "max_input_tokens", "context_tokens", "output_tokens",
+])
+def test_configured_route_rejects_missing_cap_or_tariff(key):
+    route = _configured_route()
+    del route[key]
+    with pytest.raises(GlobalReviewBlocked):
+        GlobalReviewSettings.from_config(json.dumps(route), "32000", None)
+
+
+def test_configured_route_requires_explicit_initial_output_limit():
+    with pytest.raises(GlobalReviewBlocked):
+        GlobalReviewSettings.from_config(json.dumps(_configured_route()), None, None)
+
+
+@pytest.mark.asyncio
+async def test_independent_input_limit_blocks_before_reserving_or_calling(monkeypatch):
+    settings = GlobalReviewSettings.from_config(json.dumps(_configured_route()), "32000", None)
+    provider = SimulatedProvider()
+    provider.route = settings.route
+    monkeypatch.setattr(provider, "count_tokens", AsyncMock(return_value=922001))
+    ledger = FakeLedger()
+    task = ReviewTask(uuid4(), uuid4(), "n4-global", provider.route.model, "v1")
+    service = ReviewService(TimedReviewProvider(provider, 1, settings.max_input_tokens), ledger)
+    with pytest.raises(ReviewInputLimitExceeded):
+        await service.execute(
+            task=task, system_prompt="synthetic", user_prompt=_SOURCE,
+            output_schema=ReviewGlobalOutput, max_output_tokens=settings.initial_output_tokens,
+            map_findings=lambda output: _process(output).findings,
+        )
+    assert ledger.holds == 0 and provider.calls == 0

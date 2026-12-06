@@ -92,6 +92,7 @@ class GlobalReviewSettings:
     route: ReviewRoute
     initial_output_tokens: int
     timeout_s: float
+    max_input_tokens: int
 
     @classmethod
     def from_config(
@@ -104,12 +105,27 @@ class GlobalReviewSettings:
             route = ReviewRoute(
                 "openai", raw["model"], raw["context_tokens"], raw["output_tokens"],
                 Decimal(str(raw["input_usd_m"])), Decimal(str(raw["output_usd_m"])),
+                long_context_threshold_tokens=raw["long_context_threshold_tokens"],
+                long_input_usd_m=Decimal(str(raw["long_input_usd_m"])),
+                long_output_usd_m=Decimal(str(raw["long_output_usd_m"])),
             )
-            initial = int(output_tokens) if output_tokens is not None else min(8192, route.output_tokens)
-            seconds = float(timeout_s) if timeout_s is not None else 900.0
-            if not 0 < initial <= route.output_tokens or not math.isfinite(seconds) or seconds <= 0:
+            # Require explicit capabilities and prices: do not infer a flat
+            # tariff or silently use the old window output limit.
+            input_limit = raw["max_input_tokens"]
+            if output_tokens is None:
                 raise ValueError
-            return cls(route, initial, seconds)
+            initial = int(output_tokens)
+            seconds = float(timeout_s) if timeout_s is not None else 900.0
+            if (
+                type(input_limit) is not int or not 0 < input_limit <= route.context_tokens
+                or input_limit + route.output_tokens > route.context_tokens
+                or route.long_context_threshold_tokens is None
+                or not 0 < route.long_context_threshold_tokens < input_limit
+                or not 0 < initial <= route.output_tokens
+                or not math.isfinite(seconds) or seconds <= 0
+            ):
+                raise ValueError
+            return cls(route, initial, seconds, input_limit)
         except (ValueError, KeyError, TypeError, ArithmeticError):
             raise GlobalReviewBlocked("explicit global review route or timeout invalid") from None
 
@@ -192,26 +208,34 @@ def physical_pages(
     return PhysicalPages(tuple(pages), tuple(spans))
 
 
-class TimedReviewProvider:
-    """Apply a wall-clock limit to each generation, inside ReviewService.
+class ReviewInputLimitExceeded(GlobalReviewBlocked):
+    """Counted input exceeds the independently configured provider limit."""
 
-    TimeoutError is handled as UNKNOWN by the service; the committed hold is
-    never canceled on an ambiguous billable timeout.
+
+class TimedReviewProvider:
+    """Bound each provider operation, including the reserved generation.
+
+    WP1 marks an interrupted paid attempt UNKNOWN before propagating the
+    timeout; a count timeout occurs before any generation reservation.
     """
 
-    def __init__(self, provider: ReviewProvider, timeout_s: float) -> None:
+    def __init__(self, provider: ReviewProvider, timeout_s: float, max_input_tokens: int) -> None:
         self.provider = provider
         self.route = provider.route
         self.timeout_s = timeout_s
+        self.max_input_tokens = max_input_tokens
 
     async def count_tokens(
         self, *, system_prompt: str, user_prompt: str,
         output_schema: type[BaseModel], model: str, max_output_tokens: int,
     ) -> int:
-        return await asyncio.wait_for(self.provider.count_tokens(
+        counted = await asyncio.wait_for(self.provider.count_tokens(
             system_prompt=system_prompt, user_prompt=user_prompt,
             output_schema=output_schema, model=model, max_output_tokens=max_output_tokens,
         ), timeout=self.timeout_s)
+        if counted > self.max_input_tokens or counted + max_output_tokens > self.route.context_tokens:
+            raise ReviewInputLimitExceeded("global review exceeds configured input/context limit")
+        return counted
 
     async def review(
         self, *, system_prompt: str, user_prompt: str,
@@ -419,6 +443,10 @@ async def run_global_review(
         "model": settings.route.model, "provider": settings.route.provider,
         "input_usd_m": str(settings.route.input_usd_m),
         "output_usd_m": str(settings.route.output_usd_m),
+        "long_context_threshold_tokens": settings.route.long_context_threshold_tokens,
+        "long_input_usd_m": str(settings.route.long_input_usd_m),
+        "long_output_usd_m": str(settings.route.long_output_usd_m),
+        "max_input_tokens": settings.max_input_tokens,
         "context_tokens": settings.route.context_tokens,
         "model_max_output_tokens": settings.route.output_tokens,
         "initial_output_tokens": settings.initial_output_tokens, "timeout_s": settings.timeout_s,
@@ -439,7 +467,9 @@ async def run_global_review(
         )
         return processed.findings
 
-    service = ReviewService(TimedReviewProvider(provider, settings.timeout_s), ledger)
+    service = ReviewService(
+        TimedReviewProvider(provider, settings.timeout_s, settings.max_input_tokens), ledger,
+    )
     stopped: str | None = None
     try:
         result = await service.execute(
@@ -454,6 +484,10 @@ async def run_global_review(
         stopped = "BUDGET_OR_RESERVATION_UNAVAILABLE"
     except OutputTruncated:
         stopped = "REVIEW_OUTPUT_TRUNCATED"
+    except TimeoutError:
+        stopped = "REVIEW_TIMEOUT"
+    except ReviewInputLimitExceeded:
+        stopped = "REVIEW_INPUT_LIMIT_EXCEEDED"
     records = [
         record for attempt in (1, 2)
         if (record := await ledger.lookup(task, attempt)) is not None
@@ -491,6 +525,11 @@ async def run_global_review(
         "input_tokens": report.input_tokens, "output_tokens": report.output_tokens,
         "settled_cost_usd": str(cost), "latency_ms": report.latency_ms,
         "open_reservations": open_reservations,
+        "model_identity_status": (
+            "MODEL_UNVERIFIED" if any(r.blocked_reason == "MODEL_UNVERIFIED" for r in records)
+            else "OBSERVED" if records and all(r.observed_usage and r.observed_usage.model for r in records)
+            else "UNAVAILABLE"
+        ),
         "accepted_findings": diagnostic.accepted if diagnostic else (
             next((len(r.findings.findings) for r in reversed(records) if r.findings is not None), None)
         ),
