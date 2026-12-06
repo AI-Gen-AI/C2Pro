@@ -1,0 +1,394 @@
+# C2Pro — Playbook general v1.1 (núcleo, siempre activo)
+#
+# Criterio genérico de revisión pre-adjudicación desde el lado del contratista/proveedor,
+# válido para cualquier proyecto complejo (obra, ingeniería, industrial, infraestructura).
+# Lo específico de un sector va en packs/, lo de una ley concreta en jurisdictions/.
+# NO contiene respuestas, citas ni datos de ningún contrato ni de ningún oráculo; un test
+# falla si algún anclaje de un oráculo aparece aquí o en el prompt.
+#
+# id y dimension deben coincidir con EPC_CONTROL_DIMENSIONS
+# (src/analysis/domain/n4_compact_window_response.py).
+# absence_severity_cap: severidad máxima que el código permite a un hallazgo de AUSENCIA
+# de ese control (NINGUNA = no es hallazgo; solo cuenta en la cobertura).
+
+schema: c2pro-playbook-core-v1
+version: "1.1"
+perspective_default: contratista/proveedor principal en revisión previa a la adjudicación
+
+controls:
+  - id: EPC-01
+    dimension: BUDGET
+    name: Precio, moneda y revisión de precios
+    primary_scope: Modalidad económica, importe, moneda, validez y revisión del precio. Contradicciones de importes entre documentos van aquí.
+    check:
+      - Modalidad (suma alzada, precios unitarios, mixta) y qué incluye exactamente.
+      - Moneda, tipo de cambio y quién asume el riesgo cambiario.
+      - Fórmula de revisión o precio fijo; validez del precio si el inicio se retrasa por causa del cliente.
+      - Mismos importes en condiciones, cuadros de precios, hitos y anexos.
+    critical_triggers:
+      - Importes del precio contradictorios entre documentos sin regla que lo resuelva.
+      - Precio fijo sin fecha límite de inicio ni revisión si el cliente retrasa el arranque.
+    red_flags:
+      - Suma alzada que incluye riesgos no cuantificables sin contingencia ni ajuste.
+      - Cobro en moneda distinta de la de los costes sin cobertura ni ajuste.
+    absence_severity_cap: CRITICA
+    absence: Crítica solo si el precio no se puede determinar ni por remisión a otro documento.
+    typical_ask: Precisar el contenido del precio, excluir riesgos no cuantificables, fijar tipo de cambio o ajuste y fecha límite de inicio con revisión de precio.
+
+  - id: EPC-02
+    dimension: BUDGET
+    name: Pagos, hitos, retenciones y garantía de cobro
+    primary_scope: Calendario y plazo de pago, intereses, retenciones, compensaciones y suspensión por impago (siempre aquí, no en EPC-10).
+    check:
+      - Hitos, prueba exigida de cada uno, suma igual al 100 % y coherencia con el cronograma.
+      - Plazo de pago total desde el hito hasta el cobro, intereses de demora y derecho a suspender por impago.
+      - Anticipo, retenciones (porcentaje y devolución) y curva de cobros frente a costes.
+      - Solvencia del pagador y garantía de pago (matriz, carta de crédito, cuenta reserva).
+    critical_triggers:
+      - Sin derecho a suspender ni a resolver por impago.
+      - Derecho del cliente a compensar o retener pagos por reclamaciones no reconocidas ni acordadas.
+    red_flags:
+      - Plazos que obligan a financiar los trabajos meses sin anticipo compensatorio.
+      - Retención total de un pago por incidencias documentales de una parte menor de los trabajos.
+      - Pagador sin solvencia propia (sociedad vehículo) y sin garantía de pago.
+      - Compensación cruzada con otros contratos entre las mismas partes o su grupo.
+      - Hitos que dependen de actos del cliente o de terceros.
+    absence_severity_cap: ALTA
+    absence: Alta si no hay plazo de pago ni intereses ni derecho a suspender por impago.
+    typical_ask: Plazo de pago corto, intereses automáticos, suspensión por impago, garantía de pago del cliente, compensación solo de importes líquidos y acordados, retención proporcional.
+
+  - id: EPC-03
+    dimension: BUDGET
+    name: Garantías y avales
+    primary_scope: Avales y garantías que aporta el contratista o su grupo.
+    check:
+      - Avales de anticipo, cumplimiento y defectos — importe, forma, emisor, reducción y devolución.
+      - Ejecución a primer requerimiento o con causa y aviso previo.
+      - Garantía de la matriz y compromisos frente a financiadores del cliente (acuerdos directos).
+    critical_triggers:
+      - Garantía de matriz con obligaciones mayores o más largas que las del propio contrato o fuera del tope de responsabilidad.
+    red_flags:
+      - Aval de cumplimiento y retención en efectivo a la vez sin reducción escalonada.
+      - Garantías sin vencimiento o que siguen vigentes tras la recepción.
+      - Obligación de firmar acuerdos con financiadores en el formato que estos exijan, sin límites.
+    absence_severity_cap: NINGUNA
+    absence: Que no se exijan garantías no perjudica al contratista.
+    typical_ask: Importes razonables, vencimiento y devolución automáticos, ejecución con causa y aviso, y modelo de acuerdo directo pactado ya.
+
+  - id: EPC-04
+    dimension: TIME
+    name: Inicio, plazos y prórrogas
+    primary_scope: Fecha de inicio, plazos, hitos y derecho a prórroga. Contradicciones de fechas o días entre documentos van aquí.
+    check:
+      - Qué dispara el inicio (firma, orden de inicio, anticipo, permisos, condiciones suspensivas) y fecha límite.
+      - Plazo de terminación e hitos, con fechas o días coherentes entre cláusulas, anexos y cronograma.
+      - Prórroga por causas del cliente o de sus otros contratistas, procedimiento y plazo de aviso.
+      - Retraso concurrente y propiedad de la holgura del cronograma.
+    critical_triggers:
+      - Plazo contado desde la firma cuando el inicio real depende del cliente.
+      - Pérdida del derecho a prórroga por avisos con plazos perentorios configurados como caducidad automática.
+    red_flags:
+      - Fechas o duraciones que no coinciden entre documentos.
+      - Sin prórroga si hay retraso concurrente; holgura reservada al cliente.
+      - Inicio condicionado sin fecha tope a partir de la cual se revisa precio y plazo o se puede desistir.
+    absence_severity_cap: MEDIA
+    absence: Media si no se puede determinar la fecha de terminación exigible.
+    typical_ask: Plazos desde un inicio efectivo con fecha tope, prórroga por causas del cliente y en retraso concurrente, y avisos razonables sin caducidad automática.
+
+  - id: EPC-05
+    dimension: TIME
+    name: Penalizaciones por demora
+    primary_scope: Tasa, base, topes y carácter de las penalizaciones por retraso. El cálculo de plazos es de EPC-04.
+    check:
+      - Tasa por periodo, base de cálculo (precio total o parte) y tope individual.
+      - Tope conjunto con las penalizaciones por prestaciones (EPC-06).
+      - Si son el único remedio por demora o se suman a daños generales.
+      - Hitos intermedios penalizables y si se recuperan al cumplir la fecha final.
+    critical_triggers:
+      - Penalizaciones sin tope.
+      - Penalizaciones acumulables con la reclamación de daños y perjuicios o lucro cesante.
+    red_flags:
+      - Sin tope conjunto con las penalizaciones por prestaciones.
+      - Penalizaciones intermedias no recuperables aunque se cumpla la fecha final.
+      - Penalizaciones por sustituir personal clave aunque la causa sea ajena al contratista.
+    absence_severity_cap: BAJA
+    absence: No es crítica. Es favorable solo si EPC-07 excluye lucro cesante y daños indirectos; si no los excluye, informar que la demora queda sujeta a daños generales sin subtope.
+    typical_ask: Tope individual y conjunto, penalizaciones como único remedio por demora y recuperación de las intermedias si se cumple el plazo final.
+
+  - id: EPC-06
+    dimension: TECHNICAL
+    name: Prestaciones garantizadas
+    primary_scope: Parámetros garantizados, ensayo, penalizaciones por déficit y derecho de rechazo.
+    check:
+      - Parámetros garantizados, método de medida, tolerancias y correcciones por condiciones reales.
+      - Penalizaciones por déficit, tope y si son el único remedio.
+      - Umbral mínimo por debajo del cual el cliente puede rechazar o exigir rehacer.
+      - Exclusión de fallos de equipos, datos o diseños aportados por el cliente.
+    critical_triggers:
+      - Derecho a rechazar la obra u obligación de rehacer sin límite de coste por no alcanzar un mínimo.
+      - Penalizaciones por prestaciones sin tope.
+    red_flags:
+      - Garantías sin método de ensayo ni correcciones por condiciones reales.
+      - Garantías que dependen de equipos o datos del cliente sin exclusión.
+    absence_severity_cap: BAJA
+    absence: No es crítica. Igual que EPC-05, depende de que EPC-07 excluya daños indirectos.
+    typical_ask: Método de medida pactado, tolerancias, tope y remedio exclusivo, sin derecho de rechazo salvo mínimo objetivo y reparable.
+
+  - id: EPC-07
+    dimension: LEGAL
+    name: Limitación de responsabilidad
+    primary_scope: Tope global, exclusión de daños indirectos, excepciones al tope y fin de la responsabilidad.
+    check:
+      - Tope global y su base; si incluye penalizaciones, indemnidades y sobrecoste de terminación.
+      - Exclusión mutua de lucro cesante, pérdida de producción y daños indirectos.
+      - Excepciones al tope y definición de culpa grave.
+      - Fin de la responsabilidad tras la recepción definitiva.
+    critical_triggers:
+      - Sin tope global, o tope superior al precio.
+      - Sin exclusión de lucro cesante o daños indirectos.
+    red_flags:
+      - Penalizaciones, indemnidades o sobrecoste de terminación fuera del tope.
+      - Culpa grave sin definir o asimilada a negligencia ordinaria.
+      - Fuera del tope "lo asegurable" aunque el seguro no pague.
+      - Responsabilidad abierta indefinidamente tras la recepción definitiva.
+    absence_severity_cap: CRITICA
+    absence: Crítica — sin tope ni exclusión de daños indirectos la exposición no tiene límite.
+    typical_ask: Tope global no superior al precio que incluya penalizaciones, exclusión mutua de daños indirectos, excepciones solo por dolo y culpa grave definida, y cierre tras la recepción definitiva.
+
+  - id: EPC-08
+    dimension: LEGAL
+    name: Indemnidades
+    primary_scope: Obligaciones de mantener indemne a la otra parte frente a reclamaciones de terceros.
+    check:
+      - Qué indemniza el contratista, con qué límite y si queda fuera del tope.
+      - Indemnidades recíprocas del cliente (sus otros contratistas, emplazamiento, contaminación previa).
+    critical_triggers:
+      - Indemnidad sin límite por hechos o culpa del cliente, sus otros contratistas o terceros.
+    red_flags:
+      - Indemnidades amplias fuera del tope.
+      - Sin indemnidad del cliente por condiciones preexistentes del emplazamiento.
+    absence_severity_cap: BAJA
+    absence: Baja — sin indemnidades rige el régimen general de responsabilidad.
+    typical_ask: Indemnidades por culpa propia, recíprocas y dentro del tope.
+
+  - id: EPC-09
+    dimension: LEGAL
+    name: Resolución y cesión
+    primary_scope: Causas y efectos de la resolución y cesión del contrato por cualquiera de las partes.
+    check:
+      - Causas de resolución, preaviso y plazo de subsanación para cada parte.
+      - Resolución por conveniencia del cliente y qué se paga.
+      - Sobrecoste por terminar los trabajos con terceros y su límite.
+      - Cesión del contrato por el cliente (a compradores o financiadores) y solvencia del cesionario.
+    critical_triggers:
+      - Resolución por conveniencia sin pago de lo ejecutado ni de los costes de salida.
+      - Contratista sin derecho a resolver por impago o suspensión prolongada.
+    red_flags:
+      - Causas vagas o sin plazo de subsanación.
+      - Sobrecoste de terminación con terceros fuera del tope.
+      - Cesión libre por el cliente sin solvencia acreditada.
+      - Resolución por incumplimientos en otros contratos.
+    absence_severity_cap: ALTA
+    absence: Alta si el contratista no puede resolver por impago ni cobrar lo ejecutado.
+    typical_ask: Subsanación previa, pago de lo ejecutado más costes y beneficio en resolución por conveniencia, derecho recíproco a resolver, sobrecoste dentro del tope y cesión solo con solvencia.
+
+  - id: EPC-10
+    dimension: LEGAL
+    name: Suspensión ordenada por el cliente
+    primary_scope: Suspensión por decisión del cliente o por causas técnicas o de seguridad. La suspensión por impago es de EPC-02.
+    check:
+      - Compensación de costes (espera, desmovilización, conservación) y prórroga.
+      - Duración máxima antes de poder resolver.
+    critical_triggers:
+      - Suspensión indefinida sin compensación ni derecho a resolver.
+    red_flags:
+      - Suspensión sin compensación de costes o sin prórroga.
+      - Esperas impuestas por financiadores del cliente sin límite.
+    absence_severity_cap: MEDIA
+    absence: Media — sin reglas, el coste de una suspensión queda sin resolver.
+    typical_ask: Compensación de costes y plazo y derecho a resolver tras una suspensión prolongada.
+
+  - id: EPC-11
+    dimension: LEGAL
+    name: Fuerza mayor y eventos imprevisibles
+    primary_scope: Definición y efectos de la fuerza mayor y de los hallazgos imprevisibles en el emplazamiento.
+    check:
+      - Definición (cerrada o abierta) y eventos excluidos.
+      - Efectos — prórroga, costes, resolución tras una duración.
+      - Eventos que afectan a proveedores clave y al transporte.
+      - Hallazgos arqueológicos, ambientales o de contaminación preexistente.
+    critical_triggers:
+      - Exclusión de eventos habituales (huelgas generales, epidemias, actos de autoridad, hallazgos en el emplazamiento) sin otra vía de prórroga.
+    red_flags:
+      - Solo prórroga, sin derecho a resolver tras una duración larga.
+      - Avisos con plazos perentorios y caducidad automática.
+    absence_severity_cap: ALTA
+    absence: Alta — sin cláusula, el reparto de eventos externos depende del régimen legal general.
+    typical_ask: Definición amplia que incluya proveedores clave y hallazgos, prórroga, costes en hallazgos y resolución tras una duración razonable.
+
+  - id: EPC-12
+    dimension: SCOPE
+    name: Modificaciones y reclamaciones
+    primary_scope: Órdenes de cambio, su valoración y el procedimiento de reclamación.
+    check:
+      - Quién ordena cambios, forma válida de la orden y valoración en precio y plazo.
+      - Plazos de reclamación y efecto de presentarla tarde.
+      - Obligación de ejecutar antes de acordar el precio y pago a cuenta.
+      - Reducción del alcance por el cliente y su compensación.
+    critical_triggers:
+      - Pérdida automática de reclamaciones por plazos perentorios aunque el cliente conozca el hecho.
+      - Reducción ilimitada del alcance sin compensar costes fijos ni beneficio, o para adjudicarlo a terceros.
+    red_flags:
+      - Obligación de ejecutar sin valoración ni pago a cuenta.
+      - Cambios sin ajuste de plazo.
+      - Solo valen órdenes formales del apoderado aunque el cliente dirija los trabajos por otros cauces.
+    absence_severity_cap: ALTA
+    absence: Alta — sin procedimiento, los cambios del cliente no tienen cauce de pago.
+    typical_ask: Valoración previa o pago a cuenta, ajuste de plazo, plazos de reclamación razonables y límite a la reducción de alcance con compensación.
+
+  - id: EPC-13
+    dimension: SCOPE
+    name: Alcance, emplazamiento e interfaces
+    primary_scope: Qué está dentro y fuera del alcance, datos de partida, emplazamiento, interfaces y suministros del cliente. Riesgos de terreno van aquí, no en EPC-01.
+    check:
+      - Alcance, exclusiones y límites de suministro.
+      - Interfaces con el cliente, sus otros contratistas y terceros.
+      - Responsabilidad por datos del cliente (terreno, estudios, diseño de partida).
+      - Equipos o materiales aportados por el cliente — custodia, retrasos y defectos.
+      - Accesos, servidumbres y permisos de paso fuera del emplazamiento principal.
+      - Subcontratistas o proveedores impuestos por el cliente.
+    critical_triggers:
+      - Alcance no determinable o definido por documentos no aportados.
+      - Contratista responsable de los datos del cliente o de condiciones del terreno imprevisibles.
+    red_flags:
+      - Obligaciones abiertas ("todo lo necesario", "apto para el fin") que convierten imprevistos en alcance.
+      - Responsabilidad plena por proveedores o equipos impuestos o aportados por el cliente.
+      - Idoneidad para el fin no asegurable.
+    absence_severity_cap: CRITICA
+    absence: Crítica solo si no se puede determinar qué está dentro y fuera del alcance.
+    typical_ask: Alcance y exclusiones cerrados, matriz de interfaces, responsabilidad del cliente por sus datos, equipos y proveedores impuestos, y diligencia profesional en vez de idoneidad absoluta.
+
+  - id: EPC-14
+    dimension: QUALITY
+    name: Pruebas, recepción y transmisión del riesgo
+    primary_scope: Pruebas finales, recepción provisional y definitiva, transmisión de riesgo y propiedad.
+    check:
+      - Pruebas, procedimiento, responsable y plazo para emitir la recepción.
+      - Recepción tácita o ficta (uso por el cliente, retraso no imputable al contratista).
+      - Efecto de los defectos menores.
+      - Momento de la transmisión del riesgo y de la propiedad, y vínculo con el cobro.
+    critical_triggers:
+      - Recepción a criterio discrecional del cliente o condicionada a terceros, sin recepción ficta.
+      - Uso o explotación por el cliente sin recepción.
+    red_flags:
+      - Defectos menores que impiden la recepción.
+      - Propiedad al cliente antes del cobro y riesgo en el contratista hasta la recepción.
+    absence_severity_cap: ALTA
+    absence: Alta — sin recepción definida no empieza la garantía ni se liberan riesgos.
+    typical_ask: Criterios objetivos, plazo para recepcionar, recepción ficta por uso o retraso ajeno, recepción con lista de pendientes y riesgo y propiedad al cliente en la recepción o contra cobro.
+
+  - id: EPC-15
+    dimension: QUALITY
+    name: Periodo de garantía y defectos
+    primary_scope: Duración y régimen de la garantía de defectos y defectos en serie.
+    check:
+      - Duración, inicio, prórroga y fecha tope absoluta.
+      - Derecho preferente del contratista a reparar y remedio exclusivo.
+      - Defectos en serie y alineación con las garantías de los fabricantes.
+    critical_triggers:
+      - Sustitución de lotes completos por fallos de una parte sin umbral ni límite.
+    red_flags:
+      - Periodos que se reinician sin fecha tope.
+      - Garantías más amplias que las de los fabricantes.
+      - Reparación por el cliente o terceros sin aviso previo.
+    absence_severity_cap: BAJA
+    absence: Baja — sin cláusula rigen los plazos legales generales, sin remedio exclusivo ni cierre definitivo.
+    typical_ask: Periodo de mercado con fecha tope, reparación preferente como remedio exclusivo, umbral y límite para defectos en serie, y garantías alineadas con fabricantes.
+
+  - id: EPC-16
+    dimension: LEGAL
+    name: Seguros
+    primary_scope: Pólizas, sumas, franquicias, asegurados y subrogación.
+    check:
+      - Pólizas a cargo de cada parte (todo riesgo de obra/montaje, responsabilidad civil, transporte).
+      - Sumas, franquicias y quién las asume según la causa.
+      - Inclusión del contratista y subcontratistas como asegurados y renuncia a la subrogación.
+    critical_triggers:
+      - Seguro de obra del cliente sin el contratista como asegurado ni renuncia a la subrogación.
+    red_flags:
+      - Coberturas o importes no disponibles en el mercado.
+      - Franquicias siempre a cargo del contratista.
+      - Seguros de obra exigidos más allá de la recepción sin acotarlos.
+    absence_severity_cap: MEDIA
+    absence: Media — sin seguro de obra, los daños antes de la recepción quedan sin cobertura asignada.
+    typical_ask: Coberturas de mercado, contratista y subcontratistas asegurados con renuncia a la subrogación, y franquicias a cargo de quien causa el daño.
+
+  - id: EPC-17
+    dimension: LEGAL
+    name: Confidencialidad, propiedad intelectual y software
+    primary_scope: Titularidad y licencias de diseños, documentación y software; confidencialidad.
+    check:
+      - Titularidad del diseño y licencias de uso.
+      - Conocimiento previo del contratista.
+      - Software y código fuente de terceros o fabricantes; obligaciones de ciberseguridad.
+      - Duración y excepciones de la confidencialidad.
+    critical_triggers:
+      - Obligación de entregar código fuente o derechos de terceros que el contratista no posee.
+    red_flags:
+      - Cesión total, incluido el conocimiento previo.
+      - Confidencialidad indefinida sin excepciones legales.
+      - Responsabilidad abierta por ciberseguridad tras la entrega.
+    absence_severity_cap: BAJA
+    absence: Baja.
+    typical_ask: Licencia de uso para el proyecto, reserva del conocimiento previo, solo sublicencias de software de terceros y duración limitada.
+
+  - id: EPC-18
+    dimension: LEGAL
+    name: Controversias y ley aplicable
+    primary_scope: Ley aplicable, foro, escalado y caducidades para reclamar.
+    check:
+      - Ley aplicable y mecanismo (negociación, experto o comité, arbitraje, tribunales).
+      - Sede, idioma, reglas y coste proporcionado a la cuantía.
+      - Obligación de seguir trabajando durante la controversia y pagos no discutidos.
+    critical_triggers:
+      - Plazos de caducidad cortos para iniciar la controversia con pérdida del derecho.
+    red_flags:
+      - Foro del cliente en otro país sin alternativa neutral.
+      - Sin escalado previo rápido.
+    absence_severity_cap: MEDIA
+    absence: Media — se aplicaría la ley general, con incertidumbre de foro.
+    typical_ask: Foro neutral proporcionado (tribunales o arbitraje institucional en contratos nacionales, arbitraje internacional en transfronterizos) y escalado previo acotado.
+
+  - id: EPC-19
+    dimension: BUDGET
+    name: Impuestos, permisos y cambios normativos
+    primary_scope: Reparto de tributos, permisos y licencias, y ajuste por cambios normativos. El efecto en plazo de un permiso tardío del cliente es de EPC-04.
+    check:
+      - Impuestos, tasas y aranceles incluidos y excluidos del precio.
+      - Permisos y licencias a cargo de cada parte.
+      - Ajuste por cambios legales, fiscales o de normas técnicas posteriores a la oferta.
+    critical_triggers:
+      - Permisos que solo puede obtener el cliente a cargo del contratista.
+      - Precio cerrado sin ajuste por cambio normativo o fiscal.
+    red_flags:
+      - Tributos propios del dueño de la obra trasladados al contratista.
+      - Aranceles o restricciones de importación sobrevenidos a cargo del contratista.
+    absence_severity_cap: ALTA
+    absence: Alta si no se asignan los permisos principales.
+    typical_ask: Permisos principales a cargo del cliente, ajuste por cambio normativo y tributos asignados a quien corresponden.
+
+  - id: EPC-20
+    dimension: SCOPE
+    name: Documentos del contrato y prelación
+    primary_scope: Lista de documentos, orden de prelación y anexos citados no aportados. Una contradicción de importes o plazos va al control de la materia; aquí solo si falta o es dañina la regla de prelación.
+    check:
+      - Documentos que forman el contrato y orden de prelación.
+      - Remisiones a anexos, normas o documentos no aportados.
+    critical_triggers:
+      - Prelación que hace prevalecer especificaciones generales del cliente sobre las condiciones negociadas.
+    red_flags:
+      - Anexos citados que no están en el paquete revisado.
+      - Contradicciones que la prelación no resuelve.
+    absence_severity_cap: MEDIA
+    absence: Media — sin prelación, las contradicciones quedan sin regla.
+    typical_ask: Condiciones negociadas y aclaraciones de oferta en primer lugar, y entrega de todos los anexos citados antes de firmar.

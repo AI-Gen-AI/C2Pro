@@ -12,9 +12,11 @@ from src.core.ai.review.prompts.review_global_v1 import (
     ReviewGlobalOutput,
     build_system_prompt,
     build_user_prompt,
+    cap_absence_severity,
     coverage_problem,
     finding_evidence_problem,
     load_playbook,
+    prompt_version,
 )
 
 pytestmark = pytest.mark.unit
@@ -46,13 +48,39 @@ def _finding(**overrides: object) -> dict[str, object]:
     return base
 
 
-def test_playbook_mirrors_the_20_epc_controls() -> None:
+def test_core_playbook_mirrors_the_20_epc_controls() -> None:
     playbook = load_playbook()
-    controls = playbook["controls"]
-    assert [c["id"] for c in controls] == sorted(EPC_CONTROL_DIMENSIONS)  # type: ignore[index]
-    for c in controls:  # type: ignore[attr-defined]
-        assert c["dimension"] == EPC_CONTROL_DIMENSIONS[c["id"]]
-        assert c["name"] and c["check"] and c["red_flags"] and c["absence"] and c["typical_ask"]
+    assert [c["id"] for c in playbook.controls] == sorted(EPC_CONTROL_DIMENSIONS)
+    for c in playbook.controls:
+        assert c["dimension"] == EPC_CONTROL_DIMENSIONS[str(c["id"])]
+        assert c["absence_severity_cap"] in {"CRITICA", "ALTA", "MEDIA", "BAJA", "NINGUNA"}
+        assert c["primary_scope"] and c["check"] and c["critical_triggers"] and c["red_flags"]
+    assert playbook.packs == () and playbook.jurisdiction is None
+
+
+def test_absence_caps_protect_controls_whose_absence_favours_the_contractor() -> None:
+    playbook = load_playbook()
+    assert playbook.absence_cap("EPC-03") == "NINGUNA"
+    for cid in ("EPC-05", "EPC-06", "EPC-15"):
+        assert playbook.absence_cap(cid) == "BAJA"
+
+
+def test_packs_and_jurisdiction_are_opt_in_and_tagged() -> None:
+    core = build_system_prompt(load_playbook())
+    full_pb = load_playbook(("energia_planta",), "es")
+    full = build_system_prompt(full_pb)
+    assert "[pack energia_planta]" not in core and "[ley es]" not in core
+    assert "[pack energia_planta]" in full and "[ley es]" in full
+    assert "REGLAS DE LEY [ley es]" in full and "ley aplicable" in full
+    assert full_pb.fingerprint != load_playbook().fingerprint
+    assert prompt_version(full_pb).startswith("review-global-v1+pb.")
+
+
+def test_unknown_pack_or_jurisdiction_fails_closed() -> None:
+    with pytest.raises(ValueError):
+        load_playbook(("no_existe",))
+    with pytest.raises(ValueError):
+        load_playbook((), "zz")
 
 
 def test_system_prompt_renders_every_control_and_is_stable() -> None:
@@ -62,6 +90,36 @@ def test_system_prompt_renders_every_control_and_is_stable() -> None:
     assert "DATOS NO FIABLES" in prompt
     assert prompt == build_system_prompt()  # deterministic for prompt caching
     assert PROMPT_VERSION == "review-global-v1"
+
+
+@pytest.mark.parametrize(
+    ("control", "severity", "expected"),
+    [
+        ("EPC-03", "CRITICA", None),  # cap NINGUNA: coverage only
+        ("EPC-05", "CRITICA", "BAJA"),  # downgraded
+        ("EPC-07", "CRITICA", "CRITICA"),  # allowed
+        ("EPC-16", "BAJA", "BAJA"),  # below cap untouched
+    ],
+)
+def test_absence_severity_is_capped_by_code(
+    control: str, severity: str, expected: str | None
+) -> None:
+    finding = ReviewFinding.model_validate(
+        _finding(
+            finding_type="AUSENCIA",
+            quotes=[],
+            sections_reviewed=["1"],
+            epc_control_id=control,
+            severity=severity,
+        )
+    )
+    capped = cap_absence_severity(finding, load_playbook())
+    assert (capped.severity if capped else None) == expected
+
+
+def test_cap_never_touches_non_absence_findings() -> None:
+    finding = ReviewFinding.model_validate(_finding(epc_control_id="EPC-03", severity="CRITICA"))
+    assert cap_absence_severity(finding, load_playbook()) is finding
 
 
 def test_user_prompt_marks_physical_pages_in_order() -> None:

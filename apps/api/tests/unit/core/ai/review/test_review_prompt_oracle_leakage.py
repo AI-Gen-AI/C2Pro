@@ -15,7 +15,11 @@ import pytest
 import yaml
 
 from src.core.ai.review.prompts.leakage import leaked_items
-from src.core.ai.review.prompts.review_global_v1 import PLAYBOOK_PATH, build_system_prompt
+from src.core.ai.review.prompts.review_global_v1 import (
+    PLAYBOOK_DIR,
+    build_system_prompt,
+    load_playbook,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -32,6 +36,17 @@ def _gate0_texts() -> list[str]:
     return texts
 
 
+def prompt_material() -> list[str]:
+    """Every prompt text a review can send: core and fully composed prompts plus raw files."""
+    files = sorted(PLAYBOOK_DIR.rglob("*.yaml"))
+    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob("*.yaml")))
+    composed = [
+        build_system_prompt(load_playbook((), None)),
+        build_system_prompt(load_playbook(packs, "es")),
+    ]
+    return composed + [f.read_text(encoding="utf-8") for f in files]
+
+
 def test_detector_catches_a_planted_leak() -> None:
     prompt = "Revisa el contrato. La tasa de penalización es del 0,5 % diario sin tope alguno."
     oracle = ["la tasa de penalización es del 0,5 % diario sin tope", "texto ajeno"]
@@ -42,6 +57,6 @@ def test_gate0_oracle_does_not_leak_into_prompt_or_playbook() -> None:
     assert _GATE0_ORACLE.is_file(), _GATE0_ORACLE
     texts = _gate0_texts()
     assert texts
-    leaked = leaked_items(texts, [build_system_prompt(), PLAYBOOK_PATH.read_text(encoding="utf-8")])
+    leaked = leaked_items(texts, prompt_material())
     # Report only indexes, never the oracle text itself.
     assert leaked == [], f"oracle items leaking into prompt: {leaked}"

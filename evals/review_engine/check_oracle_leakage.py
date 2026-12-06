@@ -20,7 +20,11 @@ from typing import Any
 import yaml
 
 from src.core.ai.review.prompts.leakage import leaked_items
-from src.core.ai.review.prompts.review_global_v1 import PLAYBOOK_PATH, build_system_prompt
+from src.core.ai.review.prompts.review_global_v1 import (
+    PLAYBOOK_DIR,
+    build_system_prompt,
+    load_playbook,
+)
 
 # Items under 6 words are taxonomy labels (e.g. EPC control names), which the
 # playbook shares with the oracle by design; answers and anchor quotes are longer.
@@ -59,7 +63,11 @@ def main() -> int:
     parser.add_argument("--oracle", type=Path, required=True)
     args = parser.parse_args()
     items = _oracle_texts(args.oracle)
-    prompt_material = [build_system_prompt(), PLAYBOOK_PATH.read_text(encoding="utf-8")]
+    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob("*.yaml")))
+    jurisdictions = sorted(p.stem for p in (PLAYBOOK_DIR / "jurisdictions").glob("*.yaml"))
+    prompt_material = [build_system_prompt(load_playbook())]
+    prompt_material += [build_system_prompt(load_playbook(packs, j)) for j in jurisdictions]
+    prompt_material += [f.read_text(encoding="utf-8") for f in sorted(PLAYBOOK_DIR.rglob("*.yaml"))]
     leaked = leaked_items([text for _, text in items], prompt_material)
     print(f"oracle_items_checked={len(items)} leaked={len(leaked)}")
     for idx in leaked:
