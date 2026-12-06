@@ -13,7 +13,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException, localcontext
 from typing import Any, Literal, Protocol
@@ -154,6 +154,10 @@ class _SourcePage:
         return _MappedText(self.text, tuple(origins))
 
 
+class _ProvenanceError(ValueError):
+    """A verified candidate could not be tied to original coordinates."""
+
+
 def _normalize_mapped(source: _MappedText) -> _MappedText:
     """Carry origin through the exact WP4 normalization, including NFKC.
 
@@ -221,7 +225,7 @@ def _normalize_mapped(source: _MappedText) -> _MappedText:
     normalized = " ".join(word.group() for word in words)
     # Never publish invented coordinates if a transformation diverges.
     if normalized != _normalize(source.text):
-        raise ValueError("normalization provenance mismatch")
+        raise _ProvenanceError("normalization provenance mismatch")
     return _MappedText(normalized, tuple(normalized_origins))
 
 
@@ -333,18 +337,24 @@ def _span_matches(
     return False
 
 
-def _literal_match(
+def _literal_occurrences(
     source: str, quote: str, crossing: tuple[int, int] | None = None,
-) -> bool:
+) -> Iterator[tuple[int, int]]:
     if not quote:
-        return False
+        return
     tokens = list(_TOKEN.finditer(source))
     start = source.find(quote)
     while start >= 0:
-        if _span_matches(source, start, start + len(quote), quote, tokens, crossing):
-            return True
+        end = start + len(quote)
+        if _span_matches(source, start, end, quote, tokens, crossing):
+            yield start, end
         start = source.find(quote, start + 1)
-    return False
+
+
+def _literal_match(
+    source: str, quote: str, crossing: tuple[int, int] | None = None,
+) -> bool:
+    return next(_literal_occurrences(source, quote, crossing), None) is not None
 
 
 def _normalized_match(
@@ -602,14 +612,10 @@ def _verify_quote(
                 _project_span(normalized, start, end)
                 for start, end in _strict_occurrences(normalized.text, normalized_quote)
             }
-            if _literal_match(body, trimmed):
-                candidates.update(
-                    _project_span(mapped, start, start + len(trimmed))
-                    for start in range(len(body) - len(trimmed) + 1)
-                    if body.startswith(trimmed, start)
-                    and _span_matches(body, start, start + len(trimmed), trimmed,
-                                      list(_TOKEN.finditer(body)))
-                )
+            candidates.update(
+                _project_span(mapped, start, end)
+                for start, end in _literal_occurrences(body, trimmed)
+            )
             return _with_spans(
                 status if page == claimed else "PAGE_CORRECTED", claimed, page, (page,), candidates,
             )
@@ -808,7 +814,14 @@ def verify_finding(
         _masked_pages(original_pages, redactions, original_document_text, page_offsets)
         if any(_REDACTED in quote.text for quote in quotes) else None
     )
-    results = tuple(_verify_quote(quote, original_pages, masked) for quote in quotes)
+    results_list: list[QuoteVerification] = []
+    for quote in quotes:
+        try:
+            results_list.append(_verify_quote(quote, original_pages, masked))
+        except _ProvenanceError:
+            # Never provide an invented span or a verified quote without one.
+            results_list.append(QuoteVerification("NOT_VERIFIED", quote.page))
+    results = tuple(results_list)
     verified = sum(result.status != "NOT_VERIFIED" for result in results)
     status: FindingStatus = "NOT_VERIFIED"
     if verified:
