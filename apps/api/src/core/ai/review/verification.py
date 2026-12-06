@@ -27,6 +27,17 @@ from src.anonymizer.application.anonymization_service import (
 )
 from src.anonymizer.domain.pii_detector_service import DetectedPii, PiiType
 
+__all__ = [
+    "FigureWarning",
+    "FindingStatus",
+    "FindingVerification",
+    "QuoteInput",
+    "QuoteLike",
+    "QuoteStatus",
+    "QuoteVerification",
+    "verify_finding",
+]
+
 QuoteStatus = Literal["VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED", "NOT_VERIFIED"]
 FindingStatus = Literal["VERIFIED", "PARTIAL", "NOT_VERIFIED"]
 _REDACTED = "[REDACTED]"
@@ -522,7 +533,19 @@ def verify_finding(
     original_document_text: str | None = None,
     page_offsets: Mapping[int, int] | None = None,
 ) -> FindingVerification:
-    """Verify one finding against physical pre-N2 pages, without side effects.
+    """Public WP4 entry point for WP3b; verify one finding without side effects.
+
+    quotes: ordered objects exposing text (str) and page (1-based int).
+    original_pages: physical page number -> original pre-N2 parser text.
+    redactions: N2 raw detections with text, type, start and end (global
+    half-open character offsets in the original document). Do not supply
+    model-visible redacted page text as original_pages.
+
+    Returns a FindingVerification with cross_check_status, one immutable
+    QuoteVerification per input quote in the same order (status, claimed_page,
+    actual_page, actual_pages), and independent numerical warnings. For an
+    unverified quote, actual_page is None and actual_pages is empty; for a
+    cross-page quote, actual_page is its first physical page.
 
     If page slices are not exactly joined by two newlines, WP3 must supply
     the exact N2 input and physical page start offsets. Invalid redaction
