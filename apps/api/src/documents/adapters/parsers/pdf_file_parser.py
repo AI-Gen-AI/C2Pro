@@ -10,12 +10,14 @@ using PyMuPDF (Fitz), with OCR fallback for scanned documents using Tesseract.
 import io
 import os
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import fitz  # PyMuPDF
 import structlog
 
 from src.documents.adapters.parsers.table_extractor import (
+    DOCUMENT_TABLE_BUDGET_SECONDS,
     PyMuPDFTableExtractor, TableExtractor, extract_page_tables,
 )
 
@@ -162,6 +164,7 @@ class PDFFileParser:
         ocr_pages = 0
         tables_enabled = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
         extractor = (self.table_extractor or PyMuPDFTableExtractor()) if tables_enabled else None
+        table_seconds_remaining = DOCUMENT_TABLE_BUDGET_SECONDS
 
         try:
             document = fitz.open(pdf_path)
@@ -249,8 +252,13 @@ class PDFFileParser:
                 table_diagnostic = None
                 if extractor is not None:
                     if status == "NATIVE_TEXT":
+                        table_started = perf_counter()
                         page_text_blocks, table_diagnostic = extract_page_tables(
                             page, page_text_blocks, extractor,
+                            document_deadline=table_started + table_seconds_remaining,
+                        )
+                        table_seconds_remaining = max(
+                            0.0, table_seconds_remaining - (perf_counter() - table_started),
                         )
                     else:
                         table_diagnostic = {"status": "SKIPPED_NON_NATIVE", "detected_tables": None,
