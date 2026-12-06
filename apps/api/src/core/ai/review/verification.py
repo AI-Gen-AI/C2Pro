@@ -294,8 +294,16 @@ def _repeated_edges(pages: Mapping[int, str]) -> tuple[set[str], set[str]]:
         lines = _edge_lines(body)
         if len(lines) < 3:
             continue
-        heads.update({_normalize(line) for line in lines[:2]})
-        feet.update({_normalize(line) for line in lines[-2:]})
+        # On short pages the interior lines cannot be safely distinguished
+        # from a second header/footer. Never remove a substantive repeated
+        # edge containing a negation, exception, number or redaction marker.
+        width = 2 if len(lines) >= 5 else 1
+        for edge, counts in ((lines[:width], heads), (lines[-width:], feet)):
+            safe = {_normalize(line) for line in edge
+                    if not any(token.casefold() in _NEGATIONS or token == _MASK
+                               for token in _token_values(_normalize(line)))
+                    and not _figures(line)}
+            counts.update(safe)
     threshold = max(2, math.ceil(len(pages) / 2))
     return (
         {line for line, count in heads.items() if count >= threshold},
