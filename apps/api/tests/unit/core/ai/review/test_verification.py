@@ -216,3 +216,77 @@ def test_number_in_unverified_quote_is_not_support():
         analysis="El plazo es 50 días.",
     )
     assert {warning.figure for warning in result.warnings} == {"50"}
+
+
+@pytest.mark.parametrize(("quote", "source"), [
+    ("obligación de pagar", "no tendrá en ningún caso obligación de pagar"),
+    ("deberá pagar", "El cliente no, en ningún caso, deberá pagar."),
+    ("deberá pagar", "El cliente no deberá, tras la aceptación, cumplir ni deberá pagar."),
+    ("deberá pagar", "El contratista no está obligado: deberá pagar solo si lo acepta."),
+    ("deberá pagar", "El cliente deberá pagar, salvo autorización escrita."),
+    ("deberá pagar", "El cliente deberá pagar; excepto en caso de fuerza mayor."),
+    ("deberá pagar", "El cliente deberá pagar (sin intereses)."),
+    ("pagar el precio", "No procederá en ningún supuesto de este contrato pagar el precio."),
+    ("shall pay", "The client shall not, under any circumstances, agree to shall pay."),
+])
+def test_omitted_negation_or_exception_across_sentence_context(quote, source):
+    result = _check(quote, source)
+    assert result.quotes[0].status == "NOT_VERIFIED"
+    assert result.cross_check_status == "NOT_VERIFIED"
+
+
+@pytest.mark.parametrize(("quote", "source"), [
+    ("no tendrá en ningún caso obligación de pagar", "no tendrá en ningún caso obligación de pagar"),
+    ("El cliente deberá pagar, salvo autorización escrita.",
+     "El cliente deberá pagar, salvo autorización escrita."),
+    ("El precio es fijo.", "No hay revisión. El precio es fijo. No hay descuentos."),
+    ("El precio es fijo", "El precio es fijo. No hay descuentos."),
+])
+def test_complete_negative_clause_or_independent_sentence_remains_verifiable(quote, source):
+    result = _check(quote, source)
+    assert result.quotes[0].status == "VERIFIED_EXACT"
+
+
+@pytest.mark.parametrize("critical_edge", ["sin intereses", "5%"])
+def test_repeated_substantive_edge_cannot_disappear_in_cross_page_quote(critical_edge):
+    pages = {
+        1: f"Contrato ficticio\nPrimera disposición.\nEl cliente abonará\n{critical_edge}\nConfidencial",
+        2: f"Contrato ficticio\nel precio.\nSegunda disposición.\n{critical_edge}\nConfidencial",
+        3: f"Contrato ficticio\nOtro contenido.\nTercera disposición.\n{critical_edge}\nConfidencial",
+    }
+    result = verify_finding([QuoteInput("El cliente abonará el precio.", 1)], pages, [])
+    assert result.quotes[0].status == "NOT_VERIFIED"
+    full = verify_finding([QuoteInput(f"El cliente abonará {critical_edge} el precio.", 1)], pages, [])
+    assert full.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert full.quotes[0].actual_pages == (1, 2)
+
+
+def test_wrong_global_offsets_never_authorize_redaction():
+    source = "Enviar a qa@example.invalid antes del lunes."
+    document = "Prólogo.\n\n" + source
+    result = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] antes del lunes.", 2)],
+        {2: source}, [_redaction(document, "qa@example.invalid")],
+        original_document_text=document, page_offsets={2: 0},
+    )
+    assert result.quotes[0].status == "NOT_VERIFIED"
+
+
+def test_invalid_redaction_type_and_out_of_bounds_do_not_verify():
+    source = "Enviar a qa@example.invalid antes del lunes."
+    quote = QuoteInput("Enviar a [REDACTED] antes del lunes.", 1)
+    invalid_type = _redaction(source, "qa@example.invalid", "UNKNOWN")
+    invalid_end = _redaction(source, "qa@example.invalid")
+    invalid_end["end"] = len(source) + 1
+    for bad in (invalid_type, invalid_end):
+        assert verify_finding([quote], {1: source}, [bad]).quotes[0].status == "NOT_VERIFIED"
+
+
+def test_division_by_zero_and_ambiguous_decimals_cannot_support_results():
+    source = "Importes de referencia: 100, 0 y 1.000."
+    result = verify_finding(
+        [QuoteInput(source, 1)], {1: source}, [],
+        analysis="100 / 0 = 8. 1.000 + 100 = 1100.",
+    )
+    assert result.cross_check_status == "VERIFIED"
+    assert {warning.figure for warning in result.warnings} == {"8", "1100"}
