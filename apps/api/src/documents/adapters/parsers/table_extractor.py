@@ -16,6 +16,18 @@ from typing import Any, Protocol
 import fitz
 
 BBox = tuple[float, float, float, float]
+PAGE_TABLE_BUDGET_SECONDS = 2.0
+DOCUMENT_TABLE_BUDGET_SECONDS = 15.0
+MAX_DRAWING_PATHS = 2_000
+
+
+class TableBudgetExceeded(RuntimeError):
+    """Stop optional table work and retain native text."""
+
+
+def _check_deadline(deadline: float) -> None:
+    if perf_counter() >= deadline:
+        raise TableBudgetExceeded
 
 
 @dataclass(frozen=True)
@@ -45,6 +57,14 @@ class PyMuPDFTableExtractor:
     """Use the already installed reader; no OCR, model, or extra dependency."""
 
     def extract(self, page: fitz.Page) -> Sequence[ExtractedTable]:
+        # Default PyMuPDF lines strategy requires vector paths. Do not call
+        # find_tables on pages that cannot contain such a table. Borderless
+        # tables remain a known limitation, not an assurance of absence.
+        paths = page.get_drawings()
+        if not paths:
+            return ()
+        if len(paths) > MAX_DRAWING_PATHS:
+            raise TableBudgetExceeded
         return tuple(
             ExtractedTable(
                 bbox=tuple(table.bbox),
@@ -53,7 +73,7 @@ class PyMuPDFTableExtractor:
                     for row in table.extract()
                 ),
             )
-            for table in page.find_tables().tables
+            for table in page.find_tables(paths=paths).tables
         )
 
 
@@ -123,6 +143,7 @@ def _replace_tables(
     page: fitz.Page,
     baseline: list[dict[str, Any]],
     tables: Sequence[ExtractedTable],
+    *, deadline: float,
 ) -> list[dict[str, Any]]:
     """Replace only geometry-owned glyphs; keep other native text in order.
 
@@ -131,6 +152,7 @@ def _replace_tables(
     unchanged. A multiset check detects content loss, not semantic row
     correctness; the latter still needs the contract-page acceptance check.
     """
+    _check_deadline(deadline)
     _validate_tables(tables)
     char_blocks = _native_char_blocks(page)
     if len(char_blocks) != len(baseline):
@@ -142,12 +164,15 @@ def _replace_tables(
     observed = [Counter() for _ in tables]
 
     for original, chars in zip(baseline, char_blocks, strict=True):
+        _check_deadline(deadline)
         if "".join(value for value, _ in chars).strip() != original["text"]:
             raise UnsafeTableReplacement("legacy and glyph text differ")
 
         runs: list[tuple[int | None, list[tuple[str, BBox | None]]]] = []
         last_owner = None
-        for value, box in chars:
+        for char_index, (value, box) in enumerate(chars):
+            if char_index % 256 == 0:
+                _check_deadline(deadline)
             owner = last_owner if box is None else _owner(box, tables)
             last_owner = owner
             if owner is not None:
@@ -201,22 +226,35 @@ def extract_page_tables(
     page: fitz.Page,
     baseline: list[dict[str, Any]],
     extractor: TableExtractor,
+    *, document_deadline: float | None = None,
+    page_budget_seconds: float = PAGE_TABLE_BUDGET_SECONDS,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Return original blocks on uncertain extraction; diagnostics contain no text."""
     started = perf_counter()
+    deadline = started + page_budget_seconds
+    if document_deadline is not None:
+        deadline = min(deadline, document_deadline)
     detected: int | None = None
     status = "DETECTION_OR_EXTRACTION_ERROR"
     output = baseline
     extracted = 0
     try:
+        _check_deadline(deadline)
         tables = tuple(extractor.extract(page))
         detected = len(tables)
+        # PyMuPDF's synchronous native operations cannot be preempted here.
+        # Never publish a late result or continue optional work past budget.
+        _check_deadline(deadline)
         if not tables:
             status = "NO_TABLES"
         else:
-            output = _replace_tables(page, baseline, tables)
+            candidate = _replace_tables(page, baseline, tables, deadline=deadline)
+            _check_deadline(deadline)
+            output = candidate
             extracted = detected
             status = "EXTRACTED"
+    except TableBudgetExceeded:
+        status = "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
     except UnsafeTableReplacement:
         status = "FALLBACK_UNSAFE"
     except Exception:
