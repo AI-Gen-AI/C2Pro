@@ -86,8 +86,21 @@ def location(control: Control, finding: Finding) -> str:
     return "none"
 
 
+def coverage_presence(status: str) -> Presence:
+    """WP3 control-coverage states, never infer from findings."""
+    if status in ("CONFORME", "CON_RIESGO"):
+        return Presence.PRESENT
+    if status == "AUSENTE":
+        return Presence.ABSENT
+    if status in ("NO_APLICA", "EN_DOCUMENTO_NO_APORTADO"):
+        return Presence.UNKNOWN
+    raise ValueError("unknown control coverage state")
+
+
 def score_controls(
-    controls: tuple[Control, ...], findings: tuple[Finding, ...]
+    controls: tuple[Control, ...],
+    findings: tuple[Finding, ...],
+    coverage: tuple[tuple[str, str], ...],
 ) -> dict[str, int]:
     truth = {c.key: c for c in controls}
     if not truth or len(truth) != len(controls):
@@ -124,11 +137,16 @@ def score_controls(
             result["invented_critical_findings"] += 1
         if f.critical and f.control not in truth:
             result["unmatched_critical_findings"] += 1
+    states: dict[str, set[Presence]] = {}
+    for key, status in coverage:
+        if key not in truth:
+            raise ValueError("coverage control not in oracle")
+        states.setdefault(key, set()).add(coverage_presence(status))
     for c in controls:
         assigned = [f for f in findings if f.control == c.key]
         valid = [f for f in assigned if not f.false]
-        observed = {f.presence for f in valid if f.presence != Presence.UNKNOWN}
-        if not observed:
+        observed = states.get(c.key, set())
+        if not observed or observed == {Presence.UNKNOWN}:
             result["presence_unknown"] += 1
         elif len(observed) > 1:
             result["presence_conflicting"] += 1
@@ -140,13 +158,11 @@ def score_controls(
         if c.present and any(f.presence == Presence.ABSENT for f in critical):
             result["false_critical_absences"] += 1
         expected_presence = Presence.PRESENT if c.present else Presence.ABSENT
-        if (
-            c.critical
-            and observed == {expected_presence}
-            and any(f.critical and f.presence == expected_presence for f in valid)
+        if c.critical and any(
+            f.critical and f.presence == expected_presence for f in valid
         ):
             result["critical_covered"] += 1
-        if c.present and observed == {Presence.PRESENT}:
+        if c.present:
             locations = {
                 location(c, f) for f in valid if f.presence == Presence.PRESENT
             }

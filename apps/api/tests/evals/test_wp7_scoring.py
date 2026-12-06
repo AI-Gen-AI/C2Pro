@@ -56,7 +56,9 @@ def test_control_metrics_separate_and_duplicate_coverage():
         Finding("4", "D", Presence.ABSENT, True, (Citation("verified", True),)),
         Finding("5", None, Presence.UNKNOWN, True, false=True),
     )
-    m = score_controls(controls, findings)
+    m = score_controls(
+        controls, findings, (("A", "CON_RIESGO"), ("C", "AUSENTE"), ("D", "AUSENTE"))
+    )
     assert m["presence_correct"] == 2 and m["presence_unknown"] == 1
     assert m["located"] == 1 and m["critical_covered"] == 2
     assert m["false_critical_controls"] == 1 and m["false_critical_absences"] == 1
@@ -71,9 +73,9 @@ def test_conflict_and_false_never_credit():
         Finding("2", "A", Presence.ABSENT, True),
         Finding("3", "B", Presence.PRESENT, True, (Citation("beta", True),), false=True),
     )
-    m = score_controls(controls, findings)
+    m = score_controls(controls, findings, (("A", "CONFORME"), ("A", "AUSENTE")))
     assert m["presence_correct"] == 0 and m["presence_conflicting"] == 1
-    assert m["located"] == 0 and m["false_critical_controls"] == 1
+    assert m["located"] == 1 and m["false_critical_controls"] == 1
 
 
 def test_problem_match_ambiguity_and_dedup():
@@ -144,6 +146,7 @@ class SyntheticRuntime:
             "project",
             ordinal,
             "review_global_v1",
+            (("A", "CONFORME"),),
         )
 
 

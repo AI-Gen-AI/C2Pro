@@ -4,31 +4,12 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from decimal import Decimal
-from enum import Enum
+from pathlib import Path
 from typing import Protocol
 
+from .budget import BudgetDecision, budget_decision, money
+from .json_input import CONTROL_IDS, JsonRun, read_run
 from .scoring import Control, Finding, score_controls, score_problems
-
-
-class BudgetDecision(str, Enum):
-    ALLOW = "ALLOW"
-    PAUSE = "FOUNDER_DECISION"
-    BLOCK = "BLOCK"
-
-
-def money(value: Decimal | None) -> Decimal:
-    if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
-        raise ValueError("unverified spend or estimate")
-    return value
-
-
-def budget_decision(spent: Decimal | None, estimate: Decimal | None) -> BudgetDecision:
-    total = money(spent) + money(estimate)
-    if total > Decimal(15):
-        return BudgetDecision.BLOCK
-    if total >= Decimal(12):
-        return BudgetDecision.PAUSE
-    return BudgetDecision.ALLOW
 
 
 @dataclass(frozen=True, repr=False)
@@ -73,6 +54,7 @@ class RunResult:
     project_id: str
     generation: int
     engine: str
+    coverage: tuple[tuple[str, str], ...] = ()
 
 
 class PilotRuntime(Protocol):
@@ -143,7 +125,6 @@ def run_experiment(
     rows = []
     seen = set()
     generations = set()
-    scorer = score_controls if experiment.oracle_kind == "controls" else score_problems
     with runtime.lock(experiment):
         runtime.preflight(experiment)
         for ordinal in range(1, experiment.runs + 1):
@@ -176,7 +157,11 @@ def run_experiment(
                 raise ValueError("ledger does not cover run spend")
             if private_sink is not None:
                 private_sink(ordinal, result)
-            metrics = scorer(oracle, result.findings)
+            metrics = (
+                score_controls(oracle, result.findings, result.coverage)
+                if experiment.oracle_kind == "controls"
+                else score_problems(oracle, result.findings)
+            )
             n = metrics["citations_total"]
             rows.append(
                 dict(
@@ -200,4 +185,71 @@ def run_experiment(
                 return ExperimentReport("FOUNDER_DECISION", tuple(rows), None)
     return ExperimentReport(
         "COMPLETE", tuple(rows), aggregate_worst(rows, experiment.runs)
+    )
+
+
+def score_json_runs(
+    paths: tuple[Path, ...],
+    private_root: Path,
+    oracle: tuple[Control, ...],
+    oracle_kind: str,
+    expected: int = 3,
+    private_sink: Callable[[int, JsonRun], None] | None = None,
+) -> ExperimentReport:
+    """Score only producer JSON. Never launch, rerun or call a model."""
+    if (
+        expected < 1
+        or len(paths) > expected
+        or oracle_kind not in ("controls", "problems")
+    ):
+        raise ValueError("invalid experiment configuration")
+    if not oracle or len({c.key for c in oracle}) != len(oracle):
+        raise ValueError("invalid oracle")
+    if oracle_kind == "controls" and {c.key for c in oracle} != CONTROL_IDS:
+        raise ValueError("expected the 20 EPC controls")
+    runs = sorted(
+        (read_run(path, private_root) for path in paths), key=lambda r: r.ordinal
+    )
+    ids = {r.run_id for r in runs}
+    ordinals = {r.ordinal for r in runs}
+    identities = {
+        (r.experiment_id, r.document_id, r.project_id, r.revision_id, r.profile)
+        for r in runs
+    }
+    if (
+        len(ids) != len(runs)
+        or len(ordinals) != len(runs)
+        or len(identities) > 1
+        or any(r.ordinal > expected for r in runs)
+    ):
+        raise ValueError("inconsistent experiment or duplicate run")
+    rows = []
+    for r in runs:
+        metrics = (
+            score_controls(oracle, r.findings, r.coverage)
+            if oracle_kind == "controls"
+            else score_problems(oracle, r.findings)
+        )
+        if private_sink is not None:
+            private_sink(r.ordinal, r)
+        n = metrics["citations_total"]
+        rows.append(
+            dict(
+                metrics,
+                run=r.ordinal,
+                complete=int(r.complete),
+                cost_usd=float(r.cost_usd),
+                seconds=r.seconds,
+                rejected=r.rejected,
+                capped=r.capped,
+                citation_verified_pct=100 * metrics["citations_verified"] / n
+                if n
+                else None,
+            )
+        )
+    complete = len(rows) == expected and all(row["complete"] for row in rows)
+    return ExperimentReport(
+        "COMPLETE" if complete else "INCOMPLETE",
+        tuple(rows),
+        aggregate_worst(rows, expected),
     )
