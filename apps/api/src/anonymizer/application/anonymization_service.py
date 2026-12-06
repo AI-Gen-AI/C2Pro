@@ -4,6 +4,7 @@ TS-UC-SEC-ANO-002: Anonymization strategies application service.
 
 import hashlib
 from enum import Enum, auto
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -122,3 +123,43 @@ class AnonymizationService:
             if not overlaps:
                 chosen.append(candidate)
         return chosen
+
+
+def map_span_to_original(
+    start: int, end: int, redactions: list[dict[str, Any]]
+) -> tuple[int, int]:
+    """Map a half-open N2 REDACT span back to original character offsets.
+
+    N2 records raw detections, including overlaps. Reuse the service's
+    selection policy; only actual replacements contribute to the offset.
+    A boundary strictly inside a replacement expands to the corresponding
+    original boundary. Exact replacement edges are not ambiguous.
+    """
+    if not 0 <= start <= end:
+        raise ValueError("Invalid span")
+    items = [
+        DetectedPii(r["text"], PiiType[r["type"]], r["start"], r["end"])
+        for r in redactions
+    ]
+    chosen = AnonymizationService._select_non_overlapping_items(
+        items, dict.fromkeys(PiiType, AnonymizationStrategy.REDACT)
+    )
+    replacements = []
+    delta = 0
+    for item in sorted(chosen, key=lambda p: p.start):
+        left = item.start + delta
+        right = left + len("[REDACTED]")
+        replacements.append((left, right, item.start, item.end))
+        delta += len("[REDACTED]") - (item.end - item.start)
+
+    def boundary(position: int, *, is_end: bool) -> int:
+        shift = 0
+        for left, right, original_left, original_right in replacements:
+            if position <= left:
+                break
+            if position < right:
+                return original_right if is_end else original_left
+            shift += (original_right - original_left) - (right - left)
+        return position + shift
+
+    return boundary(start, is_end=False), boundary(end, is_end=True)
