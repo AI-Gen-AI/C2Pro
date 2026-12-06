@@ -5,6 +5,7 @@ result cache. A caller must hold the live ANALYSIS processing authority.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from decimal import Decimal
 from hashlib import sha256
@@ -32,6 +33,8 @@ from .contracts import ProviderName, ProviderUsageObservation, ReviewReceipt, Re
 from .spend import N4Findings, ReservationGrant, ReviewBudgetExceeded, SpendRecord
 
 SessionFactory = Callable[[], AsyncSession]
+MODEL_UNVERIFIED = "MODEL_UNVERIFIED"
+_log = logging.getLogger(__name__)
 
 
 class N4SpendLedger:
@@ -150,6 +153,11 @@ class N4SpendLedger:
                     tuple(dict(finding) for finding in rows),
                     tuple(row["unresolved_refs"] or ()), row["blocked_reason"],
                 )
+        # A pessimistic settlement without any usage has a legacy synthetic
+        # model/provider in the raw row. Do not expose it as an observation.
+        unverified = row["blocked_reason"] == MODEL_UNVERIFIED and all(
+            row[name] is None for name in ("input_tokens", "output_tokens", "provider_request_id")
+        )
         return SpendRecord(
             UUID(str(row["reservation_id"])), params["key"], str(row["status"]),
             Decimal(row["reserved_usd"]),
@@ -158,7 +166,7 @@ class N4SpendLedger:
             ProviderUsageObservation(
                 cast(ProviderName, row["actual_provider"]), row["actual_model_name"],
                 row["input_tokens"], row["output_tokens"], row["provider_request_id"],
-            ) if row["actual_provider"] in ("openai", "anthropic", "gemini") else None,
+            ) if not unverified and row["actual_provider"] in ("openai", "anthropic", "gemini") else None,
         )
 
     async def lookup(self, task: ReviewTask, attempt: int) -> SpendRecord | None:
@@ -289,11 +297,24 @@ class N4SpendLedger:
                 # The existing pessimistic helper fills a missing actual model
                 # from the requested model. Never manufacture observed identity.
                 raise N4LedgerError("provider model identity requires operator verification")
+            unverified = record.observed_usage is None
+            if unverified:
+                if not reason or not reason.strip():
+                    raise ValueError("a bounded operator reason is required")
+                reason = f"{MODEL_UNVERIFIED}: {reason.strip()}"
             await settle_unknown_pessimistically(
                 session, authority=self.authority, reservation_id=record.reservation_id,
                 actual_provider=actual_provider, reason=reason,
             )
+            if unverified:
+                await block_window(session, authority=self.authority, run_id=task.run_id,
+                                   window_ordinal=0, reason=MODEL_UNVERIFIED)
             settled = await self._lookup(session, task, attempt)
             if settled is None:
                 raise N4LedgerError("reconciled reservation missing")
-            return settled
+        if unverified:
+            _log.warning("review_run_pessimistic_reconciliation", extra={
+                "run_id": str(task.run_id), "idempotency_key": task.key(attempt),
+                "model_identity_status": MODEL_UNVERIFIED, "settled_cost_usd": str(settled.spent_usd),
+            })
+        return settled

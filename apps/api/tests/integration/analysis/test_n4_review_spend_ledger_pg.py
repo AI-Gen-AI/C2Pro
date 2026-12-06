@@ -201,6 +201,8 @@ async def test_wp1_unknown_reconciliation_real_postgres():
         )
         assert reconciled.status == "SETTLED"
         assert reconciled.spent_usd == first.record.reserved_usd
+        assert reconciled.blocked_reason != "MODEL_UNVERIFIED"
+        assert reconciled.observed_usage == first.record.observed_usage
         replay = await service.execute(**_args(task))
         assert isinstance(replay, ReviewReconciliation)
         assert replay.record == reconciled and provider.calls == [32]
@@ -247,6 +249,16 @@ async def test_wp1_cancelled_invocation_keeps_unknown_real_postgres():
         assert await _receipt_totals(engine, ledger, task) == {
             "attempts": 1, "spent": None, "open": 1,
         }
+        reconciled = await ledger.reconcile_unknown(
+            task, 1, actual_provider="openai", reason="synthetic recovery",
+        )
+        assert reconciled.status == "SETTLED"
+        assert reconciled.spent_usd == record.reserved_usd
+        assert reconciled.blocked_reason == "MODEL_UNVERIFIED"
+        assert reconciled.observed_usage is None
+        replay = await service.execute(**_args(task))
+        assert isinstance(replay, ReviewReconciliation) and replay.record == reconciled
+        assert provider.calls == [32]
 
 
 async def test_wp1_reconcile_orphan_requires_explicit_stopped_confirmation():
@@ -265,6 +277,9 @@ async def test_wp1_reconcile_orphan_requires_explicit_stopped_confirmation():
         )
         assert closed.status == "SETTLED" and closed.spent_usd == hold.record.reserved_usd
         assert closed.findings is None
+        assert closed.blocked_reason == "MODEL_UNVERIFIED"
+        assert closed.observed_usage is None
+        assert await ledger.lookup(task, 1) == closed
         assert await _receipt_totals(engine, ledger, task) == {
             "attempts": 1, "spent": hold.record.reserved_usd, "open": 0,
         }

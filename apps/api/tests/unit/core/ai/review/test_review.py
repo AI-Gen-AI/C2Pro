@@ -575,3 +575,66 @@ async def test_interruption_during_settlement_attempts_unknown(monkeypatch):
     assert ledger.records[args["task"].key()].status == "UNKNOWN"
     assert mocked.await_count == 2
     assert provider.limits == [32] and ledger.charges == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("final_status", ["SETTLED", "UNKNOWN"])
+async def test_failed_cleanup_does_not_log_false_orphan_when_commit_exists(final_status, caplog, monkeypatch):
+    service, ledger, provider, args = service_case([])
+    original = SimulatedInterrupt("private synthetic provider interrupt")
+    monkeypatch.setattr(provider, "review", AsyncMock(side_effect=original))
+    settle = ledger.settle
+
+    async def commit_then_fail(*a, **kw):
+        result = await settle(*a, **kw)
+        ledger.records[args["task"].key()] = replace(result, status=final_status)
+        raise RuntimeError("private synthetic connection failure after commit")
+
+    monkeypatch.setattr(ledger, "settle", AsyncMock(side_effect=commit_then_fail))
+    with pytest.raises(SimulatedInterrupt) as caught:
+        await service.execute(**args)
+    assert caught.value is original
+    assert ledger.records[args["task"].key()].status == final_status
+    assert not any(r.message == "review_reservation_unknown_failed" for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_cleanup_and_lookup_failure_keeps_original_and_logs_key(caplog, monkeypatch):
+    service, ledger, provider, args = service_case([])
+    original = SimulatedInterrupt("private synthetic provider interrupt")
+    lookup = ledger.lookup
+
+    async def lookup_before_call_only(task, attempt):
+        if provider.review.await_count:
+            raise RuntimeError("private synthetic lookup failure")
+        return await lookup(task, attempt)
+
+    monkeypatch.setattr(provider, "review", AsyncMock(side_effect=original))
+    monkeypatch.setattr(ledger, "lookup", AsyncMock(side_effect=lookup_before_call_only))
+    monkeypatch.setattr(ledger, "settle", AsyncMock(side_effect=RuntimeError("private synthetic cleanup failure")))
+    with pytest.raises(SimulatedInterrupt) as caught:
+        await service.execute(**args)
+    assert caught.value is original
+    event = next(r for r in caplog.records if r.message == "review_reservation_unknown_failed")
+    assert event.idempotency_key == args["task"].key()
+    assert event.exc_info is None
+    assert "private synthetic" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid_type", [True, False])
+async def test_mapper_failure_settles_receipt_without_findings(invalid_type):
+    service, ledger, provider, args = service_case(["stop"])
+
+    def bad_mapping(_output):
+        if invalid_type:
+            return []
+        raise ValueError("synthetic invalid mapping")
+
+    args["map_findings"] = bad_mapping
+    result = await service.execute(**args)
+    assert isinstance(result, ReviewReconciliation)
+    assert result.record.status == "SETTLED"
+    assert result.record.findings is None
+    assert result.record.blocked_reason == "INVALID_PROVIDER_ENVELOPE"
+    assert provider.limits == [32] and ledger.charges == 1
