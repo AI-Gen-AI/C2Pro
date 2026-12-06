@@ -7,11 +7,12 @@ Markdown is a parser representation, not a verbatim PDF quotation.
 from __future__ import annotations
 
 import math
+import os
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import fitz
 
@@ -22,7 +23,30 @@ MAX_DRAWING_PATHS = 2_000
 
 
 class TableBudgetExceeded(RuntimeError):
-    """Stop optional table work and retain native text."""
+    """Optional table work ran out of time."""
+
+
+class TableComplexityExceeded(RuntimeError):
+    """A page exceeds the native vector complexity guard."""
+
+
+def _positive_seconds(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value > 0 else default
+
+
+def configured_table_budgets() -> tuple[float, float]:
+    """Page and cumulative document seconds; invalid overrides use safe defaults."""
+    return (
+        _positive_seconds("C2PRO_TABLES_MAX_SECONDS_PAGE", PAGE_TABLE_BUDGET_SECONDS),
+        _positive_seconds("C2PRO_TABLES_MAX_SECONDS", DOCUMENT_TABLE_BUDGET_SECONDS),
+    )
 
 
 def _check_deadline(deadline: float) -> None:
@@ -64,7 +88,7 @@ class PyMuPDFTableExtractor:
         if not paths:
             return ()
         if len(paths) > MAX_DRAWING_PATHS:
-            raise TableBudgetExceeded
+            raise TableComplexityExceeded
         return tuple(
             ExtractedTable(
                 bbox=tuple(table.bbox),
@@ -124,14 +148,15 @@ def _owner(box: BBox, tables: Sequence[ExtractedTable]) -> int | None:
 
 def _native_char_blocks(page: fitz.Page) -> list[list[tuple[str, BBox | None]]]:
     """Mirror PDFFileParser's dict/span flattening, with glyph geometry."""
-    result = []
+    result: list[list[tuple[str, BBox | None]]] = []
     for block in page.get_text("rawdict").get("blocks", []):
         if block["type"] != 0:
             continue
-        chars = []
+        chars: list[tuple[str, BBox | None]] = []
         for line in block.get("lines", []):
             for span in line.get("spans", []):
-                chars.extend((char["c"], tuple(char["bbox"])) for char in span.get("chars", []))
+                chars.extend((char["c"], cast(BBox, tuple(char["bbox"])))
+                             for char in span.get("chars", []))
             if not chars or not chars[-1][0].endswith(" "):
                 chars.append((" ", None))
         if "".join(value for value, _ in chars).strip():
@@ -161,7 +186,7 @@ def _replace_tables(
     page_number = page.number + 1
     result: list[dict[str, Any]] = []
     emitted: set[int] = set()
-    observed = [Counter() for _ in tables]
+    observed: list[Counter[str]] = [Counter() for _ in tables]
 
     for original, chars in zip(baseline, char_blocks, strict=True):
         _check_deadline(deadline)
@@ -254,7 +279,9 @@ def extract_page_tables(
             extracted = detected
             status = "EXTRACTED"
     except TableBudgetExceeded:
-        status = "FALLBACK_TIME_OR_COMPLEXITY_BUDGET"
+        status = "FALLBACK_TIME_BUDGET"
+    except TableComplexityExceeded:
+        status = "FALLBACK_COMPLEXITY_BUDGET"
     except UnsafeTableReplacement:
         status = "FALLBACK_UNSAFE"
     except Exception:
@@ -267,4 +294,30 @@ def extract_page_tables(
         "detected_tables": detected,
         "extracted_tables": extracted,
         "elapsed_ms": round((perf_counter() - started) * 1000, 3),
+    }
+
+
+def summarize_table_timeouts(page_diagnostics: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Count confirmed table-page timeouts separately from undetected pages.
+
+    A deadline can expire before find_tables. Unknown pages must be compared
+    with a private, independently observed table-page inventory in C1;
+    they must never be reported as pages without tables.
+    """
+    confirmed: list[int] = []
+    unknown: list[int] = []
+    for row in page_diagnostics:
+        info = row.get("tables")
+        if not isinstance(info, dict) or info.get("status") != "FALLBACK_TIME_BUDGET":
+            continue
+        detected = info.get("detected_tables")
+        if detected is None:
+            unknown.append(row["page"])
+        elif detected > 0:
+            confirmed.append(row["page"])
+    return {
+        "confirmed_table_pages_skipped_by_time": len(confirmed),
+        "confirmed_table_page_numbers": confirmed,
+        "unknown_table_presence_pages_skipped_by_time": len(unknown),
+        "unknown_table_presence_page_numbers": unknown,
     }
