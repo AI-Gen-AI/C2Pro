@@ -161,21 +161,27 @@ def _read_yaml(path: Path) -> dict[str, object]:
     return data
 
 
+def _is_text_list(values: object) -> bool:
+    return isinstance(values, list) and all(isinstance(v, str) and v for v in values)
+
+
+def _validate_control(c: dict[str, object]) -> None:
+    cid = str(c["id"])
+    if c["dimension"] != EPC_CONTROL_DIMENSIONS[cid]:
+        raise ValueError(f"dimension mismatch for {cid}")
+    if c["absence_severity_cap"] not in _SEVERITY_RANK:
+        raise ValueError(f"invalid absence_severity_cap for {cid}")
+    missing_text = [f for f in _TEXT_FIELDS if not str(c.get(f) or "").strip()]
+    bad_lists = [f for f in _LIST_FIELDS if not _is_text_list(c.get(f))]
+    if missing_text or bad_lists:
+        raise ValueError(f"{cid} invalid fields: {missing_text + bad_lists}")
+
+
 def _validate_core(controls: list[dict[str, object]]) -> None:
     if [c["id"] for c in controls] != sorted(EPC_CONTROL_DIMENSIONS):
         raise ValueError("core playbook must list EPC-01..EPC-20 in order")
     for c in controls:
-        if c["dimension"] != EPC_CONTROL_DIMENSIONS[str(c["id"])]:
-            raise ValueError(f"dimension mismatch for {c['id']}")
-        if c["absence_severity_cap"] not in _SEVERITY_RANK:
-            raise ValueError(f"invalid absence_severity_cap for {c['id']}")
-        for field in _TEXT_FIELDS:
-            if not isinstance(c.get(field), str) or not str(c[field]).strip():
-                raise ValueError(f"{c['id']} missing {field}")
-        for field in _LIST_FIELDS:
-            values = c.get(field)
-            if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
-                raise ValueError(f"{c['id']} invalid {field}")
+        _validate_control(c)
 
 
 def _merge(controls: list[dict[str, object]], overlay: dict[str, object], tag: str) -> None:
@@ -189,7 +195,7 @@ def _merge(controls: list[dict[str, object]], overlay: dict[str, object], tag: s
             raise ValueError(f"{tag}: unsupported fields {sorted(unknown)}")
         for field in _LIST_FIELDS:
             values = addition.get(field, [])
-            if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+            if not _is_text_list(values):
                 raise ValueError(f"{tag}: {field} for {addition['control']} must be a list of text")
             extra = [f"[{tag}] {v}" for v in values]
             target[field] = [*target[field], *extra]  # type: ignore[misc]

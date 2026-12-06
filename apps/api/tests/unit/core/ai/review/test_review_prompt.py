@@ -54,8 +54,10 @@ def test_core_playbook_mirrors_the_20_epc_controls() -> None:
     for c in playbook.controls:
         assert c["dimension"] == EPC_CONTROL_DIMENSIONS[str(c["id"])]
         assert c["absence_severity_cap"] in {"CRITICA", "ALTA", "MEDIA", "BAJA", "NINGUNA"}
-        assert c["primary_scope"] and c["check"] and c["critical_triggers"] and c["red_flags"]
-    assert playbook.packs == () and playbook.jurisdiction is None
+        for field in ("primary_scope", "check", "critical_triggers", "red_flags"):
+            assert c[field], (c["id"], field)
+    assert playbook.packs == ()
+    assert playbook.jurisdiction is None
 
 
 def test_absence_caps_protect_controls_whose_absence_favours_the_contractor() -> None:
@@ -69,9 +71,11 @@ def test_packs_and_jurisdiction_are_opt_in_and_tagged() -> None:
     core = build_system_prompt(load_playbook())
     full_pb = load_playbook(("energia_planta",), "es")
     full = build_system_prompt(full_pb)
-    assert "[pack energia_planta]" not in core and "[ley es]" not in core
-    assert "[pack energia_planta]" in full and "[ley es]" in full
-    assert "REGLAS DE LEY [ley es]" in full and "ley aplicable" in full
+    for tag in ("[pack energia_planta]", "[ley es]"):
+        assert tag not in core
+        assert tag in full
+    assert "REGLAS DE LEY [ley es]" in full
+    assert "ley aplicable" in full
     assert full_pb.fingerprint != load_playbook().fingerprint
     assert prompt_version(full_pb).startswith("review-global-v1+pb.")
 
@@ -176,8 +180,9 @@ def test_admissible_finding_has_no_problem() -> None:
     [{"epc_control_id": "EPC-21"}, {"severity": "CRITICAL"}, {"unexpected": "field"}],
 )
 def test_schema_rejects_values_outside_the_contract(overrides: dict[str, object]) -> None:
+    payload = _finding(**overrides)
     with pytest.raises(ValidationError):
-        ReviewFinding.model_validate(_finding(**overrides))
+        ReviewFinding.model_validate(payload)
 
 
 def test_coverage_must_list_each_control_exactly_once() -> None:

@@ -29,6 +29,8 @@ from src.core.ai.review.prompts.review_global_v1 import (
 # Items under 6 words are taxonomy labels (e.g. EPC control names), which the
 # playbook shares with the oracle by design; answers and anchor quotes are longer.
 MIN_WORDS = 6
+YAML_GLOB = "*.yaml"
+ALLOWED_SUFFIXES = {".yaml", ".yml", ".xlsx"}
 
 
 def _yaml_strings(node: Any, path: str, out: list[tuple[str, str]]) -> None:
@@ -40,6 +42,14 @@ def _yaml_strings(node: Any, path: str, out: list[tuple[str, str]]) -> None:
             _yaml_strings(value, f"{path}[{i}]", out)
     elif isinstance(node, str) and len(node.split()) >= MIN_WORDS:
         out.append((path, node))
+
+
+def _checked_oracle_path(raw: str) -> Path:
+    """Operator-supplied local file; only an existing .yaml/.yml/.xlsx regular file."""
+    path = Path(raw).expanduser().resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() not in ALLOWED_SUFFIXES:
+        raise SystemExit("oracle must be an existing .yaml, .yml or .xlsx file")
+    return path
 
 
 def _oracle_texts(path: Path) -> list[tuple[str, str]]:
@@ -60,14 +70,16 @@ def _oracle_texts(path: Path) -> list[tuple[str, str]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--oracle", type=Path, required=True)
+    parser.add_argument("--oracle", required=True)
     args = parser.parse_args()
-    items = _oracle_texts(args.oracle)
-    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob("*.yaml")))
-    jurisdictions = sorted(p.stem for p in (PLAYBOOK_DIR / "jurisdictions").glob("*.yaml"))
+    items = _oracle_texts(_checked_oracle_path(args.oracle))
+    packs = tuple(sorted(p.stem for p in (PLAYBOOK_DIR / "packs").glob(YAML_GLOB)))
+    jurisdictions = sorted(p.stem for p in (PLAYBOOK_DIR / "jurisdictions").glob(YAML_GLOB))
     prompt_material = [build_system_prompt(load_playbook())]
     prompt_material += [build_system_prompt(load_playbook(packs, j)) for j in jurisdictions]
-    prompt_material += [f.read_text(encoding="utf-8") for f in sorted(PLAYBOOK_DIR.rglob("*.yaml"))]
+    prompt_material += [
+        f.read_text(encoding="utf-8") for f in sorted(PLAYBOOK_DIR.rglob(YAML_GLOB))
+    ]
     leaked = leaked_items([text for _, text in items], prompt_material)
     print(f"oracle_items_checked={len(items)} leaked={len(leaked)}")
     for idx in leaked:
