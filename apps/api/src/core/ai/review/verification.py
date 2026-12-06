@@ -13,7 +13,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException, localcontext
 from typing import Any, Literal, Protocol
@@ -33,6 +33,7 @@ __all__ = [
     "FindingVerification",
     "QuoteInput",
     "QuoteLike",
+    "QuoteSpan",
     "QuoteStatus",
     "QuoteVerification",
     "verify_finding",
@@ -80,11 +81,25 @@ class QuoteInput:
 
 
 @dataclass(frozen=True)
+class QuoteSpan:
+    """Zero-based, half-open character offsets in one original physical page."""
+
+    page: int
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
 class QuoteVerification:
     status: QuoteStatus
     claimed_page: int
     actual_page: int | None = None
     actual_pages: tuple[int, ...] = ()
+    start: int | None = None
+    end: int | None = None
+    spans: tuple[QuoteSpan, ...] = ()
+    ambiguous: bool = False
+    occurrences: int = 0
 
 
 @dataclass(frozen=True)
@@ -103,6 +118,165 @@ class FindingVerification:
 def _normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(_QUOTE_TRANSLATION)
     return " ".join(_DEHYPHENATE.sub("", text).split())
+
+
+@dataclass(frozen=True)
+class _MappedText:
+    text: str
+    origins: tuple[QuoteSpan | None, ...]
+
+
+def _merge_origin(a: QuoteSpan | None, b: QuoteSpan | None) -> QuoteSpan | None:
+    if a is None:
+        return b
+    if b is None:
+        return a
+    if a.page != b.page:
+        # A synthetic join between pages is never an anchor.
+        return None
+    return QuoteSpan(a.page, min(a.start, b.start), max(a.end, b.end))
+
+
+@dataclass(frozen=True)
+class _SourcePage:
+    text: str
+    redacted_spans: tuple[tuple[int, int], ...] = ()
+
+    def mapped(self, page: int) -> _MappedText:
+        origins: list[QuoteSpan | None] = []
+        cursor = 0
+        for start, end in self.redacted_spans:
+            origins.extend(QuoteSpan(page, i, i + 1) for i in range(cursor, start))
+            origins.append(QuoteSpan(page, start, end))
+            cursor = end
+        remaining = len(self.text) - len(origins)
+        origins.extend(QuoteSpan(page, i, i + 1) for i in range(cursor, cursor + remaining))
+        return _MappedText(self.text, tuple(origins))
+
+
+class _ProvenanceError(ValueError):
+    """A verified candidate could not be tied to original coordinates."""
+
+
+def _normalize_mapped(source: _MappedText) -> _MappedText:
+    """Carry origin through the exact WP4 normalization, including NFKC.
+
+    NFKD decomposition, canonical ordering, then NFC composition preserve
+    origins for ligatures, combining characters and Hangul. Removed line-end
+    hyphens are attached to the preceding origin; collapsed whitespace is
+    mapped to its source range. A synthetic inter-page separator has no origin.
+    """
+    decomposed: list[tuple[str, QuoteSpan | None]] = []
+    pending: list[tuple[str, QuoteSpan | None]] = []
+    for char, origin in zip(source.text, source.origins, strict=True):
+        for part in unicodedata.normalize("NFKD", char):
+            if unicodedata.combining(part) == 0:
+                decomposed.extend(sorted(pending, key=lambda item: unicodedata.combining(item[0])))
+                pending.clear()
+                decomposed.append((part, origin))
+            else:
+                pending.append((part, origin))
+    decomposed.extend(sorted(pending, key=lambda item: unicodedata.combining(item[0])))
+
+    chars: list[str] = []
+    origins: list[QuoteSpan | None] = []
+    starter: int | None = None
+    last_class = 0
+    for char, origin in decomposed:
+        combining = unicodedata.combining(char)
+        if starter is not None and (last_class < combining or last_class == 0):
+            composed = unicodedata.normalize("NFC", chars[starter] + char)
+            if len(composed) == 1:
+                chars[starter] = composed
+                origins[starter] = _merge_origin(origins[starter], origin)
+                continue
+        if combining == 0:
+            starter = len(chars)
+        chars.append(char)
+        origins.append(origin)
+        last_class = combining
+
+    translated = "".join(chars).translate(_QUOTE_TRANSLATION)
+    kept: list[str] = []
+    kept_origins: list[QuoteSpan | None] = []
+    cursor = 0
+    for match in _DEHYPHENATE.finditer(translated):
+        kept.extend(translated[cursor:match.start()])
+        kept_origins.extend(origins[cursor:match.start()])
+        if kept_origins:
+            for origin in origins[match.start():match.end()]:
+                previous = kept_origins[-1]
+                if previous is not None and origin is not None and previous.page == origin.page:
+                    kept_origins[-1] = _merge_origin(previous, origin)
+        cursor = match.end()
+    kept.extend(translated[cursor:])
+    kept_origins.extend(origins[cursor:])
+
+    joined = "".join(kept)
+    words = list(re.finditer(r"\S+", joined))
+    normalized_origins: list[QuoteSpan | None] = []
+    for index, word in enumerate(words):
+        if index:
+            space_origin: QuoteSpan | None = None
+            for origin in kept_origins[words[index - 1].end():word.start()]:
+                space_origin = _merge_origin(space_origin, origin)
+            normalized_origins.append(space_origin)
+        normalized_origins.extend(kept_origins[word.start():word.end()])
+    normalized = " ".join(word.group() for word in words)
+    # Never publish invented coordinates if a transformation diverges.
+    if normalized != _normalize(source.text):
+        raise _ProvenanceError("normalization provenance mismatch")
+    return _MappedText(normalized, tuple(normalized_origins))
+
+
+def _project_span(source: _MappedText, start: int, end: int) -> tuple[QuoteSpan, ...]:
+    by_page: dict[int, QuoteSpan] = {}
+    for origin in source.origins[start:end]:
+        if origin is not None:
+            current = by_page.get(origin.page, origin)
+            by_page[origin.page] = QuoteSpan(
+                origin.page, min(current.start, origin.start), max(current.end, origin.end),
+            )
+    return tuple(by_page[page] for page in sorted(by_page))
+
+
+def _strict_occurrences(
+    source: str, quote: str, crossing: tuple[int, int] | None = None,
+) -> tuple[tuple[int, int], ...]:
+    """Enumerate strict token matches only after the existing verifier accepts.
+
+    This adds ambiguity metadata; it never admits a new quote or page.
+    """
+    tokens = list(_TOKEN.finditer(source))
+    values = tuple(_token_value(token.group()) for token in tokens)
+    expected = _token_values(quote)
+    if not expected:
+        return ()
+    result: list[tuple[int, int]] = []
+    for index in range(len(tokens) - len(expected) + 1):
+        if values[index:index + len(expected)] != expected:
+            continue
+        start = tokens[index].start()
+        end = tokens[index + len(expected) - 1].end()
+        if _span_matches(source, start, end, quote, tokens, crossing):
+            result.append((start, end))
+    return tuple(result)
+
+
+def _with_spans(
+    status: QuoteStatus, claimed: int, page: int, pages: tuple[int, ...],
+    candidates: set[tuple[QuoteSpan, ...]],
+) -> QuoteVerification:
+    # Deduplicate NFKC expansions that refer to the same original range.
+    valid = [spans for spans in candidates if tuple(s.page for s in spans) == pages]
+    if not valid:
+        # Missing provenance cannot be represented as a verified anchor.
+        return QuoteVerification("NOT_VERIFIED", claimed)
+    first = min(valid, key=lambda spans: tuple((s.start, s.end) for s in spans))
+    return QuoteVerification(
+        status, claimed, page, pages, first[0].start, first[0].end,
+        first, len(valid) > 1, len(valid),
+    )
 
 
 def _token_value(token: str) -> str:
@@ -163,18 +337,24 @@ def _span_matches(
     return False
 
 
-def _literal_match(
+def _literal_occurrences(
     source: str, quote: str, crossing: tuple[int, int] | None = None,
-) -> bool:
+) -> Iterator[tuple[int, int]]:
     if not quote:
-        return False
+        return
     tokens = list(_TOKEN.finditer(source))
     start = source.find(quote)
     while start >= 0:
-        if _span_matches(source, start, start + len(quote), quote, tokens, crossing):
-            return True
+        end = start + len(quote)
+        if _span_matches(source, start, end, quote, tokens, crossing):
+            yield start, end
         start = source.find(quote, start + 1)
-    return False
+
+
+def _literal_match(
+    source: str, quote: str, crossing: tuple[int, int] | None = None,
+) -> bool:
+    return next(_literal_occurrences(source, quote, crossing), None) is not None
 
 
 def _normalized_match(
@@ -237,8 +417,8 @@ def _masked_pages(
     redactions: list[dict[str, Any]],
     original_document_text: str | None,
     page_offsets: Mapping[int, int] | None,
-) -> dict[int, str] | None:
-    """Recreate only actual N2 REDACT spans; a literal placeholder is not a mask."""
+) -> dict[int, _SourcePage] | None:
+    """Recreate only actual N2 REDACT spans; retain their original page ranges."""
     layout = _original_layout(pages, original_document_text, page_offsets)
     if layout is None:
         return None
@@ -272,10 +452,10 @@ def _masked_pages(
     except (KeyError, TypeError, ValueError):
         return None
 
-    result: dict[int, str] = {}
+    result: dict[int, _SourcePage] = {}
     for page, body in pages.items():
         if not body:
-            result[page] = ""
+            result[page] = _SourcePage("")
             continue
         start = offsets[page]
         end = start + len(body)
@@ -290,7 +470,7 @@ def _masked_pages(
         safe = body
         for left, right in reversed(local):
             safe = safe[:left] + _MASK + safe[right:]
-        result[page] = safe
+        result[page] = _SourcePage(safe, tuple(local))
     return result
 
 
@@ -322,27 +502,62 @@ def _repeated_edges(pages: Mapping[int, str]) -> tuple[set[str], set[str]]:
     )
 
 
-def _strip_boundary(text: str, repeated: set[str], *, head: bool) -> str:
+@dataclass(frozen=True)
+class _Boundary:
+    text: str
+    first: int
+    last: int
+    head: bool
+
+    def mapped(self, source: _MappedText) -> _MappedText:
+        lines = source.text.splitlines()
+        chunks = source.text.splitlines(keepends=True)
+        origins: list[QuoteSpan | None] = []
+        cursor = 0
+        for index, (line, chunk) in enumerate(zip(lines, chunks, strict=True)):
+            if self.first <= index < self.last:
+                origins.extend(source.origins[cursor:cursor + len(line)])
+                if index + 1 < self.last:
+                    newline_origin: QuoteSpan | None = None
+                    for origin in source.origins[cursor + len(line):cursor + len(chunk)]:
+                        newline_origin = _merge_origin(newline_origin, origin)
+                    origins.append(newline_origin)
+            cursor += len(chunk)
+        joined = "\n".join(lines[self.first:self.last])
+        offset = len(joined) - len(joined.lstrip()) if self.head else 0
+        return _MappedText(self.text, tuple(origins[offset:offset + len(self.text)]))
+
+
+def _strip_boundary(text: str, repeated: set[str], *, head: bool) -> _Boundary:
     lines = text.splitlines()
+    first, last = 0, len(lines)
     for _ in range(2):
-        while lines and not (lines[0] if head else lines[-1]).strip():
-            lines.pop(0 if head else -1)
-        if len(lines) <= 1:
+        while first < last and not (lines[first] if head else lines[last - 1]).strip():
+            if head:
+                first += 1
+            else:
+                last -= 1
+        if last - first <= 1:
             break
-        edge = lines[0] if head else lines[-1]
+        edge = lines[first] if head else lines[last - 1]
         if _normalize(edge) not in repeated:
             break
-        lines.pop(0 if head else -1)
-    return "\n".join(lines)
+        if head:
+            first += 1
+        else:
+            last -= 1
+    joined = "\n".join(lines[first:last])
+    return _Boundary(joined.lstrip() if head else joined.rstrip(), first, last, head)
 
 
 def _cross_page_match(
     left: str, right: str, quote: str, heads: set[str], feet: set[str],
-) -> bool:
-    left = _strip_boundary(left, feet, head=False).rstrip()
-    right = _strip_boundary(right, heads, head=True).lstrip()
+) -> tuple[_Boundary, _Boundary, tuple[int, int]] | None:
+    left_boundary = _strip_boundary(left, feet, head=False)
+    right_boundary = _strip_boundary(right, heads, head=True)
+    left, right = left_boundary.text, right_boundary.text
     if not left or not right:
-        return False
+        return None
     combined = left + "\n" + right
     normalized = _normalize(combined)
     boundary = len(_normalize(left))
@@ -351,7 +566,10 @@ def _cross_page_match(
         after_boundary = boundary
     else:
         after_boundary = boundary + 1
-    return _normalized_match(normalized, _normalize(quote), (boundary, after_boundary))
+    crossing = (boundary, after_boundary)
+    if _normalized_match(normalized, _normalize(quote), crossing):
+        return left_boundary, right_boundary, crossing
+    return None
 
 
 def _search_order(page: int, pages: Mapping[int, str]) -> list[int]:
@@ -362,7 +580,7 @@ def _search_order(page: int, pages: Mapping[int, str]) -> list[int]:
 def _verify_quote(
     quote: QuoteLike,
     original_pages: Mapping[int, str],
-    masked: Mapping[int, str] | None,
+    masked: Mapping[int, _SourcePage] | None,
 ) -> QuoteVerification:
     claimed = quote.page
     original_quote = quote.text
@@ -371,7 +589,9 @@ def _verify_quote(
     has_mask = _REDACTED in original_quote
     if has_mask and masked is None:
         return QuoteVerification("NOT_VERIFIED", claimed)
-    source = masked if has_mask and masked is not None else original_pages
+    page_sources = (masked if has_mask and masked is not None
+                    else {page: _SourcePage(body) for page, body in original_pages.items()})
+    source = {page: item.text for page, item in page_sources.items()}
     text = original_quote.replace(_REDACTED, _MASK) if has_mask else original_quote
     trimmed = text.strip()
     normalized_quote = _normalize(trimmed)
@@ -384,14 +604,42 @@ def _verify_quote(
         elif _normalized_match(_normalize(body), normalized_quote):
             status = "VERIFIED_NORMALIZED"
         if status is not None:
-            return QuoteVerification(
-                status if page == claimed else "PAGE_CORRECTED", claimed, page, (page,),
+            mapped = page_sources[page].mapped(page)
+            normalized = _normalize_mapped(mapped)
+            # Existing exact/normalized acceptance and page priority stay
+            # unchanged. Metadata covers all strict occurrences on this page.
+            candidates = {
+                _project_span(normalized, start, end)
+                for start, end in _strict_occurrences(normalized.text, normalized_quote)
+            }
+            candidates.update(
+                _project_span(mapped, start, end)
+                for start, end in _literal_occurrences(body, trimmed)
+            )
+            return _with_spans(
+                status if page == claimed else "PAGE_CORRECTED", claimed, page, (page,), candidates,
             )
         next_page = page + 1
-        if next_page in source and _cross_page_match(body, source[next_page], trimmed, heads, feet):
-            return QuoteVerification(
+        crossing_match = (
+            _cross_page_match(body, source[next_page], trimmed, heads, feet)
+            if next_page in source else None
+        )
+        if crossing_match is not None:
+            left, right, crossing = crossing_match
+            left_mapped = left.mapped(page_sources[page].mapped(page))
+            right_mapped = right.mapped(page_sources[next_page].mapped(next_page))
+            combined = _MappedText(
+                left_mapped.text + "\n" + right_mapped.text,
+                left_mapped.origins + (None,) + right_mapped.origins,
+            )
+            normalized = _normalize_mapped(combined)
+            candidates = {
+                _project_span(normalized, start, end)
+                for start, end in _strict_occurrences(normalized.text, normalized_quote, crossing)
+            }
+            return _with_spans(
                 "VERIFIED_NORMALIZED" if page == claimed else "PAGE_CORRECTED",
-                claimed, page, (page, next_page),
+                claimed, page, (page, next_page), candidates,
             )
     return QuoteVerification("NOT_VERIFIED", claimed)
 
@@ -543,9 +791,14 @@ def verify_finding(
 
     Returns a FindingVerification with cross_check_status, one immutable
     QuoteVerification per input quote in the same order (status, claimed_page,
-    actual_page, actual_pages), and independent numerical warnings. For an
-    unverified quote, actual_page is None and actual_pages is empty; for a
-    cross-page quote, actual_page is its first physical page.
+    actual_page, actual_pages, start, end, spans, ambiguous, occurrences),
+    and independent numerical warnings. Offsets are zero-based, half-open
+    in the original pre-N2 page text; start/end refer to the first span.
+    Count distinct strict source spans in the selected page or page pair;
+    return the earliest source span. The WP4 exact/normalized classification
+    and page priority are unchanged, including mixed exact/normalized matches.
+    For NOT_VERIFIED, actual_page/start/end are None, spans/actual_pages are
+    empty, occurrences is zero and ambiguous is False.
 
     If page slices are not exactly joined by two newlines, WP3 must supply
     the exact N2 input and physical page start offsets. Invalid redaction
@@ -561,7 +814,14 @@ def verify_finding(
         _masked_pages(original_pages, redactions, original_document_text, page_offsets)
         if any(_REDACTED in quote.text for quote in quotes) else None
     )
-    results = tuple(_verify_quote(quote, original_pages, masked) for quote in quotes)
+    results_list: list[QuoteVerification] = []
+    for quote in quotes:
+        try:
+            results_list.append(_verify_quote(quote, original_pages, masked))
+        except _ProvenanceError:
+            # Never provide an invented span or a verified quote without one.
+            results_list.append(QuoteVerification("NOT_VERIFIED", quote.page))
+    results = tuple(results_list)
     verified = sum(result.status != "NOT_VERIFIED" for result in results)
     status: FindingStatus = "NOT_VERIFIED"
     if verified:
