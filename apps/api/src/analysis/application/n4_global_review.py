@@ -417,6 +417,49 @@ class GlobalReviewRun:
     latency_ms: int
     open_reservations: int
 
+    def result_snapshot(self, *, playbook: Playbook, source_sha256: str) -> dict[str, Any] | None:
+        """Private, run-pinned diagnostic for the existing result artifact.
+
+        A replay with no recovered diagnostic must not invent coverage or
+        overwrite an earlier observation. Candidate persistence remains N4's.
+        """
+        diag = self.diagnostics
+        if diag is None:
+            return None
+        controls = [control for control, _status in diag.control_coverage]
+        return {
+            "schema": "n4_review_diagnostics/v1",
+            "engine": "review_global_v1",
+            "run_id": str(self.outcome.run_id),
+            "source_sha256": source_sha256,
+            "profile": json.dumps({"packs": list(playbook.packs), "jurisdiction": playbook.jurisdiction},
+                                  sort_keys=True, separators=(",", ":")),
+            "complete": (
+                self.outcome.status == "COMPLETE"
+                and self.outcome.persisted_result_windows == self.outcome.total_windows
+                and self.open_reservations == 0
+                and diag.document_examined_completely
+                and diag.coverage_problem is None
+                and len(controls) == len(EPC_CONTROL_DIMENSIONS)
+                and set(controls) == set(EPC_CONTROL_DIMENSIONS)
+            ),
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "settled_cost_usd": str(self.settled_cost_usd),
+            "latency_ms": self.latency_ms,
+            "open_reservations": self.open_reservations,
+            "diagnostics": {
+                "accepted": diag.accepted,
+                "rejected": dict(diag.rejected),
+                "capped": diag.capped,
+                "capped_to_none": diag.capped_to_none,
+                "coverage_problem": diag.coverage_problem,
+                "document_examined_completely": diag.document_examined_completely,
+                "control_coverage": [list(row) for row in diag.control_coverage],
+                "outstanding_references": list(diag.outstanding_references),
+            },
+        }
+
 
 async def run_global_review(
     *, ledger: N4SpendLedger, provider: ReviewProvider, settings: GlobalReviewSettings,

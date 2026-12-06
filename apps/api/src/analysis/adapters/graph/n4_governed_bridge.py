@@ -735,7 +735,7 @@ def _reference_proposals(
 async def _run_global_in_graph(
     state: Mapping[str, Any], *, authority: Any, project_id: UUID,
     source: str, run_cap: Decimal, call_cap: Decimal,
-) -> tuple[Any, list[_page_locator.PageSpan], bool]:
+) -> tuple[Any, list[_page_locator.PageSpan], bool, dict[str, Any] | None]:
     """The selector is the only route into WP3; all legacy gates remain."""
     import httpx
 
@@ -801,7 +801,9 @@ async def _run_global_in_graph(
             settings=settings, playbook=playbook, project_id=project_id,
             source=source, pages=pages, run_cap=run_cap, call_cap=call_cap,
         )
-    return report.outcome, spans, map_claimed
+    return report.outcome, spans, map_claimed, report.result_snapshot(
+        playbook=playbook, source_sha256=sha256(source.encode("utf-8")).hexdigest(),
+    )
 
 
 async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
@@ -813,11 +815,20 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
     global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+    review_diagnostics = None
     if global_engine:
-        outcome, spans, map_claimed = await _run_global_in_graph(
-            state, authority=authority, project_id=project_id, source=source_text,
-            run_cap=run_cap, call_cap=per_call,
-        )
+        try:
+            outcome, spans, map_claimed, review_diagnostics = await _run_global_in_graph(
+                state, authority=authority, project_id=project_id, source=source_text,
+                run_cap=run_cap, call_cap=per_call,
+            )
+        except N4GraphBridgeBlocked:
+            # Expected preflight failures contain bounded internal messages.
+            raise
+        except Exception as exc:
+            # This includes the global review/provider/ledger boundary. The
+            # original exception may contain a private contractual literal.
+            raise N4GraphBridgeBlocked(f"global review failed: {type(exc).__name__}") from None
     else:
         configured_model = os.getenv("C2PRO_N4_MODEL")
         if configured_model is not None and (
@@ -991,4 +1002,5 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         "n4_candidate_provenance": provenance,
         "n4_coverage": coverage,
         "n4_reference_register": register,
+        **({"n4_review_diagnostics": review_diagnostics} if global_engine else {}),
     }

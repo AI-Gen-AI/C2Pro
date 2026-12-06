@@ -243,6 +243,9 @@ class DocumentArtifact(BaseModel):
     structured_source: StructuredSource | None = None
     # Additive, optional N11 proposal snapshot: never a trusted decision or approval.
     decision_snapshot: dict[str, Any] | None = None
+    # Additive run diagnostic; it is not evidence or a trusted decision.
+    # Absent on legacy artifacts so their serialized identity is unchanged.
+    n4_review_diagnostics: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 __all__ = [
