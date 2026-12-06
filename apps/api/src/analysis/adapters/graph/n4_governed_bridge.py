@@ -189,7 +189,9 @@ _A11_PAGE_DIAGNOSTICS = _A11_A9_OBSERVED_STATES | {
 }
 
 
-def _a11_a9_page_map(state: Mapping[str, Any]) -> tuple[list[_page_locator.PageSpan], bool]:
+def _a11_a9_page_map(
+    state: Mapping[str, Any], *, require_same_projection: bool = True,
+) -> tuple[list[_page_locator.PageSpan], bool]:
     """Consume only A11's revision-bound PDF projection, never arbitrary spans.
 
     The second value records that a physical map was supplied, including if it
@@ -206,7 +208,7 @@ def _a11_a9_page_map(state: Mapping[str, Any]) -> tuple[list[_page_locator.PageS
     if (
         not isinstance(raw_map, Mapping) or not isinstance(lineage, Mapping)
         or not isinstance(parsed, str) or not parsed
-        or state.get("anonymized_text") != parsed
+        or (require_same_projection and state.get("anonymized_text") != parsed)
         or identity.get("parser_origin") != "pdf_file_parser"
         or not is_n4_source_identity_valid(state, parsed_text=parsed)
     ):
@@ -620,7 +622,23 @@ def _candidate_payload(
         page_status = None
     unresolved = page_status == "PAGE_UNRESOLVED"
     severity_proposed, severity_status = n4_proposed_severity(claim)
+    global_metadata = {}
+    if claim.get("finding_type") in {"RIESGO", "INCOHERENCIA", "AUSENCIA"}:
+        # Only the global proposal path emits these additive JSON fields.
+        # Supporting literals survive only if the occurrence was validated.
+        global_metadata = {
+            "finding_type": claim["finding_type"],
+            "epc_control_id": claim.get("epc_control_id"),
+            "negotiation_ask": claim.get("negotiation_ask"),
+            "cross_check_status": claim.get("cross_check_status"),
+            "supporting_quotes": [
+                entry["source_quote"] for entry in occurrences[1:]
+                if isinstance(entry.get("source_quote"), str)
+            ],
+            "sections_reviewed": claim.get("sections_reviewed"),
+        }
     return {
+        **global_metadata,
         "title": title.strip(),
         "description": reason.strip(),
         "category": str(claim.get("category") or "general"),
@@ -714,6 +732,78 @@ def _reference_proposals(
     return risks, provenance
 
 
+async def _run_global_in_graph(
+    state: Mapping[str, Any], *, authority: Any, project_id: UUID,
+    source: str, run_cap: Decimal, call_cap: Decimal,
+) -> tuple[Any, list[_page_locator.PageSpan], bool]:
+    """The selector is the only route into WP3; all legacy gates remain."""
+    import httpx
+
+    from src.analysis.application.n4_global_review import (
+        GlobalReviewBlocked,
+        GlobalReviewSettings,
+        map_page_spans_to_projection,
+        parse_review_profile,
+        physical_pages,
+        run_global_review,
+    )
+    from src.core.ai.review.n4_spend_ledger import N4SpendLedger
+    from src.core.ai.review.providers import OpenAIReviewProvider
+
+    try:
+        settings = GlobalReviewSettings.from_config(
+            os.getenv("C2PRO_REVIEW_OPENAI_ROUTE"),
+            os.getenv("C2PRO_REVIEW_OUTPUT_TOKENS"),
+            os.getenv("C2PRO_REVIEW_TIMEOUT_S"),
+        )
+        playbook = parse_review_profile(os.getenv("C2PRO_REVIEW_PROFILE"))
+        # Verify the original PDF lineage independently. If N2 changed text,
+        # only WP5's exact offset map may transfer those physical boundaries.
+        spans, map_claimed = _a11_a9_page_map(state, require_same_projection=False)
+        identity = state.get("n4_source_identity")
+        raw_map = identity.get("a9_physical_page_map") if isinstance(identity, Mapping) else None
+        page_count = raw_map.get("source_pages") if isinstance(raw_map, Mapping) else None
+        original = state.get("document_text")
+        if not isinstance(original, str) or type(page_count) is not int or not spans:
+            raise GlobalReviewBlocked("pinned physical pages unavailable")
+        if source != original:
+            from src.anonymizer.application import anonymization_service
+
+            mapper = getattr(anonymization_service, "map_span_to_original", None)
+            redactions = state.get("pii_redactions")
+            if not callable(mapper) or not isinstance(redactions, list) or not redactions:
+                raise GlobalReviewBlocked("WP5 N2 physical page offset map unavailable")
+            spans = map_page_spans_to_projection(
+                spans, len(source), len(original),
+                lambda start, end: mapper(start, end, redactions),
+            )
+        pages = physical_pages(source, spans, page_count)
+    except (GlobalReviewBlocked, ValueError, TypeError, KeyError):
+        # Never include source, redaction content or untrusted provider data.
+        raise N4GraphBridgeBlocked("global review preflight blocked") from None
+
+    key = os.getenv("OPENAI_API_KEY")
+    if not key or len(key) < 20:
+        raise N4GraphBridgeBlocked("global review OpenAI credential unavailable")
+    ledger = N4SpendLedger(
+        get_session_factory(), authority, model_safe_text=source,
+        period_key=datetime.now(UTC).strftime("%Y-%m"),
+        inherit_approved_scopes=_uat_inherited_scopes(authority.tenant_id),
+        per_call_cap_usd=call_cap,
+    )
+    async with httpx.AsyncClient(
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=httpx.Timeout(settings.timeout_s, connect=min(15, settings.timeout_s)),
+        follow_redirects=False, transport=httpx.AsyncHTTPTransport(retries=0),
+    ) as client:
+        report = await run_global_review(
+            ledger=ledger, provider=OpenAIReviewProvider(client, settings.route),
+            settings=settings, playbook=playbook, project_id=project_id,
+            source=source, pages=pages, run_cap=run_cap, call_cap=call_cap,
+        )
+    return report.outcome, spans, map_claimed
+
+
 async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
     """Run N4 against exact N2 source and return an existing graph-shaped state update."""
     if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
@@ -722,67 +812,74 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
-    configured_model = os.getenv("C2PRO_N4_MODEL")
-    if configured_model is not None and (
-        not configured_model or configured_model != configured_model.strip()
-    ):
-        raise N4GraphBridgeBlocked("C2PRO_N4_MODEL must be an exact model ID")
-    try:
-        max_attempts = int(os.getenv("C2PRO_N4_MAX_ATTEMPTS", "2"))
-    except ValueError as exc:
-        raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]") from exc
-    if not 1 <= max_attempts <= 10:
-        raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]")
-    primary = os.getenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER", "anthropic")
-    provider: N4WindowProvider
-    if primary == "openai":
-        from src.analysis.adapters.ai.n4_direct_openai_window_provider import (
-            N4_OPENAI_OUTPUT_TOKENS,
-            DirectOpenAIN4WindowProvider,
-        )
-        provider = DirectOpenAIN4WindowProvider(
-            max_output_tokens=N4_OPENAI_OUTPUT_TOKENS, reservation_usd=per_call,
-            model_name=configured_model, max_attempts=max_attempts,
-        )
-    elif primary == "anthropic":
-        direct = os.getenv("C2PRO_DIRECT_FALLBACK_ENABLED") == "1"
-        provider = AnthropicN4WindowProvider(
-            wrapper=AnthropicWrapper(
-                enable_cache=False, enable_retry=False,
-                max_tokens_limit=N4_RETRY_OUTPUT_TOKENS, timeout_seconds=N4_TIMEOUT_SECONDS,
-            ),
-            tier=ModelTier.STANDARD,
-            model_name=configured_model if configured_model is not None else "claude-sonnet-4-6",
-            max_output_tokens=N4_INITIAL_OUTPUT_TOKENS,
-            fallback_reservation_usd=per_call if direct else None,
-            escrow_preflight=(
-                per_call,
-                plan_n4_source_windows(
-                    source_text, revision_id=str(authority.revision_id),
-                    max_context_chars=chars, overlap_chars=overlap,
-                ),
-            ),
+    global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+    if global_engine:
+        outcome, spans, map_claimed = await _run_global_in_graph(
+            state, authority=authority, project_id=project_id, source=source_text,
+            run_cap=run_cap, call_cap=per_call,
         )
     else:
-        raise N4GraphBridgeBlocked("Unapproved N4 primary provider")
-    runner = N4IncrementalRunner(
-        session_factory=get_session_factory(),
-        provider=provider,
-        run_cap_usd=run_cap,
-        per_window_reservation_usd=per_call,
-        period_key=datetime.now(UTC).strftime("%Y-%m"),
-        max_context_chars=chars,
-        overlap_chars=overlap,
-        max_attempts=max_attempts,
-        enabled=True,
-        inherit_approved_scopes=_uat_inherited_scopes(authority.tenant_id),
-    )
-    outcome = await runner.run(
-        authority=authority, project_id=project_id,
-        model_safe_text=source_text, n2_projection_attested=True,
-    )
+        configured_model = os.getenv("C2PRO_N4_MODEL")
+        if configured_model is not None and (
+            not configured_model or configured_model != configured_model.strip()
+        ):
+            raise N4GraphBridgeBlocked("C2PRO_N4_MODEL must be an exact model ID")
+        try:
+            max_attempts = int(os.getenv("C2PRO_N4_MAX_ATTEMPTS", "2"))
+        except ValueError as exc:
+            raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]") from exc
+        if not 1 <= max_attempts <= 10:
+            raise N4GraphBridgeBlocked("C2PRO_N4_MAX_ATTEMPTS must be an integer in [1,10]")
+        primary = os.getenv("C2PRO_N4_GRAPH_PRIMARY_PROVIDER", "anthropic")
+        provider: N4WindowProvider
+        if primary == "openai":
+            from src.analysis.adapters.ai.n4_direct_openai_window_provider import (
+                N4_OPENAI_OUTPUT_TOKENS,
+                DirectOpenAIN4WindowProvider,
+            )
+            provider = DirectOpenAIN4WindowProvider(
+                max_output_tokens=N4_OPENAI_OUTPUT_TOKENS, reservation_usd=per_call,
+                model_name=configured_model, max_attempts=max_attempts,
+            )
+        elif primary == "anthropic":
+            direct = os.getenv("C2PRO_DIRECT_FALLBACK_ENABLED") == "1"
+            provider = AnthropicN4WindowProvider(
+                wrapper=AnthropicWrapper(
+                    enable_cache=False, enable_retry=False,
+                    max_tokens_limit=N4_RETRY_OUTPUT_TOKENS, timeout_seconds=N4_TIMEOUT_SECONDS,
+                ),
+                tier=ModelTier.STANDARD,
+                model_name=configured_model if configured_model is not None else "claude-sonnet-4-6",
+                max_output_tokens=N4_INITIAL_OUTPUT_TOKENS,
+                fallback_reservation_usd=per_call if direct else None,
+                escrow_preflight=(
+                    per_call,
+                    plan_n4_source_windows(
+                        source_text, revision_id=str(authority.revision_id),
+                        max_context_chars=chars, overlap_chars=overlap,
+                    ),
+                ),
+            )
+        else:
+            raise N4GraphBridgeBlocked("Unapproved N4 primary provider")
+        runner = N4IncrementalRunner(
+            session_factory=get_session_factory(),
+            provider=provider,
+            run_cap_usd=run_cap,
+            per_window_reservation_usd=per_call,
+            period_key=datetime.now(UTC).strftime("%Y-%m"),
+            max_context_chars=chars,
+            overlap_chars=overlap,
+            max_attempts=max_attempts,
+            enabled=True,
+            inherit_approved_scopes=_uat_inherited_scopes(authority.tenant_id),
+        )
+        outcome = await runner.run(
+            authority=authority, project_id=project_id,
+            model_safe_text=source_text, n2_projection_attested=True,
+        )
+        spans, map_claimed = _a11_a9_page_map(state)
     source_sha256 = sha256(source_text.encode("utf-8")).hexdigest()
-    spans, map_claimed = _a11_a9_page_map(state)
     # Always reconcile the persisted ledger, including on the fast COMPLETE
     # path. Runner counters alone cannot prove that every ordinal still exists.
     windows, reservations = await _load_run_ledger(
@@ -846,7 +943,12 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
             "window_ordinal": int(row["window_ordinal"]),
             "source_refs": row["source_refs"],
         })
-    merged = consolidate_candidates(candidates)
+    # Global findings already share one complete source window; never merge
+    # distinct obligations or finding types merely for sharing evidence.
+    merged = (
+        [item for candidate in candidates for item in consolidate_candidates([candidate])]
+        if global_engine else consolidate_candidates(candidates)
+    )
     _trace_keys = {"finding_key", "run_id", "window_ordinal", "source_refs", "source_keys",
                    "consolidation_trace", "occurrence_evidence", "occurrence_members"}
     risks = [{k: v for k, v in m.items() if k not in _trace_keys} for m in merged]
@@ -862,13 +964,14 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
         {"finding_key": m["finding_key"], "source_quote": m.get("source_quote")}
         for m in merged
     ], unresolved_refs=unresolved_refs)
-    reference_risks, reference_provenance = _reference_proposals(
-        register, source=source_text, source_sha256=source_sha256,
-        revision_id=str(authority.revision_id), page_spans=spans,
-        map_claimed=map_claimed,
-    )
-    risks.extend(reference_risks)
-    provenance.extend(reference_provenance)
+    if not global_engine:
+        reference_risks, reference_provenance = _reference_proposals(
+            register, source=source_text, source_sha256=source_sha256,
+            revision_id=str(authority.revision_id), page_spans=spans,
+            map_claimed=map_claimed,
+        )
+        risks.extend(reference_risks)
+        provenance.extend(reference_provenance)
     return {
         "extracted_risks": risks,
         "risk_extraction_outcome": (

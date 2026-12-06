@@ -104,6 +104,16 @@ class RiskItem(BaseModel):
     page_number: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
     source_locator: str | None = Field(default=None, exclude_if=lambda v: v is None)
     page_verification_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # WP3 global proposals: additive JSON payload fields, never canonical
+    # severity or evidence attestation. Legacy risk identity stays unchanged.
+    finding_type: Literal["RIESGO", "INCOHERENCIA", "AUSENCIA"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
+    epc_control_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    negotiation_ask: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    cross_check_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    supporting_quotes: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    sections_reviewed: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="before")
     @classmethod
