@@ -41,11 +41,17 @@ class N4SpendLedger:
     def __init__(
         self, sessions: SessionFactory, authority: ProcessingAuthority,
         *, model_safe_text: str, period_key: str, inherit_approved_scopes: bool = False,
+        per_call_cap_usd: Decimal | None = None,
     ) -> None:
         self.sessions = sessions
         self.authority = authority
         self.period_key = period_key
         self.inherit_approved_scopes = inherit_approved_scopes
+        if per_call_cap_usd is not None and (
+            not per_call_cap_usd.is_finite() or per_call_cap_usd <= 0
+        ):
+            raise ValueError("explicit positive review call cap required")
+        self.per_call_cap_usd = per_call_cap_usd
         self.source_length = len(model_safe_text)
         self.source_sha = sha256(model_safe_text.encode("utf-8")).hexdigest()
         if not model_safe_text.strip() or authority.revision_id is None:
@@ -192,6 +198,8 @@ class N4SpendLedger:
                     or prior.findings is not None
                 ):
                     raise N4LedgerError("retry requires a settled truncated first attempt")
+                if self.per_call_cap_usd is not None and maximum_usd > self.per_call_cap_usd:
+                    raise ReviewBudgetExceeded("global review exceeds configured call cap")
                 reservation = await reserve_call(
                     session, authority=self.authority, run_id=task.run_id,
                     window_ordinal=0, idempotency_key=task.key(attempt),

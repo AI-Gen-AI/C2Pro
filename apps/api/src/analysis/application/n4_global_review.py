@@ -1,0 +1,545 @@
+"""WP3: opt-in whole-document N4 review on the existing spend ledger.
+
+No graph/runtime activation, fallback providers or canonical approval here.
+Physical pages must be bound to the exact N2 projection before generation.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import re
+import time
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from hashlib import sha256
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from src.analysis.adapters.persistence.n4_incremental_store import progress, window_statuses
+from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
+from src.analysis.domain.n4_failure_kinds import derive_n4_coverage_status
+from src.core.ai.review.contracts import (
+    OutputTruncated,
+    ReviewProvider,
+    ReviewResult,
+    ReviewRoute,
+    ReviewTask,
+    T,
+)
+from src.core.ai.review.n4_spend_ledger import N4SpendLedger
+from src.core.ai.review.prompts.review_global_v1 import (
+    Playbook,
+    Quote,
+    ReviewFinding,
+    ReviewGlobalOutput,
+    build_system_prompt,
+    build_user_prompt,
+    cap_absence_severity,
+    coverage_problem,
+    finding_evidence_problem,
+    load_playbook,
+    prompt_version,
+)
+from src.core.ai.review.service import ReviewService
+from src.core.ai.review.spend import (
+    N4Findings,
+    ReplayedReview,
+    ReviewBudgetExceeded,
+    ReviewReconciliation,
+)
+from src.documents.domain.quote_page_locator import PageSpan
+
+if TYPE_CHECKING:
+    from src.analysis.application.n4_incremental_runner import N4RunOutcome
+
+_log = logging.getLogger(__name__)
+_SEVERITY = {"CRITICA": "CRITICAL", "ALTA": "HIGH", "MEDIA": "MEDIUM", "BAJA": "LOW"}
+_SLUG = re.compile(r"[a-z0-9_]+")
+
+
+class GlobalReviewBlocked(RuntimeError):
+    """No new model request is allowed with an invalid profile or provenance."""
+
+
+def parse_review_profile(raw: str | None) -> Playbook:
+    """No implicit sector or law selection; the default is core alone."""
+    try:
+        profile = json.loads(raw) if raw is not None else {}
+        if not isinstance(profile, dict) or set(profile) - {"packs", "jurisdiction"}:
+            raise ValueError
+        packs = profile.get("packs", [])
+        law = profile.get("jurisdiction")
+        if (
+            not isinstance(packs, list)
+            or any(not isinstance(p, str) or not _SLUG.fullmatch(p) for p in packs)
+            or len(set(packs)) != len(packs)
+            or (law is not None and (not isinstance(law, str) or not _SLUG.fullmatch(law)))
+        ):
+            raise ValueError
+        return load_playbook(tuple(packs), law)
+    except (ValueError, KeyError, TypeError, OSError):
+        raise GlobalReviewBlocked("invalid C2PRO_REVIEW_PROFILE") from None
+
+
+@dataclass(frozen=True)
+class GlobalReviewSettings:
+    route: ReviewRoute
+    initial_output_tokens: int
+    timeout_s: float
+    max_input_tokens: int
+
+    @classmethod
+    def from_config(
+        cls, route_json: str | None, output_tokens: str | None, timeout_s: str | None,
+    ) -> GlobalReviewSettings:
+        try:
+            raw = json.loads(route_json or "")
+            if not isinstance(raw, dict) or raw.get("provider") != "openai" or raw.get("model") != "gpt-6.2-sol":
+                raise ValueError
+            route = ReviewRoute(
+                "openai", raw["model"], raw["context_tokens"], raw["output_tokens"],
+                Decimal(str(raw["input_usd_m"])), Decimal(str(raw["output_usd_m"])),
+                long_context_threshold_tokens=raw["long_context_threshold_tokens"],
+                long_input_usd_m=Decimal(str(raw["long_input_usd_m"])),
+                long_output_usd_m=Decimal(str(raw["long_output_usd_m"])),
+            )
+            # Require explicit capabilities and prices: do not infer a flat
+            # tariff or silently use the old window output limit.
+            input_limit = raw["max_input_tokens"]
+            if output_tokens is None:
+                raise ValueError
+            initial = int(output_tokens)
+            seconds = float(timeout_s) if timeout_s is not None else 900.0
+            if (
+                type(input_limit) is not int or not 0 < input_limit <= route.context_tokens
+                or input_limit + route.output_tokens > route.context_tokens
+                or route.long_context_threshold_tokens is None
+                or not 0 < route.long_context_threshold_tokens < input_limit
+                or not 0 < initial <= route.output_tokens
+                or not math.isfinite(seconds) or seconds <= 0
+            ):
+                raise ValueError
+            return cls(route, initial, seconds, input_limit)
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            raise GlobalReviewBlocked("explicit global review route or timeout invalid") from None
+
+
+def map_page_spans_to_projection(
+    spans: Sequence[PageSpan], source_length: int, original_length: int,
+    mapper: Callable[[int, int], tuple[int, int]],
+) -> list[PageSpan]:
+    """Invert the WP5 half-open mapper only at exact physical page boundaries.
+
+    A redaction crossing a page boundary cannot be assigned a physical page.
+    The existing N2 source attestation and WP5 mapper must both be available.
+    """
+    if mapper(0, 0) != (0, 0) or mapper(source_length, source_length) != (
+        original_length, original_length,
+    ):
+        raise GlobalReviewBlocked("N2 page offset map does not cover the source")
+
+    def boundary(original: int) -> int:
+        lo, hi = 0, source_length
+        while lo < hi:
+            mid = (lo + hi) // 2
+            start, _ = mapper(mid, mid)
+            if start < original:
+                lo = mid + 1
+            else:
+                hi = mid
+        if mapper(lo, lo) != (original, original):
+            raise GlobalReviewBlocked("N2 replacement crosses a physical page boundary")
+        return lo
+
+    result = []
+    for span in spans:
+        left, right = boundary(span.start_offset), boundary(span.end_offset)
+        if left >= right or mapper(left, right) != (span.start_offset, span.end_offset):
+            raise GlobalReviewBlocked("N2 physical page span cannot be inverted exactly")
+        result.append(PageSpan(span.page, left, right))
+    return result
+
+
+@dataclass(frozen=True)
+class PhysicalPages:
+    text: tuple[str, ...]
+    spans: tuple[PageSpan, ...]
+
+
+def physical_pages(
+    source: str, spans: Sequence[PageSpan], page_count: int,
+) -> PhysicalPages:
+    """Retain every source character, including separators and empty pages.
+
+    Non-whitespace text without a trusted physical page is a hard preflight
+    error, not a document silently shortened to fit the global prompt.
+    """
+    if type(page_count) is not int or page_count < 1 or not spans:
+        raise GlobalReviewBlocked("physical page map required")
+    pages = [""] * page_count
+    cursor = 0
+    previous_page = 0
+    for span in spans:
+        if (
+            not previous_page < span.page <= page_count
+            or not cursor <= span.start_offset < span.end_offset <= len(source)
+            or source[cursor:span.start_offset].strip()
+        ):
+            raise GlobalReviewBlocked("physical page map has untrusted or missing text")
+        # Whitespace-only inter-page separators remain part of the full N2
+        # input; append to the preceding page, or the first leading page.
+        if previous_page:
+            pages[previous_page - 1] += source[cursor:span.start_offset]
+        else:
+            pages[span.page - 1] += source[cursor:span.start_offset]
+        pages[span.page - 1] += source[span.start_offset:span.end_offset]
+        cursor, previous_page = span.end_offset, span.page
+    if source[cursor:].strip():
+        raise GlobalReviewBlocked("physical page map omits source text")
+    pages[previous_page - 1] += source[cursor:]
+    if "".join(pages) != source:
+        raise GlobalReviewBlocked("physical page reconstruction changed N2 text")
+    return PhysicalPages(tuple(pages), tuple(spans))
+
+
+class ReviewInputLimitExceeded(GlobalReviewBlocked):
+    """Counted input exceeds the independently configured provider limit."""
+
+
+class TimedReviewProvider:
+    """Bound each provider operation, including the reserved generation.
+
+    WP1 marks an interrupted paid attempt UNKNOWN before propagating the
+    timeout; a count timeout occurs before any generation reservation.
+    """
+
+    def __init__(self, provider: ReviewProvider, timeout_s: float, max_input_tokens: int) -> None:
+        self.provider = provider
+        self.route = provider.route
+        self.timeout_s = timeout_s
+        self.max_input_tokens = max_input_tokens
+
+    async def count_tokens(
+        self, *, system_prompt: str, user_prompt: str,
+        output_schema: type[BaseModel], model: str, max_output_tokens: int,
+    ) -> int:
+        counted = await asyncio.wait_for(self.provider.count_tokens(
+            system_prompt=system_prompt, user_prompt=user_prompt,
+            output_schema=output_schema, model=model, max_output_tokens=max_output_tokens,
+        ), timeout=self.timeout_s)
+        if counted > self.max_input_tokens or counted + max_output_tokens > self.route.context_tokens:
+            raise ReviewInputLimitExceeded("global review exceeds configured input/context limit")
+        return counted
+
+    async def review(
+        self, *, system_prompt: str, user_prompt: str,
+        output_schema: type[T], model: str, max_output_tokens: int,
+    ) -> ReviewResult[T]:
+        return await asyncio.wait_for(self.provider.review(
+            system_prompt=system_prompt, user_prompt=user_prompt,
+            output_schema=output_schema, model=model, max_output_tokens=max_output_tokens,
+        ), timeout=self.timeout_s)
+
+
+class FindingRejected(ValueError):
+    """Bounded reason code; never contains a provider quote or prompt."""
+
+
+def _quote_reference(
+    quote: Quote, source: str, page_map: dict[int, PageSpan], revision_id: str,
+    source_sha: str,
+) -> tuple[dict[str, Any], str]:
+    page = page_map.get(quote.page)
+    if page is None or len(quote.text) > 1200:
+        raise FindingRejected("INVALID_QUOTE_PAGE_OR_LENGTH")
+    words = quote.text.strip().split()
+    if not words:
+        raise FindingRejected("INVALID_QUOTE")
+    # Match whitespace-only differences as the existing N4 evidence contract
+    # does. Filter by the attested physical start page, not model-only labels.
+    pattern = re.compile(r"\s+".join(re.escape(word) for word in words))
+    matches = []
+    for match in pattern.finditer(source, page.start_offset):
+        if match.start() >= page.end_offset:
+            break
+        matches.append(match)
+        if len(matches) > 1:
+            break
+    if len(matches) != 1:
+        raise FindingRejected("QUOTE_NOT_FOUND_ON_PAGE" if not matches else "AMBIGUOUS_QUOTE_ON_PAGE")
+    match = matches[0]
+    return ({
+        "source_kind": "MODEL_SAFE_PROJECTION",
+        "source_sha256": source_sha,
+        "document_revision_id": revision_id,
+        "analysis_span": [match.start(), match.end()],
+        "evidence_status": "EXACT_MODEL_SAFE_MATCH",
+    }, source[match.start():match.end()])
+
+
+def _candidate(
+    finding: ReviewFinding, *, source: str, page_map: dict[int, PageSpan],
+    revision_id: str, source_sha: str,
+) -> dict[str, Any]:
+    if not finding.title.strip() or not finding.analysis.strip() or not finding.negotiation_ask.strip():
+        raise FindingRejected("EMPTY_FINDING_TEXT")
+    if finding.finding_type == "AUSENCIA" and (
+        finding.epc_control_id is None or not all(s.strip() for s in finding.sections_reviewed)
+    ):
+        raise FindingRejected("ABSENCE_WITHOUT_CONTROL_OR_SECTIONS")
+    pairs = [
+        _quote_reference(q, source, page_map, revision_id, source_sha)
+        for q in finding.quotes
+    ]
+    if finding.finding_type == "INCOHERENCIA" and len({
+        tuple(ref["analysis_span"]) for ref, _ in pairs
+    }) < 2:
+        raise FindingRejected("INCOHERENCIA_WITHOUT_DISTINCT_QUOTES")
+    refs = [ref for ref, _ in pairs]
+    literals = [literal for _, literal in pairs]
+    if not refs:
+        # Existing N4 missing-quote reference semantics. Sections reviewed
+        # are a model claim, not verified evidence of a literal or absence.
+        refs = [{
+            "source_kind": "MODEL_SAFE_PROJECTION", "source_sha256": source_sha,
+            "document_revision_id": revision_id, "analysis_span": None,
+            "evidence_status": "MISSING_SOURCE_QUOTE", "reported_clause_ref": None,
+            "quote_sha256": sha256(b"").hexdigest(),
+        }]
+    control = finding.epc_control_id
+    category = EPC_CONTROL_DIMENSIONS[control] if control is not None else "general"
+    claim = {
+        "title": finding.title.strip(), "category": category, "dimension": category,
+        "risk_reason": finding.analysis.strip(),
+        "source_quote": literals[0] if literals else None,
+        "supporting_quotes": literals[1:],
+        "severity_proposed": _SEVERITY[finding.severity],
+        "epc_control_id": control,
+        "clause_ref": finding.quotes[0].clause_ref if finding.quotes else None,
+        "source_evidence_status": refs[0]["evidence_status"],
+        "review_status": "PROPOSED",
+        "finding_type": finding.finding_type,
+        "negotiation_ask": finding.negotiation_ask.strip(),
+        "cross_check_status": None,
+        "sections_reviewed": finding.sections_reviewed if finding.finding_type == "AUSENCIA" else [],
+    }
+    # Bind the complete proposed finding and source evidence. Do not collapse
+    # distinct global findings merely because they share a clause or quote.
+    key = sha256(json.dumps(
+        {"claim": claim, "source_refs": refs},
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+    ).encode()).hexdigest()
+    return {"finding_key": key, "claim": claim, "source_refs": refs}
+
+
+@dataclass(frozen=True)
+class ReviewDiagnostics:
+    accepted: int
+    rejected: dict[str, int]
+    capped: int
+    capped_to_none: int
+    coverage_problem: str | None
+    document_examined_completely: bool
+    control_coverage: tuple[tuple[str, str], ...]
+    outstanding_references: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProcessedReview:
+    findings: N4Findings
+    diagnostics: ReviewDiagnostics
+
+
+def process_global_output(
+    output: ReviewGlobalOutput, *, playbook: Playbook, source: str,
+    pages: PhysicalPages, revision_id: str,
+) -> ProcessedReview:
+    """Per-item deterministic rejection and caps; coverage never erases items."""
+    accepted: dict[str, dict[str, Any]] = {}
+    rejected: Counter[str] = Counter()
+    capped = 0
+    capped_to_none = 0
+    source_sha = sha256(source.encode()).hexdigest()
+    page_map = {span.page: span for span in pages.spans}
+    for item in output.findings:
+        problem = finding_evidence_problem(item)
+        if problem:
+            rejected[problem] += 1
+            continue
+        adjusted = cap_absence_severity(item, playbook)
+        if adjusted is None:
+            capped_to_none += 1
+            continue
+        if adjusted.severity != item.severity:
+            capped += 1
+        try:
+            candidate = _candidate(adjusted, source=source, page_map=page_map,
+                                   revision_id=revision_id, source_sha=source_sha)
+        except FindingRejected as exc:
+            rejected[str(exc)] += 1
+            continue
+        if candidate["finding_key"] in accepted:
+            rejected["DUPLICATE_FINDING"] += 1
+            continue
+        accepted[candidate["finding_key"]] = candidate
+    diagnostics = ReviewDiagnostics(
+        len(accepted), dict(rejected), capped, capped_to_none, coverage_problem(output),
+        output.document_examined_completely,
+        tuple((c.epc_control_id, c.status) for c in output.control_coverage),
+        tuple(output.outstanding_references),
+    )
+    return ProcessedReview(
+        N4Findings(
+            tuple(accepted.values()),
+            # Control coverage and outstanding references are WP7 diagnostics,
+            # not a new durable result format in this delivery.
+            incomplete_reason=(
+                None if output.document_examined_completely else "MODEL_DID_NOT_EXAMINE_WINDOW"
+            ),
+        ),
+        diagnostics,
+    )
+
+
+@dataclass(frozen=True)
+class GlobalReviewRun:
+    outcome: N4RunOutcome
+    diagnostics: ReviewDiagnostics | None
+    input_tokens: int | None
+    output_tokens: int | None
+    settled_cost_usd: Decimal
+    latency_ms: int
+    open_reservations: int
+
+
+async def run_global_review(
+    *, ledger: N4SpendLedger, provider: ReviewProvider, settings: GlobalReviewSettings,
+    playbook: Playbook, project_id: UUID, source: str, pages: PhysicalPages,
+    run_cap: Decimal, call_cap: Decimal,
+) -> GlobalReviewRun:
+    """Execute one global task, with WP1's sole length retry and N4 persistence."""
+    from src.analysis.application.n4_incremental_runner import N4RunOutcome
+
+    started = time.monotonic()
+    if provider.route != settings.route or "".join(pages.text) != source:
+        raise GlobalReviewBlocked("global route or physical pages differ from pinned input")
+    if ledger.per_call_cap_usd != call_cap or ledger.source_sha != sha256(source.encode()).hexdigest():
+        raise GlobalReviewBlocked("global ledger cap or source differs from pinned input")
+    version = prompt_version(playbook)
+    system = build_system_prompt(playbook)
+    user = build_user_prompt(document_label="Documento contractual", pages=list(pages.text))
+    config = sha256(json.dumps({
+        "engine": "review_global_v1", "prompt_version": version,
+        "system_sha": sha256(system.encode()).hexdigest(),
+        "user_sha": sha256(user.encode()).hexdigest(),
+        "schema_sha": sha256(json.dumps(ReviewGlobalOutput.model_json_schema(),
+                                         sort_keys=True).encode()).hexdigest(),
+        "model": settings.route.model, "provider": settings.route.provider,
+        "input_usd_m": str(settings.route.input_usd_m),
+        "output_usd_m": str(settings.route.output_usd_m),
+        "long_context_threshold_tokens": settings.route.long_context_threshold_tokens,
+        "long_input_usd_m": str(settings.route.long_input_usd_m),
+        "long_output_usd_m": str(settings.route.long_output_usd_m),
+        "max_input_tokens": settings.max_input_tokens,
+        "context_tokens": settings.route.context_tokens,
+        "model_max_output_tokens": settings.route.output_tokens,
+        "initial_output_tokens": settings.initial_output_tokens, "timeout_s": settings.timeout_s,
+        "run_cap": str(run_cap), "call_cap": str(call_cap),
+    }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    run_id = await ledger.create_global_run(
+        model_safe_text=source, project_id=project_id, config_sha256=config,
+        budget_cap_usd=run_cap,
+    )
+    task = ReviewTask(run_id, ledger.authority.document_id, "n4-global", settings.route.model, version)
+    processed: ProcessedReview | None = None
+
+    def mapping(output: ReviewGlobalOutput) -> N4Findings:
+        nonlocal processed
+        processed = process_global_output(
+            output, playbook=playbook, source=source, pages=pages,
+            revision_id=str(ledger.authority.revision_id),
+        )
+        return processed.findings
+
+    service = ReviewService(
+        TimedReviewProvider(provider, settings.timeout_s, settings.max_input_tokens), ledger,
+    )
+    stopped: str | None = None
+    try:
+        result = await service.execute(
+            task=task, system_prompt=system, user_prompt=user, output_schema=ReviewGlobalOutput,
+            max_output_tokens=settings.initial_output_tokens, map_findings=mapping,
+        )
+        if isinstance(result, ReviewReconciliation):
+            stopped = result.record.blocked_reason or "EXISTING_RESERVATION_REQUIRES_RECONCILIATION"
+        elif isinstance(result, ReplayedReview):
+            stopped = result.record.blocked_reason
+    except ReviewBudgetExceeded:
+        stopped = "BUDGET_OR_RESERVATION_UNAVAILABLE"
+    except OutputTruncated:
+        stopped = "REVIEW_OUTPUT_TRUNCATED"
+    except TimeoutError:
+        stopped = "REVIEW_TIMEOUT"
+    except ReviewInputLimitExceeded:
+        stopped = "REVIEW_INPUT_LIMIT_EXCEEDED"
+    records = [
+        record for attempt in (1, 2)
+        if (record := await ledger.lookup(task, attempt)) is not None
+    ]
+    async with ledger.sessions() as session, session.begin():
+        await ledger._context(session)
+        current = await progress(session, tenant_id=ledger.authority.tenant_id, run_id=run_id)
+        statuses = await window_statuses(session, tenant_id=ledger.authority.tenant_id, run_id=run_id)
+    examined, total = int(current["examined_windows"]), int(current["total_windows"])
+    gaps = tuple(sorted(ordinal for ordinal, status in statuses.items() if status == "BLOCKED"))
+    persisted = any(record.findings is not None for record in records)
+    outcome = N4RunOutcome(
+        run_id=run_id, status=str(current["status"]), examined_windows=examined,
+        total_windows=total, stopped_reason=stopped,
+        settled_receipt_windows=int(any(record.status == "SETTLED" for record in records)),
+        persisted_result_windows=int(persisted),
+        blocked_result_windows=int(persisted and bool(gaps)),
+        coverage_status=derive_n4_coverage_status(
+            total_windows=total, examined_windows=examined, gap_windows=gaps,
+        ), gap_windows=gaps,
+    )
+    inputs = [r.observed_usage.input_tokens if r.observed_usage else None for r in records]
+    outputs = [r.observed_usage.output_tokens if r.observed_usage else None for r in records]
+    cost = sum((r.spent_usd for r in records if r.spent_usd is not None), Decimal(0))
+    open_reservations = sum(r.status in ("UNKNOWN", "RESERVED") for r in records)
+    diagnostic = processed.diagnostics if processed is not None else None
+    report = GlobalReviewRun(
+        outcome, diagnostic,
+        sum(n for n in inputs if n is not None) if inputs and None not in inputs else None,
+        sum(n for n in outputs if n is not None) if outputs and None not in outputs else None,
+        cost, int((time.monotonic() - started) * 1000), open_reservations,
+    )
+    _log.info("n4_global_review_run", extra={
+        "run_id": str(run_id), "model": settings.route.model, "status": outcome.status,
+        "input_tokens": report.input_tokens, "output_tokens": report.output_tokens,
+        "settled_cost_usd": str(cost), "latency_ms": report.latency_ms,
+        "open_reservations": open_reservations,
+        "model_identity_status": (
+            "MODEL_UNVERIFIED" if any(r.blocked_reason == "MODEL_UNVERIFIED" for r in records)
+            else "OBSERVED" if records and all(r.observed_usage and r.observed_usage.model for r in records)
+            else "UNAVAILABLE"
+        ),
+        "accepted_findings": diagnostic.accepted if diagnostic else (
+            next((len(r.findings.findings) for r in reversed(records) if r.findings is not None), None)
+        ),
+        "rejected_by_reason": diagnostic.rejected if diagnostic else None,
+        "capped_findings": diagnostic.capped if diagnostic else None,
+        "capped_to_none": diagnostic.capped_to_none if diagnostic else None,
+        "coverage_problem": diagnostic.coverage_problem if diagnostic else None,
+        "control_coverage": diagnostic.control_coverage if diagnostic else None,
+        "outstanding_reference_count": len(diagnostic.outstanding_references) if diagnostic else None,
+        "document_examined_completely": diagnostic.document_examined_completely if diagnostic else None,
+        "diagnostics_available": diagnostic is not None,
+    })
+    return report

@@ -104,6 +104,12 @@ _RISK_FIELDS = (
     # Candidate-proposed locator is NOT independently verified against original PDF pagination.
     "source_locator",
     "page_number",
+    "finding_type",
+    "epc_control_id",
+    "negotiation_ask",
+    "cross_check_status",
+    "supporting_quotes",
+    "sections_reviewed",
 )
 
 
@@ -153,6 +159,11 @@ def _project(risk: dict[str, Any]) -> dict[str, Any]:
             out[key] = value
         elif value is not None and hasattr(value, "value"):
             out[key] = str(value.value)
+        elif (
+            key in ("supporting_quotes", "sections_reviewed") and isinstance(value, list)
+            and all(isinstance(item, str) for item in value)
+        ):
+            out[key] = list(value)
     return out
 
 
