@@ -1,0 +1,218 @@
+"""WP4: source-grounded verification on in-memory fictitious text."""
+from unittest.mock import patch
+
+import pytest
+
+from src.core.ai.review.verification import QuoteInput, verify_finding
+
+
+def _check(quote: str, body: str):
+    return verify_finding([QuoteInput(quote, 1)], {1: body}, [])
+
+
+def test_verbatim_and_normalized_citations():
+    exact = _check("El plazo será de 30 días.", "Cláusula. El plazo será de 30 días.")
+    assert exact.cross_check_status == "VERIFIED"
+    assert exact.quotes[0].status == "VERIFIED_EXACT"
+    assert exact.quotes[0].actual_pages == (1,)
+    normalized = _check(
+        'El “contratista” abonará el precio.',
+        'El "contratista"  abonará\nel precio.',
+    )
+    assert normalized.quotes[0].status == "VERIFIED_NORMALIZED"
+
+
+@pytest.mark.parametrize(("quote", "source"), [
+    ("será", "no será"),
+    ("no será", "será"),
+    ("será pagado en treinta días", "no será pagado en treinta días"),
+    ("se abonará el precio", "no se abonará el precio"),
+    ("con garantía bancaria", "sin garantía bancaria"),
+    ("sin garantía bancaria", "con garantía bancaria"),
+    ("deberá pagar", "nunca deberá pagar"),
+    ("El pago será inmediato", "El pago no será inmediato"),
+    ("pago", "impago"),
+    ("5", "15"),
+    ("5", "5.2"),
+    ("5%", "15%"),
+    ("10,5", "10.5"),
+    ("-5", "5"),
+])
+def test_negation_numbers_and_word_boundaries_never_verify(quote, source):
+    result = _check(quote, source)
+    assert result.quotes[0].status == "NOT_VERIFIED"
+    assert result.cross_check_status == "NOT_VERIFIED"
+
+
+def test_high_similarity_does_not_verify_changed_word():
+    result = _check(
+        "El contratista ejecutará todas las pruebas de aceptación definitivas.",
+        "El contratista ejecutará todas las pruebas de aceptación provisionales.",
+    )
+    assert result.quotes[0].status == "NOT_VERIFIED"
+
+
+def test_fuzzy_candidate_must_have_exact_tokens():
+    source = "Cláusula: El plazo es de treinta días."
+    quote = "El plazo es de treinta días."
+    # A bad locator cannot change the lexical verification result.
+    with patch("src.core.ai.review.verification.fuzz.partial_ratio_alignment") as locator:
+        locator.return_value = type("Alignment", (), {
+            "dest_start": source.index("El plazo"), "dest_end": len(source),
+        })()
+        result = _check(quote.replace("treinta", "veinte"), source)
+    locator.assert_called()
+    assert result.quotes[0].status == "NOT_VERIFIED"
+
+
+def test_dehyphenation_typography_and_nfkc():
+    result = _check(
+        "La obligación del contratista será definitiva.",
+        "La obliga-\nción del contratista será deﬁnitiva.",
+    )
+    assert result.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert _check("1020", "10-\n20").quotes[0].status == "NOT_VERIFIED"
+
+
+@pytest.mark.parametrize(("claimed", "expected"), [(2, 3), (9, 3)])
+def test_wrong_page_is_corrected(claimed, expected):
+    result = verify_finding(
+        [QuoteInput("La entrega será en mayo.", claimed)],
+        {1: "Introducción.", 2: "Definiciones.", 3: "La entrega será en mayo.", 9: "Anexo."},
+        [],
+    )
+    assert result.quotes[0].status == "PAGE_CORRECTED"
+    assert result.quotes[0].actual_page == expected
+
+
+def test_cross_page_with_repeated_header_and_footer():
+    pages = {
+        1: "Contrato ficticio\nLa garantía se mantendrá\nConfidencial",
+        2: "Contrato ficticio\ndurante treinta días.\nConfidencial",
+        3: "Contrato ficticio\nOtras condiciones.\nConfidencial",
+    }
+    text = "La garantía se mantendrá durante treinta días."
+    result = verify_finding([QuoteInput(text, 1)], pages, [])
+    assert result.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert result.quotes[0].actual_pages == (1, 2)
+    corrected = verify_finding([QuoteInput(text, 2)], pages, [])
+    assert corrected.quotes[0].status == "PAGE_CORRECTED"
+    assert corrected.quotes[0].actual_page == 1
+
+
+def test_cross_page_dehyphenation():
+    pages = {1: "La obliga-", 2: "ción será exigible."}
+    result = verify_finding([QuoteInput("La obligación será exigible.", 1)], pages, [])
+    assert result.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert result.quotes[0].actual_pages == (1, 2)
+
+
+def test_nonconsecutive_pages_cannot_be_joined():
+    result = verify_finding(
+        [QuoteInput("La garantía será exigible.", 1)],
+        {1: "La garantía", 3: "será exigible."},
+        [],
+    )
+    assert result.quotes[0].status == "NOT_VERIFIED"
+
+
+def _redaction(text: str, value: str, kind: str = "EMAIL") -> dict:
+    start = text.index(value)
+    return {"text": value, "type": kind, "start": start, "end": start + len(value)}
+
+
+def test_redacted_quote_must_cover_exact_n2_span():
+    source = "Enviar a qa@example.invalid antes del lunes."
+    redactions = [_redaction(source, "qa@example.invalid")]
+    result = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] antes del lunes.", 1)],
+        {1: source}, redactions,
+    )
+    assert result.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert result.cross_check_status == "VERIFIED"
+    assert "qa@example.invalid" not in repr(result)
+    wrong = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] del lunes.", 1)],
+        {1: source}, redactions,
+    )
+    assert wrong.quotes[0].status == "NOT_VERIFIED"
+    too_many = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] [REDACTED] antes del lunes.", 1)],
+        {1: source}, redactions,
+    )
+    assert too_many.quotes[0].status == "NOT_VERIFIED"
+
+
+def test_redacted_quote_with_global_page_offsets_and_overlapping_detections():
+    pages = {1: "Introducción.", 4: "Enviar a qa@example.invalid antes del lunes."}
+    original = pages[1] + "\n\nPágina omitida\n\n" + pages[4]
+    redactions = [
+        _redaction(original, "qa@example.invalid"),
+        _redaction(original, "example.invalid"),
+    ]
+    quote = QuoteInput("Enviar a [REDACTED] antes del lunes.", 4)
+    result = verify_finding(
+        [quote], pages, redactions,
+        original_document_text=original, page_offsets={1: 0, 4: original.index(pages[4])},
+    )
+    assert result.quotes[0].status == "VERIFIED_NORMALIZED"
+    assert verify_finding([quote], pages, redactions).quotes[0].status == "NOT_VERIFIED"
+
+
+def test_redaction_marker_in_original_is_not_a_wildcard():
+    result = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] antes del lunes.", 1)],
+        {1: "Enviar a [REDACTED] antes del lunes."}, [],
+    )
+    assert result.quotes[0].status == "NOT_VERIFIED"
+
+
+def test_incorrect_redaction_text_fails_closed_only_for_masked_citations():
+    source = "Enviar a qa@example.invalid antes del lunes."
+    bad = _redaction(source, "qa@example.invalid")
+    bad["text"] = "other@example.invalid"
+    result = verify_finding(
+        [QuoteInput("Enviar a [REDACTED] antes del lunes.", 1),
+         QuoteInput("antes del lunes.", 1)],
+        {1: source}, [bad],
+    )
+    assert result.cross_check_status == "PARTIAL"
+    assert [quote.status for quote in result.quotes] == ["NOT_VERIFIED", "VERIFIED_EXACT"]
+
+
+def test_finding_partial_and_empty():
+    result = verify_finding(
+        [QuoteInput("El precio es fijo.", 1), QuoteInput("El pago es semanal.", 1)],
+        {1: "El precio es fijo."}, [],
+    )
+    assert result.cross_check_status == "PARTIAL"
+    assert verify_finding([], {1: "Contrato."}, []).cross_check_status == "NOT_VERIFIED"
+
+
+def test_figures_and_grounded_calculation_are_warnings_not_rejections():
+    result = verify_finding(
+        [QuoteInput("El precio es 100 y la retención es 10%.", 1)],
+        {1: "El precio es 100 y la retención es 10%."}, [],
+        analysis="100 × 10% = 10. El coste adicional sería 25.",
+    )
+    assert result.cross_check_status == "VERIFIED"
+    assert [(item.code, item.figure) for item in result.warnings] == [
+        ("UNSUPPORTED_FIGURE", "25"),
+    ]
+
+
+def test_unsupported_operand_or_wrong_result_cannot_ground_figure():
+    result = verify_finding(
+        [QuoteInput("El precio es 100.", 1)], {1: "El precio es 100."}, [],
+        analysis="100 × 20% = 20. 100 + 100 = 250.",
+    )
+    assert {warning.figure for warning in result.warnings} == {"20%", "20", "250"}
+    assert result.cross_check_status == "VERIFIED"
+
+
+def test_number_in_unverified_quote_is_not_support():
+    result = verify_finding(
+        [QuoteInput("El plazo es 50 días.", 1)], {1: "El plazo es 30 días."}, [],
+        analysis="El plazo es 50 días.",
+    )
+    assert {warning.figure for warning in result.warnings} == {"50"}
