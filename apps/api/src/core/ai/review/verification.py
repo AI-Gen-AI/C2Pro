@@ -288,28 +288,60 @@ def _token_values(text: str) -> tuple[str, ...]:
     return tuple(_token_value(m.group()) for m in _TOKEN.finditer(text))
 
 
-def _context_ok(tokens: Sequence[re.Match[str]], first: int, last: int) -> bool:
-    """Reject omitted negations and exceptions in the same sentence.
+_TERM_QUOTES = frozenset({'"', "\u201c", "\u00ab"})
+_LIST_MARKER = re.compile(r"^(?:[a-z]|[ivx]{1,4}|\d{1,2})$", re.IGNORECASE)
 
-    Commas, colons, semicolons and parentheses do not prove a change of
-    proposition. Check both ends, with no arbitrary word-distance cutoff.
-    This conservative lexical check is not a semantic/contractual analysis.
+
+def _list_marker_at(tokens: Sequence[re.Match[str]], index: int) -> bool:
+    """True if tokens[index:] start a list item marker: "(c)", "c)", "(iv)", "(2)"."""
+    values = [t.group() for t in tokens[index:index + 3]]
+    if len(values) >= 3 and values[0] == "(" and values[2] == ")":
+        return bool(_LIST_MARKER.match(values[1]))
+    if len(values) >= 2 and values[1] == ")":
+        return bool(_LIST_MARKER.match(values[0]))
+    return False
+
+
+def _clause_break(tokens: Sequence[re.Match[str]], index: int) -> bool:
+    """Sentence end, or a semicolon/colon that opens a new list item or definition.
+
+    Contract lists ("the Works include: (a) ...; (b) ...;") put independent
+    propositions after each ";"/":" + marker, so a negation in the lead-in
+    ("Without limiting Clause 2.1, the Works include:") does not negate the
+    items. A ";"/":" NOT followed by a list marker keeps the clause open, so
+    "shall pay; except in case of force majeure" is still rejected.
     """
-    sentence_end = {".", "!", "?"}
-    for token in reversed(tokens[:first]):
-        value = token.group()
-        if value in sentence_end:
+    value = tokens[index].group()
+    if value in {".", "!", "?"}:
+        return True
+    if value not in {";", ":"} or index + 1 >= len(tokens):
+        return False
+    # A list item marker, or the opening quote of a defined term
+    # ('... shall have the meanings stated below: "Applicable Laws" means ...').
+    return _list_marker_at(tokens, index + 1) or tokens[index + 1].group() in _TERM_QUOTES
+
+
+def _context_ok(tokens: Sequence[re.Match[str]], first: int, last: int) -> bool:
+    """Reject omitted negations and exceptions in the same clause.
+
+    Commas, parentheses and ";"/":" that do not open a list item do not prove a
+    change of proposition. Check both ends, with no arbitrary word-distance
+    cutoff. This conservative lexical check is not a semantic/contractual
+    analysis.
+    """
+    for index in range(first - 1, -1, -1):
+        if _clause_break(tokens, index):
             break
-        if value.casefold() in _NEGATIONS:
+        if tokens[index].group().casefold() in _NEGATIONS:
             return False
-    if tokens[last - 1].group() not in sentence_end:
-        for token in tokens[last:]:
-            value = token.group()
-            if value in sentence_end:
+    if not _clause_break(tokens, last - 1):
+        for index in range(last, len(tokens)):
+            if _clause_break(tokens, index):
                 break
-            if value.casefold() in _NEGATIONS:
+            if tokens[index].group().casefold() in _NEGATIONS:
                 return False
     return True
+
 
 def _span_matches(
     source: str,

@@ -329,3 +329,48 @@ def test_public_wp3b_contract_preserves_order_pages_and_status():
         ("NOT_VERIFIED", 3, None, ()),
     ]
     assert result.warnings == ()
+
+
+# --- Clause scope of the negation guard (Gate0-R1 false negatives, #1342) ---
+_LIST_PAGE = (
+    "2.2  Without limiting Clause 2.1, the Works include:\n"
+    "(c)  civil works, including site preparation, grading, piling, internal roads, drainage, trenching and\n"
+    "perimeter fencing;\n"
+    "(d)  the on-site 30/132 kV substation and the grid connection works up to the connection point\n"
+    "designated by the Grid Operator;\n"
+)
+_DEFINITIONS_PAGE = (
+    "1.1  In this Contract the following words and expressions shall have the meanings stated below, except\n"
+    "where the context requires otherwise:\n"
+    '"Applicable Laws" means all laws, regulations, codes, permits and binding requirements of any\n'
+    "competent authority in force in Spain from time to time and applicable to the Works.\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        (_LIST_PAGE, "(c)  civil works, including site preparation, grading, piling, internal roads, drainage, "
+                     "trenching and\n\nperimeter fencing;"),
+        (_LIST_PAGE, "(d)  the on-site 30/132 kV substation and the grid connection works up to the connection "
+                     "point\n\ndesignated by the Grid Operator;"),
+        (_DEFINITIONS_PAGE, '"Applicable Laws" means all laws, regulations, codes, permits and binding requirements '
+                            "of any\n\ncompetent authority in force in Spain from time to time and applicable to the Works."),
+    ],
+)
+def test_negation_in_lead_in_does_not_reject_list_items_or_definitions(page: str, quote: str) -> None:
+    result = verify_finding([QuoteInput(quote, 3)], {3: page}, [])
+    assert result.quotes[0].status in {"VERIFIED_EXACT", "VERIFIED_NORMALIZED"}
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "El cliente deberá pagar; excepto en caso de fuerza mayor.",
+        "El contratista no está obligado: deberá pagar solo si lo acepta.",
+        "The Contractor shall, except as provided in Clause 9, be liable for the delay.",
+    ],
+)
+def test_semicolon_or_colon_without_list_marker_keeps_the_clause(page: str) -> None:
+    quote = "be liable for the delay" if page.startswith("The") else "deberá pagar"
+    assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status == "NOT_VERIFIED"
