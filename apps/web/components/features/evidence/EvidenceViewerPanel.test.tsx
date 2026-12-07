@@ -95,7 +95,7 @@ describe("EvidenceViewerPanel header", () => {
 
   it("renders cited source text as a labelled, truncated list", async () => {
     renderPanel();
-    expect(await screen.findByText("Cited source text")).toBeInTheDocument();
+    expect(await screen.findByText("Texto citado del documento")).toBeInTheDocument();
     const chip = screen.getByTestId("highlight-h1");
     expect(chip.className).toContain("line-clamp-2");
     expect(chip).toHaveAttribute("title", longText);

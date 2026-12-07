@@ -203,7 +203,7 @@ describe("WF-03  Evidence Viewer — PDF viewer (CE-S2-010)", () => {
       />,
     );
 
-    expect(screen.getByText(/loading pdf viewer/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando el visor del documento/i)).toBeInTheDocument();
   });
 
   it("[WF-03-PDF-02] does not render pdf page container on initial paint (lazy)", async () => {

@@ -16,7 +16,7 @@ describe('EntityValidationList truthful empty state', () => {
     );
 
     expect(
-      screen.getByText('No clauses available in the current evidence view'),
+      screen.getByText('No hay cláusulas en la vista de evidencias actual'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/pending review, or no clauses may have been extracted/i),

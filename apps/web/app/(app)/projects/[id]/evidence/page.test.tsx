@@ -353,7 +353,7 @@ describe("EvidencePage highlight mapping", () => {
       "href",
       "/projects/proj-1/review?itemId=review-source-42",
     );
-    expect(screen.getByRole("link", { name: /back to this review/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /volver a la revisión/i })).toBeInTheDocument();
   });
 
   it("S5 — never accepts an external URL as a review return destination", () => {
@@ -385,7 +385,7 @@ describe("EvidencePage highlight mapping", () => {
     });
     render(<EvidencePage />);
     expect(screen.getByTestId("evidence-link-revision-unavailable")).toHaveTextContent(
-      /source revision cannot be verified/i,
+      /versión de la fuente no se puede comprobar/i,
     );
     expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
   });
@@ -468,10 +468,10 @@ describe("EvidencePage highlight mapping", () => {
     expect(screen.getByTestId("viewer-highlight-ids")).toHaveTextContent("source-clause-clause-52");
     expect(screen.getByTestId("viewer-highlight-ids")).not.toHaveTextContent("highlight-clause-1");
     expect(screen.getByTestId("historical-evidence-read-only")).toHaveTextContent(
-      /current-revision alerts/i,
+      /alertas, los datos extraídos/i,
     );
     expect(screen.queryByRole("button", { name: /approve entity clause-1/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^export$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^exportar$/i })).toBeDisabled();
     expect(useDocumentEntitiesMock).toHaveBeenCalledWith(null);
     expect(useDocumentAlertsMock).toHaveBeenCalledWith(null);
     expect(screen.getByTestId("viewer-file-url")).toHaveTextContent(
@@ -594,7 +594,7 @@ describe("EvidencePage highlight mapping", () => {
       const requestedDocuments = useDocumentEntitiesMock.mock.calls.map(([documentId]) => documentId);
       expect(requestedDocuments).not.toContain("doc-a");
       expect(requestedDocuments).not.toContain("doc-b");
-      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/linked document is not available/i);
+      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/documento enlazado no está disponible/i);
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
     });
 
@@ -603,7 +603,7 @@ describe("EvidencePage highlight mapping", () => {
 
       render(<EvidencePage />);
 
-      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/linked evidence was not found in this document/i);
+      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/no se encontró la evidencia enlazada en este documento/i);
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
       expect(useDocumentEntitiesMock.mock.calls.map(([documentId]) => documentId)).not.toContain("doc-a");
     });
@@ -659,10 +659,10 @@ describe("EvidencePage highlight mapping", () => {
         "source-clause-source-clause-b",
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /showing source clause 7\.1 on page 4/i,
+        /mostrando la cláusula 7\.1 en la página 4/i,
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /exact highlight unavailable/i,
+        /no hay resaltado exacto/i,
       );
       expect(screen.queryByTestId("evidence-link-unavailable")).not.toBeInTheDocument();
     });
@@ -702,7 +702,7 @@ describe("EvidencePage highlight mapping", () => {
       });
       expect(screen.getByTestId("evidence-source-document")).toHaveTextContent("Contract B.docx");
       expect(screen.getByTestId("evidence-native-document")).toHaveTextContent(
-        "Original DOCX document",
+        "Documento original DOCX",
       );
       expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("clause-b");
@@ -783,7 +783,7 @@ describe("EvidencePage highlight mapping", () => {
 
       await waitFor(() => {
         expect(screen.getByTestId("evidence-link-document-fallback")).toHaveTextContent(
-          /exact highlight unavailable/i,
+          /no hay resaltado exacto/i,
         );
       });
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
@@ -840,7 +840,7 @@ describe("EvidencePage highlight mapping", () => {
       "highlight-alert-1",
     );
     expect(
-      screen.getByRole("button", { name: /focus alert delay issue/i }),
+      screen.getByRole("button", { name: /ir a la alerta delay issue/i }),
     ).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -852,7 +852,7 @@ describe("EvidencePage highlight mapping", () => {
     );
 
     // No second page-level confirmation exists for entities any more.
-    expect(screen.queryByText("Confirm evidence action")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmar la acción")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(reviewApprovalMutateAsyncMock).toHaveBeenCalledWith({
         resourceType: "stakeholders",
@@ -870,7 +870,7 @@ describe("EvidencePage highlight mapping", () => {
   it("shows the fetched project name instead of the raw route id in the evidence subtitle", () => {
     render(<EvidencePage />);
 
-    expect(screen.getByText("Project: Atlas Ridge")).toBeInTheDocument();
+    expect(screen.getByText("Proyecto: Atlas Ridge")).toBeInTheDocument();
     expect(screen.queryByText("Project: proj-1")).not.toBeInTheDocument();
   });
 
@@ -898,13 +898,13 @@ describe("EvidencePage highlight mapping", () => {
   it("requires confirmation before approving or rejecting alerts", async () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
 
-    expect(screen.getByText("Confirm evidence action")).toBeInTheDocument();
+    expect(screen.getByText("Confirmar la acción")).toBeInTheDocument();
     expect(screen.getByText(/approve alert-1/i)).toBeInTheDocument();
     expect(reviewAlertMutateAsyncMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /confirm action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^confirmar$/i }));
 
     await waitFor(() => {
       expect(reviewAlertMutateAsyncMock).toHaveBeenCalledWith({
@@ -916,9 +916,9 @@ describe("EvidencePage highlight mapping", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /reject alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /rechazar alerta/i }));
     expect(screen.getByText(/reject alert-1/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /cancel action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^cancelar$/i }));
 
     expect(reviewAlertMutateAsyncMock).toHaveBeenCalledTimes(1);
   });
@@ -926,14 +926,14 @@ describe("EvidencePage highlight mapping", () => {
   it("wires alert resolution actions to backend endpoints", async () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert/i }));
-    fireEvent.click(screen.getByRole("button", { name: /confirm action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^confirmar$/i }));
     await waitFor(() => {
       expect(
-        screen.queryByText("Confirm evidence action"),
+        screen.queryByText("Confirmar la acción"),
       ).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /resolve alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /resolver alerta/i }));
 
     await waitFor(() => {
       expect(reviewAlertMutateAsyncMock).toHaveBeenCalledWith({
@@ -981,15 +981,15 @@ describe("EvidencePage highlight mapping", () => {
     render(<EvidencePage />);
 
     fireEvent.change(
-      screen.getByPlaceholderText(/search highlights in this document/i),
+      screen.getByPlaceholderText(/buscar pasajes resaltados en este documento/i),
       {
         target: { value: "delay" },
       },
     );
 
-    expect(screen.getByText(/2 matches/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 coincidencias/i)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: /^delay issue alert-1 - page 2$/i }),
+      screen.getByRole("button", { name: /^delay issue alert-1 - pág\. 2$/i }),
     );
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
@@ -1022,10 +1022,10 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    expect(screen.getByText(/relationship graph/i)).toBeInTheDocument();
+    expect(screen.getByText(/mapa de relaciones/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /graph node alert-1/i })).toBeInTheDocument();
-    expect(screen.getByText(/1 linked alert/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 alerta vinculada/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
 
@@ -1059,10 +1059,10 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /3d relationship view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista 3d de relaciones/i }));
 
-    expect(screen.getByText(/3d relationship viewer/i)).toBeInTheDocument();
-    expect(screen.getByText(/depth layers/i)).toBeInTheDocument();
+    expect(screen.getByText(/visor 3d de relaciones/i)).toBeInTheDocument();
+    expect(screen.getByText(/capas de profundidad/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
@@ -1071,9 +1071,9 @@ describe("EvidencePage highlight mapping", () => {
       "highlight-clause-1",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /graph view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista de mapa/i }));
 
-    expect(screen.getByText(/relationship graph/i)).toBeInTheDocument();
+    expect(screen.getByText(/mapa de relaciones/i)).toBeInTheDocument();
   });
 
   it("renders an evidence evolution timeline from persisted evidence history events", () => {
@@ -1128,7 +1128,7 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    const timelineHeading = screen.getByText(/evidence evolution timeline/i);
+    const timelineHeading = screen.getByText(/cronología de la evidencia/i);
     expect(timelineHeading).toBeInTheDocument();
     expect(screen.getByText(/document uploaded/i)).toBeInTheDocument();
     expect(screen.getByText(/document parsed/i)).toBeInTheDocument();
@@ -1172,7 +1172,7 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    expect(screen.getByText(/ai relationship explanation/i)).toBeInTheDocument();
+    expect(screen.getByText(/explicación de relaciones/i)).toBeInTheDocument();
     expect(
       screen.getByText(/this document connects 2 extracted clauses to 2 active alerts/i),
     ).toBeInTheDocument();
@@ -1193,11 +1193,11 @@ describe("EvidencePage highlight mapping", () => {
   it("opens evidence templates and previews the selected review template", () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /evidence templates/i }));
+    fireEvent.click(screen.getByRole("button", { name: /plantillas de revisión/i }));
 
-    expect(screen.getByText(/start from an evidence template/i)).toBeInTheDocument();
+    expect(screen.getByText(/empezar desde una plantilla de revisión/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/start from an evidence template/i).closest("[role='dialog']"),
+      screen.getByText(/empezar desde una plantilla de revisión/i).closest("[role='dialog']"),
     ).toHaveClass("bg-background/95", "shadow-2xl");
     expect(screen.getByRole("button", { name: /claims review/i })).toBeInTheDocument();
 
@@ -1211,19 +1211,19 @@ describe("EvidencePage highlight mapping", () => {
   it("uses surfaced toolbar controls and confirmation dialogs", () => {
     render(<EvidencePage />);
 
-    expect(screen.getByRole("button", { name: /refresh/i })).toHaveClass(
+    expect(screen.getByRole("button", { name: /actualizar/i })).toHaveClass(
       "bg-background/95",
       "shadow-sm",
     );
-    expect(screen.getByRole("button", { name: /evidence templates/i })).toHaveClass(
+    expect(screen.getByRole("button", { name: /plantillas de revisión/i })).toHaveClass(
       "bg-background/95",
       "shadow-sm",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
 
     expect(
-      screen.getByText("Confirm evidence action").closest("[role='dialog']"),
+      screen.getByText("Confirmar la acción").closest("[role='dialog']"),
     ).toHaveClass("bg-background/95", "shadow-2xl");
   });
 
@@ -1254,9 +1254,9 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /export json/i }));
-    fireEvent.click(screen.getByRole("button", { name: /export csv/i }));
-    fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar json/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
 
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(2);
     expect(anchorClickSpy).toHaveBeenCalledTimes(2);

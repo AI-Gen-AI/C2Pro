@@ -70,4 +70,20 @@ describe("EvidenceWorkspace layout", () => {
     expect(screen.getByTestId("source-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("entities-panel")).not.toBeInTheDocument();
   });
+
+  it("pilot mode shows only the document: the data panel and the relationship views are hidden, not removed", () => {
+    render(<EvidenceWorkspace {...props} minimal />);
+    expect(screen.getByTestId("evidence-minimal-workspace")).toBeInTheDocument();
+    expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+    expect(screen.queryByTestId("entities-panel")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("desktop-split")).not.toBeInTheDocument();
+  });
+
+  it("pilot mode also applies on a phone", () => {
+    narrow.value = true;
+    render(<EvidenceWorkspace {...props} minimal />);
+    expect(screen.queryByTestId("evidence-mobile-workspace")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("entities-panel")).not.toBeInTheDocument();
+    expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+  });
 });

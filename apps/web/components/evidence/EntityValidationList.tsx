@@ -99,7 +99,7 @@ export function EntityValidationList({
     return (
       <Alert>
         <AlertTriangle className="h-4 w-4" />
-        <AlertTitle>No clauses available in the current evidence view</AlertTitle>
+        <AlertTitle>No hay cláusulas en la vista de evidencias actual</AlertTitle>
         <AlertDescription>
           This view does not include every stored document revision.
           <br />
@@ -144,7 +144,7 @@ export function EntityValidationList({
         <div className="relative min-w-[8rem] flex-1">
           <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search entities..."
+            placeholder="Buscar datos…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-8"
@@ -153,21 +153,21 @@ export function EntityValidationList({
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as FilterStatus)}>
           <SelectTrigger className="w-full min-w-0 flex-1 sm:w-[130px] sm:flex-none">
             <Filter className="mr-2 h-4 w-4" />
-            <SelectValue placeholder="Status" />
+            <SelectValue placeholder="Estado" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="approved">Approved</SelectItem>
-            <SelectItem value="rejected">Rejected</SelectItem>
+            <SelectItem value="all">Todos los estados</SelectItem>
+            <SelectItem value="pending">Pendientes</SelectItem>
+            <SelectItem value="approved">Aprobados</SelectItem>
+            <SelectItem value="rejected">Rechazados</SelectItem>
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
           <SelectTrigger className="w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none">
-            <SelectValue placeholder="Type" />
+            <SelectValue placeholder="Tipo" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="all">Todos los tipos</SelectItem>
             {entityTypes.map((type) => (
               <SelectItem key={type} value={type}>
                 {type}

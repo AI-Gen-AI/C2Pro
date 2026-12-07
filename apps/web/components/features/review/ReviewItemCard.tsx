@@ -21,6 +21,7 @@ import type { ReviewItemResponse } from '@/lib/api/generated/models';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
+import { evidenceHref } from '@/lib/pilot-review/evidence-link';
 import { findingSeverity, REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
 
 type ReviewItemCardProps = {
@@ -480,7 +481,13 @@ export function ReviewItemCard({
             {documentId ? (
               <Link
                 className="font-medium text-primary underline-offset-4 hover:underline"
-                href={`/projects/${encodeURIComponent(projectId)}/evidence?documentId=${encodeURIComponent(documentId)}&returnReviewItemId=${encodeURIComponent(item.item_id)}`}
+                href={evidenceHref({
+                  projectId,
+                  documentId,
+                  page: typeof item.item_data?.['page_number'] === 'number' ? item.item_data['page_number'] : null,
+                  quote: getString(item.item_data, 'source_quote'),
+                  returnReviewItemId: item.item_id,
+                })}
               >
                 Ver evidencia
               </Link>

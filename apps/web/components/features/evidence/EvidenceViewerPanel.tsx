@@ -17,6 +17,8 @@ interface EvidenceViewerPanelProps {
   highlights: PdfHighlight[];
   activeHighlightId: string | null;
   onHighlightClick: (id: string) => void;
+  /** Quote to open on and highlight (from a finding or an alert). */
+  quote?: { page: number | null; text: string } | null;
 }
 
 export function EvidenceViewerPanel({
@@ -26,6 +28,7 @@ export function EvidenceViewerPanel({
   highlights,
   activeHighlightId,
   onHighlightClick,
+  quote = null,
 }: EvidenceViewerPanelProps) {
   const uploadDate = formatUploadDateEsES(selectedDocument?.uploadedAt);
   return (
@@ -35,7 +38,7 @@ export function EvidenceViewerPanel({
           <div className="min-w-0">
             <CardTitle className="flex min-w-0 items-center gap-2">
               <FileText className="h-5 w-5 shrink-0" />
-              <span className="truncate">{selectedDocument?.name ?? "No document selected"}</span>
+              <span className="truncate">{selectedDocument?.name ?? "Ningún documento seleccionado"}</span>
             </CardTitle>
             {uploadDate ? (
               <p className="mt-1 text-sm text-muted-foreground">Subido el {uploadDate}</p>
@@ -54,12 +57,12 @@ export function EvidenceViewerPanel({
             data-testid="evidence-native-document"
             className="m-6 rounded-xl border bg-muted/30 p-6 text-sm"
           >
-            <h3 className="font-semibold">Original {selectedDocument.extension.toUpperCase()} document</h3>
+            <h3 className="font-semibold">Documento original {selectedDocument.extension.toUpperCase()}</h3>
             <p className="mt-2 text-muted-foreground">
-              A PDF page preview is not available for this source format.
-              Verified clauses and their original text appear in the source
-              panel above when extraction has produced them; C2Pro will not
-              display this file as a PDF or invent a page highlight.
+              No hay vista previa de página para este formato. Las cláusulas
+              verificadas y su texto original aparecen en el panel de fuente
+              cuando la extracción las ha producido; C2Pro no mostrará este
+              archivo como PDF ni inventará un resaltado de página.
             </p>
           </div>
         ) : selectedDocumentId ? (
@@ -68,6 +71,7 @@ export function EvidenceViewerPanel({
             highlights={highlights}
             activeHighlightId={activeHighlightId}
             onHighlightClick={onHighlightClick}
+            quote={quote}
           />
         ) : (
           <div className="m-6 flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border/80 bg-background/80 p-10 shadow-inner">
@@ -76,10 +80,10 @@ export function EvidenceViewerPanel({
             </div>
             <div className="text-center">
               <h3 className="text-lg font-semibold">
-                No Document Selected
+                Ningún documento seleccionado
               </h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                Select a document from the list below to view evidence.
+                Elige un documento de la lista inferior para ver la evidencia.
               </p>
             </div>
           </div>
