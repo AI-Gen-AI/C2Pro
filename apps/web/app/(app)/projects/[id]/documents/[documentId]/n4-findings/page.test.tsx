@@ -164,7 +164,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     const scheduled = cards.find((card) => card.textContent?.includes("Risk 0"))!;
     const budget = cards.find((card) => card.textContent?.includes("Risk 1"))!;
     expect(scheduled).toHaveTextContent("pág. 12");
-    expect(scheduled).toHaveTextContent(/sugerida/i);
+    expect(scheduled).toHaveTextContent(/por confirmar/i);
     expect(budget).toHaveTextContent(/Cita no localizada/i);
     expect(budget).toHaveTextContent(/Consecuencias/i);
     const evidence = scheduled.querySelector("details")!;
@@ -260,7 +260,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     render(<N4FindingsPage />);
     const cards = await screen.findAllByTestId("n4-proposed-finding");
     const card = cards.find(c => c.textContent?.includes("Risk 0"))!;
-    expect(card).toHaveTextContent("Cita literal verificada en el texto analizado");
+    expect(card).toHaveTextContent("Cita encontrada en el texto");
     expect(card).not.toHaveTextContent("Cita verificada en el PDF");
   });
 
@@ -270,7 +270,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     apiGet.mockResolvedValue({ data: result });
     render(<N4FindingsPage />);
     const badges = await screen.findAllByTestId("n4-evidence-badge");
-    expect(badges.map((badge) => badge.textContent)).toContain("Cita literal verificada en el texto analizado · pág. 12–13 (sugerida)");
+    expect(badges.map((badge) => badge.textContent)).toContain("Cita encontrada en el texto · pág. 12–13 por confirmar");
     expect(badges.some((badge) => badge.textContent?.includes("Cita verificada en el PDF"))).toBe(false);
   });
 
@@ -289,7 +289,7 @@ describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", ()
     render(<N4FindingsPage />);
     const badges = await screen.findAllByTestId("n4-evidence-badge");
     expect(badges).toHaveLength(3);
-    for (const badge of badges) expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+    for (const badge of badges) expect(badge.textContent).toBe("Cita encontrada en el texto · página por confirmar");
   });
 
 });

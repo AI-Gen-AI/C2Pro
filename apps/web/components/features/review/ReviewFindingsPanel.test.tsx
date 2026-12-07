@@ -188,7 +188,7 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-quote-0")).toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Análisis (generado por IA): A generated summary.");
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
-      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita literal verificada en el texto analizado/i);
+      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita encontrada en el texto · página por confirmar/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
     });
 
@@ -219,7 +219,7 @@ describe("ReviewFindingsPanel", () => {
       }));
       renderPanel();
       const badge = await screen.findByTestId("finding-evidence-badge-0");
-      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+      expect(badge.textContent).toBe("Cita encontrada en el texto · página por confirmar");
     });
 
     it("GPT-6: PAGE_LOCATED with original PDF UNVERIFIED (#1339) is a suggested page only", async () => {
@@ -229,7 +229,7 @@ describe("ReviewFindingsPanel", () => {
       }));
       renderPanel();
       const badge = await screen.findByTestId("finding-evidence-badge-0");
-      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado · pág. 8 (sugerida)");
+      expect(badge.textContent).toBe("Cita encontrada en el texto · pág. 8 por confirmar");
     });
 
     it("GPT-6: only original_pdf_quote_status VERIFIED with PAGE_LOCATED claims the PDF", async () => {
@@ -617,7 +617,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     expect(screen.getByTestId("finding-action-summary-0")).toHaveTextContent("Negotiate a release deadline");
     expect(screen.getByTestId("finding-consequences-0")).toHaveTextContent("Retention may stay outstanding");
     expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("amount not quantified");
-    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita literal verificada en el texto analizado · Section 2.3 (sugerida)");
+    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita encontrada en el texto · Section 2.3 · página por confirmar");
     expect(screen.getByTestId("finding-evidence-0")).not.toHaveAttribute("open");
     await userEvent.click(screen.getByText("Ver evidencia y análisis completo de la IA"));
     expect(screen.getByTestId("finding-evidence-0")).toHaveAttribute("open");
@@ -1155,7 +1155,7 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("pág. 9");
-    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita literal verificada en el texto analizado · pág. 9 (sugerida)");
+    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita encontrada en el texto · pág. 9 por confirmar");
     expect(screen.getByTestId("finding-evidence-badge-0")).toHaveAttribute("title", expect.stringContaining("no se ha comprobado"));
     expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();

@@ -21,7 +21,7 @@ import type { ReviewItemResponse } from '@/lib/api/generated/models';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
-import { REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
+import { findingSeverity, REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
 
 type ReviewItemCardProps = {
   item: ReviewItemResponse;
@@ -94,13 +94,18 @@ function StatusIcon({ status }: { status: string }) {
 
 function formatDate(dateStr: string | null | undefined): string | null {
   if (!dateStr) return null;
-  return new Date(dateStr).toLocaleDateString('en-US', {
+  return new Date(dateStr).toLocaleDateString('es-ES', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** Spanish label for the review's priority level; never the raw enum. */
+function impactLabel(level: string): string {
+  return findingSeverity(level) ?? 'Sin evaluar';
 }
 
 function isOverdue(slaDueDate: string): boolean {
@@ -368,22 +373,21 @@ export function ReviewItemCard({
             <Badge className={statusColor(item.current_status)}>
               {statusLabel(item.current_status)}
             </Badge>
-            {isAnalysisReview ? (
-              <Badge variant="outline" title={REVIEW_COPY.severityNote}>{coveragePresent || typeof item.approvable === 'boolean' ? REVIEW_COPY.pendingSeverity : 'Severidad: consultar hallazgos'}</Badge>
-            ) : item.impact_level ? (
-              <Badge className={impactColor(item.impact_level)}>{item.impact_level}</Badge>
+            {isAnalysisReview ? null : item.impact_level ? (
+              <Badge className={impactColor(item.impact_level)}>{impactLabel(item.impact_level)}</Badge>
             ) : null}
             {confidenceIsMeaningful ? (
               <Badge variant="outline">Confianza {(item.confidence * 100).toFixed(0)}%</Badge>
-            ) : (
-              <Badge variant="outline" title="No se evalúa para este tipo de revisión">
-                Confianza: sin evaluar
-              </Badge>
-            )}
+            ) : null}
             {overdue && isPending ? <Badge variant="destructive">Vencido</Badge> : null}
           </div>
 
-          {reason ? <p className="mt-1 text-sm">{reason}</p> : null}
+          {/* The backend's own reason is English free text: never the headline of an analysis review. */}
+          {isAnalysisReview ? (
+            <p className="mt-1 text-sm">
+              Revisa los hallazgos que requieren tu decisión y confirma o descarta cada uno.
+            </p>
+          ) : reason ? <p className="mt-1 text-sm">{reason}</p> : null}
           {summary && summary !== title ? (
             <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
           ) : null}
@@ -469,7 +473,7 @@ export function ReviewItemCard({
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {category ? <span>Categoría: {category}</span> : null}
-            {slaDueDate ? <span>Plazo (SLA): {slaDueDate}</span> : null}
+            {slaDueDate ? <span>Revisar antes de: {slaDueDate}</span> : null}
             {createdAt ? <span>Creado: {createdAt}</span> : null}
             {item.approved_by ? <span>Revisor: {item.approved_by}</span> : null}
             {reviewedAt ? <span>Revisado: {reviewedAt}</span> : null}
@@ -631,7 +635,7 @@ export function ReviewItemCard({
               <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {item.item_type}
             </div>
             <div>
-              <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {item.impact_level}
+              <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {impactLabel(item.impact_level)}
             </div>
             <div>
               <span className="font-medium text-muted-foreground">Confianza:</span>{' '}

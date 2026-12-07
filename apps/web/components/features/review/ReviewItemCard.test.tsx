@@ -113,9 +113,9 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     expect(
       screen.getByText('Aprobar el análisis de contract_english_only.pdf'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/flagged as high impact and requires human review/i),
-    ).toBeInTheDocument();
+    // The backend's English reason is never the headline of an analysis review.
+    expect(screen.queryByText(/flagged as high impact and requires human review/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Revisa los hallazgos que requieren tu decisión/i)).toBeInTheDocument();
     expect(
       screen.getByText(/termination-for-convenience clause/i),
     ).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     );
 
     expect(screen.queryByText(/Confianza 0%/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Confianza: sin evaluar/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Confianza: sin evaluar/i)).not.toBeInTheDocument();
   });
 
   it('distinguishes an explicitly assessed zero from unknown confidence', () => {
@@ -515,7 +515,8 @@ describe('A30a review presentation', () => {
     render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={vi.fn()} onReject={vi.fn()} />);
     expect(screen.queryByTestId('critique-disclosure-doc-456')).not.toBeInTheDocument();
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent('C2PRO_N12_MODE=off');
-    expect(screen.getByText('Pendiente de evaluar')).toBeInTheDocument();
+    expect(screen.queryByText('Pendiente de evaluar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Severidad: consultar hallazgos/)).not.toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('approve-doc-456')).toHaveTextContent('Cerrar revisión y aprobar análisis');
   });
@@ -669,7 +670,7 @@ describe('A30a end-user view hides technical internals', () => {
   it('presents a null confidence as not evaluated, never as a score', () => {
     const item = { ...graphGatedItem, confidence: null as unknown as number };
     render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
-    expect(screen.getByText('Confianza: sin evaluar')).toBeInTheDocument();
+    expect(screen.queryByText(/Confianza: sin evaluar/)).not.toBeInTheDocument();
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent(/NaN|Confidence 0%/);
   });
 });

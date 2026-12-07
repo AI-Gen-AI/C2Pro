@@ -128,7 +128,7 @@ async function approveP0bReview(page: Page, projectId: string, reviewItemId: str
   await expect(confirmFinding).toHaveText('Confirmar hallazgo');
   await expect(confirmFinding).toBeDisabled();
   const evidence = findings.getByTestId('finding-evidence-badge-0');
-  await expect(evidence).toContainText('Cita literal verificada en el texto analizado');
+  await expect(evidence).toContainText('Cita encontrada en el texto · página por confirmar');
   await expect(evidence).toHaveAttribute('title', /no se ha comprobado de forma independiente en el PDF original/);
   await expect(reviewed).toBeEnabled();
   await reviewed.check();
