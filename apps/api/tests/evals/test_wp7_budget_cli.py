@@ -62,6 +62,35 @@ def test_unreconciled_ledger_fails_closed(key, value):
         budget_cli.assess(data, Decimal("2"))
 
 
+def test_float_counter_still_fails_closed_in_assess():
+    data = snapshot()
+    data["counter_spent"] = 0.21728  # raw float, as the legacy column returns it
+    with pytest.raises(ValueError):
+        budget_cli.assess(data, Decimal("2"))
+
+
+def test_tenant_counters_are_cast_to_numeric_at_the_sql_boundary():
+    sql = " ".join(budget_cli.TENANT_STATE_SQL.split())
+    assert "CAST(ai_spend_current AS numeric) AS counter_spent" in sql
+    assert "CAST(ai_spend_reserved_usd AS numeric) AS counter_held" in sql
+
+
+def test_pilot_shaped_snapshot_allows_after_numeric_cast():
+    # Values observed read-only on the pilot (G2, #1342 7478679352), as numerics.
+    data = {
+        "spent": Decimal("0"),
+        "historical_spent": Decimal("0.220246"),
+        "held": Decimal("0.000000"),
+        "open_count": 0,
+        "invalid": 0,
+        "counter_spent": Decimal("0.21728"),
+        "counter_held": Decimal("0.000000"),
+    }
+    report, code = budget_cli.assess(data, Decimal("2"))
+    assert code == 0
+    assert report["decision"] == "ALLOW"
+
+
 def config():
     return {
         "RAILWAY_PROJECT_NAME": "c2pro-projectgraph-pilot",

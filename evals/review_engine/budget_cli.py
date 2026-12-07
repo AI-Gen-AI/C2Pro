@@ -42,6 +42,17 @@ def pilot_config(env: Mapping[str, str]) -> tuple[UUID, Decimal]:
     return tenant, estimate
 
 
+# tenants.ai_spend_current is a legacy float column; cast at the SQL boundary so the
+# reconciliation compares exact numerics. money() stays strict (Decimal only).
+TENANT_STATE_SQL = """
+SELECT is_active,
+       CAST(ai_spend_current AS numeric) AS counter_spent,
+       CAST(ai_spend_reserved_usd AS numeric) AS counter_held,
+       CURRENT_TIMESTAMP AS observed_at
+FROM public.tenants WHERE id=CAST(:tenant AS uuid)
+"""
+
+
 LEDGER_SQL = """
 WITH usage AS (
     SELECT status, reserved_usd, spent_usd AS paid, created_at, settled_at
@@ -92,12 +103,7 @@ async def read_snapshot(tenant: UUID, since: datetime) -> dict:
             state = (
                 (
                     await conn.execute(
-                        text("""
-                SELECT is_active, ai_spend_current AS counter_spent,
-                       ai_spend_reserved_usd AS counter_held,
-                       CURRENT_TIMESTAMP AS observed_at
-                FROM public.tenants WHERE id=CAST(:tenant AS uuid)
-                """),
+                        text(TENANT_STATE_SQL),
                         {"tenant": str(tenant)},
                     )
                 )
