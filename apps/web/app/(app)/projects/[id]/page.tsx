@@ -15,6 +15,8 @@ import {
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from '@/lib/api/generated/coherence-dashboard/coherence-dashboard';
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/generated/alerts/alerts';
 import { useProject } from '@/hooks/useProject';
+import { ReviewReport } from '@/components/features/pilot/ReviewReport';
+import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { ExposurePanel } from '@/components/coherence/ExposurePanel';
@@ -84,9 +86,7 @@ function alertBadgeVariant(severity: string | null | undefined) {
  * Test Suite ID: TASK-1347
  * Route Coverage: Project overview route uses generated backend queries.
  */
-export default function ProjectOverviewPage() {
-  const params = useParams<{ id: string }>();
-  const id = params.id;
+function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 
   const {
     data: dashboard,
@@ -296,3 +296,23 @@ export default function ProjectOverviewPage() {
   );
 }
 
+
+/**
+ * The Resumen is the review report of the contract analysis: severity counts, the most important findings, the
+ * 20 contract controls and the full list. The project indicators (coherence, documents, alerts) follow below.
+ */
+export default function ProjectOverviewPage() {
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+  const { report, isLoading, error, noAnalysis } = usePilotFindings(id);
+
+  return (
+    <div className="space-y-8">
+      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} />
+      <section aria-labelledby="project-indicators" className="space-y-3">
+        <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
+        <ProjectIndicators id={id} />
+      </section>
+    </div>
+  );
+}

@@ -2,7 +2,8 @@
  * Test Suite ID: TASK-1347
  * Route Coverage: Project overview detail page uses generated backend queries
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/src/tests/test-utils";
 
 const getDashboardMock = vi.fn();
@@ -28,17 +29,26 @@ vi.mock("@/hooks/useProject", () => ({
   useProject: (...args: unknown[]) => useProjectMock(...args),
 }));
 
+const usePilotFindingsMock = vi.fn();
+vi.mock("@/lib/pilot-review/use-pilot-findings", () => ({
+  usePilotFindings: (...args: unknown[]) => usePilotFindingsMock(...args),
+}));
+
 vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
 
 import ProjectOverviewPage from "./page";
 
+afterEach(cleanup);
+
 describe("ProjectOverviewPage", () => {
   beforeEach(() => {
     getDashboardMock.mockReset();
     listProjectAlertsMock.mockReset();
     useProjectMock.mockReset();
+    usePilotFindingsMock.mockReset();
+    usePilotFindingsMock.mockReturnValue({ report: null, isLoading: false, error: null, noAnalysis: true });
     useProjectMock.mockReturnValue({
       data: { status: "active" },
       isLoading: false,
