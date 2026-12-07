@@ -440,3 +440,107 @@ def test_wp41_split_quote_excludes_header_footer_without_synthetic_projection_sp
     assert [pages.text[span["page"] - 1][span["start"]:span["end"]] for span in ref["original_spans"]] == [
         left, right,
     ]
+
+
+def _run_double():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    ledger = FakeLedger()
+    ledger.authority = SimpleNamespace(tenant_id=uuid4(), document_id=uuid4(), revision_id=uuid4())
+    ledger.per_call_cap_usd = Decimal(".25")
+    ledger.source_sha = sha256(_SOURCE.encode()).hexdigest()
+    ledger.create_global_run = AsyncMock(return_value=uuid4())
+    ledger._context = AsyncMock()
+    session = MagicMock()
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=False)
+    tx = session.begin.return_value
+    tx.__aenter__ = AsyncMock(return_value=tx)
+    tx.__aexit__ = AsyncMock(return_value=False)
+    ledger.sessions = lambda: session
+    return ledger
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["missing_spans", "invalid_span", "cardinality"])
+async def test_provenance_failure_rejects_only_one_finding_after_paid_response(monkeypatch, broken):
+    from src.analysis.application import n4_global_review as motor
+    from src.core.ai.review.verification import FindingVerification, QuoteSpan, QuoteVerification
+
+    verifier = motor.verify_finding
+
+    def verify(quotes, *args, **kwargs):
+        if quotes[0].text == "Synthetic broken evidence":
+            spans = () if broken == "missing_spans" else (QuoteSpan(1, 0, len(_SOURCE) + 1),)
+            quote = QuoteVerification("VERIFIED_EXACT", 1, 1, (1,), 0, len(_SOURCE) + 1, spans)
+            return FindingVerification("VERIFIED", () if broken == "cardinality" else (quote,), ())
+        return verifier(quotes, *args, **kwargs)
+
+    monkeypatch.setattr(motor, "verify_finding", verify)
+    monkeypatch.setattr(motor, "progress", AsyncMock(return_value={
+        "examined_windows": 1, "total_windows": 1, "status": "COMPLETE",
+    }))
+    monkeypatch.setattr(motor, "window_statuses", AsyncMock(return_value={0: "EXAMINED"}))
+
+    provider = SimulatedProvider()
+    output = _output([
+        _finding("RIESGO", quotes=[_quote(_P1, 1)]),
+        _finding("RIESGO", quotes=[_quote("Synthetic broken evidence", 1)]),
+        _finding("RIESGO", quotes=[_quote(_P2, 2)]),
+    ])
+    provider.review = AsyncMock(return_value=ReviewResult(output, ReviewReceipt(
+        "openai", provider.route.model, 40, 10, provider.route.charge(40, 10), "stop", 1,
+    )))
+    ledger = _run_double()
+    pages = physical_pages(_SOURCE, _SPANS, 2)
+    result = await motor.run_global_review(
+        ledger=ledger, provider=provider, settings=_settings(), playbook=parse_review_profile(None),
+        project_id=uuid4(), source=_SOURCE, pages=pages,
+        original=ReviewEvidenceContext(_SOURCE, pages, [], lambda start, end: (start, end)),
+        run_cap=Decimal("1"), call_cap=ledger.per_call_cap_usd,
+    )
+    assert result.outcome.status == "COMPLETE" and result.outcome.persisted_result_windows == 1
+    assert result.diagnostics.accepted == 2
+    assert result.diagnostics.rejected == {"VERIFICATION_PROVENANCE_INCONSISTENT": 1}
+    provider.review.assert_awaited_once()
+    assert ledger.charges == ledger.holds == 1
+    record = next(iter(ledger.records.values()))
+    assert record.status == "SETTLED"
+    assert {item["claim"]["source_quote"] for item in record.findings.findings} == {_P1, _P2}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["original_text", "page_count", "page_identity", "offsets"])
+async def test_document_invariants_block_before_creating_run_or_counting_tokens(monkeypatch, broken):
+    from src.analysis.application import n4_global_review as motor
+
+    pages = physical_pages(_SOURCE, _SPANS, 2)
+    original_text, original_pages = _SOURCE, pages
+    def mapper(start, end):
+        if broken == "offsets" and start == 0 and end == len(_P1):
+            return start + 1, end + 1
+        return start, end
+
+    if broken == "original_text":
+        original_text = _SOURCE + " synthetic difference"
+    elif broken == "page_count":
+        original_pages = physical_pages(_SOURCE, _SPANS, 3)
+    elif broken == "page_identity":
+        original_pages = motor.PhysicalPages(tuple(reversed(pages.text)), pages.spans)
+
+    provider = SimulatedProvider()
+    monkeypatch.setattr(provider, "count_tokens", AsyncMock())
+    monkeypatch.setattr(provider, "review", AsyncMock())
+    ledger = _run_double()
+    with pytest.raises(GlobalReviewBlocked):
+        await motor.run_global_review(
+            ledger=ledger, provider=provider, settings=_settings(), playbook=parse_review_profile(None),
+            project_id=uuid4(), source=_SOURCE, pages=pages,
+            original=ReviewEvidenceContext(original_text, original_pages, [], mapper),
+            run_cap=Decimal("1"), call_cap=ledger.per_call_cap_usd,
+        )
+    ledger.create_global_run.assert_not_awaited()
+    provider.count_tokens.assert_not_awaited()
+    provider.review.assert_not_awaited()
+    assert ledger.holds == ledger.charges == 0

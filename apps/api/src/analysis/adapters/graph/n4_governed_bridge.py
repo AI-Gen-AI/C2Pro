@@ -915,28 +915,36 @@ async def _run_global_in_graph(
 
 
 async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
-    """Run N4 against exact N2 source and return an existing graph-shaped state update."""
+    """Run N4 against exact N2 source; sanitize the entire opt-in global path."""
+    global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+    if not global_engine:
+        return await _run_governed_n4_in_graph(state, global_engine=False)
+    try:
+        return await _run_governed_n4_in_graph(state, global_engine=True)
+    except N4GraphBridgeBlocked as exc:
+        # Internal bounded errors (including N4RunIncomplete) retain their
+        # type and structured fields, but never a raw chained exception.
+        raise exc from None
+    except Exception as exc:
+        # Covers preflight, generation, ledger reads and candidate projection.
+        raise N4GraphBridgeBlocked(f"global review failed: {type(exc).__name__}") from None
+
+
+async def _run_governed_n4_in_graph(
+    state: Mapping[str, Any], *, global_engine: bool,
+) -> dict[str, Any]:
     if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
         raise N4GraphBridgeBlocked("N4 graph ledger is disabled")
     if os.getenv("C2PRO_AI_MOCK") == "1":
         raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
-    global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
     review_diagnostics = None
     if global_engine:
-        try:
-            outcome, spans, map_claimed, review_diagnostics = await _run_global_in_graph(
-                state, authority=authority, project_id=project_id, source=source_text,
-                run_cap=run_cap, call_cap=per_call,
-            )
-        except N4GraphBridgeBlocked:
-            # Expected preflight failures contain bounded internal messages.
-            raise
-        except Exception as exc:
-            # This includes the global review/provider/ledger boundary. The
-            # original exception may contain a private contractual literal.
-            raise N4GraphBridgeBlocked(f"global review failed: {type(exc).__name__}") from None
+        outcome, spans, map_claimed, review_diagnostics = await _run_global_in_graph(
+            state, authority=authority, project_id=project_id, source=source_text,
+            run_cap=run_cap, call_cap=per_call,
+        )
     else:
         configured_model = os.getenv("C2PRO_N4_MODEL")
         if configured_model is not None and (

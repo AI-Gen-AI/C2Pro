@@ -186,3 +186,81 @@ def test_wp41_original_and_unverified_survive_artifact_and_hitl_without_fake_lit
             bad["claim"], bad["source_refs"], original, revision_id=_REVISION, page_spans=pages.spans,
             original_sha="a" * 64,
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["ledger_read", "candidate_read", "candidate_projection"])
+@pytest.mark.parametrize("persist_fails", [False, True])
+async def test_post_generation_failure_is_safe_in_real_node_and_error_event(monkeypatch, failure, persist_fails):
+    from contextlib import asynccontextmanager
+    from unittest.mock import MagicMock
+
+    from structlog.testing import capture_logs
+
+    from src.analysis.adapters.graph import nodes
+    from src.analysis.application.n4_incremental_runner import N4RunOutcome
+    from src.core import database, processing_authority
+
+    secret = "Synthetic private contract clause after paid generation"
+    persistence_secret = "Synthetic private SQL parameters in error event"
+    tenant, project, document = uuid4(), uuid4(), uuid4()
+    authority = SimpleNamespace(tenant_id=tenant, revision_id=uuid4(), document_id=document)
+    outcome = N4RunOutcome(uuid4(), "COMPLETE", 1, 1, settled_receipt_windows=1, persisted_result_windows=1)
+    monkeypatch.setenv("C2PRO_N4_ENGINE", "review_global_v1")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_LEDGER_ENABLED", "1")
+    monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+    monkeypatch.setattr(bridge, "_identity", lambda state: (authority, project, _SOURCE))
+    monkeypatch.setattr(bridge, "_limits", lambda: (Decimal("1"), Decimal(".25"), 4000, 0))
+    monkeypatch.setattr(bridge, "_run_global_in_graph", AsyncMock(return_value=(outcome, _SPANS, True, None)))
+    if failure == "ledger_read":
+        monkeypatch.setattr(bridge, "_load_run_ledger", AsyncMock(side_effect=RuntimeError(secret)))
+    else:
+        monkeypatch.setattr(bridge, "_load_run_ledger", AsyncMock(return_value=([], [])))
+        monkeypatch.setattr(bridge, "assess_n4_run", lambda **kwargs: {"status": "COMPLETE"})
+        read_session = MagicMock()
+        read_session.__aenter__ = AsyncMock(return_value=read_session)
+        read_session.__aexit__ = AsyncMock(return_value=False)
+        tx = read_session.begin.return_value
+        tx.__aenter__ = AsyncMock(return_value=tx)
+        tx.__aexit__ = AsyncMock(return_value=False)
+        if failure == "candidate_read":
+            read_session.execute = AsyncMock(side_effect=[MagicMock(), RuntimeError(secret)])
+        else:
+            rows, unresolved = MagicMock(), MagicMock()
+            rows.mappings.return_value.all.return_value = [{"claim": {}, "source_refs": []}]
+            unresolved.scalars.return_value.all.return_value = []
+            read_session.execute = AsyncMock(side_effect=[MagicMock(), rows, unresolved])
+            monkeypatch.setattr(bridge, "_candidate_payload", MagicMock(side_effect=RuntimeError(secret)))
+        monkeypatch.setattr(bridge, "get_session_factory", lambda: lambda: read_session)
+
+    event_session = MagicMock()
+    event_session.flush = AsyncMock(side_effect=RuntimeError(persistence_secret) if persist_fails else None)
+
+    @asynccontextmanager
+    async def session_with_tenant(requested_tenant):
+        assert requested_tenant == tenant
+        yield event_session
+
+    monkeypatch.setattr(database, "get_session_with_tenant", session_with_tenant)
+    monkeypatch.setattr(processing_authority, "fence_current", AsyncMock())
+    state = {"tenant_id": str(tenant), "project_id": str(project), "document_id": str(document),
+             "document_text": _SOURCE, "messages": []}
+    with capture_logs() as logs:
+        result = await nodes.risk_extractor_node(state)
+    assert result["workflow_terminated"] is True
+    assert result["extracted_risks"] == []
+    record = result["node_results"][-1].error
+    assert record.message == "global review failed: RuntimeError"
+    assert record.error_type == "N4GraphBridgeBlocked"
+    event = event_session.add.call_args.args[0]
+    assert event.event_type == "processing_error"
+    assert event.payload_trace["node_result"]["error"]["message"] == record.message
+    for private in (secret, persistence_secret):
+        assert private not in str(event.payload_trace)
+        assert private not in str(logs)
+        assert private not in result["critique_notes"]
+    event_session.flush.assert_awaited_once()
+    if persist_fails:
+        persist_log = next(row for row in logs if row["event"] == "node_error_persist_failed")
+        assert persist_log["error_type"] == "RuntimeError"
+        assert "error" not in persist_log and "exc_info" not in persist_log

@@ -271,6 +271,29 @@ class ReviewEvidenceContext:
             raise GlobalReviewBlocked("original physical page reconstruction changed source")
         return result
 
+    def validate_projection(self, source: str, pages: PhysicalPages) -> dict[int, int]:
+        """Validate document-wide invariants before any paid generation."""
+        offsets = self.offsets()
+        page_count = len(self.pages.text)
+        if (
+            len(pages.text) != page_count
+            or physical_pages(self.original, self.pages.spans, page_count) != self.pages
+            or physical_pages(source, pages.spans, page_count) != pages
+            or tuple(span.page for span in pages.spans) != tuple(span.page for span in self.pages.spans)
+        ):
+            raise GlobalReviewBlocked("verification and projection page identity mismatch")
+        if (
+            self.projection_to_original(0, 0) != (0, 0)
+            or self.projection_to_original(len(source), len(source)) != (len(self.original), len(self.original))
+            or any(
+                self.projection_to_original(projected.start_offset, projected.end_offset)
+                != (original.start_offset, original.end_offset)
+                for projected, original in zip(pages.spans, self.pages.spans, strict=True)
+            )
+        ):
+            raise GlobalReviewBlocked("verification and projection page offsets mismatch")
+        return offsets
+
 
 def _verified_reference(
     quote: Quote, result: QuoteVerification, *, source: str, pages: PhysicalPages,
@@ -296,13 +319,19 @@ def _verified_reference(
         metadata["evidence_status"] = ref["evidence_status"]
         return ref, metadata
     if not result.spans or result.actual_page is None:
-        raise GlobalReviewBlocked("verified quote lacks original provenance")
-    if result.actual_page != result.spans[0].page or any(
-        span.page not in original_offsets
-        or not 0 <= span.start < span.end <= len(original.pages.text[span.page - 1])
-        for span in result.spans
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
+    if (
+        result.actual_page != result.spans[0].page
+        or tuple(span.page for span in result.spans) != result.actual_pages
+        or (result.start, result.end) != (result.spans[0].start, result.spans[0].end)
+        or any(
+            type(span.page) is not int or span.page not in original_offsets
+            or type(span.start) is not int or type(span.end) is not int
+            or not 0 <= span.start < span.end <= len(original.pages.text[span.page - 1])
+            for span in result.spans
+        )
     ):
-        raise GlobalReviewBlocked("verified quote has invalid original provenance")
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
     ref.update(
         source_kind="ORIGINAL_DOCUMENT",
         source_sha256=sha256(original.original.encode()).hexdigest(),
@@ -360,7 +389,7 @@ def _candidate(
         analysis=finding.analysis, original_document_text=original.original, page_offsets=original_offsets,
     )
     if len(verification.quotes) != len(finding.quotes):
-        raise GlobalReviewBlocked("verification cardinality mismatch")
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
     pairs = [
         _verified_reference(q, result, source=source, pages=pages, original=original,
                             original_offsets=original_offsets, revision_id=revision_id, source_sha=source_sha)
@@ -445,9 +474,7 @@ def process_global_output(
     capped = 0
     capped_to_none = 0
     source_sha = sha256(source.encode()).hexdigest()
-    original_offsets = original.offsets()
-    if "".join(pages.text) != source or len(pages.text) != len(original.pages.text):
-        raise GlobalReviewBlocked("verification and projection page identity mismatch")
+    original_offsets = original.validate_projection(source, pages)
     for item in output.findings:
         problem = finding_evidence_problem(item)
         if problem:
@@ -564,9 +591,7 @@ async def run_global_review(
         raise GlobalReviewBlocked("global route or physical pages differ from pinned input")
     if ledger.per_call_cap_usd != call_cap or ledger.source_sha != sha256(source.encode()).hexdigest():
         raise GlobalReviewBlocked("global ledger cap or source differs from pinned input")
-    original.offsets()
-    if len(original.pages.text) != len(pages.text):
-        raise GlobalReviewBlocked("original and N2 page counts differ")
+    original.validate_projection(source, pages)
     version = prompt_version(playbook)
     system = build_system_prompt(playbook)
     user = build_user_prompt(document_label="Documento contractual", pages=list(pages.text))

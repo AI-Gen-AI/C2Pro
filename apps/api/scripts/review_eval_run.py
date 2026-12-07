@@ -1,7 +1,8 @@
 """Read-only export of persisted WP3b results, one private JSON per run.
 
-Manifest: a 0600 JSON list of [document_id, revision_id] pairs inside
-a 0700 private directory outside the checkout. No ingestion or generation.
+Manifest: a 0600 JSON list of {project_id, document_id, revision_id, ordinal}
+objects for one case/experiment, inside a 0700 directory outside the checkout.
+Ordinals 1-3 identify independent projects, documents and revisions. No generation.
 """
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import json
 import os
 import stat
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -37,7 +39,15 @@ def private_root(path: Path) -> Path:
     return root
 
 
-def read_manifest(path: Path, root: Path) -> list[tuple[UUID, UUID]]:
+@dataclass(frozen=True)
+class ExportTarget:
+    project_id: UUID
+    document_id: UUID
+    revision_id: UUID
+    ordinal: int
+
+
+def read_manifest(path: Path, root: Path) -> list[ExportTarget]:
     path = path.resolve(strict=True)
     if (
         not path.is_relative_to(root) or not path.is_file()
@@ -45,16 +55,25 @@ def read_manifest(path: Path, root: Path) -> list[tuple[UUID, UUID]]:
     ):
         raise ValueError("private manifest required")
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, list) or not raw:
-        raise ValueError("nonempty document/revision list required")
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 3:
+        raise ValueError("one to three independent executions required")
     result = []
-    for pair in raw:
-        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(v, str) for v in pair):
-            raise ValueError("invalid document/revision pair")
-        result.append((UUID(pair[0]), UUID(pair[1])))
-    if len(set(result)) != len(result):
-        raise ValueError("duplicate document/revision pair")
-    return result
+    fields = {"project_id", "document_id", "revision_id", "ordinal"}
+    for entry in raw:
+        if (
+            not isinstance(entry, dict) or set(entry) != fields
+            or any(not isinstance(entry[k], str) for k in fields - {"ordinal"})
+            or type(entry["ordinal"]) is not int or entry["ordinal"] not in (1, 2, 3)
+        ):
+            raise ValueError("invalid project/document/revision/ordinal entry")
+        result.append(ExportTarget(UUID(entry["project_id"]), UUID(entry["document_id"]),
+                                   UUID(entry["revision_id"]), entry["ordinal"]))
+    # Subsets are useful for incomplete experiments; their ordinals must
+    # remain stable, never be reassigned to make a group look complete.
+    for field in fields:
+        if len({getattr(target, field) for target in result}) != len(result):
+            raise ValueError("duplicate project/document/revision/ordinal")
+    return sorted(result, key=lambda target: target.ordinal)
 
 
 def _finding(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -201,11 +220,11 @@ async def run_export(args: argparse.Namespace) -> None:
             await session.execute(text("SET TRANSACTION READ ONLY"))
             await session.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
                                   {"tenant": str(args.tenant_id)})
-            for ordinal, (document_id, revision_id) in enumerate(targets, 1):
+            for target in targets:
                 payloads.append(await load_export(
-                    session, tenant_id=args.tenant_id, project_id=args.project_id,
-                    document_id=document_id, revision_id=revision_id,
-                    experiment_id=args.experiment_id, ordinal=ordinal,
+                    session, tenant_id=args.tenant_id, project_id=target.project_id,
+                    document_id=target.document_id, revision_id=target.revision_id,
+                    experiment_id=args.experiment_id, ordinal=target.ordinal,
                 ))
         if len({p["run_id"] for p in payloads}) != len(payloads):
             raise ValueError("manifest resolves to duplicate runs")
@@ -221,7 +240,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--private-root", required=True, type=Path)
-    for name in ("tenant-id", "project-id", "experiment-id"):
+    for name in ("tenant-id", "experiment-id"):
         parser.add_argument(f"--{name}", required=True, type=UUID)
     try:
         asyncio.run(run_export(parser.parse_args()))
