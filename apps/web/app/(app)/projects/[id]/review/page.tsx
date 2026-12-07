@@ -94,7 +94,7 @@ function errorMessage(error: unknown, fallback: string): string {
             : '';
           return `${responseDetail.message}${blockers}`;
         }
-        if (typeof responseDetail.code === 'string') return `Aprobación rechazada: ${responseDetail.code}`;
+        if (typeof responseDetail.code === 'string') return 'No se pudo completar la aprobación. Revisa los hallazgos pendientes e inténtalo de nuevo.';
       }
     }
   }
@@ -114,6 +114,15 @@ function outcomeMayAlreadyBeRecorded(error: unknown): boolean {
 }
 
 
+function reviewDocumentId(item: ReviewItemResponse): string | null {
+  const data = (item.item_data ?? {}) as Record<string, unknown>;
+  for (const key of ['document_id', 'documentId', 'source_document_id', 'evidence_document_id']) {
+    const value = data[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 /** S5-02: asks the server what the caller may do on THIS review's project, and stops offering what would be refused. */
 function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>) {
   const capabilities = useReviewCapabilities(props.item.row_id);
@@ -131,7 +140,8 @@ function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>
       finalApprovalReady={!requiresFindingReview || findingsReady}
       renderFindings={requiresFindingReview
         ? (item) => item.row_id
-          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} />
+          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady}
+              projectId={props.projectId} documentId={reviewDocumentId(item)} />
           : null
         : props.renderFindings}
     />

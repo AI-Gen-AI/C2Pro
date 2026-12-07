@@ -674,3 +674,15 @@ describe('A30a end-user view hides technical internals', () => {
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent(/NaN|Confidence 0%/);
   });
 });
+
+describe('JV1-F1 review card copy', () => {
+  it('uses Spanish dates, "Revisar antes de" and a Spanish priority label, never SLA or raw enums', () => {
+    render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    const card = screen.getByTestId('review-item-item-1');
+    expect(card).toHaveTextContent('Revisar antes de: 31 dic 2026');
+    expect(card).toHaveTextContent('Creado: 9 abr 2026');
+    expect(card).not.toHaveTextContent(/SLA|Plazo \(/);
+    expect(card).not.toHaveTextContent(/\b(HIGH|MEDIUM|LOW|CRITICAL)\b/);
+    expect(card).toHaveTextContent('Alta');
+  });
+});

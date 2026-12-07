@@ -426,7 +426,8 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Aprobación rechazada: INVALID');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo completar la aprobación');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID');
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(mockRefetch).not.toHaveBeenCalled();
   });

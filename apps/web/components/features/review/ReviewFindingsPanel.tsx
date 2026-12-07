@@ -29,6 +29,16 @@ import { reviewFindingsKey } from "./useReviewCapabilities";
 import { FindingEvidenceBadge } from "./FindingEvidenceBadge";
 import { REVIEW_COPY, optionalReviewText } from "./review-copy";
 import { CompactReviewFindings, type CompactFindingRow, findingSeverityPresentation } from "./CompactReviewFindings";
+import { FindingQuote } from "@/components/features/pilot/FindingSourceLine";
+import { controlLabel } from "@/lib/pilot-review/epc-controls";
+import {
+  FINDING_TYPE_LABEL,
+  GRAVEDAD_LABEL,
+  compareFindings,
+  needsDecision,
+  normalizeFinding,
+  type PilotFinding,
+} from "@/lib/pilot-review/findings";
 
 /** Present category as an AI-proposed business area, never as a validated classification. */
 function findingBusinessArea(finding: ReviewFindingResponse): string {
@@ -186,7 +196,18 @@ function ContractTrace({ ordinal, risk, showBadge = true }: {
   );
 }
 
-export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { reviewRowId: string; onReadinessChange?: (ready: boolean) => void }) {
+/** A global-review finding that is shown by default: it needs a decision (ADR-034) or already carries one. */
+function isShownByDefault(finding: PilotFinding): boolean {
+  return finding.decision !== null || needsDecision(finding);
+}
+
+export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId, documentId }: {
+  reviewRowId: string;
+  onReadinessChange?: (ready: boolean) => void;
+  /** With the document, lets each finding open the PDF on its page. */
+  projectId?: string;
+  documentId?: string | null;
+}) {
   const { orgId, userId, isLoaded } = useAuth();
   const queryClient = useQueryClient();
   const queryKey = reviewFindingsKey(orgId, userId, reviewRowId);
@@ -227,6 +248,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
   // Receipt of a decision the server accepted in this session, keyed by finding_id, so the
   // reviewer sees it registered and does not click again. Never shown for a refused request.
   const [recorded, setRecorded] = useState<Record<string, FindingDecisionAction | undefined>>({});
+  const [showAll, setShowAll] = useState(false);
   const [confirmingDerive, setConfirmingDerive] = useState(false);
   const [derived, setDerived] = useState<DerivedCandidateResponse | null>(null);
   const [deriveRefusal, setDeriveRefusal] = useState<string | null>(null);
@@ -338,9 +360,24 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     (finding) => finding.current?.action === "DISMISSED" || finding.current?.action === "CORRECTION_PROPOSED",
   );
 
-  const groupedFindings = [...view.findings].sort((a, b) =>
-    findingBusinessArea(a).localeCompare(findingBusinessArea(b)) || a.ordinal - b.ordinal,
-  );
+  // Global-review findings (control, type, "qué pedir") are ordered by severity, then EPC control, and only
+  // those that need a decision are shown by default. Legacy findings keep the business-area grouping.
+  const pilotById = new Map(view.findings.map((finding) => [finding.finding_id, normalizeFinding(finding)]));
+  const globalReview = [...pilotById.values()].some((finding) => finding.isGlobalReview);
+  const orderedFindings = globalReview
+    ? [...view.findings].sort((a, b) => compareFindings(pilotById.get(a.finding_id)!, pilotById.get(b.finding_id)!))
+    : [...view.findings].sort((a, b) =>
+      findingBusinessArea(a).localeCompare(findingBusinessArea(b)) || a.ordinal - b.ordinal,
+    );
+  const groupedFindings = globalReview && !showAll
+    ? orderedFindings.filter((finding) => isShownByDefault(pilotById.get(finding.finding_id)!))
+    : orderedFindings;
+  const hiddenCount = orderedFindings.length - groupedFindings.length;
+  const groupLabel = (finding: ReviewFindingResponse): string => {
+    if (!globalReview) return findingBusinessArea(finding);
+    const severity = pilotById.get(finding.finding_id)!.severity;
+    return severity ? `Gravedad ${GRAVEDAD_LABEL[severity].toLowerCase()}` : "Gravedad sin evaluar";
+  };
   const recordedConfirmations = view.findings.filter(
     (finding) => finding.current?.action === "CONFIRMED",
   ).length;
@@ -356,7 +393,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
     return {
       finding,
       title: String(finding.risk.title ?? `Hallazgo ${finding.ordinal + 1}`),
-      area: findingBusinessArea(finding),
+      area: globalReview ? controlLabel(pilotById.get(finding.finding_id)!.controlId) : findingBusinessArea(finding),
       severity: findingSeverityPresentation(finding.risk),
       decision: stale ? "CONFIRMATION_INVALID" : action ?? "PENDING",
       decisionLabel: stale ? "Confirmación anterior: evidencia incompleta; aprobación final bloqueada"
@@ -394,14 +431,17 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       (recordedAction !== "CONFIRMED" || !finding.current ||
         isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }))
       ? recordedAction : null;
-    const area = findingBusinessArea(finding);
-    const newArea = !compact && (index === 0 || findingBusinessArea(groupedFindings[index - 1]) !== area);
+    const area = groupLabel(finding);
+    const newArea = !compact && (index === 0 || groupLabel(groupedFindings[index - 1]) !== area);
+    const pilot = pilotById.get(finding.finding_id)!;
     return (
       <Fragment key={finding.finding_id}>
         {newArea ? (
           <li role="presentation" className="pt-2">
             <h3 className="font-semibold">{area}</h3>
-            <p className="text-xs text-muted-foreground">Área de negocio propuesta por la IA, aún sin validar.</p>
+            <p className="text-xs text-muted-foreground">
+              {globalReview ? "Gravedad propuesta por la IA, aún sin confirmar." : "Área de negocio propuesta por la IA, aún sin validar."}
+            </p>
           </li>
         ) : null}
         <li className="rounded border bg-background p-2" data-testid={ `finding-${finding.ordinal}` }>
@@ -435,6 +475,23 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
           >
             {REVIEW_COPY.actions[justRecorded].state} ✓
           </p>
+        ) : null}
+        {pilot.isGlobalReview ? (
+          <div className="mt-2 space-y-2" data-testid={`finding-pilot-${finding.ordinal}`}>
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {pilot.type ? <Badge variant="secondary">{FINDING_TYPE_LABEL[pilot.type]}</Badge> : null}
+              <span data-testid={`finding-control-${finding.ordinal}`}>{controlLabel(pilot.controlId)}</span>
+            </p>
+            {pilot.ask ? (
+              <p className="text-sm" data-testid={`finding-ask-${finding.ordinal}`}>
+                <span className="font-semibold">Qué pedir: </span>{pilot.ask}
+              </p>
+            ) : null}
+            {projectId ? pilot.quotes.map((quote, index) => (
+              <FindingQuote key={`${finding.finding_id}-q${index}`} projectId={projectId} documentId={documentId ?? null}
+                quote={quote} testId={`finding-pilot-quote-${finding.ordinal}-${index}`} />
+            )) : null}
+          </div>
         ) : null}
         {brief ? (
           <p className="mt-2 text-sm text-foreground" data-testid={`finding-brief-${finding.ordinal}`}>
@@ -645,6 +702,24 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
       <p className="font-medium">
         {view.findings.length} hallazgo{view.findings.length === 1 ? "" : "s"} en este análisis
       </p>
+      {globalReview ? (
+        <div className="mt-1 text-xs" data-testid={`review-findings-focus-${reviewRowId}`}>
+          {hiddenCount > 0 ? (
+            <>
+              <p>
+                Te mostramos los {groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).
+                Hay {hiddenCount} más de menor riesgo que también cuentan para la aprobación final.
+              </p>
+              <Button size="sm" variant="outline" className="mt-1" onClick={() => setShowAll(true)}
+                data-testid={`review-findings-show-all-${reviewRowId}`}>
+                Mostrar los {hiddenCount} restantes
+              </Button>
+            </>
+          ) : showAll ? (
+            <Button size="sm" variant="outline" onClick={() => setShowAll(false)}>Mostrar solo los que requieren decisión</Button>
+          ) : null}
+        </div>
+      ) : null}
       <p className="mt-1 text-xs text-muted-foreground" data-testid={`review-findings-scope-${reviewRowId}`}>
         Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión.
       </p>
@@ -673,6 +748,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange }: { review
         <CompactReviewFindings
           key={currentCandidateKey ?? reviewRowId}
           rows={compactRows}
+          areaLabel={globalReview ? "Control" : "Área"}
           renderDetail={(finding) => renderFinding(finding, 0, true)}
         />
       ) : (

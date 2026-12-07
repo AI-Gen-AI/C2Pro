@@ -1,6 +1,6 @@
 /** S5: per-finding decisions are provisional, attributed server-side, and echo the server's own pins. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -1282,5 +1282,94 @@ describe("A30b compact review for C1", () => {
     expect(screen.queryByRole("checkbox", { name: /Cita de origen comparada/i })).not.toBeInTheDocument();
     await userEvent.keyboard("k");
     expect(screen.getByTestId("compact-open-24")).toHaveFocus();
+  });
+});
+
+/** JV1-F1: global-review findings in the Revisión — severity-then-control order, only those that need a decision. */
+function gFinding(ordinal: number, severity: string, control: string, type = "RIESGO", extra: Record<string, unknown> = {}) {
+  return {
+    ordinal,
+    source_item_id: `risk-sha256:${String(ordinal).repeat(64)}`,
+    finding_id: `f${ordinal}`.padEnd(64, "0"),
+    risk: {
+      title: `Hallazgo ${ordinal}`,
+      description: `Resumen ${ordinal}. Más detalle.`,
+      severity_proposed: severity,
+      severity_status: "PROPOSED_UNVALIDATED",
+      finding_type: type,
+      epc_control_id: control,
+      negotiation_ask: `Pedir ${ordinal}`,
+      verification_citations: [
+        { text: `cita ${ordinal}`, status: "VERIFIED_EXACT", claimed_page: 3, actual_page: 3, original_spans: [] },
+      ],
+      ...extra,
+    },
+    current: null,
+    history: [],
+  };
+}
+const gView = (findings: unknown[]) => ({
+  review_row_id: ROW,
+  artifact_id: "123e4567-e89b-42d3-a456-426614174001",
+  artifact_version: 2,
+  artifact_hash: "a".repeat(64),
+  document_revision_id: "123e4567-e89b-42d3-a456-426614174002",
+  generation: 3,
+  fencing_token: 10,
+  ledger_revision: 0,
+  findings,
+  decision_scope: "PROVISIONAL_REVIEWER_INTENT",
+  final_approval: "SEPARATE_ACT",
+});
+
+function renderGlobalPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ReviewFindingsPanel reviewRowId={ROW} projectId="p1" documentId="doc-1" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("ReviewFindingsPanel — global-review findings", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows only findings that need a decision, ordered by severity then control, with ask and quote", async () => {
+    list.mockResolvedValue(gView([
+      gFinding(0, "LOW", "EPC-01"),                      // hidden: low, risk, verified
+      gFinding(1, "HIGH", "EPC-09"),                     // hidden: high but verified RIESGO
+      gFinding(2, "CRITICAL", "EPC-05"),                 // shown: critical
+      gFinding(3, "MEDIUM", "EPC-02", "INCOHERENCIA"),   // shown: discrepancy
+      gFinding(4, "LOW", "EPC-03", "RIESGO", {           // shown: unverified quote
+        verification_citations: [{ text: "x", status: "NOT_VERIFIED", claimed_page: 8, actual_page: null, original_spans: [] }],
+      }),
+      gFinding(5, "CRITICAL", "EPC-02"),                 // shown: critical, earlier control than finding 2
+    ]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-5");
+
+    const shown = screen.getAllByTestId(/^finding-pilot-\d+$/).map((node) => node.getAttribute("data-testid"));
+    expect(shown).toEqual(["finding-pilot-5", "finding-pilot-2", "finding-pilot-3", "finding-pilot-4"]);
+    expect(screen.queryByTestId("finding-pilot-0")).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("finding-control-5")).toHaveTextContent("Pagos, hitos, retenciones y garantía de cobro (EPC-02)");
+    expect(screen.getByTestId("finding-ask-5")).toHaveTextContent("Qué pedir: Pedir 5");
+    const quote = screen.getByTestId("finding-pilot-quote-5-0");
+    expect(quote).toHaveTextContent("pág. 3");
+    expect(within(quote).getByRole("link", { name: "Ver en el documento" }).getAttribute("href"))
+      .toContain("/projects/p1/evidence?documentId=doc-1&page=3&quote=cita+5");
+    expect(screen.getByTestId("finding-pilot-quote-4-0")).toHaveTextContent("Cita no verificada");
+
+    expect(screen.getByTestId(`review-findings-focus-${ROW}`)).toHaveTextContent("Hay 2 más de menor riesgo");
+    expect(screen.getByRole("heading", { name: "Gravedad crítica" })).toBeInTheDocument();
+  });
+
+  it("lets the reviewer reveal the remaining findings", async () => {
+    list.mockResolvedValue(gView([gFinding(0, "LOW", "EPC-01"), gFinding(1, "CRITICAL", "EPC-05")]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-1");
+    expect(screen.queryByTestId("finding-pilot-0")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId(`review-findings-show-all-${ROW}`));
+    expect(await screen.findByTestId("finding-pilot-0")).toBeInTheDocument();
   });
 });
