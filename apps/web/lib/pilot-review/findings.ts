@@ -158,7 +158,7 @@ function quotesOf(risk: Record<string, unknown>): PilotQuote[] {
 
 function firstSentence(value: string): string {
   const normalized = value.replace(/\s+/g, " ").trim();
-  const sentence = normalized.match(/^.{20,}?[.!?](?=\s|$)/)?.[0];
+  const sentence = normalized.match(/^.{5,}?[.!?](?=\s|$)/)?.[0];
   if (sentence && sentence.length <= 220) return sentence;
   if (normalized.length <= 220) return normalized;
   const cut = normalized.slice(0, 220);
