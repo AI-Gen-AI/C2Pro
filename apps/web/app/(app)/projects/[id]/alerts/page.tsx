@@ -9,6 +9,7 @@ import { useCallback, useMemo } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
 import { isInternalIdentifier, severityLevel } from "@/lib/alerts/alert-presentation";
+import { provisionalAlertFields, type ProvisionalAlertSource } from "@/lib/pilot-review/alert-contract";
 import {
   getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey,
   reviewAlertApiV1AlertsAlertIdReviewPost,
@@ -33,7 +34,7 @@ const STATUS_MAP: Record<string, ReviewAlert["status"]> = {
   rejected: "rejected",
 };
 
-function mapAlertToReviewAlert(alert: {
+function mapAlertToReviewAlert(alert: ProvisionalAlertSource & {
   id: string;
   category: string;
   severity: string;
@@ -112,6 +113,7 @@ function mapAlertToReviewAlert(alert: {
     ...(alert.detection_evidence?.quote
       ? { evidenceQuote: alert.detection_evidence.quote }
       : {}),
+    ...provisionalAlertFields(alert),
     ...(structuredSourcesOf(alert.detection_evidence?.structured_sources).length
       ? { structuredSources: structuredSourcesOf(alert.detection_evidence?.structured_sources) }
       : {}),
@@ -177,7 +179,7 @@ export default function AlertsPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading alerts…
+        Cargando las alertas…
       </div>
     );
   }
@@ -185,7 +187,7 @@ export default function AlertsPage() {
   if (error) {
     return (
       <div className="flex items-center justify-center py-24 text-destructive">
-        {error instanceof Error ? error.message : "Failed to load alerts"}
+        {error instanceof Error ? error.message : "No se pudieron cargar las alertas"}
       </div>
     );
   }

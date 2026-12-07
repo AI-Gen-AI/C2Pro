@@ -59,16 +59,16 @@ describe("S3-04 RED - AlertReviewCenter", () => {
       />,
     );
     const list = screen.getByTestId("alert-structured-sources-a-s4");
-    const budget = screen.getByRole("link", { name: "View original budget row Presupuesto!3" });
+    const budget = screen.getByRole("link", { name: "Ver el original: fila de presupuesto Presupuesto!3" });
     expect(budget).toHaveAttribute(
       "href",
       "/projects/proj%201/evidence?documentId=doc-b&revisionId=rev-b&locator=Presupuesto!3&expectedHash=" + "a".repeat(64),
     );
-    expect(screen.getByRole("link", { name: "View original schedule activity Plan!4" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Ver el original: actividad del cronograma Plan!4" })).toHaveAttribute(
       "href",
       "/projects/proj%201/evidence?documentId=doc-s&revisionId=rev-s&locator=Plan!4",
     );
-    expect(list).toHaveTextContent("Budget row Presupuesto!3");
+    expect(list).toHaveTextContent("Fila de presupuesto Presupuesto!3");
   });
 
   it("[S4] an alert without any structured pointer shows none and invents none", () => {
@@ -558,9 +558,9 @@ describe("Evidence status label", () => {
       />,
     );
 
-    expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveTextContent(/unverified evidence/i);
+    expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveTextContent(/evidencia sin verificar/i);
     expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveAttribute("data-evidence-status", "NOT_VERIFIED");
-    expect(screen.getByTestId("alert-evidence-status-a-ok")).toHaveTextContent("Evidence verified");
+    expect(screen.getByTestId("alert-evidence-status-a-ok")).toHaveTextContent("Evidencia verificada");
     expect(screen.queryByTestId("alert-evidence-status-a-none")).not.toBeInTheDocument();
   });
 });

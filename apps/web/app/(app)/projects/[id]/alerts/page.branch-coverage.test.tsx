@@ -75,7 +75,7 @@ describe("AlertsPage branch coverage", () => {
     });
 
     renderWithProviders(<AlertsPage />);
-    expect(screen.getByText("Failed to load alerts")).toBeInTheDocument();
+    expect(screen.getByText("No se pudieron cargar las alertas")).toBeInTheDocument();
   });
 
   it("renders empty state when data.items is undefined", async () => {

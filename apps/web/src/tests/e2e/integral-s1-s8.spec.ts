@@ -715,7 +715,7 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
             `${pointer.sourceLocator} ${pointer.blobSha256 ?? "no-sha"}`,
           );
           await openProjectTab(pageA, projectId, "alerts");
-          const link = pageA.getByRole("link", { name: `View original budget row ${pointer.sourceLocator}` }).first();
+          const link = pageA.getByRole("link", { name: `Ver el original: fila de presupuesto ${pointer.sourceLocator}` }).first();
           await expect(link, "the Alerts screen links the Budget row").toBeVisible({ timeout: 30_000 });
           await link.click();
           await pageA.waitForURL(new RegExp(`/projects/${projectId}/evidence\\?documentId=.*locator=`), { timeout: 30_000 });
