@@ -288,58 +288,134 @@ def _token_values(text: str) -> tuple[str, ...]:
     return tuple(_token_value(m.group()) for m in _TOKEN.finditer(text))
 
 
-_TERM_QUOTES = frozenset({'"', "\u201c", "\u00ab"})
 _LIST_MARKER = re.compile(r"^(?:[a-z]|[ivx]{1,4}|\d{1,2})$", re.IGNORECASE)
+_SENTENCE_END = frozenset({".", "!", "?"})
+# Fixed drafting formulas whose negation word does not negate what follows.
+_NON_NEGATING_FORMULAS: tuple[tuple[str, ...], ...] = (
+    ("without", "limiting"),
+    ("without", "prejudice", "to"),
+    ("without", "limitation"),
+    ("but", "not", "limited", "to"),
+    ("except", "where", "the", "context", "otherwise", "requires"),
+    ("except", "where", "the", "context", "requires", "otherwise"),
+    ("unless", "the", "context", "otherwise", "requires"),
+    ("unless", "the", "context", "requires", "otherwise"),
+    ("sin", "perjuicio", "de"),
+    ("sin", "limitación"),
+    ("sin", "carácter", "limitativo"),
+    ("salvo", "que", "el", "contexto", "exija", "otra", "cosa"),
+    ("salvo", "que", "el", "contexto", "requiera", "otra", "cosa"),
+)
+_ROMAN = {"i": 1, "v": 5, "x": 10}
 
 
-def _list_marker_at(tokens: Sequence[re.Match[str]], index: int) -> bool:
-    """True if tokens[index:] start a list item marker: "(c)", "c)", "(iv)", "(2)"."""
-    values = [t.group() for t in tokens[index:index + 3]]
-    if len(values) >= 3 and values[0] == "(" and values[2] == ")":
-        return bool(_LIST_MARKER.match(values[1]))
-    if len(values) >= 2 and values[1] == ")":
-        return bool(_LIST_MARKER.match(values[0]))
-    return False
+def _marker_at(tokens: Sequence[re.Match[str]], index: int) -> str | None:
+    """The list item marker starting at tokens[index]: "(c)", "c)", "(iv)", "(2)"."""
+    values = [t.group() for t in tokens[index : index + 3]]
+    if len(values) >= 3 and values[0] == "(" and values[2] == ")" and _LIST_MARKER.match(values[1]):
+        return values[1].casefold()
+    if len(values) >= 2 and values[1] == ")" and _LIST_MARKER.match(values[0]):
+        return values[0].casefold()
+    return None
 
 
-def _clause_break(tokens: Sequence[re.Match[str]], index: int) -> bool:
-    """Sentence end, or a semicolon/colon that opens a new list item or definition.
+def _roman_value(value: str) -> int | None:
+    if not value or any(char not in _ROMAN for char in value):
+        return None
+    total = 0
+    for index, char in enumerate(value):
+        current = _ROMAN[char]
+        following = _ROMAN[value[index + 1]] if index + 1 < len(value) else 0
+        total += -current if current < following else current
+    return total
 
-    Contract lists ("the Works include: (a) ...; (b) ...;") put independent
-    propositions after each ";"/":" + marker, so a negation in the lead-in
-    ("Without limiting Clause 2.1, the Works include:") does not negate the
-    items. A ";"/":" NOT followed by a list marker keeps the clause open, so
-    "shall pay; except in case of force majeure" is still rejected.
-    """
-    value = tokens[index].group()
-    if value in {".", "!", "?"}:
+
+def _is_next_sibling(own: str, candidate: str) -> bool:
+    """(c)->(d), (ii)->(iii), (2)->(3). Anything else may be subordinate."""
+    if own.isdigit() and candidate.isdigit():
+        return int(candidate) == int(own) + 1
+    if len(own) == 1 and len(candidate) == 1 and ord(candidate) == ord(own) + 1:
         return True
-    if value not in {";", ":"} or index + 1 >= len(tokens):
+    own_roman, candidate_roman = _roman_value(own), _roman_value(candidate)
+    return own_roman is not None and candidate_roman == own_roman + 1
+
+
+def _is_negation(tokens: Sequence[re.Match[str]], index: int) -> bool:
+    value = tokens[index].group().casefold()
+    if value not in _NEGATIONS:
         return False
-    # A list item marker, or the opening quote of a defined term
-    # ('... shall have the meanings stated below: "Applicable Laws" means ...').
-    return _list_marker_at(tokens, index + 1) or tokens[index + 1].group() in _TERM_QUOTES
+    for formula in _NON_NEGATING_FORMULAS:
+        for offset, word in enumerate(formula):
+            if word != value or index - offset < 0:
+                continue
+            window = tokens[index - offset : index - offset + len(formula)]
+            if tuple(t.group().casefold() for t in window) == formula:
+                return False
+    return True
+
+
+def _negated_between(tokens: Sequence[re.Match[str]], start: int, stop: int) -> bool:
+    """Any real negation in tokens[start:stop], scanning back to a sentence end."""
+    for index in range(stop - 1, start - 1, -1):
+        if tokens[index].group() in _SENTENCE_END:
+            return False
+        if _is_negation(tokens, index):
+            return True
+    return False
 
 
 def _context_ok(tokens: Sequence[re.Match[str]], first: int, last: int) -> bool:
     """Reject omitted negations and exceptions in the same clause.
 
-    Commas, parentheses and ";"/":" that do not open a list item do not prove a
-    change of proposition. Check both ends, with no arbitrary word-distance
-    cutoff. This conservative lexical check is not a semantic/contractual
-    analysis.
+    The clause is the sentence (up to . ! ?), except inside enumerations: a
+    quoted list item ("...: (a) ...; (b) ...;") is checked against its own item
+    and the list lead-in, not against its siblings. Forward, only the next
+    sibling marker ((c)->(d)) closes the item; a different marker ("(a) ...;
+    (i) except ...") may be subordinate and is still checked. A negation in the
+    lead-in ("shall not: (i) ...") still governs the items. Fixed drafting
+    formulas ("Without limiting", "except where the context requires
+    otherwise") are not negations. Conservative lexical check, not a semantic
+    or contractual analysis.
     """
+    boundary = None
     for index in range(first - 1, -1, -1):
-        if _clause_break(tokens, index):
+        value = tokens[index].group()
+        if value in _SENTENCE_END:
             break
-        if tokens[index].group().casefold() in _NEGATIONS:
+        if value in {";", ":"} and _marker_at(tokens, index + 1):
+            boundary = index
+            break
+    if boundary is None:
+        if _negated_between(tokens, 0, first):
             return False
-    if not _clause_break(tokens, last - 1):
-        for index in range(last, len(tokens)):
-            if _clause_break(tokens, index):
+        own = None
+    else:
+        own = _marker_at(tokens, boundary + 1)
+        if _negated_between(tokens, boundary + 1, first):
+            return False
+        lead_in = next(
+            (
+                index
+                for index in range(boundary, -1, -1)
+                if tokens[index].group() in _SENTENCE_END
+                or (tokens[index].group() == ":" and _marker_at(tokens, index + 1))
+            ),
+            None,
+        )
+        if lead_in is None or tokens[lead_in].group() in _SENTENCE_END:
+            lead_in = boundary + 1  # no lead-in: keep the whole sentence
+        if _negated_between(tokens, 0, lead_in):
+            return False
+    for index in range(last - 1, len(tokens)):
+        value = tokens[index].group()
+        if value in _SENTENCE_END:
+            break
+        if value in {";", ":"} and own is not None:
+            following = _marker_at(tokens, index + 1)
+            if following is not None and _is_next_sibling(own, following):
                 break
-            if tokens[index].group().casefold() in _NEGATIONS:
-                return False
+        if index >= last and _is_negation(tokens, index):
+            return False
     return True
 
 

@@ -364,13 +364,52 @@ def test_negation_in_lead_in_does_not_reject_list_items_or_definitions(page: str
 
 
 @pytest.mark.parametrize(
-    "page",
+    ("page", "quote"),
     [
-        "El cliente deberá pagar; excepto en caso de fuerza mayor.",
-        "El contratista no está obligado: deberá pagar solo si lo acepta.",
-        "The Contractor shall, except as provided in Clause 9, be liable for the delay.",
+        ("El cliente deberá pagar; excepto en caso de fuerza mayor.", "deberá pagar"),
+        ("El contratista no está obligado: deberá pagar solo si lo acepta.", "deberá pagar"),
+        (
+            "The Contractor shall, except as provided in Clause 9, be liable for the delay.",
+            "be liable for the delay",
+        ),
+        # G5 counterexamples on #1378: subordinate items and negated lead-ins.
+        (
+            "(a) The Contractor shall not: (i) recover standby costs from the Employer; "
+            "(ii) claim loss of profit.",
+            "recover standby costs from the Employer",
+        ),
+        (
+            "(a) The Contractor shall be entitled to recover standby costs; (i) except where "
+            "the delay was caused by the Contractor; (ii) subject to prior notice.",
+            "The Contractor shall be entitled to recover standby costs",
+        ),
+        (
+            "(a) The Contractor shall pay the standby charge; (i) no payment shall be due if "
+            "the equipment is unavailable.",
+            "The Contractor shall pay the standby charge",
+        ),
+        (
+            '(a) The Employer does not accept the following undertaking: "The Employer shall '
+            'reimburse all costs incurred."',
+            "The Employer shall reimburse all costs incurred.",
+        ),
+        (
+            "The Works include: (a) roads; (b) fencing, but the Contractor shall not: "
+            "(i) build the substation; (ii) connect to the grid.",
+            "connect to the grid",
+        ),
+        (
+            "Without limiting Clause 2.1, the Contractor shall not: (a) suspend the Works; "
+            "(b) assign this Contract.",
+            "assign this Contract",
+        ),
     ],
 )
-def test_semicolon_or_colon_without_list_marker_keeps_the_clause(page: str) -> None:
-    quote = "be liable for the delay" if page.startswith("The") else "deberá pagar"
+def test_negation_governing_or_following_the_item_still_rejects(page: str, quote: str) -> None:
     assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status == "NOT_VERIFIED"
+
+
+def test_independent_sibling_negation_does_not_reject_other_items() -> None:
+    page = "The Works include: (a) roads, not including paving; (b) perimeter fencing; (c) drainage."
+    result = verify_finding([QuoteInput("(b) perimeter fencing;", 1)], {1: page}, [])
+    assert result.quotes[0].status in {"VERIFIED_EXACT", "VERIFIED_NORMALIZED"}
