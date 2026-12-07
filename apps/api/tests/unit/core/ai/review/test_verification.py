@@ -403,10 +403,72 @@ def test_negation_in_lead_in_does_not_reject_list_items_or_definitions(page: str
             "(b) assign this Contract.",
             "assign this Contract",
         ),
+        # G5 re-audit of 7b737bd6c: consecutive markers that are not siblings,
+        # a nested list without its own colon, formulas used as real negations.
+        (
+            "The payment terms are: (h) the Contractor may recover standby costs subject to the "
+            "following restriction: (i) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The terms are: (i) the Contractor may recover standby costs subject to the following: "
+            "(ii) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The terms are: (a) x; (b) y; (c) z; (d) w; (e) v; (f) u; (g) t; (h) the Contractor may "
+            "recover standby costs; (i) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The obligations are: (a) the Contractor shall not do the following (i) suspend the Works; "
+            "(ii) assign this Contract.",
+            "assign this Contract",
+        ),
+        (
+            "The Contractor shall perform the Works without limiting its responsibility to the contract price.",
+            "limiting its responsibility to the contract price",
+        ),
+        (
+            "The Contractor shall perform the Works without limiting its responsibility to the contract price.",
+            "its responsibility to the contract price",
+        ),
+        ("El contratista responde sin limitación de responsabilidad por daños.", "limitación de responsabilidad por daños"),
+        ("El contratista responde sin limitación de responsabilidad por daños.", "de responsabilidad por daños"),
+        (
+            "Including without limitation the Plant, the Employer shall not pay for the spares.",
+            "the Employer shall pay for the spares",
+        ),
     ],
 )
 def test_negation_governing_or_following_the_item_still_rejects(page: str, quote: str) -> None:
     assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status == "NOT_VERIFIED"
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        (
+            "The Works include: (a) roads; (b) fencing; (c) drainage; (d) lighting; (e) signs; (f) gates; "
+            "(g) paths; (h) cabins; (i) the security system, not including cameras; (j) the weather station.",
+            "(j) the weather station.",
+        ),
+        (
+            "The obligations are: (i) not to suspend the Works; (ii) to assign the warranties; (iii) to insure.",
+            "(ii) to assign the warranties;",
+        ),
+        (
+            "1.1  Unless the context otherwise requires, the following definitions apply. "
+            '"Plant" means the solar plant, including without limitation the inverters.',
+            '"Plant" means the solar plant, including without limitation the inverters.',
+        ),
+    ],
+)
+def test_demonstrable_independent_items_and_closed_formulas_verify(page: str, quote: str) -> None:
+    assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status in {
+        "VERIFIED_EXACT",
+        "VERIFIED_NORMALIZED",
+    }
 
 
 def test_independent_sibling_negation_does_not_reject_other_items() -> None:

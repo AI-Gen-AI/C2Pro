@@ -290,33 +290,54 @@ def _token_values(text: str) -> tuple[str, ...]:
 
 _LIST_MARKER = re.compile(r"^(?:[a-z]|[ivx]{1,4}|\d{1,2})$", re.IGNORECASE)
 _SENTENCE_END = frozenset({".", "!", "?"})
-# Fixed drafting formulas whose negation word does not negate what follows.
-_NON_NEGATING_FORMULAS: tuple[tuple[str, ...], ...] = (
-    ("without", "limiting"),
-    ("without", "prejudice", "to"),
-    ("without", "limitation"),
-    ("but", "not", "limited", "to"),
-    ("except", "where", "the", "context", "otherwise", "requires"),
-    ("except", "where", "the", "context", "requires", "otherwise"),
-    ("unless", "the", "context", "otherwise", "requires"),
-    ("unless", "the", "context", "requires", "otherwise"),
-    ("sin", "perjuicio", "de"),
-    ("sin", "limitación"),
-    ("sin", "carácter", "limitativo"),
-    ("salvo", "que", "el", "contexto", "exija", "otra", "cosa"),
-    ("salvo", "que", "el", "contexto", "requiera", "otra", "cosa"),
+_ITEM_SEPARATORS = frozenset({":", ";", ",", "and", "or", "y", "o", "e", "u"})
+_CLAUSE_NUMBER = re.compile(r"^\d+(?:\.\d+)*$")
+# Drafting formulas whose negation word does not negate the text around them.
+# "closed": complete formulas, exempt anywhere outside the quote.
+# "opening": exempt only when they open the clause ("2.2 Without limiting
+# Clause 2.1, ..."); mid-sentence ("works without limiting its liability")
+# they are real negations. Never exempt when the formula overlaps the quote.
+_NON_NEGATING_FORMULAS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("closed", ("except", "where", "the", "context", "otherwise", "requires")),
+    ("closed", ("except", "where", "the", "context", "requires", "otherwise")),
+    ("closed", ("unless", "the", "context", "otherwise", "requires")),
+    ("closed", ("unless", "the", "context", "requires", "otherwise")),
+    ("closed", ("salvo", "que", "el", "contexto", "exija", "otra", "cosa")),
+    ("closed", ("salvo", "que", "el", "contexto", "requiera", "otra", "cosa")),
+    ("closed", ("including", "without", "limitation")),
+    ("closed", ("including", "but", "not", "limited", "to")),
+    ("closed", ("incluyendo", "sin", "limitación")),
+    ("closed", ("incluyendo", "sin", "carácter", "limitativo")),
+    ("opening", ("without", "limiting")),
+    ("opening", ("without", "prejudice", "to")),
+    ("opening", ("sin", "perjuicio", "de")),
 )
 _ROMAN = {"i": 1, "v": 5, "x": 10}
 
 
 def _marker_at(tokens: Sequence[re.Match[str]], index: int) -> str | None:
-    """The list item marker starting at tokens[index]: "(c)", "c)", "(iv)", "(2)"."""
+    """The list marker starting at tokens[index]: "(c)", "c)", "(iv)", "(2)"."""
     values = [t.group() for t in tokens[index : index + 3]]
     if len(values) >= 3 and values[0] == "(" and values[2] == ")" and _LIST_MARKER.match(values[1]):
         return values[1].casefold()
     if len(values) >= 2 and values[1] == ")" and _LIST_MARKER.match(values[0]):
         return values[0].casefold()
     return None
+
+
+def _item_marker_at(tokens: Sequence[re.Match[str]], index: int) -> str | None:
+    """A marker that opens an enumerated item: after a separator or a sentence start.
+
+    "(i)" after an ordinary word ("do the following (i) ...") is not accepted
+    as an item, so no independence is assumed for it.
+    """
+    marker = _marker_at(tokens, index)
+    if marker is None:
+        return None
+    if index == 0:
+        return marker
+    previous = tokens[index - 1].group().casefold()
+    return marker if previous in _ITEM_SEPARATORS or previous in _SENTENCE_END else None
 
 
 def _roman_value(value: str) -> int | None:
@@ -330,8 +351,56 @@ def _roman_value(value: str) -> int | None:
     return total
 
 
+def _to_roman(value: int) -> str:
+    out = ""
+    for number, letters in ((10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")):
+        while value >= number:
+            out, value = out + letters, value - number
+    return out
+
+
+def _predecessors(marker: str) -> dict[str, str | None]:
+    """Previous marker under each reading (None: the marker opens its list)."""
+    readings: dict[str, str | None] = {}
+    if marker.isdigit():
+        readings["digit"] = None if int(marker) <= 1 else str(int(marker) - 1)
+    if len(marker) == 1 and marker.isalpha():
+        readings["letter"] = None if marker == "a" else chr(ord(marker) - 1)
+    roman = _roman_value(marker)
+    if roman is not None:
+        readings["roman"] = None if roman == 1 else _to_roman(roman - 1)
+    return readings
+
+
+def _list_start(tokens: Sequence[re.Match[str]], position: int, marker: str, floor: int) -> int | None:
+    """Position of the first item of the list that `marker` belongs to.
+
+    The whole chain (c)->(b)->(a) must be found as item markers in the same
+    sentence; otherwise independence is not shown and None is returned. Among
+    readings ("(i)" letter or roman) the latest start is used: it skips the
+    fewest preceding words.
+    """
+    starts: list[int] = []
+    for reading in _predecessors(marker):
+        current, pos = marker, position
+        while pos >= 0:
+            wanted = _predecessors(current).get(reading, "")
+            if wanted is None:
+                break
+            pos = next(
+                (j for j in range(pos - 1, floor - 1, -1) if wanted and _item_marker_at(tokens, j) == wanted),
+                -1,
+            )
+            current = wanted or current
+        if pos >= 0:
+            starts.append(pos)
+    return max(starts) if starts else None
+
+
 def _is_next_sibling(own: str, candidate: str) -> bool:
-    """(c)->(d), (ii)->(iii), (2)->(3). Anything else may be subordinate."""
+    """(c)->(d), (ii)->(iii), (2)->(3). (h)->(i) is ambiguous (roman sub-item)."""
+    if own == "h" and candidate == "i":
+        return False
     if own.isdigit() and candidate.isdigit():
         return int(candidate) == int(own) + 1
     if len(own) == 1 and len(candidate) == 1 and ord(candidate) == ord(own) + 1:
@@ -340,81 +409,81 @@ def _is_next_sibling(own: str, candidate: str) -> bool:
     return own_roman is not None and candidate_roman == own_roman + 1
 
 
-def _is_negation(tokens: Sequence[re.Match[str]], index: int) -> bool:
-    value = tokens[index].group().casefold()
-    if value not in _NEGATIONS:
-        return False
-    for formula in _NON_NEGATING_FORMULAS:
+def _formula_at(tokens: Sequence[re.Match[str]], index: int) -> tuple[str, int, int] | None:
+    """(kind, first, last) of a drafting formula containing tokens[index]; commas ignored."""
+    low, high = max(0, index - 12), min(len(tokens), index + 12)
+    positions = [i for i in range(low, high) if tokens[i].group() != ","]
+    values = [tokens[i].group().casefold() for i in positions]
+    here = positions.index(index)
+    for kind, formula in _NON_NEGATING_FORMULAS:
         for offset, word in enumerate(formula):
-            if word != value or index - offset < 0:
-                continue
-            window = tokens[index - offset : index - offset + len(formula)]
-            if tuple(t.group().casefold() for t in window) == formula:
-                return False
-    return True
+            start = here - offset
+            if word == values[here] and start >= 0 and tuple(values[start : start + len(formula)]) == formula:
+                return kind, positions[start], positions[start + len(formula) - 1]
+    return None
 
 
-def _negated_between(tokens: Sequence[re.Match[str]], start: int, stop: int) -> bool:
-    """Any real negation in tokens[start:stop], scanning back to a sentence end."""
-    for index in range(stop - 1, start - 1, -1):
-        if tokens[index].group() in _SENTENCE_END:
-            return False
-        if _is_negation(tokens, index):
-            return True
-    return False
+def _opens_clause(tokens: Sequence[re.Match[str]], index: int) -> bool:
+    if index == 0:
+        return True
+    previous = tokens[index - 1].group()
+    return previous in _SENTENCE_END or previous in {":", ";", ")"} or bool(_CLAUSE_NUMBER.match(previous))
+
+
+def _is_negation(tokens: Sequence[re.Match[str]], index: int, first: int, last: int) -> bool:
+    if tokens[index].group().casefold() not in _NEGATIONS:
+        return False
+    formula = _formula_at(tokens, index)
+    if formula is None:
+        return True
+    kind, start, end = formula
+    if start < last and end >= first:
+        return True  # the quote omits part of the formula itself
+    return kind == "opening" and not _opens_clause(tokens, start)
 
 
 def _context_ok(tokens: Sequence[re.Match[str]], first: int, last: int) -> bool:
     """Reject omitted negations and exceptions in the same clause.
 
-    The clause is the sentence (up to . ! ?), except inside enumerations: a
-    quoted list item ("...: (a) ...; (b) ...;") is checked against its own item
-    and the list lead-in, not against its siblings. Forward, only the next
-    sibling marker ((c)->(d)) closes the item; a different marker ("(a) ...;
-    (i) except ...") may be subordinate and is still checked. A negation in the
-    lead-in ("shall not: (i) ...") still governs the items. Fixed drafting
-    formulas ("Without limiting", "except where the context requires
-    otherwise") are not negations. Conservative lexical check, not a semantic
-    or contractual analysis.
+    The clause is the sentence (up to . ! ?). Inside a demonstrable enumeration
+    (every marker back to (a)/(i)/(1) opens an item after a separator), a quote
+    is checked against its own item and the list lead-in, skipping only earlier
+    siblings. Forward, only ";" + the next sibling marker closes the item; ":"
+    and any other marker may introduce subordinate text and are scanned. When
+    independence cannot be shown, the whole sentence is scanned. Conservative
+    lexical check, not a semantic or contractual analysis.
     """
-    boundary = None
-    for index in range(first - 1, -1, -1):
-        value = tokens[index].group()
-        if value in _SENTENCE_END:
-            break
-        if value in {";", ":"} and _marker_at(tokens, index + 1):
-            boundary = index
-            break
-    if boundary is None:
-        if _negated_between(tokens, 0, first):
-            return False
-        own = None
+    sentence = next(
+        (i + 1 for i in range(first - 1, -1, -1) if tokens[i].group() in _SENTENCE_END), 0
+    )
+    own_position = next(
+        (i for i in range(first, sentence - 1, -1) if _item_marker_at(tokens, i)), None
+    )
+    own = _item_marker_at(tokens, own_position) if own_position is not None else None
+    start = (
+        _list_start(tokens, own_position, own, sentence)
+        if own is not None and own_position is not None
+        else None
+    )
+    if start is None or own_position is None:
+        ranges = [(sentence, first)]
     else:
-        own = _marker_at(tokens, boundary + 1)
-        if _negated_between(tokens, boundary + 1, first):
-            return False
-        lead_in = next(
-            (
-                index
-                for index in range(boundary, -1, -1)
-                if tokens[index].group() in _SENTENCE_END
-                or (tokens[index].group() == ":" and _marker_at(tokens, index + 1))
-            ),
-            None,
-        )
-        if lead_in is None or tokens[lead_in].group() in _SENTENCE_END:
-            lead_in = boundary + 1  # no lead-in: keep the whole sentence
-        if _negated_between(tokens, 0, lead_in):
+        ranges = [(sentence, start), (own_position, first)]
+    for low, high in ranges:
+        if any(_is_negation(tokens, i, first, last) for i in range(low, high)):
             return False
     for index in range(last - 1, len(tokens)):
         value = tokens[index].group()
         if value in _SENTENCE_END:
             break
-        if value in {";", ":"} and own is not None:
-            following = _marker_at(tokens, index + 1)
-            if following is not None and _is_next_sibling(own, following):
+        if value == ";" and own is not None and start is not None:
+            following = index + 1
+            if following < len(tokens) and tokens[following].group().casefold() in {"and", "or", "y", "o"}:
+                following += 1
+            candidate = _item_marker_at(tokens, following)
+            if candidate is not None and _is_next_sibling(own, candidate):
                 break
-        if index >= last and _is_negation(tokens, index):
+        if index >= last and _is_negation(tokens, index, first, last):
             return False
     return True
 
