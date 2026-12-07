@@ -55,16 +55,47 @@ class Finding:
     description: str = ""
 
 
-def tokens(text: str) -> Counter[str]:
+def _token_list(text: str) -> list[str]:
     value = unicodedata.normalize("NFKC", text).casefold().replace("\u00ad", "")
     value = re.sub(r"(?<=\w)[-\u2010\u2011]\s*\n\s*(?=\w)", "", value)
-    return Counter(re.findall(r"[^\W_]+", value))
+    return re.findall(r"[^\W_]+", value)
+
+
+def tokens(text: str) -> Counter[str]:
+    return Counter(_token_list(text))
+
+
+SHORT_ANCHOR_WORDS = 8
+
+
+def _longest_common_run(a: list[str], b: list[str]) -> int:
+    best = 0
+    previous = [0] * (len(b) + 1)
+    for x in a:
+        current = [0] * (len(b) + 1)
+        for j, y in enumerate(b, start=1):
+            if x == y:
+                current[j] = previous[j - 1] + 1
+                best = max(best, current[j])
+        previous = current
+    return best
 
 
 def overlap(anchor: str, quote: str) -> bool:
-    expected = tokens(anchor)
-    total = sum(expected.values())
-    return total > 0 and 2 * sum((expected & tokens(quote)).values()) >= total
+    """Ordered match: a short anchor (< 8 words) must appear whole and contiguous;
+    a longer one must share a contiguous run of at least half its words.
+
+    A bag-of-words rule let 2-3 word anchors of common words match almost any
+    quote (Gate0-R1: 18 "ambiguous" findings), so order now matters.
+    """
+    expected = _token_list(anchor)
+    if not expected:
+        return False
+    got = _token_list(quote)
+    if len(expected) < SHORT_ANCHOR_WORDS:
+        n = len(expected)
+        return any(got[i : i + n] == expected for i in range(len(got) - n + 1))
+    return 2 * _longest_common_run(expected, got) >= len(expected)
 
 
 def location(control: Control, finding: Finding) -> str:
@@ -199,14 +230,11 @@ def score_problems(
         matches = [(p.key, location(p, f)) for p in problems]
         exact = {key for key, status in matches if status == "verified"}
         possible = {key for key, status in matches if status == "candidate"}
-        if len(exact) == 1:
-            found |= exact
-        elif len(exact) > 1:
-            ambiguous += 1
-        elif len(possible) == 1:
-            candidates |= possible
-        elif len(possible) > 1:
-            ambiguous += 1
+        # Problem-centric: a finding may legitimately cover several problems.
+        found |= exact
+        candidates |= possible
+        if len(exact) > 1 or (not exact and len(possible) > 1):
+            ambiguous += 1  # diagnostic only, no longer suppresses detection
     return {
         "problems_total": len(problems),
         "problems_detected": len(found),

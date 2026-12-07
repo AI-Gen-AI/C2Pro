@@ -24,7 +24,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_overlap_threshold_and_repeated_tokens():
-    assert overlap("alpha beta gamma delta", "beta alpha")
+    assert overlap("alpha beta gamma delta", "x alpha beta gamma delta y")
+    assert not overlap("alpha beta gamma delta", "beta alpha")  # short anchor: order and wholeness
     assert not overlap("alpha beta gamma delta", "alpha alpha alpha")
     assert overlap("CONTRACT caf\u00e9", "contract cafe\u0301")
     assert overlap("completion", "comple-\ntion")
@@ -48,7 +49,7 @@ def test_control_metrics_separate_and_duplicate_coverage():
         Control("C", True, False),
         Control("D", False, True),
     )
-    cite = Citation("alpha beta", True, "2", 5)
+    cite = Citation("see alpha beta gamma delta here", True, "2", 5)  # short anchor: whole phrase
     findings = (
         Finding("1", "A", Presence.PRESENT, True, (cite,), figures_match=True),
         Finding("2", "A", Presence.PRESENT, True, (cite,)),
@@ -86,7 +87,32 @@ def test_problem_match_ambiguity_and_dedup():
         Finding("3", None, Presence.UNKNOWN, False, (Citation("one two", True),)),
     )
     result = score_problems(problems, findings)
-    assert result["problems_detected"] == 1 and result["ambiguous_findings"] == 1
+    # "one red" matches neither short anchor as a phrase; duplicates count once.
+    assert result["problems_detected"] == 1 and result["ambiguous_findings"] == 0
+
+
+def test_finding_covering_two_problems_detects_both_and_is_flagged():
+    problems = (Control("A", True, False, "one two"), Control("B", True, False, "red blue"))
+    findings = (Finding("1", None, Presence.UNKNOWN, False, (Citation("x one two y red blue", True),)),)
+    result = score_problems(problems, findings)
+    assert result["problems_detected"] == 2 and result["ambiguous_findings"] == 1
+
+
+def test_short_anchor_of_common_words_does_not_match_scattered_words():
+    problems = (Control("A", True, False, "the Contractor shall"),)
+    scattered = Finding("1", None, Presence.UNKNOWN, False, (Citation("shall the Employer pay the Contractor", True),))
+    assert score_problems(problems, (scattered,))["problems_detected"] == 0
+    phrase = Finding("2", None, Presence.UNKNOWN, False, (Citation("Then the Contractor shall pay.", True),))
+    assert score_problems(problems, (phrase,))["problems_detected"] == 1
+
+
+def test_long_anchor_needs_an_ordered_run_of_half_its_words():
+    anchor = "the contract price shall be paid in instalments upon achievement of milestones"
+    problems = (Control("A", True, False, anchor),)
+    run = Finding("1", None, Presence.UNKNOWN, False, (Citation("shall be paid in instalments upon achievement", True),))
+    shuffled = Finding("2", None, Presence.UNKNOWN, False, (Citation("milestones achievement upon instalments in paid be shall", True),))
+    assert score_problems(problems, (run,))["problems_detected"] == 1
+    assert score_problems(problems, (shuffled,))["problems_detected"] == 0
 
 
 @pytest.mark.parametrize(
