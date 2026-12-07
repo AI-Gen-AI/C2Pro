@@ -53,6 +53,7 @@ from src.core.ai.review.spend import (
     ReviewBudgetExceeded,
     ReviewReconciliation,
 )
+from src.core.ai.review.verification import QuoteVerification, verify_finding
 from src.documents.domain.quote_page_locator import PageSpan
 
 if TYPE_CHECKING:
@@ -251,41 +252,131 @@ class FindingRejected(ValueError):
     """Bounded reason code; never contains a provider quote or prompt."""
 
 
-def _quote_reference(
-    quote: Quote, source: str, page_map: dict[int, PageSpan], revision_id: str,
-    source_sha: str,
-) -> tuple[dict[str, Any], str]:
-    page = page_map.get(quote.page)
-    if page is None or len(quote.text) > 1200:
-        raise FindingRejected("INVALID_QUOTE_PAGE_OR_LENGTH")
-    words = quote.text.strip().split()
-    if not words:
-        raise FindingRejected("INVALID_QUOTE")
-    # Match whitespace-only differences as the existing N4 evidence contract
-    # does. Filter by the attested physical start page, not model-only labels.
-    pattern = re.compile(r"\s+".join(re.escape(word) for word in words))
-    matches = []
-    for match in pattern.finditer(source, page.start_offset):
-        if match.start() >= page.end_offset:
-            break
-        matches.append(match)
-        if len(matches) > 1:
-            break
-    if len(matches) != 1:
-        raise FindingRejected("QUOTE_NOT_FOUND_ON_PAGE" if not matches else "AMBIGUOUS_QUOTE_ON_PAGE")
-    match = matches[0]
-    return ({
-        "source_kind": "MODEL_SAFE_PROJECTION",
-        "source_sha256": source_sha,
-        "document_revision_id": revision_id,
-        "analysis_span": [match.start(), match.end()],
-        "evidence_status": "EXACT_MODEL_SAFE_MATCH",
-    }, source[match.start():match.end()])
+@dataclass(frozen=True)
+class ReviewEvidenceContext:
+    """Original pre-N2 text and exact WP5 projection provenance; local only."""
+
+    original: str
+    pages: PhysicalPages
+    redactions: list[dict[str, Any]]
+    projection_to_original: Callable[[int, int], tuple[int, int]]
+
+    def offsets(self) -> dict[int, int]:
+        offset = 0
+        result = {}
+        for page, body in enumerate(self.pages.text, 1):
+            result[page] = offset
+            offset += len(body)
+        if "".join(self.pages.text) != self.original:
+            raise GlobalReviewBlocked("original physical page reconstruction changed source")
+        return result
+
+    def validate_projection(self, source: str, pages: PhysicalPages) -> dict[int, int]:
+        """Validate document-wide invariants before any paid generation."""
+        offsets = self.offsets()
+        page_count = len(self.pages.text)
+        if (
+            len(pages.text) != page_count
+            or physical_pages(self.original, self.pages.spans, page_count) != self.pages
+            or physical_pages(source, pages.spans, page_count) != pages
+            or tuple(span.page for span in pages.spans) != tuple(span.page for span in self.pages.spans)
+        ):
+            raise GlobalReviewBlocked("verification and projection page identity mismatch")
+        if (
+            self.projection_to_original(0, 0) != (0, 0)
+            or self.projection_to_original(len(source), len(source)) != (len(self.original), len(self.original))
+            or any(
+                self.projection_to_original(projected.start_offset, projected.end_offset)
+                != (original.start_offset, original.end_offset)
+                for projected, original in zip(pages.spans, self.pages.spans, strict=True)
+            )
+        ):
+            raise GlobalReviewBlocked("verification and projection page offsets mismatch")
+        return offsets
+
+
+def _verified_reference(
+    quote: Quote, result: QuoteVerification, *, source: str, pages: PhysicalPages,
+    original: ReviewEvidenceContext, original_offsets: dict[int, int],
+    revision_id: str, source_sha: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """WP4.1 decides acceptance and original location; N2 anchors only exact literals."""
+    metadata: dict[str, Any] = {
+        "text": quote.text, "clause": quote.clause_ref, "status": result.status,
+        "claimed_page": result.claimed_page, "actual_page": result.actual_page,
+        "actual_pages": list(result.actual_pages),
+        "original_spans": [{"page": span.page, "start": span.start, "end": span.end}
+                           for span in result.spans],
+        "ambiguous": result.ambiguous, "occurrences": result.occurrences,
+        "analysis_span": None,
+    }
+    ref: dict[str, Any] = {
+        "source_kind": "MODEL_SAFE_PROJECTION", "source_sha256": source_sha,
+        "document_revision_id": revision_id, "analysis_span": None,
+        "evidence_status": "MISSING_SOURCE_QUOTE",
+    }
+    if result.status == "NOT_VERIFIED":
+        metadata["evidence_status"] = ref["evidence_status"]
+        return ref, metadata
+    if not result.spans or result.actual_page is None:
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
+    if (
+        result.actual_page != result.spans[0].page
+        or tuple(span.page for span in result.spans) != result.actual_pages
+        or (result.start, result.end) != (result.spans[0].start, result.spans[0].end)
+        or any(
+            type(span.page) is not int or span.page not in original_offsets
+            or type(span.start) is not int or type(span.end) is not int
+            or not 0 <= span.start < span.end <= len(original.pages.text[span.page - 1])
+            for span in result.spans
+        )
+    ):
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
+    ref.update(
+        source_kind="ORIGINAL_DOCUMENT",
+        source_sha256=sha256(original.original.encode()).hexdigest(),
+        projection_sha256=source_sha,
+        original_sha256=sha256(original.original.encode()).hexdigest(),
+        evidence_status="VERIFIED_ORIGINAL_PAGE",
+        original_spans=metadata["original_spans"],
+        actual_page=result.actual_page, actual_pages=metadata["actual_pages"],
+        ambiguous=result.ambiguous,
+    )
+    # Do not reverse-map WP4.1's original offsets. Only a literal found in
+    # N2 may be assigned an N2 span, and WP5 must prove that this is precisely
+    # the occurrence selected by WP4.1 (including duplicate/masked quotes).
+    first, last = result.spans[0], result.spans[-1]
+    absolute = [
+        (original_offsets[span.page] + span.start, original_offsets[span.page] + span.end)
+        for span in result.spans
+    ]
+    # A single N2 anchor is possible across consecutive pages only if the
+    # original selected spans are continuous apart from whitespace. Header/
+    # footer omissions remain original-only evidence, never a synthetic span.
+    if last.page <= len(pages.text) and all(
+        end <= start and not original.original[end:start].strip()
+        for (_, end), (start, _) in zip(absolute, absolute[1:], strict=False)
+    ):
+        base = sum(len(part) for part in pages.text[:first.page - 1])
+        limit = sum(len(part) for part in pages.text[:last.page])
+        target = (absolute[0][0], absolute[-1][1])
+        cursor = base
+        while (start := source.find(quote.text, cursor, limit)) >= 0:
+            end = start + len(quote.text)
+            if original.projection_to_original(start, end) == target:
+                ref.update(source_kind="MODEL_SAFE_PROJECTION", source_sha256=source_sha,
+                           evidence_status="EXACT_MODEL_SAFE_MATCH", analysis_span=[start, end])
+                metadata["analysis_span"] = [start, end]
+                break
+            cursor = start + 1
+    metadata["evidence_status"] = ref["evidence_status"]
+    metadata["original_sha256"] = ref["original_sha256"]
+    return ref, metadata
 
 
 def _candidate(
-    finding: ReviewFinding, *, source: str, page_map: dict[int, PageSpan],
-    revision_id: str, source_sha: str,
+    finding: ReviewFinding, *, source: str, pages: PhysicalPages, original: ReviewEvidenceContext,
+    original_offsets: dict[int, int], revision_id: str, source_sha: str,
 ) -> dict[str, Any]:
     if not finding.title.strip() or not finding.analysis.strip() or not finding.negotiation_ask.strip():
         raise FindingRejected("EMPTY_FINDING_TEXT")
@@ -293,16 +384,27 @@ def _candidate(
         finding.epc_control_id is None or not all(s.strip() for s in finding.sections_reviewed)
     ):
         raise FindingRejected("ABSENCE_WITHOUT_CONTROL_OR_SECTIONS")
+    verification = verify_finding(
+        finding.quotes, dict(enumerate(original.pages.text, 1)), original.redactions,
+        analysis=finding.analysis, original_document_text=original.original, page_offsets=original_offsets,
+    )
+    if len(verification.quotes) != len(finding.quotes):
+        raise FindingRejected("VERIFICATION_PROVENANCE_INCONSISTENT")
     pairs = [
-        _quote_reference(q, source, page_map, revision_id, source_sha)
-        for q in finding.quotes
+        _verified_reference(q, result, source=source, pages=pages, original=original,
+                            original_offsets=original_offsets, revision_id=revision_id, source_sha=source_sha)
+        for q, result in zip(finding.quotes, verification.quotes, strict=True)
     ]
-    if finding.finding_type == "INCOHERENCIA" and len({
-        tuple(ref["analysis_span"]) for ref, _ in pairs
+    if finding.finding_type == "INCOHERENCIA" and verification.cross_check_status == "VERIFIED" and len({
+        tuple((span.page, span.start, span.end) for span in result.spans)
+        for result in verification.quotes
     }) < 2:
         raise FindingRejected("INCOHERENCIA_WITHOUT_DISTINCT_QUOTES")
     refs = [ref for ref, _ in pairs]
-    literals = [literal for _, literal in pairs]
+    citations = [citation for _, citation in pairs]
+    # Keep provider-supplied literals as proposals, never retrieve private
+    # original text. The bridge only promotes a real exact N2 literal.
+    literals = [q.text for q in finding.quotes]
     if not refs:
         # Existing N4 missing-quote reference semantics. Sections reviewed
         # are a model claim, not verified evidence of a literal or absence.
@@ -326,7 +428,9 @@ def _candidate(
         "review_status": "PROPOSED",
         "finding_type": finding.finding_type,
         "negotiation_ask": finding.negotiation_ask.strip(),
-        "cross_check_status": None,
+        "cross_check_status": verification.cross_check_status,
+        "verification_citations": citations,
+        "verification_warnings": [{"code": w.code, "figure": w.figure} for w in verification.warnings],
         "sections_reviewed": finding.sections_reviewed if finding.finding_type == "AUSENCIA" else [],
     }
     # Bind the complete proposed finding and source evidence. Do not collapse
@@ -348,6 +452,10 @@ class ReviewDiagnostics:
     document_examined_completely: bool
     control_coverage: tuple[tuple[str, str], ...]
     outstanding_references: tuple[str, ...]
+    not_verified_findings: int
+    partial_findings: int
+    not_verified_quotes: int
+    ambiguous_quotes: int
 
 
 @dataclass(frozen=True)
@@ -358,7 +466,7 @@ class ProcessedReview:
 
 def process_global_output(
     output: ReviewGlobalOutput, *, playbook: Playbook, source: str,
-    pages: PhysicalPages, revision_id: str,
+    pages: PhysicalPages, revision_id: str, original: ReviewEvidenceContext,
 ) -> ProcessedReview:
     """Per-item deterministic rejection and caps; coverage never erases items."""
     accepted: dict[str, dict[str, Any]] = {}
@@ -366,7 +474,7 @@ def process_global_output(
     capped = 0
     capped_to_none = 0
     source_sha = sha256(source.encode()).hexdigest()
-    page_map = {span.page: span for span in pages.spans}
+    original_offsets = original.validate_projection(source, pages)
     for item in output.findings:
         problem = finding_evidence_problem(item)
         if problem:
@@ -379,8 +487,8 @@ def process_global_output(
         if adjusted.severity != item.severity:
             capped += 1
         try:
-            candidate = _candidate(adjusted, source=source, page_map=page_map,
-                                   revision_id=revision_id, source_sha=source_sha)
+            candidate = _candidate(adjusted, source=source, pages=pages, original=original,
+                                   original_offsets=original_offsets, revision_id=revision_id, source_sha=source_sha)
         except FindingRejected as exc:
             rejected[str(exc)] += 1
             continue
@@ -393,6 +501,11 @@ def process_global_output(
         output.document_examined_completely,
         tuple((c.epc_control_id, c.status) for c in output.control_coverage),
         tuple(output.outstanding_references),
+        sum(c["claim"]["cross_check_status"] == "NOT_VERIFIED" for c in accepted.values()),
+        sum(c["claim"]["cross_check_status"] == "PARTIAL" for c in accepted.values()),
+        sum(q["status"] == "NOT_VERIFIED" for c in accepted.values()
+            for q in c["claim"]["verification_citations"]),
+        sum(q["ambiguous"] for c in accepted.values() for q in c["claim"]["verification_citations"]),
     )
     return ProcessedReview(
         N4Findings(
@@ -417,11 +530,58 @@ class GlobalReviewRun:
     latency_ms: int
     open_reservations: int
 
+    def result_snapshot(self, *, playbook: Playbook, source_sha256: str) -> dict[str, Any] | None:
+        """Private, run-pinned diagnostic for the existing result artifact.
+
+        A replay with no recovered diagnostic must not invent coverage or
+        overwrite an earlier observation. Candidate persistence remains N4's.
+        """
+        diag = self.diagnostics
+        if diag is None:
+            return None
+        controls = [control for control, _status in diag.control_coverage]
+        return {
+            "schema": "n4_review_diagnostics/v1",
+            "engine": "review_global_v1",
+            "run_id": str(self.outcome.run_id),
+            "source_sha256": source_sha256,
+            "profile": json.dumps({"packs": list(playbook.packs), "jurisdiction": playbook.jurisdiction},
+                                  sort_keys=True, separators=(",", ":")),
+            "complete": (
+                self.outcome.status == "COMPLETE"
+                and self.outcome.persisted_result_windows == self.outcome.total_windows
+                and self.open_reservations == 0
+                and diag.document_examined_completely
+                and diag.coverage_problem is None
+                and len(controls) == len(EPC_CONTROL_DIMENSIONS)
+                and set(controls) == set(EPC_CONTROL_DIMENSIONS)
+            ),
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "settled_cost_usd": str(self.settled_cost_usd),
+            "latency_ms": self.latency_ms,
+            "open_reservations": self.open_reservations,
+            "diagnostics": {
+                "accepted": diag.accepted,
+                "rejected": dict(diag.rejected),
+                "capped": diag.capped,
+                "capped_to_none": diag.capped_to_none,
+                "coverage_problem": diag.coverage_problem,
+                "document_examined_completely": diag.document_examined_completely,
+                "control_coverage": [list(row) for row in diag.control_coverage],
+                "outstanding_references": list(diag.outstanding_references),
+                "not_verified_findings": diag.not_verified_findings,
+                "partial_findings": diag.partial_findings,
+                "not_verified_quotes": diag.not_verified_quotes,
+                "ambiguous_quotes": diag.ambiguous_quotes,
+            },
+        }
+
 
 async def run_global_review(
     *, ledger: N4SpendLedger, provider: ReviewProvider, settings: GlobalReviewSettings,
     playbook: Playbook, project_id: UUID, source: str, pages: PhysicalPages,
-    run_cap: Decimal, call_cap: Decimal,
+    original: ReviewEvidenceContext, run_cap: Decimal, call_cap: Decimal,
 ) -> GlobalReviewRun:
     """Execute one global task, with WP1's sole length retry and N4 persistence."""
     from src.analysis.application.n4_incremental_runner import N4RunOutcome
@@ -431,11 +591,14 @@ async def run_global_review(
         raise GlobalReviewBlocked("global route or physical pages differ from pinned input")
     if ledger.per_call_cap_usd != call_cap or ledger.source_sha != sha256(source.encode()).hexdigest():
         raise GlobalReviewBlocked("global ledger cap or source differs from pinned input")
+    original.validate_projection(source, pages)
     version = prompt_version(playbook)
     system = build_system_prompt(playbook)
     user = build_user_prompt(document_label="Documento contractual", pages=list(pages.text))
     config = sha256(json.dumps({
         "engine": "review_global_v1", "prompt_version": version,
+        "verification_contract": "wp4.1",
+        "original_sha256": sha256(original.original.encode()).hexdigest(),
         "system_sha": sha256(system.encode()).hexdigest(),
         "user_sha": sha256(user.encode()).hexdigest(),
         "schema_sha": sha256(json.dumps(ReviewGlobalOutput.model_json_schema(),
@@ -463,7 +626,7 @@ async def run_global_review(
         nonlocal processed
         processed = process_global_output(
             output, playbook=playbook, source=source, pages=pages,
-            revision_id=str(ledger.authority.revision_id),
+            revision_id=str(ledger.authority.revision_id), original=original,
         )
         return processed.findings
 
@@ -540,6 +703,10 @@ async def run_global_review(
         "control_coverage": diagnostic.control_coverage if diagnostic else None,
         "outstanding_reference_count": len(diagnostic.outstanding_references) if diagnostic else None,
         "document_examined_completely": diagnostic.document_examined_completely if diagnostic else None,
+        "not_verified_findings": diagnostic.not_verified_findings if diagnostic else None,
+        "partial_findings": diagnostic.partial_findings if diagnostic else None,
+        "not_verified_quotes": diagnostic.not_verified_quotes if diagnostic else None,
+        "ambiguous_quotes": diagnostic.ambiguous_quotes if diagnostic else None,
         "diagnostics_available": diagnostic is not None,
     })
     return report
