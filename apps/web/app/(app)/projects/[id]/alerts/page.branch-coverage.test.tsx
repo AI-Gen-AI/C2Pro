@@ -53,7 +53,7 @@ describe("AlertsPage branch coverage", () => {
     });
 
     renderWithProviders(<AlertsPage />);
-    expect(screen.getByText(/loading alerts/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cargando las alertas/i)).toBeInTheDocument();
   });
 
   it("renders error message when error is an Error instance", () => {
