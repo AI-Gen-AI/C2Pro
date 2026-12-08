@@ -104,24 +104,40 @@ describe("usePilotFindings", () => {
       expect(renderHook(() => usePilotFindings("p1")).result.current.report?.integrity).toBe("mismatch");
     });
 
-    it("isolates by document revision: another revision's alerts and coverage never leak in", async () => {
+    it("several documents: nothing is picked until one is chosen, then only that document's analysis is shown", async () => {
       const usePilotFindings = await loadHook();
-      alertsMock.mockReturnValue(ok({
-        items: [alertIn("old", "r1", "EPC-01", "2026-12-01T10:00:00Z"), alertIn("new", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
+      const data = {
+        items: [alertIn("a-old", "r1", "EPC-01", "2026-12-01T10:00:00Z"), alertIn("b-new", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
         total: 2,
         selective_reviews: [review("r1", 1, coverage({ "EPC-01": "CUBIERTO" })), review("r2", 1, coverage({ "EPC-02": "CON_RIESGO" }), "d2")],
-      }));
-      const { result } = renderHook(() => usePilotFindings("p1"));
-      expect(result.current.report?.revisionId).toBe("r2");
-      expect(result.current.report?.documentId).toBe("d2");
-      expect(result.current.report?.findings.map((f) => f.id)).toEqual(["new"]);
-      expect(result.current.report?.coverage?.find((c) => c.controlId === "EPC-01")?.status).toBe("NO_EVALUADO");
+      };
+      alertsMock.mockReturnValue(ok(data));
+      const unchosen = renderHook(() => usePilotFindings("p1")).result.current;
+      expect(unchosen.needsDocumentChoice).toBe(true);
+      expect(unchosen.report).toBeNull();
+      expect(unchosen.noAnalysis).toBe(false);
+      expect(unchosen.documents.map((d) => d.documentId)).toEqual(["d1", "d2"]);
+      const first = renderHook(() => usePilotFindings("p1", { documentId: "d1" })).result.current;
+      expect(first.report?.revisionId).toBe("r1");
+      expect(first.report?.findings.map((f) => f.id)).toEqual(["a-old"]);
+      expect(first.report?.coverage?.find((c) => c.controlId === "EPC-02")?.status).toBe("NO_EVALUADO");
+      const second = renderHook(() => usePilotFindings("p1", { documentId: "d2" })).result.current;
+      expect(second.report?.findings.map((f) => f.id)).toEqual(["b-new"]);
     });
 
-    it("duplicated revision entries are flagged instead of merged", async () => {
+    it("a document the list does not know shows nothing (stale link) instead of another document", async () => {
       const usePilotFindings = await loadHook();
-      alertsMock.mockReturnValue(ok({ items: [], total: 0, selective_reviews: [review("r1", 0), review("r1", 0)] }));
-      expect(renderHook(() => usePilotFindings("p1")).result.current.report?.integrity).toBe("mismatch");
+      alertsMock.mockReturnValue(ok({ items: [alertIn("a1", "r1")], total: 1, selective_reviews: [review("r1", 1)] }));
+      const { result } = renderHook(() => usePilotFindings("p1", { documentId: "zzz" }));
+      expect(result.current.documentUnknown).toBe(true);
+      expect(result.current.report).toBeNull();
+    });
+
+    it("the same document listed twice is flagged instead of merged", async () => {
+      const usePilotFindings = await loadHook();
+      alertsMock.mockReturnValue(ok({ items: [], total: 0, selective_reviews: [review("r1", 0), review("r2", 0)] }));
+      const { result } = renderHook(() => usePilotFindings("p1", { documentId: "d1" }));
+      expect(result.current.report?.integrity).toBe("mismatch");
     });
 
     it("a read error is an error and never falls back to the HITL queue", async () => {

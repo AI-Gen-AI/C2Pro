@@ -124,7 +124,7 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
 type StatusFilter = "all" | AlertStatus;
 
 export const ALERTS_EMPTY_MESSAGE =
-  "Aún no hay alertas: el análisis está en curso o no ha encontrado riesgos.";
+  "No hay resultados disponibles todavía.";
 
 const TYPE_OPTIONS: { value: FindingType; label: string }[] = [
   { value: "RIESGO", label: FINDING_TYPE_LABEL.RIESGO },
@@ -439,11 +439,13 @@ export function AlertReviewCenter({
       ? "?itemId=" + encodeURIComponent(alert.findingReview.documentId)
       : "");
 
+  const hasAiProposed = alerts.some((alert) => alert.aiProposed);
+
   return (
     <section aria-label="Centro de revisión de alertas" data-project-id={projectId} className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight">Alertas operativas</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Riesgos y alertas del contrato</h1>
           <div className="flex items-center gap-2">
             <label className="text-sm text-muted-foreground" htmlFor="alert-status-filter">
               Filtrar por estado
@@ -456,8 +458,8 @@ export function AlertReviewCenter({
             >
               <option value="all">Todos los estados</option>
               <option value="pending">Pendientes</option>
-              <option value="approved">Aprobadas</option>
-              <option value="rejected">Rechazadas</option>
+              <option value="approved">{hasAiProposed ? "Confirmadas" : "Aprobadas"}</option>
+              <option value="rejected">{hasAiProposed ? "No proceden" : "Rechazadas"}</option>
             </select>
           </div>
           <div className="flex flex-wrap items-center gap-2" data-testid="alert-filters">
@@ -614,8 +616,8 @@ export function AlertReviewCenter({
                             className="text-xs text-muted-foreground"
                           >
                             {alert.evidenceStatus === "VERIFIED"
-                              ? "Evidencia verificada"
-                              : "Evidencia sin verificar: fuente no confirmada"}
+                              ? "Cita localizada en el documento"
+                              : "Cita sin verificar. Comprueba la fuente antes de decidir."}
                           </div>
                         ) : null}
                         {alert.quotes?.map((quote, index) => (
@@ -777,13 +779,13 @@ export function AlertReviewCenter({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={activeAlert?.aiProposed ? "Confirmar alerta" : "Aprobar alerta"}
+          aria-label={activeAlert?.aiProposed ? "Confirmar hallazgo" : "Aprobar alerta"}
           className={dialogClass}
           onKeyDown={(event) => {
             if (event.key === "Escape") closeModal();
           }}
         >
-          <h2 className="text-lg font-semibold">{activeAlert?.aiProposed ? "Confirmar alerta" : "Aprobar alerta"}</h2>
+          <h2 className="text-lg font-semibold">{activeAlert?.aiProposed ? "Confirmar hallazgo" : "Aprobar alerta"}</h2>
           <p data-testid="alert-modal-context" className="text-sm text-muted-foreground">
             {activeAlert?.title ?? "Alerta desconocida"}
           </p>
@@ -793,7 +795,7 @@ export function AlertReviewCenter({
               checked={approveConfirmed}
               onChange={(event) => setApproveConfirmed(event.target.checked)}
             />
-            {activeAlert?.aiProposed ? "Confirmo que este hallazgo es correcto" : "Confirmo la aprobación"}
+            {activeAlert?.aiProposed ? "He revisado la evidencia disponible y confirmo este hallazgo." : "Confirmo la aprobación"}
           </label>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={closeModal}>
@@ -825,7 +827,7 @@ export function AlertReviewCenter({
             {activeAlert?.title ?? "Alerta desconocida"}
           </p>
           <label htmlFor="reject-reason" className="text-sm font-medium">
-            {activeAlert?.aiProposed ? "Motivo (obligatorio)" : "Motivo del rechazo"}
+            {activeAlert?.aiProposed ? "Por qué no procede (obligatorio)" : "Motivo del rechazo"}
           </label>
           <textarea
             id="reject-reason"
@@ -843,7 +845,7 @@ export function AlertReviewCenter({
               onClick={() => void saveReject()}
               disabled={rejectReason.trim().length === 0 || isSaving}
             >
-              {activeAlert?.aiProposed ? "Marcar como no procede" : "Confirmar rechazo"}
+              {activeAlert?.aiProposed ? "Registrar «No procede»" : "Confirmar rechazo"}
             </Button>
           </div>
         </div>

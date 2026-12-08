@@ -42,6 +42,12 @@ export interface PilotReport {
   integrity: "ok" | "mismatch";
 }
 
+export interface PilotDocumentOption {
+  documentId: string;
+  revisionId: string;
+  name: string | null;
+}
+
 /** One `selective_reviews[]` entry of the B1 alert list, as typed locally. */
 export interface SelectiveReview {
   documentId: string;
@@ -96,7 +102,10 @@ export function coverageFromItemData(data: Record<string, unknown> | undefined |
   return entries.length > 0 ? entries : null;
 }
 
-export function usePilotFindings(projectId: string, options: { enabled?: boolean } = {}) {
+export function usePilotFindings(
+  projectId: string,
+  options: { enabled?: boolean; documentId?: string | null } = {},
+) {
   const enabled = options.enabled ?? true;
   const { orgId, userId } = useAuth();
   const alertsQuery = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(projectId, undefined, {
@@ -116,17 +125,31 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
   const reviews = useMemo(() => selectiveReviewsFromList(alertsQuery.data), [alertsQuery.data]);
   const hasB1Data = (reviews?.length ?? 0) > 0 || allAlertFindings.length > 0;
 
-  // Several analyses (documents or revisions): the one whose alerts are newest; without alerts, the last published.
+  // One entry per (document, revision), each current for its own document (B1 contract). The analysis shown is the one
+  // of the document being viewed: a single entry is that one; with several documents the caller must choose
+  // (`options.documentId`) and the screen shows a selector. It is never "the newest alert".
+  const documents = useMemo<PilotDocumentOption[]>(
+    () => (reviews ?? []).map((review) => ({
+      documentId: review.documentId,
+      revisionId: review.revisionId,
+      name: alertRows
+        .map((alert) => alert.alert_metadata)
+        .find((m) => m?.document_revision_id === review.revisionId && str(m?.document_filename))
+        ?.document_filename as string | undefined ?? null,
+    })),
+    [reviews, alertRows],
+  );
+  const requestedDocumentId = options.documentId ?? null;
+  const needsDocumentChoice = (reviews?.length ?? 0) > 1 && requestedDocumentId === null;
   const selected = useMemo<SelectiveReview | null>(() => {
     if (!reviews || reviews.length === 0) return null;
-    const newest = (review: SelectiveReview) => Math.max(
-      0,
-      ...alertRows
-        .filter((alert) => alert.alert_metadata?.document_revision_id === review.revisionId)
-        .map((alert) => Date.parse(alert.created_at ?? "") || 0),
-    );
-    return reviews.reduce((best, review) => (newest(review) >= newest(best) ? review : best));
-  }, [reviews, alertRows]);
+    if (requestedDocumentId !== null) {
+      return reviews.filter((review) => review.documentId === requestedDocumentId).at(-1) ?? null;
+    }
+    return reviews.length === 1 ? reviews[0] : null;
+  }, [reviews, requestedDocumentId]);
+  // A document the list does not know (stale link): the B1 data exists but nothing can be shown for it.
+  const documentUnknown = (reviews?.length ?? 0) > 0 && requestedDocumentId !== null && selected === null;
 
   const alertFindings = useMemo(
     () => (selected
@@ -151,6 +174,7 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
   });
 
   const report = useMemo<PilotReport | null>(() => {
+    if (needsDocumentChoice || documentUnknown) return null;
     if (hasB1Data) {
       const metadata = alertRows
         .filter((alert) => !selected || alert.alert_metadata?.document_revision_id === selected.revisionId)
@@ -167,7 +191,7 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
         : null;
       const truncated = totalOfList !== null && alertRows.length < totalOfList;
       const duplicated = reviews !== null &&
-        new Set(reviews.map((r) => `${r.documentId}/${r.revisionId}`)).size !== reviews.length;
+        reviews.filter((r) => r.documentId === selected?.documentId).length > 1;
       const countMismatch = selected !== null && selected.findingCount !== alertFindings.length;
       return {
         source: "alerts",
@@ -200,7 +224,7 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
       findingCount: null,
       integrity: "ok",
     };
-  }, [hasB1Data, alertFindings, alertRows, alertsQuery.data, selected, reviews, row, rowId, findingsQuery.data]);
+  }, [needsDocumentChoice, documentUnknown, hasB1Data, alertFindings, alertRows, alertsQuery.data, selected, reviews, row, rowId, findingsQuery.data]);
 
   const legacyLoading = useLegacy && (queue.isLoading || (rowId !== "" && findingsQuery.isLoading));
   const isLoading = enabled && (alertsQuery.isLoading || legacyLoading);
@@ -212,7 +236,13 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
     report,
     isLoading,
     error,
+    /** Analyses available (B1 `selective_reviews`), for the document selector. */
+    documents,
+    /** Several documents and none chosen yet: the screen asks which one. */
+    needsDocumentChoice,
+    /** The requested document has no analysis in the list. */
+    documentUnknown,
     /** True once every source answered and none has a report: the screen shows an explicit empty state. */
-    noAnalysis: enabled && !isLoading && report === null && error === null,
+    noAnalysis: enabled && !isLoading && report === null && error === null && !needsDocumentChoice && !documentUnknown,
   };
 }

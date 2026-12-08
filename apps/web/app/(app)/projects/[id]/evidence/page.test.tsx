@@ -417,6 +417,17 @@ describe("EvidencePage highlight mapping", () => {
     });
   });
 
+  it("a finding link loads the PDF of the exact revision the finding was raised on", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({ documentId: "doc-1", page: "7", finding: "f-9", q: "0", findingRevision: "rev-77" } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({ data: { id: "doc-1", project_id: "proj-1", clauses: [] }, isLoading: false });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("viewer-file-url").textContent).toContain("/documents/doc-1/download?revision_id=rev-77");
+  });
+
   it("says the quote is not available for this document version instead of showing another one", () => {
     useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: true });
     useSearchParamsMock.mockReturnValue({
@@ -700,10 +711,10 @@ describe("EvidencePage highlight mapping", () => {
         "source-clause-source-clause-b",
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /mostrando la cláusula 7\.1 en la página 4/i,
+        /página 4 de la cláusula 7\.1/i,
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /no hay resaltado exacto/i,
+        /la posición exacta no está disponible/i,
       );
       expect(screen.queryByTestId("evidence-link-unavailable")).not.toBeInTheDocument();
     });

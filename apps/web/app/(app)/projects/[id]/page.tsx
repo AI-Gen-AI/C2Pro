@@ -15,6 +15,8 @@ import {
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from '@/lib/api/generated/coherence-dashboard/coherence-dashboard';
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/generated/alerts/alerts';
 import { useProject } from '@/hooks/useProject';
+import { useState } from 'react';
+import { DocumentSelector } from '@/components/features/pilot/DocumentSelector';
 import { ReviewReport } from '@/components/features/pilot/ReviewReport';
 import { TechnicalDetail } from '@/components/ui/technical-detail';
 import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
@@ -299,11 +301,14 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 export default function ProjectOverviewPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
-  const { report, isLoading, error, noAnalysis } = usePilotFindings(id);
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const { report, isLoading, error, noAnalysis, documents = [], needsDocumentChoice = false } =
+    usePilotFindings(id, { documentId });
 
   return (
     <div className="space-y-8">
-      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} />
+      <DocumentSelector documents={documents} value={documentId} onChange={setDocumentId} required={needsDocumentChoice} />
+      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} />
       <section aria-labelledby="project-indicators" className="space-y-3">
         <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
         <ProjectIndicators id={id} />

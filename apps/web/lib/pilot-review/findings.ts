@@ -239,9 +239,13 @@ export function countBySeverity(findings: readonly PilotFinding[]): SeverityCoun
   return counts;
 }
 
-/** The first `limit` findings of CRITICA or ALTA severity, worst first. */
+/**
+ * The first `limit` findings of CRITICA or ALTA severity: severity, then EPC control, then ordinal. Findings the
+ * buyer dismissed ("No procede") are excluded.
+ */
 export function topFindings(findings: readonly PilotFinding[], limit = 5): PilotFinding[] {
   return sortFindings(findings)
+    .filter((finding) => finding.decision !== "REJECTED" && finding.decision !== "DISMISSED")
     .filter((finding) => finding.severity === "CRITICA" || finding.severity === "ALTA")
     .slice(0, limit);
 }
@@ -302,14 +306,14 @@ export function controlStatusTable(
 }
 
 export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
-  VERIFIED_EXACT: "Cita verificada en el documento",
-  VERIFIED_NORMALIZED: "Cita verificada (con pequeños ajustes de formato)",
-  PAGE_CORRECTED: "Cita verificada · página corregida",
+  VERIFIED_EXACT: "Cita localizada en el documento",
+  VERIFIED_NORMALIZED: "Cita localizada (formato normalizado)",
+  PAGE_CORRECTED: "Cita localizada · página corregida",
   NOT_VERIFIED: "Cita no verificada",
 };
 
 export function quoteStatusLabel(status: QuoteStatus | null): string {
-  return status ? QUOTE_STATUS_LABEL[status] : "Cita encontrada en el texto · página por confirmar";
+  return status ? QUOTE_STATUS_LABEL[status] : "Estado de verificación no disponible · página por confirmar si procede";
 }
 
 export function pageLabel(quote: PilotQuote): string {

@@ -8,11 +8,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewFindingsPanel } from "./ReviewFindingsPanel";
 import { reviewFindingsKey } from "./useReviewCapabilities";
 
-const { list, record, derive, auth } = vi.hoisted(() => ({
+const { list, record, derive, auth, reviewAlert } = vi.hoisted(() => ({
+  reviewAlert: vi.fn(),
   list: vi.fn(),
   record: vi.fn(),
   derive: vi.fn(),
   auth: { orgId: "o", userId: "u", isLoaded: true },
+}));
+vi.mock("@/lib/api/generated/alerts/alerts", () => ({
+  reviewAlertApiV1AlertsAlertIdReviewPost: (...args: unknown[]) => reviewAlert(...args),
+  getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey: (id: string) => ["alerts", id],
 }));
 vi.mock("@clerk/nextjs", () => ({ useAuth: () => auth }));
 vi.mock("@/lib/api/generated/hitl-findings/hitl-findings", () => ({
@@ -189,9 +194,40 @@ describe("ReviewFindingsPanel", () => {
       renderPanel(undefined, onScope);
       const panel = await screen.findByTestId(`review-findings-${ROW}`);
       expect(onScope).toHaveBeenLastCalledWith(true);
-      expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No hay una aprobación final del análisis completo/i);
+      expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No se aprueba el contrato desde esta pantalla/i);
       expect(panel).not.toHaveTextContent(/Aprobación final bloqueada/i);
       expect(screen.queryByTestId(`derive-panel-${ROW}`)).toBeNull();
+    });
+
+    it("decides through POST /alerts/{alert_id}/review (the only B1 path), offers no correction and needs a reason for No procede", async () => {
+      reviewAlert.mockResolvedValue({});
+      list.mockResolvedValue(selectiveView({
+        findings: [finding(0, { alert_id: "alert-uuid-0", finding_hash: "hash-0" })],
+      }));
+      renderPanel();
+      await screen.findByTestId(`review-findings-${ROW}`);
+      expect(screen.queryByTestId("finding-action-0-CORRECTION_PROPOSED")).toBeNull();
+      await userEvent.click(screen.getByTestId("finding-action-0-DISMISSED"));
+      const submit = screen.getByRole("button", { name: /^Registrar decisión/ });
+      expect(submit).toBeDisabled();
+      await userEvent.type(screen.getByTestId("finding-reason-0"), "El tope está en el anexo 3");
+      await userEvent.click(submit);
+      await waitFor(() => expect(reviewAlert).toHaveBeenCalledWith("alert-uuid-0", {
+        decision: "reject", comment: "El tope está en el anexo 3",
+      }));
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it("a finding without alert_id is never decided by position or title", async () => {
+      list.mockResolvedValue(selectiveView({ findings: [finding(0)] }));
+      renderPanel();
+      await screen.findByTestId(`review-findings-${ROW}`);
+      await userEvent.click(screen.getByTestId("finding-action-0-DISMISSED"));
+      await userEvent.type(screen.getByTestId("finding-reason-0"), "motivo");
+      await userEvent.click(screen.getByRole("button", { name: /^Registrar decisión/ }));
+      await waitFor(() => expect(screen.getByTestId(`review-findings-${ROW}`)).toBeInTheDocument());
+      expect(reviewAlert).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
     });
 
     it("a legacy run reports false and keeps the derived-version panel for a dismissal", async () => {
@@ -647,7 +683,7 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("amount not quantified");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita encontrada en el texto · Section 2.3 · página por confirmar");
     expect(screen.getByTestId("finding-evidence-0")).not.toHaveAttribute("open");
-    await userEvent.click(screen.getByText("Ver evidencia y análisis completo de la IA"));
+    await userEvent.click(screen.getByText("Ver cita y explicación de la IA"));
     expect(screen.getByTestId("finding-evidence-0")).toHaveAttribute("open");
     expect(screen.getByTestId("finding-description-0")).toHaveTextContent(full.trim());
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("A retention of 5%");

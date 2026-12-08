@@ -2,6 +2,7 @@
  * Test Suite ID: TS-FRT-HITL-QUEUE-001
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { hitlQueueItem } from "@/src/tests/fixtures/b1-contract";
 import { englishFindings } from "@/src/tests/english-sweep";
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -270,6 +271,22 @@ describe('ReviewPage', () => {
     setupMock();
     render(<ReviewPage />);
     expect(screen.getByTestId('approve-item-1')).toBeEnabled();
+  });
+
+  it('B1 contract: review_mode=SELECTIVE_PER_FINDING with resumable=false still mounts the per-finding panel and never offers whole-analysis approve/reject', () => {
+    setupMock({ data: { items: [hitlQueueItem()], total: 1 } });
+    render(<ReviewPage />);
+    expect(screen.getByTestId(`findings-panel-${hitlQueueItem().row_id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('approve-item-1')).toBeNull();
+    expect(screen.queryByTestId('reject-item-1')).toBeNull();
+    expect(screen.getByTestId('review-per-finding-item-1')).toBeInTheDocument();
+  });
+
+  it('a legacy item without review_mode keeps the old behaviour (resumable=false -> no findings panel)', () => {
+    setupMock({ data: { items: [{ ...hitlQueueItem(), item_data: { message: 'x' } }], total: 1 } });
+    render(<ReviewPage />);
+    expect(screen.queryByTestId(`findings-panel-${hitlQueueItem().row_id}`)).toBeNull();
+    expect(screen.getByTestId('approve-item-1')).toBeInTheDocument();
   });
 
   it('B1: once the panel reports per-finding decisions, the whole-analysis approve/reject disappear', async () => {

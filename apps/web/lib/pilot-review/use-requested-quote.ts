@@ -37,7 +37,7 @@ export function resolveRequestedQuote(report: PilotReport | null, target: Eviden
 
 /** Resolves the quote a link points to (finding id + quote index + revision) from the API data; the URL never carries the text. */
 export function useRequestedQuote(projectId: string, target: EvidenceTarget | null): RequestedQuoteState {
-  const { report, isLoading } = usePilotFindings(projectId, { enabled: target !== null });
+  const { report, isLoading } = usePilotFindings(projectId, { enabled: target !== null, documentId: target?.documentId ?? null });
   return useMemo(() => {
     if (!target || isLoading) return { quote: null, unavailable: false };
     return resolveRequestedQuote(report, target);

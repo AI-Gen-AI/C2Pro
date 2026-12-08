@@ -3,15 +3,16 @@
  * 20-control table and the counts come out. This is the DTO coverage that always runs in the Frontend Tests job
  * (the Playwright spec of the same name runs only where the authenticated browser job lists it).
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { B1_REVISION, b1List, coverageRows } from "./fixtures/b1-alerts";
+import { B1_DOC_2, B1_REVISION, b1List, b1ListTwoDocuments, coverageRows } from "./fixtures/b1-contract";
 import { englishFindings } from "./english-sweep";
 
 const alertsMock = vi.hoisted(() => vi.fn());
 const queueMock = vi.hoisted(() => vi.fn());
 
-async function renderReport(data: unknown, extra: Record<string, unknown> = {}) {
+async function renderReport(data: unknown, extra: Record<string, unknown> = {}, documentId: string | null = null) {
   vi.resetModules();
   vi.doMock("@clerk/nextjs", () => ({ useAuth: () => ({ orgId: "o", userId: "u" }) }));
   vi.doMock("@/lib/api/generated/alerts/alerts", () => ({
@@ -25,10 +26,18 @@ async function renderReport(data: unknown, extra: Record<string, unknown> = {}) 
   vi.doMock("@/components/features/review/useReviewCapabilities", () => ({ reviewFindingsKey: () => ["k"] }));
   alertsMock.mockReturnValue({ data, isLoading: false, isSuccess: true, isError: false, error: null, ...extra });
   const { usePilotFindings } = await import("@/lib/pilot-review/use-pilot-findings");
+  const { DocumentSelector } = await import("@/components/features/pilot/DocumentSelector");
   const { ReviewReport } = await import("@/components/features/pilot/ReviewReport");
   function Harness() {
-    const { report, isLoading, error, noAnalysis } = usePilotFindings("p1");
-    return <ReviewReport projectId="p1" report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} />;
+    const [chosen, setChosen] = useState<string | null>(documentId);
+    const { report, isLoading, error, noAnalysis, documents, needsDocumentChoice } = usePilotFindings("p1", { documentId: chosen });
+    return (
+      <>
+        <DocumentSelector documents={documents} value={chosen} onChange={setChosen} required={needsDocumentChoice} />
+        <ReviewReport projectId="p1" report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis}
+          awaitingDocument={needsDocumentChoice} />
+      </>
+    );
   }
   return render(<Harness />);
 }
@@ -95,6 +104,17 @@ describe("B1 selective_reviews -> Resumen", () => {
     await renderReport(data);
     expect(screen.getByTestId("report-decisions")).toHaveTextContent("2 hallazgos en total");
     expect(B1_REVISION).toBeTruthy();
+  });
+
+  it("two documents: a selector, no report and no empty state until one is chosen; then only that document", async () => {
+    await renderReport(b1ListTwoDocuments(3, 2));
+    expect(screen.getByTestId("document-choice-required")).toBeInTheDocument();
+    expect(screen.queryByTestId("report-controls")).toBeNull();
+    expect(screen.queryByTestId("report-empty")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Documento de la revisión"), { target: { value: B1_DOC_2 } });
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("2 hallazgos en total");
+    expect(status("EPC-02")).toContain("Ausente");
+    expect(status("EPC-01")).toContain("No evaluado");
   });
 
   it("a read error shows the Spanish error and never the HITL queue", async () => {

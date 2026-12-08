@@ -3,6 +3,7 @@
  */
 'use client';
 
+import { isSelectiveItem } from '@/lib/pilot-review/selective';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -306,7 +307,13 @@ export function ReviewItemCard({
   const critiqueDisabled = Boolean(modelConclusion && /^N12 critique disabled \(C2PRO_N12_MODE=off\)/.test(modelConclusion));
   const critiqueObservations = modelConclusion && !critiqueDisabled ? parseCritiqueObservations(modelConclusion) : null;
   const structuredSource = item.trust_kind === 'structured_source';
-  const isAnalysisReview = Boolean(item.resumable && !structuredSource && (modelConclusion || item.candidate_binding));
+  // B1 (review_mode=SELECTIVE_PER_FINDING): `resumable` is ignored; the item is an analysis review decided per finding.
+  const selectiveItem = isSelectiveItem(item);
+  const perFindingMode = perFindingDecisions || selectiveItem;
+  const isAnalysisReview = Boolean(
+    selectiveItem ||
+      (item.resumable && !structuredSource && (modelConclusion || item.candidate_binding)),
+  );
   const coverage = item.item_data?.['n4_coverage'];
   const coveragePresent = Object.prototype.hasOwnProperty.call(item.item_data ?? {}, 'n4_coverage');
   const n4 = coverage && typeof coverage === 'object' && !Array.isArray(coverage)
@@ -562,7 +569,7 @@ export function ReviewItemCard({
             </div>
           ) : null}
 
-          {isPending && !(isAnalysisReview && perFindingDecisions) && (approveMeaning || rejectMeaning) ? (
+          {isPending && !(isAnalysisReview && perFindingMode) && (approveMeaning || rejectMeaning) ? (
             <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               {approveMeaning ? (
                 <p>
@@ -580,9 +587,9 @@ export function ReviewItemCard({
         </div>
 
         <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t pt-3" data-testid={`review-actions-${item.item_id}`}>
-          {isPending && isAnalysisReview && perFindingDecisions ? (
+          {isPending && isAnalysisReview && perFindingMode ? (
             <p className="w-full text-xs text-muted-foreground" role="status" data-testid={`review-per-finding-${item.item_id}`}>
-              Cada hallazgo se decide por separado, arriba. Este análisis no tiene una aprobación final.
+              Confirma o marca «No procede» en cada hallazgo, arriba. Este análisis no tiene una aprobación final: no se aprueba el contrato desde esta pantalla.
             </p>
           ) : isPending ? (
             <>

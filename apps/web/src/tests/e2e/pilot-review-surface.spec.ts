@@ -13,9 +13,9 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import {
-  B1_DOC, B1_OLD_REVISION, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE, B1_REVISION,
-  b1List, coverageRows,
-} from "../fixtures/b1-alerts";
+  B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
+  B1_REVISION, B1_ROW, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
+} from "../fixtures/b1-contract";
 
 // Visible English that must not appear on the four screens (the unit sweep in src/tests/english-sweep.ts is wider).
 const ENGLISH = [
@@ -26,7 +26,6 @@ const ENGLISH = [
 ];
 const ENGLISH_ATTRIBUTE = /\b(?:Toggle|Notifications?|User menu|Breadcrumb|Select|Search|Filter|Close|Open|Loading)\b/;
 
-const ROW = "11111111-1111-4111-8111-111111111111";
 let queueReads = 0;
 
 async function mockApi(page: Page, list: unknown, options: { selectiveReview?: boolean } = {}) {
@@ -35,38 +34,11 @@ async function mockApi(page: Page, list: unknown, options: { selectiveReview?: b
   await page.route("**/api/v1/hitl/queue*", (route) => {
     queueReads += 1;
     return route.fulfill({
-      json: options.selectiveReview
-        ? {
-          total: 1,
-          items: [{
-            item_id: "item-1", row_id: ROW, item_type: "analysis", current_status: "PENDING_REVIEW_REQUIRED",
-            confidence: 0.8, impact_level: "HIGH", created_at: "2026-12-08T09:30:00Z", resumable: true,
-            sla_due_date: "2026-12-31T00:00:00Z",
-            item_data: { document_id: B1_DOC, document_filename: "contrato-epc.pdf", critique_notes: "Revisar" },
-            candidate_binding: { artifact_id: "a", artifact_version: 1, artifact_hash: "a".repeat(64) },
-          }],
-        }
-        : { total: 0, items: [] },
+      json: options.selectiveReview ? { total: 1, items: [hitlQueueItem()] } : { total: 0, items: [] },
     });
   });
   if (options.selectiveReview) {
-    await page.route(`**/api/v1/hitl/reviews/${ROW}/findings`, (route) => route.fulfill({
-      json: {
-        review_row_id: ROW, artifact_id: "a", artifact_version: 1, artifact_hash: "a".repeat(64),
-        document_revision_id: B1_REVISION, generation: 1, fencing_token: 1, ledger_revision: 0,
-        decision_scope: "PER_FINDING_TRUST_DECISION", final_approval: "PER_FINDING",
-        capabilities: { review_finding: true },
-        findings: [{
-          ordinal: 0, source_item_id: `risk-sha256:${"0".repeat(64)}`, finding_id: "f0".padEnd(64, "0"),
-          risk: {
-            title: "Responsabilidad ilimitada", description: "Sin tope de responsabilidad.", category: "LEGAL",
-            severity: "critical", epc_control_id: "EPC-01", finding_type: "RIESGO",
-            negotiation_ask: "Pedir un tope", source_quote_status: "VERIFIED", source_quote: QUOTE,
-          },
-          current: null, history: [],
-        }],
-      },
-    }));
+    await page.route(`**/api/v1/hitl/reviews/${B1_ROW}/findings`, (route) => route.fulfill({ json: hitlFindingsView() }));
   }
 }
 
@@ -84,7 +56,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await mockApi(page, b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByText(/Propuesto por IA · pendiente de confirmar/)).toBeVisible();
-    const top = page.getByRole("region", { name: /Lo más importante/i });
+    const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
     await expect(top.getByRole("listitem")).toHaveCount(5);
     await expect(top.getByText(/Qué pedir/).first()).toBeVisible();
     const controls = page.getByTestId("report-controls");
@@ -99,10 +71,21 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: a completed analysis with zero findings still shows the 20 controls and Sin hallazgos", async ({ page }) => {
     await mockApi(page, b1List(0, coverageRows({ "EPC-05": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByTestId("report-no-findings")).toContainText("Sin hallazgos");
+    await expect(page.getByTestId("report-no-findings")).toContainText("sin hallazgos propuestos");
     await expect(page.getByTestId("report-controls").locator("tbody tr")).toHaveCount(20);
     await expect(page.getByTestId("report-control-EPC-05")).toContainText("Ausente");
     expect(queueReads).toBe(0);
+    await expectNoEnglish(page);
+  });
+
+  test("Resumen: two documents show a selector and pick nothing on their own", async ({ page }) => {
+    await mockApi(page, b1ListTwoDocuments(3, 2));
+    await page.goto(`/projects/${PROJECT}`);
+    await expect(page.getByTestId("document-choice-required")).toBeVisible();
+    await expect(page.getByTestId("report-controls")).toHaveCount(0);
+    await page.getByLabel("Documento de la revisión").selectOption(B1_DOC_2);
+    await expect(page.getByTestId("report-decisions")).toContainText("2 hallazgos en total");
+    await expect(page.getByTestId("report-control-EPC-02")).toContainText("Ausente");
     await expectNoEnglish(page);
   });
 
@@ -135,9 +118,9 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(page.getByTestId("alert-ai-badge-alert-0")).toContainText("Propuesta por IA");
     await page.getByRole("button", { name: /^No procede:/ }).first().click();
     const dialog = page.getByRole("dialog", { name: "No procede" });
-    const submit = dialog.getByRole("button", { name: "Marcar como no procede" });
+    const submit = dialog.getByRole("button", { name: "Registrar «No procede»" });
     await expect(submit).toBeDisabled();
-    await dialog.getByLabel("Motivo (obligatorio)").fill("El tope ya está en el anexo 3");
+    await dialog.getByLabel("Por qué no procede (obligatorio)").fill("El tope ya está en el anexo 3");
     await expect(submit).toBeEnabled();
     await dialog.getByRole("button", { name: /Cancelar/ }).click();
     await expect(page.locator("main")).toContainText("Hallazgo número 0");
@@ -147,6 +130,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Revisión: B1 runs decide finding by finding and offer no whole-analysis approval", async ({ page }) => {
     await mockApi(page, b1List(5), { selectiveReview: true });
     await page.goto(`/projects/${PROJECT}/review`);
+    // resumable=false on the queue item: the per-finding panel is mounted anyway (review_mode is the discriminant).
     await expect(page.getByText("Responsabilidad ilimitada")).toBeVisible();
     await expect(page.getByTestId("review-per-finding-item-1")).toContainText("no tiene una aprobación final");
     await expect(page.getByTestId("approve-item-1")).toHaveCount(0);

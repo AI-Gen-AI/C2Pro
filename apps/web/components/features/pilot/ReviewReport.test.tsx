@@ -95,7 +95,7 @@ describe("ReviewReport", () => {
 
   it("with a completed analysis and zero findings it still shows the 20 controls and an explicit Sin hallazgos state", () => {
     render({ ...report([]), findingCount: 0 });
-    expect(screen.getByTestId("report-no-findings")).toHaveTextContent("Sin hallazgos");
+    expect(screen.getByTestId("report-no-findings")).toHaveTextContent("sin hallazgos propuestos");
     expect(screen.queryByTestId("report-empty")).toBeNull();
     expect(screen.getByTestId("report-controls").querySelectorAll("tbody tr")).toHaveLength(20);
     expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("Ausente");
@@ -104,7 +104,7 @@ describe("ReviewReport", () => {
 
   it("warns instead of trusting the totals when the list does not reconcile with the analysis", () => {
     render({ ...report(), findingCount: 38, integrity: "mismatch" });
-    expect(screen.getByTestId("report-integrity")).toHaveTextContent("no coincide");
+    expect(screen.getByTestId("report-integrity")).toHaveTextContent("Resultados incompletos");
     cleanup();
     render({ ...report([]), integrity: "mismatch" });
     expect(screen.queryByTestId("report-no-findings")).toBeNull();
@@ -115,7 +115,7 @@ describe("ReviewReport", () => {
     const group = screen.getByTestId("report-group-EPC-02");
     expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("«cita 1»");
     expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("pág. 1");
-    expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("Cita verificada en el documento");
+    expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("Cita localizada en el documento");
     expect(within(group).getByText("Ausencia")).toBeInTheDocument();
     const link = within(group).getAllByRole("link", { name: "Ver en el documento" })[0];
     expect(link.getAttribute("href")).toContain("/projects/p1/evidence?documentId=doc-1&page=1&finding=f1&q=0");

@@ -1,5 +1,6 @@
 'use client';
 
+import { isSelectiveItem } from '@/lib/pilot-review/selective';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useOrganization, useUser } from '@clerk/nextjs';
@@ -138,7 +139,8 @@ function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>
   const [findingsReady, setFindingsReady] = useState(false);
   const [perFinding, setPerFinding] = useState(false);
   const critiqueNotes = props.item.item_data?.['critique_notes'];
-  const requiresFindingReview = Boolean(
+  const selectiveItem = isSelectiveItem(props.item);
+  const requiresFindingReview = selectiveItem || Boolean(
     props.item.resumable &&
     props.item.trust_kind !== 'structured_source' &&
     (props.item.candidate_binding || (typeof critiqueNotes === 'string' && critiqueNotes.trim().length > 0)),
@@ -148,10 +150,10 @@ function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>
       {...props}
       finalDecisionNotGranted={capabilities?.approve_candidate === false}
       finalApprovalReady={!requiresFindingReview || findingsReady}
-      perFindingDecisions={perFinding}
+      perFindingDecisions={selectiveItem || perFinding}
       renderFindings={requiresFindingReview
         ? (item) => item.row_id
-          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} onScopeChange={setPerFinding}
+          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} onScopeChange={setPerFinding} selectiveItem={selectiveItem}
               projectId={props.projectId} documentId={reviewDocumentId(item)} />
           : null
         : props.renderFindings}

@@ -892,7 +892,7 @@ export default function EvidencePage() {
       {sourceLinkNotice === "source-clause" && requestedSourceClause && (
         <Alert data-testid="evidence-link-source-clause">
           <AlertDescription>
-            Mostrando la cláusula {requestedSourceClause.clauseCode ?? requestedSourceClause.id} en la página {requestedSourceClause.page}. No hay resaltado exacto porque no se guardó la posición en la página.
+            Página {requestedSourceClause.page} de la cláusula {requestedSourceClause.clauseCode ?? requestedSourceClause.id}. La posición exacta no está disponible: localiza el texto en esta página.
           </AlertDescription>
         </Alert>
       )}
@@ -965,7 +965,8 @@ export default function EvidencePage() {
         selectedDocument={requestedRevisionUnavailable ? null : selectedDocument}
         selectedDocumentId={requestedRevisionUnavailable ? null : selectedDocumentId}
         highlights={requestedRevisionUnavailable ? [] : highlights}
-        selectedRevisionId={requestedRevisionUnavailable ? null : requestedRevisionId}
+        // A finding link opens the exact revision the finding was raised on (download URL carries revision_id).
+        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? null)}
         activeHighlightId={activeHighlightId}
         activePanelTab={activePanelTab}
         entities={revisionReadOnly ? [] : entities}

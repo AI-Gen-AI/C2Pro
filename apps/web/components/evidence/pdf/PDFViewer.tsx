@@ -368,7 +368,9 @@ export function PDFViewer({
           {error ? (
             <Alert variant="destructive" className="max-w-md">
               <AlertCircle className="h-4 w-4" />
-              <AlertTitle>No se pudo cargar el PDF</AlertTitle>
+              <AlertTitle>
+                {quoteHighlight ? 'Cita no disponible para esta versión del documento' : 'No se pudo cargar el PDF'}
+              </AlertTitle>
               <AlertDescription>
                 {friendlyError(error, 'No se pudo cargar el documento')}
                 <TechnicalDetail error={error} />

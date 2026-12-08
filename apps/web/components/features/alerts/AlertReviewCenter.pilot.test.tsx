@@ -51,7 +51,7 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
     expect(screen.getByTestId("alert-ask-a1")).toHaveTextContent("Qué pedir: Pedir un tope del 10%");
     const q = screen.getByTestId("alert-quote-a1-0");
     expect(q).toHaveTextContent("pág. 14");
-    expect(q).toHaveTextContent("Cita verificada en el documento");
+    expect(q).toHaveTextContent("Cita localizada en el documento");
     const href = within(q).getByRole("link", { name: "Ver en el documento" }).getAttribute("href") ?? "";
     expect(href).toBe("/projects/p1/evidence?documentId=doc-1&page=14&finding=a1&q=0");
     expect(href).not.toContain("quote=");
@@ -69,11 +69,11 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
     renderCenter([alert("a1")], { onReject });
     fireEvent.click(screen.getByRole("button", { name: /^No procede:/ }));
     const dialog = screen.getByRole("dialog", { name: "No procede" });
-    const submit = within(dialog).getByRole("button", { name: "Marcar como no procede" });
+    const submit = within(dialog).getByRole("button", { name: "Registrar «No procede»" });
     expect(submit).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText("Motivo (obligatorio)"), { target: { value: "   " } });
+    fireEvent.change(within(dialog).getByLabelText("Por qué no procede (obligatorio)"), { target: { value: "   " } });
     expect(submit).toBeDisabled();
-    fireEvent.change(within(dialog).getByLabelText("Motivo (obligatorio)"), { target: { value: "El tope ya está en el anexo 3" } });
+    fireEvent.change(within(dialog).getByLabelText("Por qué no procede (obligatorio)"), { target: { value: "El tope ya está en el anexo 3" } });
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
     await waitFor(() => expect(onReject).toHaveBeenCalledWith("a1", "El tope ya está en el anexo 3"));
@@ -82,9 +82,9 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
   it("'Confirmar' asks for an explicit confirmation", () => {
     renderCenter([alert("a1")]);
     fireEvent.click(screen.getByRole("button", { name: /^Confirmar:/ }));
-    const dialog = screen.getByRole("dialog", { name: "Confirmar alerta" });
+    const dialog = screen.getByRole("dialog", { name: "Confirmar hallazgo" });
     expect(within(dialog).getByRole("button", { name: "Confirmar hallazgo" })).toBeDisabled();
-    fireEvent.click(within(dialog).getByLabelText("Confirmo que este hallazgo es correcto"));
+    fireEvent.click(within(dialog).getByLabelText("He revisado la evidencia disponible y confirmo este hallazgo."));
     expect(within(dialog).getByRole("button", { name: "Confirmar hallazgo" })).toBeEnabled();
   });
 
@@ -113,7 +113,7 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
   it("explains an empty list", () => {
     renderCenter([]);
     expect(screen.getByTestId("alerts-empty")).toHaveTextContent(
-      "Aún no hay alertas: el análisis está en curso o no ha encontrado riesgos.",
+      "No hay resultados disponibles todavía.",
     );
   });
 

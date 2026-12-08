@@ -89,13 +89,17 @@ export function ReviewReport({
   isLoading,
   error,
   noAnalysis,
+  awaitingDocument = false,
 }: Readonly<{
   projectId: string;
   report: PilotReport | null;
   isLoading: boolean;
   error: Error | null;
   noAnalysis: boolean;
+  /** Several documents and none chosen: the selector above explains; no report (and no empty state) yet. */
+  awaitingDocument?: boolean;
 }>) {
+  if (awaitingDocument && !report) return null;
   if (isLoading) {
     return <p className="py-6 text-sm text-muted-foreground" data-testid="report-loading">Preparando el informe de revisión…</p>;
   }
@@ -129,7 +133,7 @@ export function ReviewReport({
     <div className="space-y-5" data-testid="review-report">
       <header className="space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h1 className="text-xl font-bold tracking-tight">Informe de revisión del contrato</h1>
+          <h1 className="text-xl font-bold tracking-tight">Revisión del contrato EPC</h1>
           <p className="text-sm text-muted-foreground" data-testid="report-meta">
             {report.documentName ? `Documento: ${report.documentName}` : "Documento analizado"}
             {date ? ` · ${date}` : ""}
@@ -156,25 +160,23 @@ export function ReviewReport({
         {report.integrity === "mismatch" ? (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status"
             data-testid="report-integrity">
-            El número de hallazgos cargados no coincide con el del análisis. Recarga la página; si persiste, avisa a
-            soporte antes de fiarte de estos totales.
+            Resultados incompletos: no uses estos totales para decidir. Recarga la página; si continúa, contacta con soporte.
           </p>
         ) : null}
         {findings.length === 0 && report.integrity === "ok" ? (
           <p className="rounded-md border bg-muted/40 p-2 text-sm" role="status" data-testid="report-no-findings">
-            <span className="font-semibold">Sin hallazgos.</span> El análisis ha terminado y no ha propuesto ningún
-            hallazgo. El estado de cada control se muestra abajo tal como lo informa el análisis.
+            Análisis completado sin hallazgos propuestos. Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
-          {AI_PROPOSED_LABEL}. La gravedad es una propuesta de la IA: nada se da por bueno hasta que lo confirmes.
+          {AI_PROPOSED_LABEL}. La IA propone los hallazgos y su gravedad. Los hallazgos confirmados llevan tu decisión; el resto no está validado por ti.
         </p>
       </header>
 
       <section aria-labelledby="report-top" className="space-y-2">
-        <h2 id="report-top" className="text-lg font-semibold">Lo más importante</h2>
+        <h2 id="report-top" className="text-lg font-semibold">Riesgos prioritarios para negociar</h2>
         {top.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No hay hallazgos de gravedad crítica o alta.</p>
+          <p className="text-sm text-muted-foreground">No se han propuesto riesgos de gravedad crítica o alta en este análisis.</p>
         ) : (
           <ol className="grid gap-3 lg:grid-cols-2" data-testid="report-top-list">
             {top.map((finding) => (
@@ -186,7 +188,7 @@ export function ReviewReport({
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-lg">Los 20 controles del contrato</CardTitle>
+          <CardTitle className="text-lg">Cobertura de los 20 controles EPC</CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="report-controls">
@@ -211,8 +213,7 @@ export function ReviewReport({
             </tbody>
           </table>
           <p className="mt-2 text-xs text-muted-foreground">
-            «Cubierto» solo aparece cuando el análisis lo confirma expresamente. «No evaluado» significa que no hay
-            evidencia suficiente: no es lo mismo que cubierto ni que ausente.
+            Con riesgo: riesgo señalado por la IA. Ausente: elemento esperado no encontrado por la IA. Cubierto: control declarado cubierto por el análisis. No evaluado: evaluación insuficiente. Ningún estado equivale a aprobar el contrato.
           </p>
         </CardContent>
       </Card>

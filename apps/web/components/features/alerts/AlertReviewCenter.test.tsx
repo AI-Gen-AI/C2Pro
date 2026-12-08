@@ -558,9 +558,9 @@ describe("Evidence status label", () => {
       />,
     );
 
-    expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveTextContent(/evidencia sin verificar/i);
+    expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveTextContent(/cita sin verificar/i);
     expect(screen.getByTestId("alert-evidence-status-a-bad")).toHaveAttribute("data-evidence-status", "NOT_VERIFIED");
-    expect(screen.getByTestId("alert-evidence-status-a-ok")).toHaveTextContent("Evidencia verificada");
+    expect(screen.getByTestId("alert-evidence-status-a-ok")).toHaveTextContent("Cita localizada en el documento");
     expect(screen.queryByTestId("alert-evidence-status-a-none")).not.toBeInTheDocument();
   });
 });

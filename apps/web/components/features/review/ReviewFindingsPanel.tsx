@@ -39,6 +39,7 @@ import {
   normalizeFinding,
   type PilotFinding,
 } from "@/lib/pilot-review/findings";
+import { reviewAlertApiV1AlertsAlertIdReviewPost, getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey } from "@/lib/api/generated/alerts/alerts";
 import { isSelectiveRun } from "@/lib/pilot-review/selective";
 
 /** Present category as an AI-proposed business area, never as a validated classification. */
@@ -202,11 +203,19 @@ function isShownByDefault(finding: PilotFinding): boolean {
   return finding.decision !== null || needsDecision(finding);
 }
 
-export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeChange, projectId, documentId }: {
+/** `alert_id` (alerts UUIDv5) of a HITL finding of a B1 run; absent on legacy findings. */
+function alertIdOf(finding: ReviewFindingResponse): string | null {
+  const value = (finding as unknown as { alert_id?: unknown }).alert_id;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeChange, selectiveItem = false, projectId, documentId }: {
   reviewRowId: string;
   onReadinessChange?: (ready: boolean) => void;
   /** B1: true when every finding is decided on its own and there is no whole-analysis approval. */
   onScopeChange?: (selective: boolean) => void;
+  /** The queue item says `review_mode=SELECTIVE_PER_FINDING`: B1 wording before and while the findings load. */
+  selectiveItem?: boolean;
   /** With the document, lets each finding open the PDF on its page. */
   projectId?: string;
   documentId?: string | null;
@@ -275,9 +284,28 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
     },
   });
 
+  // B1: the only decision path is POST /alerts/{alert_id}/review (no-procede requires a reason). The join between the
+  // HITL finding and the alert is the `alert_id` the findings list carries, never position or title.
+  const selective = isSelectiveRun(query.data);
+  // Wording only: the queue item already says B1 before the findings arrive (or when they fail to load).
+  const b1Text = selective || selectiveItem;
   const record = useMutation({
-    mutationFn: ({ view, finding, draft }: { view: ReviewFindingsResponse; finding: ReviewFindingResponse; draft: Draft }) =>
-      recordFindingDecisionApiV1HitlReviewsReviewRowIdFindingsDecisionsPost(reviewRowId, {
+    mutationFn: async ({ view, finding, draft }: { view: ReviewFindingsResponse; finding: ReviewFindingResponse; draft: Draft }) => {
+      if (selective) {
+        const alertId = alertIdOf(finding);
+        if (!alertId) throw new Error("finding_without_alert_id");
+        await reviewAlertApiV1AlertsAlertIdReviewPost(alertId, {
+          decision: draft.action === "CONFIRMED" ? "approve" : "reject",
+          comment: draft.action === "CONFIRMED" ? "" : draft.reason.trim(),
+        });
+        if (projectId) {
+          await queryClient.invalidateQueries({
+            queryKey: getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey(projectId),
+          });
+        }
+        return { event_id: alertId, ledger_revision: view.ledger_revision, replayed: false };
+      }
+      return recordFindingDecisionApiV1HitlReviewsReviewRowIdFindingsDecisionsPost(reviewRowId, {
         artifact_id: view.artifact_id,
         artifact_version: view.artifact_version,
         artifact_hash: view.artifact_hash,
@@ -291,7 +319,8 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
         idempotency_key: draft.key,
         reason: needsReason(draft.action) ? draft.reason.trim() : null,
         proposed_text: draft.action === "CORRECTION_PROPOSED" ? draft.proposedText.trim() : null,
-      }),
+      });
+    },
     onSuccess: (_receipt, { view, finding, draft }) => {
       const comparedKey = sourceComparisonIdentity(view, finding, { orgId, userId, reviewRowId });
       if (comparedKey) setSourceReviewed((current) => ({ ...current, [comparedKey]: false }));
@@ -344,18 +373,19 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
   useEffect(() => {
     onReadinessChange?.(readyForFinalApproval);
   }, [readyForFinalApproval, onReadinessChange]);
-  const selective = isSelectiveRun(query.data);
   useEffect(() => {
     onScopeChange?.(selective);
   }, [selective, onScopeChange]);
 
   if (!isLoaded || !userId || query.isLoading) {
-    return <p className="mt-3 text-sm text-muted-foreground" role="status" data-testid={`review-findings-loading-${reviewRowId}`}>Cargando los hallazgos individuales antes de la aprobación final…</p>;
+    return <p className="mt-3 text-sm text-muted-foreground" role="status" data-testid={`review-findings-loading-${reviewRowId}`}>{b1Text ? "Cargando los hallazgos de esta revisión…" : "Cargando los hallazgos individuales antes de la aprobación final…"}</p>;
   }
   if (query.isError || !query.data) {
     return (
       <div className="mt-3 rounded border border-destructive/40 p-3 text-sm" role="alert" data-testid={`review-findings-error-${reviewRowId}`}>
-        <p>No se pueden cargar los hallazgos de esta revisión. El análisis puede haber cambiado o no estar accesible. La aprobación final no está disponible; solicita al administrador que compruebe la revisión y su fuente.</p>
+        <p>{b1Text
+          ? "No se han podido cargar los hallazgos de esta versión. No registres decisiones hasta que estén disponibles. Reintenta la carga; si persiste, contacta con soporte."
+          : "No se pueden cargar los hallazgos de esta revisión. El análisis puede haber cambiado o no estar accesible. La aprobación final no está disponible; solicita al administrador que compruebe la revisión y su fuente."}</p>
         <Button size="sm" variant="outline" className="mt-2" onClick={() => void query.refetch()}>Reintentar la carga de hallazgos</Button>
       </div>
     );
@@ -530,7 +560,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
           <span className="font-medium">Acción sugerida: </span>{shortAnalysis(suggestion)}
         </p> : null}
         <details className="mt-2 rounded border border-dashed p-2" data-testid={`finding-evidence-${finding.ordinal}`}>
-          <summary className="cursor-pointer text-sm font-medium" aria-label={`Ver evidencia y análisis completo de la IA — ${accessibleFinding}`}>Ver evidencia y análisis completo de la IA</summary>
+          <summary className="cursor-pointer text-sm font-medium" aria-label={`Ver cita y explicación de la IA — ${accessibleFinding}`}>Ver cita y explicación de la IA</summary>
           {finding.risk.description ? (
             <p className="mt-2 whitespace-pre-wrap text-muted-foreground" data-testid={`finding-description-${finding.ordinal}`}>
               <span className="mr-1 text-xs font-medium uppercase tracking-wide">Análisis (generado por IA):</span>{" "}
@@ -582,7 +612,9 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap gap-2">
-          {(Object.keys(REVIEW_COPY.actions) as FindingDecisionAction[]).map((action) => (
+          {(Object.keys(REVIEW_COPY.actions) as FindingDecisionAction[])
+            .filter((action) => !selective || action === "CONFIRMED" || action === "DISMISSED")
+            .map((action) => (
             <Button
               key={action}
               size="sm"
@@ -723,7 +755,9 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
         <div className="mt-1 text-xs" data-testid={`review-findings-focus-${reviewRowId}`}>
           {hiddenCount > 0 ? (
             <p>
-              Primero, los {groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).
+              {selective
+                ? `${groupedFindings.length} hallazgos requieren tu decisión: riesgos críticos, discrepancias o citas sin verificar. Revisa primero estos casos.`
+                : `Primero, los ${groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).`}
               {selective
                 ? `Hay otros ${hiddenCount} con decisión ya tomada o sin decisión pendiente: los encontrarás debajo, en «Otros hallazgos».`
                 : `Los otros ${hiddenCount} cuentan hoy para la aprobación final, según la versión actual del servidor: los encontrarás debajo, en «Otros hallazgos».`}
@@ -733,19 +767,21 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
       ) : null}
       <p className="mt-1 text-xs text-muted-foreground" data-testid={`review-findings-scope-${reviewRowId}`}>
         {selective
-          ? "Cada hallazgo se decide por separado: al confirmarlo o descartarlo, tu decisión queda registrada sobre ese hallazgo. No hay una aprobación final del análisis completo."
+          ? "Confirma o marca «No procede» en cada hallazgo que requiera tu decisión. Las decisiones quedan registradas individualmente. No se aprueba el contrato desde esta pantalla."
           : "Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión."}
       </p>
       <p className="mt-2 text-xs font-medium" role="status" data-testid={`review-findings-progress-${reviewRowId}`}>
         {recordedConfirmations}/{view.findings.length} confirmados.
-        {" "}{sourceEligibleConfirmations}/{view.findings.length} con evidencia válida para confirmar.
+        {" "}{selective
+          ? `${sourceEligibleConfirmations} de ${view.findings.length} hallazgos con evidencia que permite confirmar, según el sistema.`
+          : `${sourceEligibleConfirmations}/${view.findings.length} con evidencia válida para confirmar.`}
         {selective ? null : readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
       </p>
       <p role="note" className="mt-2 text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
       {view.findings.length === 0 ? (
         <p className="mt-2 text-muted-foreground" data-testid={`review-findings-empty-${reviewRowId}`}>
           {selective
-            ? "No hay hallazgos que requieran tu decisión en esta versión."
+            ? "No hay decisiones obligatorias pendientes en esta versión. Los demás hallazgos siguen disponibles; no implica que todos estén validados."
             : "No hay hallazgos individuales en esta versión. La aprobación final permanece bloqueada hasta comprobar el análisis y su cobertura."}
         </p>
       ) : null}
