@@ -1,15 +1,14 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
 import {
-  deriveTripletChecklist,
-  TripletChecklist,
-} from "@/components/features/documents/TripletChecklist";
-import {
+  CONTRACT_ANALYZED_MESSAGE,
   CONTRACT_PENDING_MESSAGE,
   useProjectCoherenceActions,
 } from "@/hooks/useProjectCoherenceActions";
 import { useProjectDocuments } from "@/hooks/useProjectDocuments";
+import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 
 type CoherenceActionsProps = {
   projectId: string;
@@ -17,9 +16,10 @@ type CoherenceActionsProps = {
 
 export function CoherenceActions({ projectId }: CoherenceActionsProps) {
   const { documents } = useProjectDocuments(projectId);
-  const checklist = deriveTripletChecklist(documents);
+  const { selective } = useSelectiveRun(projectId);
+  const checklist = deriveTripletChecklist(documents, { selective });
   const { evaluateCoherence, isEvaluating, contractPendingApproval } =
-    useProjectCoherenceActions(projectId);
+    useProjectCoherenceActions(projectId, { selective });
   const disabled = !checklist.complete || isEvaluating;
 
   return (
@@ -51,13 +51,8 @@ export function CoherenceActions({ projectId }: CoherenceActionsProps) {
           data-testid="contract-pending-approval"
           className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         >
-          {CONTRACT_PENDING_MESSAGE}
+          {selective ? CONTRACT_ANALYZED_MESSAGE : CONTRACT_PENDING_MESSAGE}
         </p>
-      ) : null}
-      {!checklist.complete ? (
-        <div className="mt-4">
-          <TripletChecklist documents={documents} compact />
-        </div>
       ) : null}
     </section>
   );

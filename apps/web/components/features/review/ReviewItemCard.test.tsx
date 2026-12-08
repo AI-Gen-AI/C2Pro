@@ -119,10 +119,50 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     expect(
       screen.getByText(/termination-for-convenience clause/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Continue the analysis using this reviewed result/i)).toBeInTheDocument();
+    // The backend's English helper lines are shown in Spanish.
+    expect(screen.getByText(/Continúa el análisis con este resultado revisado/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/Reject this result\. The document will require correction/i),
+      screen.getByText(/Rechaza este resultado\. El documento requerirá corrección/i),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Continue the analysis/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reject this result/i)).not.toBeInTheDocument();
+  });
+
+  it('legacy item without critique notes: Spanish reason line, raw backend text only in technical details', async () => {
+    const legacy: ReviewItemResponse = {
+      ...graphGatedItem,
+      item_data: { ...graphGatedItem.item_data, critique_notes: undefined },
+    };
+    const { unmount } = render(
+      <ReviewItemCard
+        item={legacy}
+        projectId="project-1"
+        reviewerIdentityReady
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('review-reason-doc-456')).toHaveTextContent(
+      'Este análisis requiere tu revisión antes de completarse',
+    );
+    expect(screen.queryByText(/flagged as high impact/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Continue the analysis/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Continúa el análisis con este resultado revisado/i)).toBeInTheDocument();
+    unmount();
+
+    render(
+      <ReviewItemCard
+        item={legacy}
+        projectId="project-1"
+        reviewerIdentityReady
+        showTechnicalDetails
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('review-reason-raw-doc-456')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('expand-doc-456'));
+    expect(screen.getByTestId('review-reason-raw-doc-456')).toHaveTextContent(/flagged as high impact/i);
   });
 
   it('never shows a literal 0% confidence as if it were a real score', () => {

@@ -61,6 +61,14 @@ function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: 
   };
 }
 
+/** True when the read model carries at least one numeric exposure value (validated or projected). */
+export function exposureHasValues(exposure: unknown): boolean {
+  const model = exposure as ExposureSummary | null | undefined;
+  if (!model) return false;
+  const pairs = [model, ...(Array.isArray(model.sub_scores) ? model.sub_scores : [])];
+  return pairs.some((pair) => pair && (numeric(pair.validated) !== null || numeric(pair.projected) !== null));
+}
+
 /** A22: the exposure read model is authoritative. No score formula or thresholds in the browser. */
 export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel }>) {
   // The generated Orval boundary is optional and may be absent while the flag

@@ -14,7 +14,8 @@ import { CategoryV2Panel } from "@/components/coherence/CategoryV2Panel";
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
-import { ExposurePanel } from "@/components/coherence/ExposurePanel";
+import { ExposurePanel, exposureHasValues } from "@/components/coherence/ExposurePanel";
+import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { dimensionList } from "@/lib/dimension-labels";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import type { AlertResponse } from "@/lib/api/generated/models";
@@ -34,6 +35,8 @@ const LABELS: Record<string, string> = {
 };
 
 type ViewMode = "breakdown" | "radar" | "alerts";
+
+const VIEW_LABELS: Record<ViewMode, string> = { breakdown: "Desglose", radar: "Radar", alerts: "Alertas" };
 
 interface CoherenceClientProps {
   summary: DashboardSummary;
@@ -106,6 +109,18 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     },
   );
 
+  // Nothing to show yet: no score, no exposure value, no projection, nothing withheld or stale. One card says what
+  // Coherencia does, which documents are in and what to do next; the empty index tables stay hidden.
+  const indexUnavailable =
+    !hasScore &&
+    !scoreWithheldByAlert &&
+    summary.evaluation_is_stale !== true &&
+    typeof summary.projected_score !== "number" &&
+    !exposureHasValues(summary.exposure);
+  if (indexUnavailable) {
+    return <CoherenceNotReadyCard projectId={summary.project_id} />;
+  }
+
   return (
     <>
       {!hasScore ? (
@@ -149,13 +164,13 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               key={v}
               onClick={() => setView(v)}
               className={cn(
-                "rounded-md border px-3 py-1.5 text-xs font-medium capitalize transition-all duration-150",
+                "rounded-md border px-3 py-1.5 text-xs font-medium transition-all duration-150",
                 view === v
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:text-foreground",
               )}
             >
-              {v}
+              {VIEW_LABELS[v]}
             </button>
           ))}
         </div>

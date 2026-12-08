@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog';
 import { AnalysisProgressTracker } from '@/components/features/analysis/AnalysisProgressTracker';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { localizeStatusDetail } from '@/lib/documents/status-detail';
 import type { DocumentType as ApiDocumentType } from '@/lib/api/generated/models';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { useProjectCoherenceActions } from '@/hooks/useProjectCoherenceActions';
@@ -824,7 +825,7 @@ export default function ProjectDocumentsPage() {
                         </Badge>
                         {doc.statusDetail ? (
                           <p className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">
-                            {doc.statusDetail}
+                            {localizeStatusDetail(doc.statusDetail)}
                           </p>
                         ) : null}
                       </td>

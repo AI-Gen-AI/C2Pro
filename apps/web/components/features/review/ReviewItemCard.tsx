@@ -23,7 +23,14 @@ import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
 import { evidenceHref } from '@/lib/pilot-review/evidence-link';
-import { findingSeverity, REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
+import {
+  findingSeverity,
+  REVIEW_COPY,
+  evaluatedReviewConfidence,
+  isBackendEnglishReason,
+  LEGACY_REVIEW_REASON,
+  localizeBackendMeaning,
+} from './review-copy';
 
 type ReviewItemCardProps = {
   item: ReviewItemResponse;
@@ -341,14 +348,14 @@ export function ReviewItemCard({
     item.item_data?.['wbs_source_evidence_passed'] === false;
   const wbsVerified = wbsEvidence.filter((entry) => entry.foundInAnalysisText).length;
   const approveMeaning =
-    getString(item.item_data, 'approve_meaning') ??
+    localizeBackendMeaning(getString(item.item_data, 'approve_meaning')) ??
     (structuredSource
       ? STRUCTURED_APPROVE_MEANING
       : item.resumable
         ? null
         : DEFAULT_APPROVE_MEANING);
   const rejectMeaning =
-    getString(item.item_data, 'reject_meaning') ??
+    localizeBackendMeaning(getString(item.item_data, 'reject_meaning')) ??
     (structuredSource
       ? STRUCTURED_REJECT_MEANING
       : item.resumable
@@ -419,7 +426,11 @@ export function ReviewItemCard({
             <p className="mt-1 text-sm">
               Revisa los hallazgos que requieren tu decisión y confirma o descarta cada uno.
             </p>
-          ) : reason ? <p className="mt-1 text-sm">{reason}</p> : null}
+          ) : reason ? (
+            <p className="mt-1 text-sm" data-testid={`review-reason-${item.item_id}`}>
+              {isBackendEnglishReason(reason) ? LEGACY_REVIEW_REASON : reason}
+            </p>
+          ) : null}
           {summary && summary !== title ? (
             <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
           ) : null}
@@ -686,6 +697,12 @@ export function ReviewItemCard({
               <span className="font-medium text-muted-foreground">Flujo reanudable:</span>{' '}
               {item.resumable ? 'Sí' : 'No'}
             </div>
+            {reason && isBackendEnglishReason(reason) ? (
+              <div className="sm:col-span-2">
+                <span className="font-medium text-muted-foreground">Motivo original del sistema:</span>{' '}
+                <span data-contract-text data-testid={`review-reason-raw-${item.item_id}`}>{reason}</span>
+              </div>
+            ) : null}
           </div>
 
           {hasData(item.item_data) ? (

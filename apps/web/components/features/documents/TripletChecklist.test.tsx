@@ -129,3 +129,25 @@ describe("TripletChecklist", () => {
     expect(screen.queryByText("Falta")).not.toBeInTheDocument();
   });
 });
+
+describe("B1 selective run (contract analysed, not pending)", () => {
+  it("maps a contract awaiting approval to 'analyzed' only for a selective run", () => {
+    const docs = [doc("contract", "processing", "review_required")];
+    expect(deriveTripletChecklist(docs).slots[0].state).toBe("awaiting_approval");
+    const selective = deriveTripletChecklist(docs, { selective: true });
+    expect(selective.slots[0].state).toBe("analyzed");
+    expect(selective.complete).toBe(false);
+  });
+
+  it("is complete with an analysed contract plus budget and schedule, and shows no approval notice", () => {
+    const docs = [
+      doc("contract", "processing", "review_required"),
+      doc("budget", "parsed"),
+      doc("schedule", "parsed"),
+    ];
+    expect(deriveTripletChecklist(docs, { selective: true }).complete).toBe(true);
+    render(<TripletChecklist documents={docs.slice(0, 1)} selective compact />);
+    expect(screen.getByText(/contrato: analizado/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("triplet-awaiting-approval")).not.toBeInTheDocument();
+  });
+});
