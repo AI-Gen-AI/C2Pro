@@ -5,6 +5,7 @@ import json
 import sys
 from importlib import util
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -42,21 +43,28 @@ def test_b2_migration_mirror_and_single_successor(monkeypatch):
 
 
 @pytest.fixture
-def manifest(tmp_path):
-    path = tmp_path / "manifest.json"
-    payload = {"environment": "pilot", "entries": [{
-        "tenant_id": str(uuid4()), "project_id": str(uuid4()), "creator_user_id": str(uuid4()),
-        "approval_reference": APPROVAL, "evidence_reference": "synthetic:creator-evidence",
-    }]}
-    path.write_text(json.dumps(payload))
-    path.chmod(0o600)
-    return path, payload
+def manifest():
+    # The project's pytest addopts place tmp_path inside the checkout.
+    # A valid private manifest must live outside it, even in dry-run.
+    with TemporaryDirectory(prefix="c2pro-b2-private-", dir=script.REPO.parent) as directory:
+        path = Path(directory) / "manifest.json"
+        payload = {"environment": "pilot", "entries": [{
+            "tenant_id": str(uuid4()), "project_id": str(uuid4()), "creator_user_id": str(uuid4()),
+            "approval_reference": APPROVAL, "evidence_reference": "synthetic:creator-evidence",
+        }]}
+        path.write_text(json.dumps(payload))
+        path.chmod(0o600)
+        assert not path.resolve().is_relative_to(script.REPO)
+        yield path, payload
 
 
 def test_dry_run_default_has_no_database_connection(manifest, monkeypatch, capsys):
     path, _ = manifest
 
+    attempts = []
+
     def unexpected(*args, **kwargs):
+        attempts.append("database connection attempted")
         raise AssertionError("database connection attempted")
 
     monkeypatch.setattr(script, "create_async_engine", unexpected)
@@ -65,7 +73,44 @@ def test_dry_run_default_has_no_database_connection(manifest, monkeypatch, capsy
     assert json.loads(capsys.readouterr().out) == {
         "mode": "dry-run", "project_pairs": 1, "database_connected": False, "written": 0,
     }
+
+    # Even a configured target cannot make either dry-run mode connect.
+    monkeypatch.setenv("C2PRO_B2_PILOT_DATABASE_URL", "postgresql+asyncpg://example.invalid/pilot")
+    monkeypatch.setenv("C2PRO_B2_BACKFILL_TARGET", "pilot")
+    for mode in ([], ["--dry-run"]):
+        assert script.main(["--manifest", str(path), *mode]) == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "mode": "dry-run", "project_pairs": 1, "database_connected": False, "written": 0,
+        }
     assert script.main(["--manifest", str(path), "--apply"]) == 3
+    assert attempts == []
+
+
+def test_private_manifest_inside_checkout_is_refused_before_any_connection(manifest, monkeypatch):
+    _, payload = manifest
+    attempts = []
+
+    def unexpected(*args, **kwargs):
+        attempts.append("database connection attempted")
+        raise AssertionError("database connection attempted")
+
+    monkeypatch.setattr(script, "create_async_engine", unexpected)
+    monkeypatch.setenv("C2PRO_B2_PILOT_DATABASE_URL", "postgresql+asyncpg://example.invalid/pilot")
+    monkeypatch.setenv("C2PRO_B2_BACKFILL_TARGET", "pilot")
+    with TemporaryDirectory(prefix=".b2-synthetic-manifest-", dir=API) as directory:
+        path = Path(directory) / "manifest.json"
+        path.write_text(json.dumps(payload))
+        path.chmod(0o600)
+        assert path.resolve().is_relative_to(script.REPO)
+        with pytest.raises(script.BackfillRefused, match="PRIVATE_MANIFEST_REQUIRED"):
+            script.load_manifest(path)
+        assert script.main(["--manifest", str(path)]) == 3
+        assert script.main(["--manifest", str(path), "--dry-run"]) == 3
+        assert script.main([
+            "--manifest", str(path), "--apply", "--confirm-authorized-pilot",
+            "--approval-reference", APPROVAL,
+        ]) == 3
+    assert attempts == []
 
 
 @pytest.mark.parametrize("kind", ["wrong_environment", "wrong_approval", "missing_evidence", "duplicate", "public_file"])
