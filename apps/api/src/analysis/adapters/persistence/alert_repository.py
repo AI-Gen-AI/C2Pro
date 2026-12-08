@@ -201,6 +201,10 @@ class SqlAlchemyAlertRepository(AlertRepository):
         alert = await self.get_by_id(alert_id=alert_id, tenant_id=tenant_id)
         if not alert:
             return False
+        from src.analysis.domain.selective_review import marker
+
+        if marker(alert.alert_metadata or {}) is not None:
+            raise ValueError("selective_review_decision_required")
         await self.session.delete(alert)
         return True
 

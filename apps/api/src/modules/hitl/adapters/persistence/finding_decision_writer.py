@@ -44,6 +44,7 @@ class FindingDecisionWriteReceipt:
     event_id: UUID
     ledger_revision: int
     replayed: bool
+    selective: bool = False
 
 
 _LOCK = text("""

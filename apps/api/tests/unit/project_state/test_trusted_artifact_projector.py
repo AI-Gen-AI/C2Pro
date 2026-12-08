@@ -447,3 +447,31 @@ async def test_bootstrap_requires_atomic_repository_insert_instead_of_save() -> 
         await materialize_trusted_state_if_absent(
             project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle()], repository=NoAtomicRepo()
         )
+
+
+def test_selective_projection_recalculates_from_current_trusted_bundle_only():
+    from src.project_state.application.materialize_trusted_state import read_selective_trusted_state
+
+    first = _bundle()
+    outcome, state = read_selective_trusted_state(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[first],
+    )
+    assert outcome.status == "selective_projection_read_only"
+    assert state is not None and len(state.risks) == 1
+    second_risk = first.artifact.extracted_risks[0].model_copy(update={"title": "Second confirmed claim"})
+    current = replace(first, artifact=first.artifact.model_copy(
+        update={"extracted_risks": [*first.artifact.extracted_risks, second_risk]},
+    ))
+    outcome, state = read_selective_trusted_state(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[current],
+    )
+    assert outcome.status == "selective_projection_read_only"
+    assert state is not None and len(state.risks) == 2
+    with pytest.raises(ValueError, match="UNTRUSTED"):
+        read_selective_trusted_state(
+            project_id=_PROJECT, tenant_id=_TENANT, bundles=[replace(current, trust_state="proposed")],
+        )
+    outcome, state = read_selective_trusted_state(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(risk_status="NOT_VERIFIED")],
+    )
+    assert outcome.status == "source_provenance_unavailable" and state is None

@@ -47,7 +47,7 @@ def test_b1_proposed_severity_not_downgraded(selective, severity, expected):
 @pytest.mark.asyncio
 async def test_b1_non_gated_completion_cannot_trust_unconfirmed_risks(selective, monkeypatch):
     from src.analysis.application import document_artifact_completion as completion
-    from src.analysis.domain.trust import TrustState
+    from src.analysis.domain.trust import StaleCandidateError
 
     session = MagicMock()
     session.execute = AsyncMock()
@@ -67,15 +67,19 @@ async def test_b1_non_gated_completion_cannot_trust_unconfirmed_risks(selective,
                         lambda session: MagicMock(save=save))
     monkeypatch.setattr(completion, "enqueue_project_graph", enqueue)
     run_id, revision = uuid4(), uuid4()
-    await completion._persist_artifact({
+    state = {
         "tenant_id": str(uuid4()), "project_id": str(uuid4()), "document_id": str(uuid4()),
         "document_revision_id": str(revision), "doc_type": "contract",
-        "human_approval_required": False, "extracted_risks": [_risk(f"Synthetic {n}") for n in range(38)],
+        "human_approval_required": False, "selective_review_completed": True, "extracted_risks": [_risk(f"Synthetic {n}") for n in range(38)],
         "n4_incremental_run_id": str(run_id),
         "n4_review_diagnostics": {"schema": "n4_review_diagnostics/v1", "engine": "review_global_v1",
                                   "run_id": str(run_id), "complete": True},
-    })
-    # An ungated finding remains provisional until an explicit human decision.
-    for call in save.await_args_list:
-        assert call.kwargs["trust_state"] is not TrustState.TRUSTED or not call.args[0].extracted_risks
+    }
+    # The legacy hook must never persist or promote a selective candidate.
+    await completion._persist_artifact(state)
+    save.assert_not_awaited()
+    state.pop("selective_review_completed")
+    with pytest.raises(StaleCandidateError, match="SELECTIVE"):
+        await completion._persist_artifact(state)
+    save.assert_not_awaited()
     enqueue.assert_not_awaited()

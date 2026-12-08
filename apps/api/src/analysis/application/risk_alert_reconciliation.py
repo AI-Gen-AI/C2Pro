@@ -120,6 +120,10 @@ class ReconcileContext:
     document_id: UUID
     revision_id: UUID
     result: dict[str, Any] | None = None
+    # ADR-034 callers already have provisional alert rows. They use these
+    # identities to avoid a second live row when ADR-033 retains an alert.
+    matched_live_alerts: dict[int, list[UUID]] = field(default_factory=dict)
+    trusted_projection_only: bool = False
 
 
 def _clause_containing(quote: str, clauses: Sequence[RevisionClause]) -> UUID | None:
@@ -223,6 +227,17 @@ async def _load_prior(session: Any, ctx: ReconcileContext) -> list[PriorAlert]:
     prior: list[PriorAlert] = []
     for row in rows:
         metadata = dict(row.alert_metadata or {})
+        if ctx.trusted_projection_only:
+            from src.analysis.domain.selective_review import marker
+
+            prior_marker = marker(metadata)
+            if prior_marker is not None and (
+                (prior_marker.get("decision") or {}).get("action") != "CONFIRMED"
+                or row.approval_status.value != "approved"
+            ):
+                # Prior provisional/dismissed findings were never trusted.
+                # Their immutable decision/history is not a reconciliation input.
+                continue
         raw = metadata.get("raw")
         prior.append(
             PriorAlert(
@@ -302,6 +317,11 @@ async def reconcile_risk_alerts(
     for change in plan.changes:
         row = await session.get(Alert, change.alert_id)
         alert = by_id[change.alert_id]
+        if (change.matched_risk_index is not None and change.outcome in {"kept", "reopened"}
+                and (not ctx.trusted_projection_only or (
+                    change.outcome == "kept" and alert.approval_status == "approved"
+                ))):
+            ctx.matched_live_alerts.setdefault(change.matched_risk_index, []).append(change.alert_id)
         metadata = dict(row.alert_metadata or {})
         history = list(metadata.get("history") or [])
         history.append(_history_entry(change, alert, ctx, rev_no, now))

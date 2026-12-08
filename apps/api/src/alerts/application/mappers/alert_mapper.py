@@ -155,8 +155,21 @@ class AlertMapper:
         metadata = Alert.normalize_metadata(alert.alert_metadata)
         finding = AlertMapper._finding_payload(alert, metadata)
         severity_status, severity_proposed = AlertMapper._severity_assessment(metadata, finding)
+        from src.analysis.domain.selective_review import CANDIDATE, marker
+
+        selective = marker(metadata)
+        public_fields = {}
+        if selective is not None and selective.get("kind") == CANDIDATE:
+            public_fields = {
+                "approval_status": str(alert.approval_status.value).upper(),
+                "alert_metadata": {key: metadata[key] for key in (
+                    "epc_control_id", "finding_type", "negotiation_ask", "document_id",
+                    "document_revision_id", "quotes", "control_coverage",
+                ) if key in metadata},
+            }
         return AlertResponse.model_validate(
             {
+                **public_fields,
                 "id": alert.id,
                 "project_id": alert.project_id,
                 "tenant_id": tenant_id,

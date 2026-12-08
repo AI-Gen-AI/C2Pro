@@ -206,7 +206,7 @@ async def run_project_graph_once(
         # Same trusted artifact set as the graph; not source-only XLSX or
         # pending PROPOSED candidates. Runtime callback owns DB transaction.
         canonical_outcome, canonical_state = await canonical_state_materializer(artifacts)
-        if canonical_outcome.status in ("created", "unchanged"):
+        if canonical_outcome.status in ("created", "unchanged", "selective_projection_read_only"):
             if canonical_state is None:
                 raise RuntimeError("CANONICAL_STATE_PROJECTION_ACK_MISSING_STATE")
             if canonical_state.project_id != project_id or canonical_state.tenant_id != tenant_id:
@@ -406,6 +406,7 @@ async def _run_project_graph_async(
                 )
                 from src.project_state.application.materialize_trusted_state import (
                     materialize_trusted_state_if_absent,
+                    read_selective_trusted_state,
                 )
                 from src.project_state.application.trusted_artifact_projector import (
                     TrustedRevisionBundle,
@@ -436,6 +437,15 @@ async def _run_project_graph_async(
                                 trust_state="trusted",
                                 lifecycle_status="active",
                             )
+                        )
+                    from src.analysis.domain.selective_review import PROJECTION, marker
+
+                    if any(
+                        (marker({"selective_review": trusted.selective_review}) or {}).get("kind") == PROJECTION
+                        for trusted in trusted_artifacts
+                    ):
+                        return read_selective_trusted_state(
+                            project_id=project_id, tenant_id=tenant_id, bundles=bundles,
                         )
                     outcome = await materialize_trusted_state_if_absent(
                         project_id=project_id,

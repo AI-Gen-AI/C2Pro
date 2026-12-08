@@ -1354,6 +1354,11 @@ async def _save_to_db_fenced(state: ProjectState, provenance: Any) -> ProjectSta
 
 async def save_to_db_node(state: ProjectState) -> ProjectState:
     """N17 — Persist analysis and alerts via PersistAnalysisUseCase (WBS stays a proposal, #830)."""
+    from src.analysis.domain.selective_review import applies
+
+    if applies(state) or state.get("selective_review_completed") is True:
+        # A stale/pre-B1 checkpoint must never promote all findings through N17.
+        raise RuntimeError("SELECTIVE_REVIEW_REQUIRES_PROVISIONAL_COMPLETION")
     if not state.get("tenant_id"):
         state["messages"].append(AIMessage(content="Missing tenant_id; skipping persistence."))
         return state

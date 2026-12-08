@@ -110,15 +110,15 @@ class ReviewFindingsResponse(BaseModel):
     # S5-02: lets the screen stop offering what the server would refuse, WITHOUT an extra request.
     capabilities: ReviewCapabilitiesSummary | None = None
     # Said by the API so no screen can imply more: the ledger records intent, nothing else.
-    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT"] = "PROVISIONAL_REVIEWER_INTENT"
-    final_approval: Literal["SEPARATE_ACT"] = "SEPARATE_ACT"
+    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT", "PER_FINDING_TRUST_DECISION"] = "PROVISIONAL_REVIEWER_INTENT"
+    final_approval: Literal["SEPARATE_ACT", "PER_FINDING"] = "SEPARATE_ACT"
 
 
 class FindingDecisionReceipt(BaseModel):
     event_id: UUID
     ledger_revision: int
     replayed: bool
-    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT"] = "PROVISIONAL_REVIEWER_INTENT"
+    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT", "PER_FINDING_TRUST_DECISION"] = "PROVISIONAL_REVIEWER_INTENT"
 
 
 class DerivedCandidateRequest(BaseModel):
@@ -223,6 +223,8 @@ async def list_review_findings(
         generation=view.generation,
         fencing_token=view.fencing_token,
         ledger_revision=view.ledger_revision,
+        decision_scope="PER_FINDING_TRUST_DECISION" if view.selective else "PROVISIONAL_REVIEWER_INTENT",
+        final_approval="PER_FINDING" if view.selective else "SEPARATE_ACT",
         findings=[
             ReviewFindingResponse(
                 ordinal=f.ordinal,
@@ -291,7 +293,8 @@ async def record_finding_decision(
             status.HTTP_409_CONFLICT,
         ) from exc
     return FindingDecisionReceipt(
-        event_id=receipt.event_id, ledger_revision=receipt.ledger_revision, replayed=receipt.replayed
+        event_id=receipt.event_id, ledger_revision=receipt.ledger_revision, replayed=receipt.replayed,
+        decision_scope="PER_FINDING_TRUST_DECISION" if receipt.selective else "PROVISIONAL_REVIEWER_INTENT",
     )
 
 

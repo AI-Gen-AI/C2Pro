@@ -60,6 +60,17 @@ class RecordFindingDecisionUseCase:
         submission: FindingDecisionSubmission,
     ) -> FindingDecisionWriteReceipt:
         actor = authorize_finding_reviewer(user, tenant_id=tenant_id)
+        from src.analysis.domain.selective_review import enabled
+
+        if enabled():
+            from src.analysis.application.selective_review_adapters import record_gate_if_selective
+
+            receipt = await record_gate_if_selective(
+                self._session, tenant=tenant_id, actor=actor.reviewer_id,
+                review_row_id=review_row_id, submission=submission,
+            )
+            if receipt is not None:
+                return receipt
         row = (
             await self._session.execute(
                 _READ_PENDING, {"tenant_id": tenant_id, "review_row_id": review_row_id}

@@ -277,6 +277,10 @@ class SqlAlchemyAlertRepository(IAlertRepository):
         result = await self._session.execute(query)
         orm_alert = result.scalar_one_or_none()
         if orm_alert:
+            from src.analysis.domain.selective_review import marker
+
+            if marker(orm_alert.alert_metadata or {}) is not None:
+                raise ValueError("selective_review_decision_required")
             await self._session.delete(orm_alert)
             return True
         return False

@@ -475,6 +475,10 @@ async def approve_item(
     # decided BEFORE any review state is read.
     decider = _final_decider(current_user, _tenant_id)
     existing = await _resolve_decision_row(service, item_id, payload.row_id)
+    from src.analysis.domain.selective_review import marker
+
+    if marker(existing.metadata) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Decide cada hallazgo; la revisión no aprueba el candidato completo.")
 
     if existing.metadata.get("thread_id"):
         # Graph-gated review (analysis_critique): approval must resume the
@@ -547,6 +551,10 @@ async def reject_item(
 ) -> ReviewItemResponse:
     decider = _final_decider(current_user, _tenant_id)  # SECURITY (HIGH, S5): before any state is read
     existing = await _resolve_decision_row(service, item_id, payload.row_id)
+    from src.analysis.domain.selective_review import marker
+
+    if marker(existing.metadata) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Decide cada hallazgo; la revisión no aprueba el candidato completo.")
 
     if existing.metadata.get("thread_id"):
         # Graph-gated review: rejection must also terminate the SAME

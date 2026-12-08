@@ -66,10 +66,13 @@ from src.alerts.application.use_cases.update_alert_workspace_settings_use_case i
     UpdateAlertWorkspaceSettingsUseCase,
 )
 from src.alerts.domain.models import Alert
+from src.analysis.domain.trust import StaleCandidateError
 from src.coherence.application.disposition_review import CoherenceReviewRescoreUnavailable
 from src.coherence.structured_source_binding import revalidate_listed_alert_source_bindings
 from src.core.database import get_session
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
+from src.modules.hitl.application.finding_review_authorization import FindingReviewerNotAuthorized
+from src.modules.hitl.application.project_review_authorization import ProjectAuthorizationDenied
 from src.projects.adapters.persistence.models import ProjectORM
 
 router = APIRouter(prefix="/alerts", tags=["alerts"], dependencies=[Depends(security_scheme)])
@@ -154,8 +157,20 @@ def get_review_alert_use_case(
             decision=decision,
         )
 
+    async def selective_review(alert_id: UUID, tenant_id: UUID, user_id: UUID, decision: str, comment: str) -> AlertResponse | None:
+        from src.analysis.domain.selective_review import enabled
+
+        if not enabled():
+            return None
+        from src.analysis.application.selective_review_adapters import review_alert_if_selective
+
+        return await review_alert_if_selective(
+            session, alert_id=alert_id, tenant=tenant_id, user_id=user_id, decision=decision, comment=comment,
+        )
+
     return ReviewAlertUseCase(
         repository=repository,
+        selective_review_handler=selective_review,
         pre_review_handler=pre_review,
         post_review_handler=post_review,
     )
@@ -281,6 +296,16 @@ async def list_project_alerts(
         project_id=project_id,
         alerts=response.items,
     )
+    from src.analysis.domain.selective_review import enabled
+
+    if enabled():
+        from src.analysis.application.selective_review_adapters import (
+            list_selective_review_summaries,
+        )
+
+        response.selective_reviews = await list_selective_review_summaries(
+            session, tenant=tenant_id, project=project_id,
+        )
     return response
 
 
@@ -367,6 +392,10 @@ async def review_alert(
         raise HTTPException(status_code=404, detail="Alert not found")
     except CoherenceReviewRescoreUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except StaleCandidateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except (FindingReviewerNotAuthorized, ProjectAuthorizationDenied) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
 
 
 @router.post(
@@ -498,7 +527,12 @@ async def delete_alert(
     tenant_id: CurrentTenantId,
     repository: IAlertRepository = Depends(get_alert_repository),
 ) -> None:
-    deleted = await repository.delete(alert_id, tenant_id)
+    try:
+        deleted = await repository.delete(alert_id, tenant_id)
+    except ValueError as exc:
+        if str(exc) == "selective_review_decision_required":
+            raise HTTPException(status_code=409, detail="Individual selective review decision required") from exc
+        raise
     if not deleted:
         raise HTTPException(status_code=404, detail="Alert not found")
     await repository.commit()
