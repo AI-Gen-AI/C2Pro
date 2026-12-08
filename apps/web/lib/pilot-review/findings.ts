@@ -12,7 +12,7 @@ import { EPC_CONTROLS, normalizeControlId } from "./epc-controls";
 export type Gravedad = "CRITICA" | "ALTA" | "MEDIA" | "BAJA";
 export type FindingType = "RIESGO" | "INCOHERENCIA" | "AUSENCIA";
 export type QuoteStatus = "VERIFIED_EXACT" | "VERIFIED_NORMALIZED" | "PAGE_CORRECTED" | "NOT_VERIFIED";
-export type ControlStatus = "CUBIERTO" | "CON_RIESGO" | "AUSENTE" | "NO_EVALUADO" | "NO_APLICA";
+export type ControlStatus = "CUBIERTO" | "CON_RIESGO" | "AUSENTE" | "NO_EVALUADO";
 
 export const GRAVEDADES: readonly Gravedad[] = ["CRITICA", "ALTA", "MEDIA", "BAJA"];
 
@@ -34,7 +34,6 @@ export const CONTROL_STATUS_LABEL: Record<ControlStatus, string> = {
   CON_RIESGO: "Con riesgo",
   AUSENTE: "Ausente",
   NO_EVALUADO: "No evaluado",
-  NO_APLICA: "No aplica",
 };
 
 export const AI_PROPOSED_LABEL = "Propuesto por IA · pendiente de confirmar";
@@ -89,6 +88,9 @@ export interface PilotFinding {
   decision: string | null;
   /** True when the finding carries global-review fields (control or type); legacy findings do not. */
   isGlobalReview: boolean;
+  /** Document revision the finding belongs to (B1 alerts); null for legacy findings. */
+  documentId?: string | null;
+  revisionId?: string | null;
   /** The server's finding row (legacy review path); null for findings read from B1 alerts. */
   raw: ReviewFindingResponse | null;
 }
@@ -262,55 +264,39 @@ export interface CoverageInput {
 export interface ControlRow {
   controlId: string;
   status: ControlStatus;
+  /** Number of findings listed for the control. Display only: it never changes the status. */
   count: number;
-  /** "backend" when the status came from published coverage; "derived" when inferred from the findings. */
-  source: "backend" | "derived";
 }
 
-/** Backend coverage -> status. Only an explicit CONFORME is "cubierto"; anything unknown fails closed to "no evaluado". */
-function coverageStatus(value: string): ControlStatus {
-  switch (value) {
-    case "CONFORME":
-    case "CUBIERTO":
-      return "CUBIERTO";
-    case "CON_RIESGO":
-      return "CON_RIESGO";
-    case "AUSENTE":
-      return "AUSENTE";
-    case "NO_APLICA":
-      return "NO_APLICA";
-    default:
-      // Includes EN_DOCUMENTO_NO_APORTADO: a document that was not provided is not an absent clause.
-      return "NO_EVALUADO";
-  }
-}
+const PUBLISHED_STATUS: Record<string, ControlStatus> = {
+  CON_RIESGO: "CON_RIESGO",
+  AUSENTE: "AUSENTE",
+  CUBIERTO: "CUBIERTO",
+  NO_EVALUADO: "NO_EVALUADO",
+};
 
 /**
- * Status of the 20 EPC controls. Never inferred as covered:
- * - "Con riesgo": a risk/discrepancy finding exists for the control.
- * - "Ausente": only when an absence finding exists for the control.
- * - "Cubierto": only when the backend's published coverage says CONFORME and no finding contradicts it.
- * - "No evaluado": everything else (no finding is not evidence of coverage; a missing document is not an absence).
+ * Status of the 20 EPC controls. The backend's published `control_coverage` is the ONLY authority (ADR-034):
+ * the four published values map one to one, and nothing is recomputed from the findings. A control that is missing
+ * from the published rows, carries an unknown value, or appears more than once is "No evaluado" (fail closed).
+ * An explicit AUSENTE stays "Ausente" even when no finding is listed for it.
  */
 export function controlStatusTable(
   findings: readonly PilotFinding[],
   coverage?: readonly CoverageInput[] | null,
 ): ControlRow[] {
+  const published = new Map<string, string[]>();
+  for (const entry of coverage ?? []) {
+    const id = normalizeControlId(entry.controlId) ?? entry.controlId;
+    published.set(id, [...(published.get(id) ?? []), entry.status]);
+  }
   return EPC_CONTROLS.map((control) => {
-    const own = findings.filter((finding) => finding.controlId === control.id);
-    const published = coverage?.find((entry) => entry.controlId === control.id);
-    const fromBackend = published ? coverageStatus(published.status) : null;
-    let status: ControlStatus;
-    if (own.some((finding) => finding.type === "AUSENCIA")) status = "AUSENTE";
-    else if (own.length > 0) status = "CON_RIESGO";
-    else if (fromBackend === "CUBIERTO" || fromBackend === "CON_RIESGO" || fromBackend === "NO_APLICA") {
-      status = fromBackend;
-    } else status = "NO_EVALUADO";
+    const rows = published.get(control.id) ?? [];
+    const status = rows.length === 1 ? (PUBLISHED_STATUS[rows[0]] ?? "NO_EVALUADO") : "NO_EVALUADO";
     return {
       controlId: control.id,
       status,
-      count: own.length,
-      source: published && own.length === 0 ? "backend" : "derived",
+      count: findings.filter((finding) => finding.controlId === control.id).length,
     };
   });
 }

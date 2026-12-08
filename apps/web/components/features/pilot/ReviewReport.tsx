@@ -35,7 +35,6 @@ const CONTROL_STATUS_VARIANT: Record<ControlStatus, "success" | "warning" | "des
   CON_RIESGO: "warning",
   AUSENTE: "destructive",
   NO_EVALUADO: "outline",
-  NO_APLICA: "outline",
 };
 
 function ProposedBadge({ finding }: Readonly<{ finding: PilotFinding }>) {
@@ -154,6 +153,19 @@ export function ReviewReport({
           {pendingDecision === 1 ? "hallazgo requiere tu decisión" : "hallazgos requieren tu decisión"}
           {" · "}{findings.length} {findings.length === 1 ? "hallazgo en total" : "hallazgos en total"}
         </p>
+        {report.integrity === "mismatch" ? (
+          <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status"
+            data-testid="report-integrity">
+            El número de hallazgos cargados no coincide con el del análisis. Recarga la página; si persiste, avisa a
+            soporte antes de fiarte de estos totales.
+          </p>
+        ) : null}
+        {findings.length === 0 && report.integrity === "ok" ? (
+          <p className="rounded-md border bg-muted/40 p-2 text-sm" role="status" data-testid="report-no-findings">
+            <span className="font-semibold">Sin hallazgos.</span> El análisis ha terminado y no ha propuesto ningún
+            hallazgo. El estado de cada control se muestra abajo tal como lo informa el análisis.
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           {AI_PROPOSED_LABEL}. La gravedad es una propuesta de la IA: nada se da por bueno hasta que lo confirmes.
         </p>

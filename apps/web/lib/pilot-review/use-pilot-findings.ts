@@ -6,7 +6,8 @@
  * Primary source: the project's alerts (B1 contract, ADR-034: `alert_metadata` on each global-review alert), which
  * does not depend on the HITL queue. Fallback, only for legacy runs without B1 alerts: the review queue's latest
  * analysis row and that row's findings. With neither, the report is empty and the screen says so.
- * Control coverage is read from the response when the backend publishes it (`control_coverage`); it is never inferred.
+ * Control coverage is read from `selective_reviews[].control_coverage` (B1); it is never inferred. When B1 data exists
+ * the HITL queue is never consulted, even with zero alerts or a read error.
  */
 import { useAuth } from "@clerk/nextjs";
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +29,44 @@ export interface PilotReport {
   createdAt: string | null;
   findings: PilotFinding[];
   coverage: CoverageInput[] | null;
+  /** Document revision of the analysis (B1); null for legacy runs. */
+  revisionId: string | null;
+  /** True when the report comes from a B1 `selective_reviews` entry (per-finding decisions). */
+  selective: boolean;
+  /** Findings the backend says the analysis produced (B1 `finding_count`); null when not published. */
+  findingCount: number | null;
+  /**
+   * "mismatch" when what the list returned does not add up (finding_count differs from the findings of the
+   * revision, a truncated alerts page, or duplicated revision entries). The screen then says so instead of counting.
+   */
+  integrity: "ok" | "mismatch";
+}
+
+/** One `selective_reviews[]` entry of the B1 alert list, as typed locally. */
+export interface SelectiveReview {
+  documentId: string;
+  revisionId: string;
+  findingCount: number | null;
+  coverage: CoverageInput[];
+}
+
+export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | null {
+  const raw = data && typeof data === "object" ? (data as Record<string, unknown>).selective_reviews : undefined;
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((entry): SelectiveReview[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const record = entry as Record<string, unknown>;
+    const documentId = str(record.document_id);
+    const revisionId = str(record.document_revision_id);
+    if (!documentId || !revisionId) return [];
+    const count = record.finding_count;
+    return [{
+      documentId,
+      revisionId,
+      findingCount: typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null,
+      coverage: coverageFromItemData({ control_coverage: record.control_coverage }) ?? [],
+    }];
+  });
 }
 
 function str(value: unknown): string | null {
@@ -67,15 +106,37 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
     () => (alertsQuery.data?.items ?? []) as unknown as B1AlertRow[],
     [alertsQuery.data],
   );
-  const alertFindings = useMemo(
+  const allAlertFindings = useMemo(
     () => alertRows.flatMap((alert, index) => {
       const finding = alertToFinding(alert, index);
       return finding ? [finding] : [];
     }),
     [alertRows],
   );
-  const alertsSettled = alertsQuery.isSuccess || alertsQuery.isError;
-  const useLegacy = enabled && alertsSettled && alertFindings.length === 0;
+  const reviews = useMemo(() => selectiveReviewsFromList(alertsQuery.data), [alertsQuery.data]);
+  const hasB1Data = (reviews?.length ?? 0) > 0 || allAlertFindings.length > 0;
+
+  // Several analyses (documents or revisions): the one whose alerts are newest; without alerts, the last published.
+  const selected = useMemo<SelectiveReview | null>(() => {
+    if (!reviews || reviews.length === 0) return null;
+    const newest = (review: SelectiveReview) => Math.max(
+      0,
+      ...alertRows
+        .filter((alert) => alert.alert_metadata?.document_revision_id === review.revisionId)
+        .map((alert) => Date.parse(alert.created_at ?? "") || 0),
+    );
+    return reviews.reduce((best, review) => (newest(review) >= newest(best) ? review : best));
+  }, [reviews, alertRows]);
+
+  const alertFindings = useMemo(
+    () => (selected
+      ? allAlertFindings.filter((finding) => finding.revisionId === selected.revisionId)
+      : allAlertFindings),
+    [allAlertFindings, selected],
+  );
+
+  // The HITL queue is only for runs with no B1 data at all, and only after the alerts answered successfully.
+  const useLegacy = enabled && alertsQuery.isSuccess && !hasB1Data;
 
   const queue = useListReviewQueueApiV1HitlQueueGet(
     { skip: 0, limit: 200, project_id: projectId },
@@ -90,20 +151,37 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
   });
 
   const report = useMemo<PilotReport | null>(() => {
-    if (alertFindings.length > 0) {
-      const metadata = alertRows.map((alert) => alert.alert_metadata ?? {});
-      const documentId = metadata.map((m) => str(m.document_id)).find(Boolean) ??
-        alertRows.map((a) => a.finding_source?.review_document_id).find(Boolean) ?? null;
-      const created = alertRows.map((a) => a.created_at).filter((v): v is string => typeof v === "string").sort();
+    if (hasB1Data) {
+      const metadata = alertRows
+        .filter((alert) => !selected || alert.alert_metadata?.document_revision_id === selected.revisionId)
+        .map((alert) => alert.alert_metadata ?? {});
+      const created = alertRows
+        .filter((alert) => !selected || alert.alert_metadata?.document_revision_id === selected.revisionId)
+        .map((alert) => alert.created_at)
+        .filter((v): v is string => typeof v === "string")
+        .sort();
+      const documentId = selected?.documentId ??
+        metadata.map((m) => str(m.document_id)).find(Boolean) ?? null;
+      const totalOfList = typeof (alertsQuery.data as { total?: unknown } | undefined)?.total === "number"
+        ? (alertsQuery.data as { total: number }).total
+        : null;
+      const truncated = totalOfList !== null && alertRows.length < totalOfList;
+      const duplicated = reviews !== null &&
+        new Set(reviews.map((r) => `${r.documentId}/${r.revisionId}`)).size !== reviews.length;
+      const countMismatch = selected !== null && selected.findingCount !== alertFindings.length;
       return {
         source: "alerts",
         row: null,
         rowId: null,
-        documentId: documentId ?? null,
+        documentId,
         documentName: metadata.map((m) => str(m.document_filename)).find(Boolean) ?? null,
         createdAt: created.length > 0 ? created[created.length - 1] : null,
         findings: alertFindings,
-        coverage: coverageFromItemData(alertsQuery.data as unknown as Record<string, unknown> | undefined),
+        coverage: selected ? selected.coverage : null,
+        revisionId: selected?.revisionId ?? null,
+        selective: selected !== null,
+        findingCount: selected?.findingCount ?? null,
+        integrity: truncated || duplicated || countMismatch ? "mismatch" : "ok",
       };
     }
     if (!row || !findingsQuery.data) return null;
@@ -117,14 +195,18 @@ export function usePilotFindings(projectId: string, options: { enabled?: boolean
       createdAt: row.created_at ?? null,
       findings: findingsQuery.data.findings.map(normalizeFinding),
       coverage: coverageFromItemData(data),
+      revisionId: null,
+      selective: false,
+      findingCount: null,
+      integrity: "ok",
     };
-  }, [alertFindings, alertRows, alertsQuery.data, row, rowId, findingsQuery.data]);
+  }, [hasB1Data, alertFindings, alertRows, alertsQuery.data, selected, reviews, row, rowId, findingsQuery.data]);
 
   const legacyLoading = useLegacy && (queue.isLoading || (rowId !== "" && findingsQuery.isLoading));
   const isLoading = enabled && (alertsQuery.isLoading || legacyLoading);
   const legacyError = useLegacy ? (queue.error ?? findingsQuery.error) : null;
-  // A failure matters only when no source produced a report; an alerts failure alone falls back to the legacy path.
-  const error = report || isLoading ? null : ((legacyError ?? (useLegacy && queue.isSuccess ? null : alertsQuery.error)) as Error | null);
+  // An alerts read error is an error: it never silently falls back to the HITL queue (a B1 run may exist behind it).
+  const error = report || isLoading ? null : ((legacyError ?? alertsQuery.error) as Error | null);
 
   return {
     report,

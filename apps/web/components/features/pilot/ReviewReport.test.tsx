@@ -30,6 +30,11 @@ function finding(ordinal: number, severity: string, control: string, extra: Reco
   } as unknown as ReviewFindingResponse);
 }
 
+const COVERAGE = Array.from({ length: 20 }, (_, i) => ({
+  controlId: `EPC-${String(i + 1).padStart(2, "0")}`,
+  status: i === 1 ? "AUSENTE" : i === 3 ? "CON_RIESGO" : i === 2 ? "CUBIERTO" : "NO_EVALUADO",
+}));
+
 function report(findings = [
   finding(0, "CRITICAL", "EPC-05"),
   finding(1, "HIGH", "EPC-02"),
@@ -42,7 +47,8 @@ function report(findings = [
 ]): PilotReport {
   return {
     source: "alerts", row: null, rowId: null, documentId: "doc-1", documentName: "contrato.pdf",
-    createdAt: "2026-12-08T10:00:00Z", findings, coverage: null,
+    createdAt: "2026-12-08T10:00:00Z", findings, coverage: COVERAGE, revisionId: "rev-1", selective: true,
+    findingCount: findings.length, integrity: "ok",
   };
 }
 
@@ -84,6 +90,24 @@ describe("ReviewReport", () => {
     expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("Con riesgo");
     expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("2");
     expect(screen.getByTestId("report-control-EPC-01")).toHaveTextContent("No evaluado");
+    expect(screen.getByTestId("report-control-EPC-03")).toHaveTextContent("Cubierto");
+  });
+
+  it("with a completed analysis and zero findings it still shows the 20 controls and an explicit Sin hallazgos state", () => {
+    render({ ...report([]), findingCount: 0 });
+    expect(screen.getByTestId("report-no-findings")).toHaveTextContent("Sin hallazgos");
+    expect(screen.queryByTestId("report-empty")).toBeNull();
+    expect(screen.getByTestId("report-controls").querySelectorAll("tbody tr")).toHaveLength(20);
+    expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("Ausente");
+    expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("0");
+  });
+
+  it("warns instead of trusting the totals when the list does not reconcile with the analysis", () => {
+    render({ ...report(), findingCount: 38, integrity: "mismatch" });
+    expect(screen.getByTestId("report-integrity")).toHaveTextContent("no coincide");
+    cleanup();
+    render({ ...report([]), integrity: "mismatch" });
+    expect(screen.queryByTestId("report-no-findings")).toBeNull();
   });
 
   it("lists every finding grouped by control with quote, page and verification status", () => {

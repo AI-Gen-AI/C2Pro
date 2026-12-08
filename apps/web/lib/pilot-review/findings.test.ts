@@ -112,54 +112,56 @@ describe("groupByControl", () => {
   });
 });
 
-describe("controlStatusTable", () => {
-  it("always returns the 20 controls: covered, with risk or absent, with the finding count", () => {
-    const list = [
-      make(1, "HIGH", "EPC-04"),
-      make(2, "LOW", "EPC-04"),
-      make(3, "HIGH", "EPC-05", { finding_type: "AUSENCIA" }),
-      make(4, "MEDIUM", "EPC-05"),
-    ];
-    const table = controlStatusTable(list);
-    expect(table).toHaveLength(20);
+describe("controlStatusTable (backend control_coverage is the only authority)", () => {
+  const all = (status: string) => EPC_CONTROLS.map((c) => ({ controlId: c.id, status }));
+
+  it("always returns the 20 controls; with no published coverage every control is No evaluado, whatever the findings say", () => {
+    const list = [make(1, "HIGH", "EPC-04"), make(3, "HIGH", "EPC-05", { finding_type: "AUSENCIA" })];
+    const table = controlStatusTable(list, null);
     expect(table.map((row) => row.controlId)).toEqual(EPC_CONTROLS.map((c) => c.id));
-    expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "CON_RIESGO", count: 2 });
-    expect(table.find((r) => r.controlId === "EPC-05")).toMatchObject({ status: "AUSENTE", count: 2 });
-    // No finding is NOT evidence of coverage.
-    expect(table.find((r) => r.controlId === "EPC-01")).toMatchObject({ status: "NO_EVALUADO", count: 0 });
-    expect(table.some((r) => r.status === "CUBIERTO")).toBe(false);
+    expect(table.every((row) => row.status === "NO_EVALUADO")).toBe(true);
+    expect(table.find((r) => r.controlId === "EPC-04")?.count).toBe(1);
   });
 
-  it("never reports Cubierto without backend coverage, and a missing document is not Ausente", () => {
+  it("maps the four published states one to one", () => {
     const table = controlStatusTable([], [
-      { controlId: "EPC-02", status: "EN_DOCUMENTO_NO_APORTADO" },
-      { controlId: "EPC-03", status: "ALGO_DESCONOCIDO" },
+      { controlId: "EPC-01", status: "CON_RIESGO" },
+      { controlId: "EPC-02", status: "AUSENTE" },
+      { controlId: "EPC-03", status: "CUBIERTO" },
+      { controlId: "EPC-04", status: "NO_EVALUADO" },
+    ]);
+    expect(table.slice(0, 4).map((r) => r.status)).toEqual(["CON_RIESGO", "AUSENTE", "CUBIERTO", "NO_EVALUADO"]);
+  });
+
+  it("38 findings with 6 gated: the findings never change the published status", () => {
+    const list = Array.from({ length: 38 }, (_, i) => make(i + 1, "HIGH", `EPC-${String((i % 20) + 1).padStart(2, "0")}`));
+    const table = controlStatusTable(list, all("CUBIERTO"));
+    expect(table.every((r) => r.status === "CUBIERTO")).toBe(true);
+    expect(table.reduce((sum, r) => sum + r.count, 0)).toBe(38);
+  });
+
+  it("an explicit AUSENTE without a finding stays Ausente; a finding does not create an Ausente", () => {
+    const table = controlStatusTable([make(1, "HIGH", "EPC-05", { finding_type: "AUSENCIA" })], [
       { controlId: "EPC-04", status: "AUSENTE" },
+      { controlId: "EPC-05", status: "NO_EVALUADO" },
     ]);
-    expect(table.filter((r) => r.status === "CUBIERTO")).toHaveLength(0);
-    expect(table.find((r) => r.controlId === "EPC-02")?.status).toBe("NO_EVALUADO");
-    expect(table.find((r) => r.controlId === "EPC-03")?.status).toBe("NO_EVALUADO");
-    // Ausente needs an absence finding, not a bare coverage flag.
-    expect(table.find((r) => r.controlId === "EPC-04")?.status).toBe("NO_EVALUADO");
+    expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "AUSENTE", count: 0 });
+    expect(table.find((r) => r.controlId === "EPC-05")?.status).toBe("NO_EVALUADO");
   });
 
-  it("a finding overrides a backend CONFORME (fail closed)", () => {
-    const table = controlStatusTable([make(1, "LOW", "EPC-04")], [{ controlId: "EPC-04", status: "CONFORME" }]);
-    expect(table.find((r) => r.controlId === "EPC-04")?.status).toBe("CON_RIESGO");
-  });
-
-  it("prefers the backend coverage when it is published", () => {
-    const table = controlStatusTable([make(1, "HIGH", "EPC-04")], [
-      { controlId: "EPC-04", status: "CONFORME" },
-      { controlId: "EPC-16", status: "AUSENTE" },
-      { controlId: "EPC-17", status: "NO_APLICA" },
-      { controlId: "EPC-18", status: "CONFORME" },
+  it("missing, unknown (including legacy values) and duplicate rows are No evaluado", () => {
+    const table = controlStatusTable([], [
+      { controlId: "EPC-02", status: "CONFORME" },
+      { controlId: "EPC-03", status: "NO_APLICA" },
+      { controlId: "EPC-04", status: "ALGO_DESCONOCIDO" },
+      { controlId: "EPC-06", status: "CUBIERTO" },
+      { controlId: "EPC-06", status: "AUSENTE" },
+      { controlId: "EPC-07", status: "CUBIERTO" },
     ]);
-    expect(table.find((r) => r.controlId === "EPC-18")?.status).toBe("CUBIERTO");
-    expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "CON_RIESGO", count: 1 });
-    expect(table.find((r) => r.controlId === "EPC-15")?.status).toBe("NO_EVALUADO");
-    expect(table.find((r) => r.controlId === "EPC-16")?.status).toBe("NO_EVALUADO");
-    expect(table.find((r) => r.controlId === "EPC-17")?.status).toBe("NO_APLICA");
+    for (const id of ["EPC-01", "EPC-02", "EPC-03", "EPC-04", "EPC-06"]) {
+      expect(table.find((r) => r.controlId === id)?.status).toBe("NO_EVALUADO");
+    }
+    expect(table.find((r) => r.controlId === "EPC-07")?.status).toBe("CUBIERTO");
   });
 });
 

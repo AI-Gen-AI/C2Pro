@@ -1,8 +1,9 @@
 /**
- * Provisional alerts from the global review (backend work B1, ADR-034) — the contract this screen assumes.
+ * Provisional alerts from the global review (backend work B1, ADR-034, PR #1382).
  *
- * Until B1 ships, the generated `AlertResponse` type does not carry these fields; they are read defensively from
- * the response and every absent field simply leaves the alert as an ordinary one:
+ * The generated `AlertResponse` / `AlertListResponse` types do not carry these fields yet (the client is not
+ * regenerated in this PR), so they are typed locally here and read defensively: every absent field simply leaves the
+ * alert as an ordinary one:
  *
  *   approval_status: "PENDING" | "APPROVED" | "REJECTED"
  *   severity_status: "PROPOSED_UNVALIDATED"            (already in the generated type)
@@ -10,7 +11,7 @@
  *     epc_control_id: "EPC-01".."EPC-20",
  *     finding_type: "RIESGO" | "INCOHERENCIA" | "AUSENCIA",
  *     negotiation_ask: string,
- *     document_id?: string,
+ *     document_id?: string, document_revision_id?: string,
  *     quotes: [{ text, page, status: "VERIFIED_EXACT"|"VERIFIED_NORMALIZED"|"PAGE_CORRECTED"|"NOT_VERIFIED",
  *                start?, end?, clause? }],
  *     severity_proposed: "critical"|"high"|"medium"|"low",   (or the top-level `severity_proposed`)
@@ -18,7 +19,9 @@
  *     finding_hash: string,
  *     description?: string, document_filename?: string
  *   }
- * The list response may also carry `control_coverage: [{ epc_control_id, status: "CONFORME"|"CON_RIESGO"|... }]`.
+ * The list response carries `selective_reviews: [{ document_id, document_revision_id, finding_count,
+ * control_coverage: [{ epc_control_id, status: "CON_RIESGO"|"AUSENTE"|"CUBIERTO"|"NO_EVALUADO" }] }]` (20 rows each).
+ * `control_coverage` is the only authority for the control table.
  */
 import { normalizeControlId } from "./epc-controls";
 import { toGravedad, type FindingType, type PilotFinding, type PilotQuote, type QuoteStatus } from "./findings";
@@ -38,6 +41,7 @@ export interface ProvisionalAlertFields {
   negotiationAsk?: string;
   quotes?: PilotQuote[];
   quoteDocumentId?: string;
+  documentRevisionId?: string;
 }
 
 const STATUSES: readonly QuoteStatus[] = ["VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED", "NOT_VERIFIED"];
@@ -83,8 +87,10 @@ export function provisionalAlertFields(alert: ProvisionalAlertSource): Provision
   const ask = text(metadata.negotiation_ask);
   const documentId = text(metadata.document_id) ?? alert.finding_source?.review_document_id ??
     alert.detection_evidence?.source_document_id ?? null;
+  const revisionId = text(metadata.document_revision_id);
   return {
     aiProposed: isGlobalReview && provisional,
+    ...(revisionId ? { documentRevisionId: revisionId } : {}),
     controlId,
     findingType,
     ...(ask ? { negotiationAsk: ask } : {}),
@@ -135,6 +141,8 @@ export function alertToFinding(alert: B1AlertRow, ordinal: number): PilotFinding
     quotes: fields.quotes ?? [],
     decision,
     isGlobalReview: true,
+    documentId: fields.quoteDocumentId ?? null,
+    revisionId: fields.documentRevisionId ?? null,
     raw: null,
   };
 }
