@@ -105,9 +105,9 @@ async def review_alert_if_selective(
         actor=user_id, action=action, reason=comment.strip() or None,
     )
     response = AlertMapper.to_response(SqlAlchemyAlertRepository(session)._to_domain(result), tenant)
-    decision = (marker(result.alert_metadata or {}) or {}).get("decision") or {}
+    stored = (marker(result.alert_metadata or {}) or {}).get("decision") or {}
     await _dispatch_after_commit(session, tenant=tenant, project=row.project_id,
-                                 confirmed=bool(decision.get("projection_advanced")) and not replayed)
+                                 confirmed=bool(stored.get("projection_advanced")) and not replayed)
     return response
 
 

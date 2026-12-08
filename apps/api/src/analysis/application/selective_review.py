@@ -496,7 +496,7 @@ async def decide_finding(
         "acceptance_source": HUMAN if action == "CONFIRMED" else None,
         "projection_advanced": advances,
     }
-    if override:
+    if override and existing is not None:
         entry["supersedes_event_id"] = existing["event_id"]
         entry["supersedes_source"] = AUTO_C2PRO
     projected = None
