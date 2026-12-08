@@ -104,7 +104,9 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: 38 findings, top 5 and the 20 controls exactly as the backend published them", async ({ page }) => {
     await mockApi(page, b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByText(/Propuesto por IA · pendiente de confirmar/)).toBeVisible();
+    // Every finding carries the label too (44 matches): the header note and one finding's label are enough.
+    await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
+    await expect(page.getByTestId("report-ai-label-0").first()).toContainText("Propuesto por IA");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
     await expect(top.getByRole("listitem")).toHaveCount(5);
     await expect(top.getByText(/Qué pedir/).first()).toBeVisible();
