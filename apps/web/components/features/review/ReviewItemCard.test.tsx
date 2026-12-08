@@ -370,7 +370,7 @@ describe('ReviewItemCard structured-source trust review', () => {
       <ReviewItemCard item={structured} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />,
     );
 
-    expect(screen.getByText('Confiar en la fuente estructurada (budget)')).toBeInTheDocument();
+    expect(screen.getByText('Confiar en la fuente estructurada (Presupuesto)')).toBeInTheDocument();
     expect(screen.getByText(/No aprueba costes, fechas, una línea base del WBS, la salud del proyecto ni la coherencia/i)).toBeInTheDocument();
     expect(screen.getByText(/no se considerará fiable y no se podrá vincular al WBS/i)).toBeInTheDocument();
   });

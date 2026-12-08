@@ -3,6 +3,7 @@
  * filters by severity, control and type, and the explanatory empty state.
  */
 import { cleanup } from "@testing-library/react";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@/src/tests/test-utils";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
@@ -121,5 +122,13 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
     fireEvent.change(screen.getByLabelText("Filtrar por tipo"), { target: { value: "AUSENCIA" } });
     expect(screen.queryByTestId("alerts-empty")).not.toBeInTheDocument();
     expect(screen.getByText("No hay alertas para este filtro.")).toBeInTheDocument();
+  });
+
+  it("shows no English text or raw codes with alerts, filters and the empty state", () => {
+    const withAlerts = renderCenter([alert("a1"), alert("a2", { aiProposed: false, controlId: null, findingType: null, quotes: undefined, negotiationAsk: undefined })]);
+    expect(englishFindings(withAlerts.container)).toEqual([]);
+    cleanup();
+    const empty = renderCenter([]);
+    expect(englishFindings(empty.container)).toEqual([]);
   });
 });

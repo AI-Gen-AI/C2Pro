@@ -914,7 +914,7 @@ describe("EvidencePage highlight mapping", () => {
     fireEvent.click(screen.getByRole("button", { name: /reject entity clause-1/i }));
     await waitFor(() =>
       expect(screen.getByTestId("mock-decision-failure")).toHaveTextContent(
-        /did not save the decision/i,
+        /No se pudo guardar la decisión/i,
       ),
     );
   });
@@ -925,7 +925,7 @@ describe("EvidencePage highlight mapping", () => {
     fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
 
     expect(screen.getByText("Confirmar la acción")).toBeInTheDocument();
-    expect(screen.getByText(/approve alert-1/i)).toBeInTheDocument();
+    expect(screen.getByText(/aprobar alert-1/i)).toBeInTheDocument();
     expect(reviewAlertMutateAsyncMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /^confirmar$/i }));
@@ -941,7 +941,7 @@ describe("EvidencePage highlight mapping", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /rechazar alerta/i }));
-    expect(screen.getByText(/reject alert-1/i)).toBeInTheDocument();
+    expect(screen.getByText(/rechazar alert-1/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^cancelar$/i }));
 
     expect(reviewAlertMutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -1047,11 +1047,11 @@ describe("EvidencePage highlight mapping", () => {
     render(<EvidencePage />);
 
     expect(screen.getByText(/mapa de relaciones/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node alert-1/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo clause-1/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo alert-1/i })).toBeInTheDocument();
     expect(screen.getByText(/1 alerta vinculada/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nodo del grafo clause-1/i }));
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
       "highlight-clause-1",
@@ -1087,9 +1087,9 @@ describe("EvidencePage highlight mapping", () => {
 
     expect(screen.getByText(/visor 3d de relaciones/i)).toBeInTheDocument();
     expect(screen.getByText(/capas de profundidad/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo clause-1/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nodo del grafo clause-1/i }));
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
       "highlight-clause-1",

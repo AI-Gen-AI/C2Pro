@@ -16,6 +16,8 @@ import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from '@/lib
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/generated/alerts/alerts';
 import { useProject } from '@/hooks/useProject';
 import { ReviewReport } from '@/components/features/pilot/ReviewReport';
+import { TechnicalDetail } from '@/components/ui/technical-detail';
+import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
 import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
@@ -47,15 +49,7 @@ function objectValue(value: unknown) {
 }
 
 function errorMessage(dashboardError: unknown, alertsError: unknown) {
-  if (dashboardError instanceof Error && dashboardError.message) {
-    return dashboardError.message;
-  }
-
-  if (alertsError instanceof Error && alertsError.message) {
-    return alertsError.message;
-  }
-
-  return 'No se pudo cargar el resumen del proyecto';
+  return friendlyError(dashboardError ?? alertsError, 'No se pudo cargar el resumen del proyecto');
 }
 
 function alertDotClass(severity: string | null | undefined) {
@@ -114,8 +108,9 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 
   if (hasError) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive">
+      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
         {errorMessage(dashboardError, alertsError)}
+        <TechnicalDetail error={dashboardError ?? alertsError} />
       </div>
     );
   }
@@ -218,7 +213,7 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
             {project?.status ? (
               <div className="flex justify-between">
                 <span>Estado</span>
-                <Badge variant="default">{project.status}</Badge>
+                <Badge variant="default">{statusLabelEs(project.status)}</Badge>
               </div>
             ) : null}
             <div className="flex justify-between">

@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -368,7 +370,8 @@ export function PDFViewer({
               <AlertCircle className="h-4 w-4" />
               <AlertTitle>No se pudo cargar el PDF</AlertTitle>
               <AlertDescription>
-                {error.message || 'Se produjo un error al cargar el documento.'}
+                {friendlyError(error, 'No se pudo cargar el documento')}
+                <TechnicalDetail error={error} />
                 <div className="mt-2">
                   <Button
                     variant="outline"

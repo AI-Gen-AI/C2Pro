@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { entityTypeLabel } from '@/lib/ui/user-messages';
 import { EntityValidationCard, ExtractedEntity } from './EntityValidationCard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -90,7 +91,7 @@ export function EntityValidationList({
     return (
       <div className="flex items-center justify-center p-8">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Loading entities...</span>
+        <span className="ml-2 text-muted-foreground">Cargando los datos extraídos…</span>
       </div>
     );
   }
@@ -101,12 +102,12 @@ export function EntityValidationList({
         <AlertTriangle className="h-4 w-4" />
         <AlertTitle>No hay cláusulas en la vista de evidencias actual</AlertTitle>
         <AlertDescription>
-          This view does not include every stored document revision.
+          Esta vista no incluye todas las versiones guardadas del documento.
           <br />
           <span className="text-xs text-muted-foreground">
-            Analysis may be pending review, or no clauses may have been extracted.
-            Check the document status and revision history before concluding that
-            the document contains no extracted evidence.
+            Puede que el análisis esté pendiente de revisión o que no se hayan extraído cláusulas.
+            Comprueba el estado del documento y su historial de versiones antes de concluir que
+            el documento no contiene evidencia extraída.
           </span>
         </AlertDescription>
       </Alert>
@@ -119,23 +120,23 @@ export function EntityValidationList({
       <div className="flex items-center gap-2 flex-wrap">
         <Badge variant="outline" className="gap-1">
           <Clock className="h-3 w-3" />
-          {stats.pending} Pending
+          {stats.pending} pendientes
         </Badge>
         <Badge variant="outline" className="gap-1 text-green-600 border-green-200">
           <CheckCircle className="h-3 w-3" />
-          {stats.approved} Approved
+          {stats.approved} aprobados
         </Badge>
         <Badge variant="outline" className="gap-1 text-red-600 border-red-200">
           <XCircle className="h-3 w-3" />
-          {stats.rejected} Rejected
+          {stats.rejected} rechazados
         </Badge>
         {stats.inspectionOnly > 0 ? (
           <Badge variant="outline" className="gap-1" data-testid="stat-inspection-only">
-            {stats.inspectionOnly} Inspection only
+            {stats.inspectionOnly} solo consulta
           </Badge>
         ) : null}
         <span className="text-xs text-muted-foreground sm:ml-auto">
-          {stats.total} total entities
+          {stats.total} elementos en total
         </span>
       </div>
 
@@ -170,7 +171,7 @@ export function EntityValidationList({
             <SelectItem value="all">Todos los tipos</SelectItem>
             {entityTypes.map((type) => (
               <SelectItem key={type} value={type}>
-                {type}
+                {entityTypeLabel(type)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -180,7 +181,7 @@ export function EntityValidationList({
       {/* Filtered Results Count */}
       {filteredEntities.length !== entities.length && (
         <p className="text-xs text-muted-foreground">
-          Showing {filteredEntities.length} of {entities.length} entities
+          Mostrando {filteredEntities.length} de {entities.length} elementos
         </p>
       )}
 
@@ -190,7 +191,7 @@ export function EntityValidationList({
           {filteredEntities.length === 0 ? (
             <Alert>
               <AlertDescription>
-                No entities match your current filters. Try adjusting your search or filters.
+                Ningún elemento coincide con los filtros actuales. Prueba a cambiar la búsqueda o los filtros.
               </AlertDescription>
             </Alert>
           ) : (
@@ -212,7 +213,7 @@ export function EntityValidationList({
       {stats.pending > 0 && (
         <div className="pt-3 border-t">
           <p className="text-xs text-muted-foreground mb-2">
-            Quick Actions (Gate 6 compliant - requires individual confirmation)
+            Acción rápida (cada decisión requiere confirmación individual)
           </p>
           <div className="flex gap-2">
             <Button
@@ -227,7 +228,7 @@ export function EntityValidationList({
                 if (firstPending) onEntityClick?.(firstPending);
               }}
             >
-              Review Next Pending
+              Ir al siguiente pendiente
             </Button>
           </div>
         </div>

@@ -65,8 +65,26 @@ function statusLabel(status: string): string {
     case ReviewStatus.CLOSED:
       return 'Cerrado';
     default:
-      return status;
+      return 'Sin clasificar';
   }
+}
+
+const ITEM_TYPE_LABEL: Record<string, string> = {
+  alert: 'Alerta',
+  coherence_alert: 'Alerta de coherencia',
+  budget: 'Presupuesto',
+  schedule: 'Cronograma',
+  contract: 'Contrato',
+  finding: 'Hallazgo',
+  technical_spec: 'Especificación técnica',
+  wbs: 'Estructura de desglose (WBS)',
+  stakeholder: 'Parte interesada',
+  raci: 'Matriz RACI',
+};
+
+/** Spanish name of a review item type; an unknown backend value is never shown raw. */
+function itemTypeLabel(type: string): string {
+  return ITEM_TYPE_LABEL[type] ?? 'Otro elemento';
 }
 
 function statusColor(status: string): string {
@@ -325,11 +343,11 @@ export function ReviewItemCard({
         : DEFAULT_REJECT_MEANING);
 
   const title = structuredSource
-    ? `Confiar en la fuente estructurada (${item.item_type})`
+    ? `Confiar en la fuente estructurada (${itemTypeLabel(item.item_type)})`
     : documentFilename
     ? `Aprobar el análisis de ${documentFilename}`
     : (firstString(item.item_data, ['title', 'summary', 'message', 'description', 'category']) ??
-      item.item_type);
+      itemTypeLabel(item.item_type));
 
   const documentId = firstString(item.item_data, [
     'document_id',
@@ -638,7 +656,7 @@ export function ReviewItemCard({
               </div>
             ) : null}
             <div>
-              <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {item.item_type}
+              <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {itemTypeLabel(item.item_type)}
             </div>
             <div>
               <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {impactLabel(item.impact_level)}

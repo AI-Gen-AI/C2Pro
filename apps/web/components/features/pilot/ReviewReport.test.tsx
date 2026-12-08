@@ -5,6 +5,7 @@ import type { ReviewFindingResponse } from "@/lib/api/generated/models";
 import { normalizeFinding } from "@/lib/pilot-review/findings";
 import type { PilotReport } from "@/lib/pilot-review/use-pilot-findings";
 import { ReviewReport } from "./ReviewReport";
+import { englishFindings } from "@/src/tests/english-sweep";
 
 function finding(ordinal: number, severity: string, control: string, extra: Record<string, unknown> = {}) {
   return normalizeFinding({
@@ -100,5 +101,26 @@ describe("ReviewReport", () => {
   it("explains the empty state", () => {
     render(null, { noAnalysis: true });
     expect(screen.getByTestId("report-empty")).toHaveTextContent("Análisis sin resultados disponibles todavía");
+  });
+});
+
+describe("ReviewReport — language sweep (data, empty, loading and error states)", () => {
+  it("shows no English text or raw codes in any state", () => {
+    const data = render();
+    expect(englishFindings(data.container)).toEqual([]);
+    cleanup();
+    const empty = render(null, { noAnalysis: true });
+    expect(englishFindings(empty.container)).toEqual([]);
+    cleanup();
+    const loading = renderWithProviders(
+      <ReviewReport projectId="p1" report={null} isLoading error={null} noAnalysis={false} />,
+    );
+    expect(englishFindings(loading.container)).toEqual([]);
+    cleanup();
+    const failed = renderWithProviders(
+      <ReviewReport projectId="p1" report={null} isLoading={false} error={new Error("Connection refused")} noAnalysis={false} />,
+    );
+    expect(englishFindings(failed.container)).toEqual([]);
+    expect(failed.container.textContent).not.toContain("Connection refused");
   });
 });

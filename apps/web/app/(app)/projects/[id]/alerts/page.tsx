@@ -7,6 +7,8 @@
 import { useParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
 import { isInternalIdentifier, severityLevel } from "@/lib/alerts/alert-presentation";
 import { provisionalAlertFields, type ProvisionalAlertSource } from "@/lib/pilot-review/alert-contract";
@@ -186,8 +188,9 @@ export default function AlertsPage() {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive">
-        {error instanceof Error ? error.message : "No se pudieron cargar las alertas"}
+      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
+        {friendlyError(error, "No se pudieron cargar las alertas")}
+        <TechnicalDetail error={error} />
       </div>
     );
   }

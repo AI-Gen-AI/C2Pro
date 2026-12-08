@@ -24,6 +24,8 @@ import {
   type AlertSeverityStatus,
 } from "@/lib/alerts/alert-presentation";
 import { severityToToken } from "@/lib/ui/severity-tokens";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { FindingQuote } from "@/components/features/pilot/FindingSourceLine";
 import { EPC_CONTROLS, controlLabel } from "@/lib/pilot-review/epc-controls";
 import {
@@ -201,6 +203,7 @@ export function AlertReviewCenter({
   const [createClauseId, setCreateClauseId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [mutationTechnical, setMutationTechnical] = useState<unknown>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const persistedMode = Boolean(onApprove && onReject && onResolve);
 
@@ -283,9 +286,8 @@ export function AlertReviewCenter({
         await onApprove(modal.alertId);
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo aprobar la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo aprobar la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -308,9 +310,8 @@ export function AlertReviewCenter({
         await onReject(modal.alertId, rejectReason.trim());
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo rechazar la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo rechazar la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -347,9 +348,8 @@ export function AlertReviewCenter({
         );
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo resolver la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo resolver la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -764,9 +764,10 @@ export function AlertReviewCenter({
       </div>
 
       {mutationError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {mutationError}
-        </p>
+        <div role="alert" className="text-sm text-destructive">
+          <p>{mutationError}</p>
+          <TechnicalDetail error={mutationTechnical} />
+        </div>
       ) : null}
 
       {modal.kind === "approve" ? (

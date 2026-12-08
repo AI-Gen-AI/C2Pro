@@ -165,7 +165,7 @@ export function EvidenceRevisionHistoryPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{revisionLabel(selectedRevision)}</Badge>
                   <span className="text-xs text-muted-foreground">
-                    Identificador de versión: {selectedRevision.revision_id}
+                    Identificador de versión: <code>{selectedRevision.revision_id}</code>
                   </span>
                 </div>
                 {comparingProposal && trustedCurrentRevision ? (

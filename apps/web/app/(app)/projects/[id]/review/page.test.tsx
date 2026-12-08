@@ -2,6 +2,7 @@
  * Test Suite ID: TS-FRT-HITL-QUEUE-001
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { englishFindings } from "@/src/tests/english-sweep";
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewPage from './page';
@@ -198,9 +199,11 @@ describe('ReviewPage', () => {
 
   it('shows error state', () => {
     setupMock({ error: new Error('Network error'), data: undefined });
-    render(<ReviewPage />);
+    const { container } = render(<ReviewPage />);
     expect(screen.getByTestId('review-error')).toBeInTheDocument();
-    expect(screen.getByText('Network error')).toBeInTheDocument();
+    expect(screen.queryByText('Network error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-error')).toHaveTextContent('No se pudo cargar la cola de revisión');
+    expect(englishFindings(container)).toEqual([]);
   });
 
   it('shows empty state when no items', () => {
@@ -372,9 +375,10 @@ describe('ReviewPage', () => {
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByText('Confirmar aprobación'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Approval failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Approval failed');
     expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
-    expect(mockShowToast).toHaveBeenCalledWith('Approval failed');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('No se pudo aprobar'));
   });
 
   // P0b #1090: the generated Axios client reports a generic HTTP 400 in
@@ -389,8 +393,9 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Candidate not ready: checkpoint pending');
-    expect(mockShowToast).toHaveBeenCalledWith('Candidate not ready: checkpoint pending');
+    expect(await screen.findByRole('alert')).toHaveTextContent('El análisis todavía se está preparando');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Candidate not ready');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('todavía se está preparando'));
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /confirmar aprobación/i })).not.toBeDisabled();
 
@@ -409,8 +414,9 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Approval denied: tenant mismatch');
-    expect(mockShowToast).toHaveBeenCalledWith('Approval denied: tenant mismatch');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('tenant mismatch');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('No se pudo aprobar'));
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
     expect(mockRefetch).not.toHaveBeenCalled();
@@ -665,9 +671,10 @@ describe('ReviewPage', () => {
     await userEvent.type(screen.getByPlaceholderText(/explica por qué/i), 'Bad extraction');
     await userEvent.click(screen.getByText('Confirmar rechazo'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Resume failed: workflow error (502)');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Puede que la decisión ya esté registrada');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Resume failed');
     expect(screen.getByText('Rechazar elemento de revisión')).toBeInTheDocument();
-    expect(mockShowToast).toHaveBeenCalledWith('Resume failed: workflow error (502)');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('ya esté registrada'));
   });
 
   // C2PRO #649: one human decision must produce ONE request. The backend is
@@ -741,7 +748,7 @@ describe('ReviewPage', () => {
 
       await userEvent.click(screen.getByTestId('approve-item-1'));
       await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Resuming the analysis workflow failed');
+      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
 
       const retry = screen.getByRole('button', { name: /confirmar aprobación/i });
       expect(retry).not.toBeDisabled();
@@ -876,7 +883,7 @@ describe('ReviewPage', () => {
     await waitFor(() => expect(screen.getByTestId('review-decision-receipt')).toHaveTextContent(
       /hay que verificar el resultado/i,
     ));
-    expect(screen.getByRole('alert')).toHaveTextContent(/resuming the analysis workflow failed/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/ya esté registrada/i);
     expect(screen.getByRole('button', { name: /confirmar aprobación/i })).toBeDisabled();
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: /cancelar/i }));

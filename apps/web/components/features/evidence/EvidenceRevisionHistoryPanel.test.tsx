@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { EvidenceRevisionHistoryPanel } from "./EvidenceRevisionHistoryPanel";
 
@@ -296,5 +297,19 @@ describe("EvidenceRevisionHistoryPanel — read-only revision truth", () => {
     listRevisions.mockReturnValue({ data: undefined, isLoading: false, isError: true });
     render(<EvidenceRevisionHistoryPanel documentId="doc-1" />);
     expect(screen.getByText(/No se pudo cargar el historial de versiones/i)).toBeInTheDocument();
+  });
+
+  it("has no English text in the history, the preview, the empty state or the error state", () => {
+    const loaded = render(<EvidenceRevisionHistoryPanel documentId="doc-1" />);
+    fireEvent.click(screen.getByRole("button", { name: /^Versión 1 —/ }));
+    expect(englishFindings(loaded.container)).toEqual([]);
+    loaded.unmount();
+    listRevisions.mockReturnValue({ data: [], isLoading: false, isError: false });
+    const empty = render(<EvidenceRevisionHistoryPanel documentId="doc-1" />);
+    expect(englishFindings(empty.container)).toEqual([]);
+    empty.unmount();
+    listRevisions.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    const failed = render(<EvidenceRevisionHistoryPanel documentId="doc-1" />);
+    expect(englishFindings(failed.container)).toEqual([]);
   });
 });

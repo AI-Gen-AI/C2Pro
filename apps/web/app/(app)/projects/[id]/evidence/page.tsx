@@ -34,6 +34,14 @@ import {
   type EvidencePanelTab,
   type PendingEvidenceAction,
 } from "@/components/features/evidence/evidence-page-utils";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import {
+  alertStatusLabelEs,
+  entityTypeLabel,
+  friendlyError,
+  severityLabelEs,
+  validationStatusLabel,
+} from "@/lib/ui/user-messages";
 import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
 import { useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
@@ -517,7 +525,7 @@ export default function EvidencePage() {
           data: { status, correction_data: undefined, feedback_comment: comment },
         })) as { status?: string } | undefined;
       } catch {
-        throw new Error("The server did not save the decision. Nothing was changed; try again.");
+        throw new Error("No se pudo guardar la decisión. No se ha cambiado nada; inténtalo de nuevo.");
       }
 
       // Trust the persisted record the server returned, not the click.
@@ -686,7 +694,9 @@ export default function EvidencePage() {
       return `Vas a rechazar ${pendingAction.label}.`;
     }
 
-    return `Vas a ${pendingAction.decision} ${pendingAction.label}.`;
+    return pendingAction.decision === "approve"
+      ? `Vas a aprobar ${pendingAction.label}.`
+      : `Vas a rechazar ${pendingAction.label}.`;
   }, [pendingAction]);
 
   const handleExportJson = useCallback(() => {
@@ -725,7 +735,7 @@ export default function EvidencePage() {
         entity.id,
         entity.text,
         String(entity.page ?? ""),
-        entity.approvalResourceType ? (entity.validationStatus ?? "pending") : "inspection_only",
+        entity.approvalResourceType ? (validationStatusLabel(entity.validationStatus)) : "inspection_only",
       ]),
       ...alertsState.map((alert) => [
         "alert",
@@ -768,10 +778,10 @@ export default function EvidencePage() {
     const entityRows = entities
       .map(
         (entity) =>
-          `<tr><td>${escapeXml(entity.type)}</td><td>${escapeXml(
+          `<tr><td>${escapeXml(entityTypeLabel(entity.type))}</td><td>${escapeXml(
             entity.text,
           )}</td><td>${entity.page ?? ""}</td><td>${escapeXml(
-            entity.validationStatus ?? "pending",
+            validationStatusLabel(entity.validationStatus),
           )}</td></tr>`,
       )
       .join("");
@@ -779,15 +789,15 @@ export default function EvidencePage() {
       .map(
         (alert) =>
           `<tr><td>${escapeXml(alert.title)}</td><td>${escapeXml(
-            String(alert.severity),
-          )}</td><td>${escapeXml(String(alert.status))}</td></tr>`,
+            severityLabelEs(String(alert.severity)),
+          )}</td><td>${escapeXml(alertStatusLabelEs(String(alert.status)))}</td></tr>`,
       )
       .join("");
 
     popup.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
   <head>
-    <title>${escapeXml(selectedDocument.name)} Evidence Export</title>
+    <title>${escapeXml(selectedDocument.name)} Exportación de evidencia</title>
     <style>
       body { font-family: Arial, sans-serif; padding: 32px; color: #111827; }
       h1 { margin-bottom: 8px; font-size: 28px; }
@@ -799,17 +809,17 @@ export default function EvidencePage() {
     </style>
   </head>
   <body>
-    <h1>Evidence Export</h1>
+    <h1>Exportación de evidencia</h1>
     <p>${escapeXml(selectedDocument.name)}</p>
-    <p>${highlights.length} highlights, ${entities.length} entities, ${alertsState.length} alerts</p>
-    <h2>Entities</h2>
+    <p>${highlights.length} resaltados, ${entities.length} elementos extraídos, ${alertsState.length} alertas</p>
+    <h2>Elementos extraídos</h2>
     <table>
-      <thead><tr><th>Type</th><th>Text</th><th>Page</th><th>Status</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Texto</th><th>Página</th><th>Estado</th></tr></thead>
       <tbody>${entityRows}</tbody>
     </table>
-    <h2>Alerts</h2>
+    <h2>Alertas</h2>
     <table>
-      <thead><tr><th>Title</th><th>Severity</th><th>Status</th></tr></thead>
+      <thead><tr><th>Título</th><th>Gravedad</th><th>Estado</th></tr></thead>
       <tbody>${alertRows}</tbody>
     </table>
   </body>
@@ -845,8 +855,9 @@ export default function EvidencePage() {
       />
 
       {documentsError ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          No se pudieron cargar los documentos: {documentsError.message}
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          {friendlyError(documentsError, "No se pudieron cargar los documentos")}
+          <TechnicalDetail error={documentsError} />
         </div>
       ) : null}
 

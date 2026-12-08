@@ -3,6 +3,7 @@
  * Route Coverage: Project overview detail page uses generated backend queries
  */
 import { cleanup } from "@testing-library/react";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/src/tests/test-utils";
 
@@ -91,9 +92,12 @@ describe("ProjectOverviewPage", () => {
       error: null,
     });
 
-    renderWithProviders(<ProjectOverviewPage />);
+    const { container } = renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByText(/boom/i)).toBeInTheDocument();
+    // The raw error text is never shown as the message.
+    expect(screen.queryByText(/boom/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/No se pudo cargar el resumen del proyecto/i)).toBeInTheDocument();
+    expect(englishFindings(container)).toEqual([]);
   });
 
   it("P0 — a null coherence score is NOT EVALUATED (never 0) and an empty alert list is not 'no open alerts'", () => {
@@ -270,7 +274,7 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(useProjectMock).toHaveBeenCalledWith("proj_real_001");
-    expect(screen.getByText("draft")).toBeInTheDocument();
+    expect(screen.getByText("Borrador")).toBeInTheDocument();
     expect(screen.queryByText("Active")).not.toBeInTheDocument();
     expect(screen.getAllByText("Coherencia del presupuesto")).toHaveLength(2);
     expect(screen.getAllByText("—")).toHaveLength(2);

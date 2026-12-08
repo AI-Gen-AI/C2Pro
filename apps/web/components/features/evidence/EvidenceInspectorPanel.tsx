@@ -1,4 +1,6 @@
 import { AlertTriangle } from "lucide-react";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,7 +120,8 @@ export function EvidenceInspectorPanel({
               <Alert>
                 <AlertTriangle className="h-4 w-4" />
                 <AlertDescription>
-                  No se pudieron cargar los datos extraídos: {entitiesError.message}
+                  {friendlyError(entitiesError, "No se pudieron cargar los datos extraídos")}
+                  <TechnicalDetail error={entitiesError} />
                 </AlertDescription>
               </Alert>
             ) : (
@@ -226,7 +229,8 @@ function AlertList({
     return (
       <Alert>
         <AlertDescription>
-          No se pudieron cargar las alertas: {alertsError.message}
+          {friendlyError(alertsError, "No se pudieron cargar las alertas")}
+          <TechnicalDetail error={alertsError} />
         </AlertDescription>
       </Alert>
     );
@@ -497,7 +501,7 @@ function GraphNodeList({
         <button
           key={node.id}
           type="button"
-          aria-label={`Graph node ${node.id}`}
+          aria-label={`Nodo del grafo ${node.id}`}
           className={cn(
             "w-full rounded-xl border bg-background px-3 py-2 text-left shadow-sm transition-colors",
             activeEntityId === node.id

@@ -1,5 +1,6 @@
 /** S5: per-finding decisions are provisional, attributed server-side, and echo the server's own pins. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
@@ -1379,5 +1380,12 @@ describe("ReviewFindingsPanel — global-review findings", () => {
     const others = screen.getByTestId(`review-findings-others-${ROW}`);
     expect(within(others).getByTestId("finding-pilot-0")).toBeInTheDocument();
     expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("0/2 confirmados");
+  });
+
+  it("shows no English text or raw enums in the global-review panel", async () => {
+    list.mockResolvedValue(gView([gFinding(0, "LOW", "EPC-01"), gFinding(1, "CRITICAL", "EPC-05"), gFinding(2, "MEDIUM", "EPC-02", "INCOHERENCIA")]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-1");
+    expect(englishFindings(screen.getByTestId(`review-findings-${ROW}`))).toEqual([]);
   });
 });
