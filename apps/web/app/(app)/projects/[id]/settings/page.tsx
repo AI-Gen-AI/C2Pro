@@ -158,7 +158,7 @@ export default function ProjectSettingsPage() {
               }
             >
               <SelectTrigger id="project-status">
-                <SelectValue placeholder="Select status" />
+                <SelectValue placeholder="Selecciona un estado" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="draft">Draft</SelectItem>

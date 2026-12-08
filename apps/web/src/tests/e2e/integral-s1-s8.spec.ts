@@ -1022,8 +1022,8 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
         state.snapshotDigests.before = digestOf(before);
         const userBefore = await clerkIdentity(pageA);
 
-        await pageA.getByRole("button", { name: "User menu" }).click();
-        await pageA.getByRole("menuitem", { name: /sign out/i }).click();
+        await pageA.getByRole("button", { name: "Menú de usuario" }).click();
+        await pageA.getByRole("menuitem", { name: /cerrar sesión/i }).click();
         await expect(pageA).toHaveURL(/\/sign-in/, { timeout: 30_000 });
         await pageA.waitForFunction(() => window.Clerk?.loaded === true, undefined, { timeout: 30_000 });
         const stillSigned = await pageA.evaluate(() => Boolean(window.Clerk?.session));

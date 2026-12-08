@@ -12,6 +12,13 @@ const ENGLISH_WORDS = [
   "revision", "review", "alerts", "alert", "page", "source", "inspection", "only", "not", "measured",
   "high", "medium", "low", "critical", "unknown", "none", "details", "detail", "technical", "connection",
   "refused", "invalid", "unauthorized", "forbidden", "timeout", "server", "request", "response",
+  // UI vocabulary that the first list missed (accessible names, titles, placeholders, states).
+  "toggle", "dark", "light", "mode", "menu", "edit", "add", "budget", "item", "items", "delete", "create", "new",
+  "close", "open", "next", "previous", "back", "save", "notification", "notifications", "user", "sidebar",
+  "primary", "breadcrumb", "banner", "demo", "dismiss", "project", "projects", "name", "code", "type", "types",
+  "all", "root", "cause", "category", "resolve", "resolved", "progress", "mobile", "tabs", "tab", "viewer",
+  "kanban", "board", "analysis", "coverage", "missing", "sections", "proposed", "findings", "finding", "business",
+  "pages", "preview", "choose", "goal", "settings", "profile", "account", "sign", "log", "out", "help",
 ];
 const ENGLISH = new RegExp(`\\b(?:${[...new Set(ENGLISH_WORDS)].join("|")})\\b`, "i");
 // A raw enum / error code: UPPER_SNAKE or lower_snake with an underscore, shown as text.
@@ -30,7 +37,32 @@ export function visibleTextNodes(root: Element): string[] {
   return out;
 }
 
-/** Text nodes that look English (stop-word list) or expose a raw enum/code. Empty array = clean. */
+/** Attributes a person reads or hears: accessible names, tooltips, placeholders, alt text, button values. */
+const TEXT_ATTRIBUTES = ["aria-label", "aria-description", "aria-placeholder", "aria-roledescription", "title", "placeholder", "alt"];
+
+/** Visible/accessible attribute values, skipping the contract-text containers. */
+export function visibleAttributeValues(root: Element): string[] {
+  const out: string[] = [];
+  const nodes = [root, ...Array.from(root.querySelectorAll("*"))];
+  for (const element of nodes) {
+    if (element.closest(SKIP)) continue;
+    for (const name of TEXT_ATTRIBUTES) {
+      const value = element.getAttribute(name)?.replace(/\s+/g, " ").trim();
+      if (value) out.push(`[${name}] ${value}`);
+    }
+    if (element instanceof HTMLInputElement && ["button", "submit", "reset"].includes(element.type) && element.value) {
+      out.push(`[value] ${element.value}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Text nodes AND text-bearing attributes that look English (stop-word list) or expose a raw enum/code.
+ * Empty array = clean. It is a detector, not a certification: states that are not rendered are not covered, so the
+ * browser sweep in `pilot-review-surface.spec.ts` runs it against the real pages as well.
+ */
 export function englishFindings(root: Element): string[] {
-  return visibleTextNodes(root).filter((text) => ENGLISH.test(text) || RAW_CODE.test(text));
+  return [...visibleTextNodes(root), ...visibleAttributeValues(root)]
+    .filter((text) => ENGLISH.test(text) || RAW_CODE.test(text));
 }

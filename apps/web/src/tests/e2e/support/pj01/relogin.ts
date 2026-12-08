@@ -162,8 +162,8 @@ export async function runPj01Relogin(
   expect(userBefore, "a signed-in Clerk user before leaving").toBeTruthy();
 
   await recorder.step("PJ01-S17", "Sign out through the user menu; the session is really over", async () => {
-    await page.getByRole("button", { name: "User menu" }).click();
-    await page.getByRole("menuitem", { name: /sign out/i }).click();
+    await page.getByRole("button", { name: "Menú de usuario" }).click();
+    await page.getByRole("menuitem", { name: /cerrar sesión/i }).click();
     await expect(page).toHaveURL(/\/sign-in/, { timeout: 30_000 });
     await page.waitForFunction(() => window.Clerk?.loaded === true, undefined, { timeout: 30_000 });
     expect(await page.evaluate(() => Boolean(window.Clerk?.session)), "no Clerk session after the sign-out").toBe(false);

@@ -62,7 +62,7 @@ describe("AppSidebar", () => {
     pathnameState.value = "/projects";
     renderWithProviders(<AppSidebar />);
 
-    const nav = screen.getByRole("navigation", { name: /primary/i });
+    const nav = screen.getByRole("navigation", { name: /navegación principal/i });
     expect(nav).toBeInTheDocument();
 
     const activeLink = screen.getByRole("link", { name: /projects/i });
@@ -84,7 +84,7 @@ describe("AppSidebar", () => {
     const expandButton = screen.getByRole("button", { name: /expand sidebar/i });
     expect(expandButton).toBeInTheDocument();
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("complementary", { name: /application sidebar/i })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: /barra lateral de la aplicación/i })).toBeInTheDocument();
   });
 
   it("keeps real workspace navigation out of the /demo route space", () => {

@@ -232,8 +232,8 @@ test.describe("TS-E2E-REAL-AI-HITL-001: real AI + browser + human review + Postg
       // Relogin: the first session really ends; a NEW login of the same user, in an empty context, finds the decisions.
       await step("8-relogin", async () => {
         const userBefore = await page.evaluate(() => window.Clerk?.user?.id ?? null);
-        await page.getByRole("button", { name: "User menu" }).click();
-        await page.getByRole("menuitem", { name: /sign out/i }).click();
+        await page.getByRole("button", { name: "Menú de usuario" }).click();
+        await page.getByRole("menuitem", { name: /cerrar sesión/i }).click();
         await expect(page).toHaveURL(/\/sign-in/, { timeout: 30_000 });
         const fresh = await browser.newContext({ baseURL: base, storageState: { cookies: [], origins: [] } });
         try {

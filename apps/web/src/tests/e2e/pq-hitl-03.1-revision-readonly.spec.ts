@@ -47,8 +47,8 @@ test.describe("PQ-HITL-03.1 revision read-only evidence", () => {
     const panel = page.getByTestId("revision-history-readonly");
     await expect(panel.getByText(/No hay una versión vigente de confianza/i)).toBeVisible();
 
-    await page.getByRole("button", { name: /User menu/i }).click();
-    await page.getByRole("menuitem", { name: /Sign out/i }).click();
+    await page.getByRole("button", { name: /Menú de usuario/i }).click();
+    await page.getByRole("menuitem", { name: /Cerrar sesión/i }).click();
     await expect(page.getByRole("heading", { name: "Sign in to C2Pro" })).toBeVisible();
 
     await establishAuthenticatedSession(page);
