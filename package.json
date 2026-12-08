@@ -36,7 +36,7 @@
     "husky": "^9.1.7",
     "prettier": "^3.9.5",
     "supabase": "^2.109.1",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.11"
   },
   "pnpm": {
     "overrides": {
