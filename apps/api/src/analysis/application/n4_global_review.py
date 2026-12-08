@@ -13,7 +13,7 @@ import re
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
@@ -22,6 +22,14 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from src.analysis.adapters.persistence.n4_incremental_store import progress, window_statuses
+from src.analysis.application.n4_directed_coverage import (
+    CLOSED_RECOVERY_STOPS,
+    RECOVERY_REASONS,
+    build_directed_prompt,
+    checkpoint,
+    reported_pages,
+    section_coverage,
+)
 from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 from src.analysis.domain.n4_failure_kinds import derive_n4_coverage_status
 from src.core.ai.review.contracts import (
@@ -52,6 +60,7 @@ from src.core.ai.review.spend import (
     ReplayedReview,
     ReviewBudgetExceeded,
     ReviewReconciliation,
+    SpendRecord,
 )
 from src.core.ai.review.verification import QuoteVerification, verify_finding
 from src.documents.domain.quote_page_locator import PageSpan
@@ -456,6 +465,8 @@ class ReviewDiagnostics:
     partial_findings: int
     not_verified_quotes: int
     ambiguous_quotes: int
+    section_coverage: tuple[dict[str, Any], ...] = ()
+    directed_passes: int = 0
 
 
 @dataclass(frozen=True)
@@ -467,6 +478,7 @@ class ProcessedReview:
 def process_global_output(
     output: ReviewGlobalOutput, *, playbook: Playbook, source: str,
     pages: PhysicalPages, revision_id: str, original: ReviewEvidenceContext,
+    allowed_pages: set[int] | None = None, allow_absence: bool = True,
 ) -> ProcessedReview:
     """Per-item deterministic rejection and caps; coverage never erases items."""
     accepted: dict[str, dict[str, Any]] = {}
@@ -476,6 +488,12 @@ def process_global_output(
     source_sha = sha256(source.encode()).hexdigest()
     original_offsets = original.validate_projection(source, pages)
     for item in output.findings:
+        if item.finding_type == "AUSENCIA" and not allow_absence:
+            rejected["ABSENCE_WITHOUT_WHOLE_DOCUMENT_SCOPE"] += 1
+            continue
+        if allowed_pages is not None and any(q.page not in allowed_pages for q in item.quotes):
+            rejected["QUOTE_OUTSIDE_DIRECTED_SCOPE"] += 1
+            continue
         problem = finding_evidence_problem(item)
         if problem:
             rejected[problem] += 1
@@ -491,6 +509,13 @@ def process_global_output(
                                    original_offsets=original_offsets, revision_id=revision_id, source_sha=source_sha)
         except FindingRejected as exc:
             rejected[str(exc)] += 1
+            continue
+        if allowed_pages is not None and any(
+            page not in allowed_pages
+            for citation in candidate["claim"]["verification_citations"]
+            for page in (citation.get("actual_pages") or [])
+        ):
+            rejected["QUOTE_OUTSIDE_DIRECTED_SCOPE"] += 1
             continue
         if candidate["finding_key"] in accepted:
             rejected["DUPLICATE_FINDING"] += 1
@@ -574,6 +599,8 @@ class GlobalReviewRun:
                 "partial_findings": diag.partial_findings,
                 "not_verified_quotes": diag.not_verified_quotes,
                 "ambiguous_quotes": diag.ambiguous_quotes,
+                "section_coverage": list(diag.section_coverage),
+                "directed_passes": diag.directed_passes,
             },
         }
 
@@ -619,42 +646,116 @@ async def run_global_review(
         model_safe_text=source, project_id=project_id, config_sha256=config,
         budget_cap_usd=run_cap,
     )
-    task = ReviewTask(run_id, ledger.authority.document_id, "n4-global", settings.route.model, version)
-    processed: ProcessedReview | None = None
-
-    def mapping(output: ReviewGlobalOutput) -> N4Findings:
-        nonlocal processed
-        processed = process_global_output(
-            output, playbook=playbook, source=source, pages=pages,
-            revision_id=str(ledger.authority.revision_id), original=original,
-        )
-        return processed.findings
-
+    task = ReviewTask(run_id, ledger.authority.document_id, "n4-global-coverage", settings.route.model, version)
     service = ReviewService(
         TimedReviewProvider(provider, settings.timeout_s, settings.max_input_tokens), ledger,
     )
     stopped: str | None = None
-    try:
-        result = await service.execute(
-            task=task, system_prompt=system, user_prompt=user, output_schema=ReviewGlobalOutput,
-            max_output_tokens=settings.initial_output_tokens, map_findings=mapping,
+    all_pages = set(range(1, len(pages.text) + 1))
+
+    async def receipts() -> list[tuple[int, SpendRecord]]:
+        return [(attempt, record) for attempt in task.attempts
+                if (record := await ledger.lookup(task, attempt)) is not None]
+
+    records_by_attempt = await receipts()
+    if not records_by_attempt:
+        next_attempt: int | None = 1
+    else:
+        next_attempt = None
+    prior: N4Findings | None = None
+    while True:
+        if records_by_attempt:
+            last_attempt, last = records_by_attempt[-1]
+            prior = last.findings
+            stopped = last.blocked_reason
+            if (last.status == "SETTLED" and stopped in RECOVERY_REASONS
+                    and prior is not None and prior.coverage_snapshot is not None
+                    and not prior.coverage_snapshot.get("finalized")
+                    and prior.coverage_snapshot.get("not_examined") and last_attempt < 4):
+                next_attempt = 3 if last_attempt <= 2 else 4
+            else:
+                next_attempt = None
+        if next_attempt is None:
+            break
+        directed = next_attempt >= 3
+        target = set(prior.coverage_snapshot["not_examined"]) if directed and prior and prior.coverage_snapshot else all_pages
+        scoped_user = build_directed_prompt(pages.text, target) if directed else user
+        scoped_system = system + (
+            "\nPASE DIRIGIDO: las reglas de lectura completa se refieren solo al cuerpo objetivo; "
+            "el índice no es evidencia ni texto examinado." if directed else ""
         )
-        if isinstance(result, ReviewReconciliation):
-            stopped = result.record.blocked_reason or "EXISTING_RESERVATION_REQUIRES_RECONCILIATION"
-        elif isinstance(result, ReplayedReview):
-            stopped = result.record.blocked_reason
-    except ReviewBudgetExceeded:
-        stopped = "BUDGET_OR_RESERVATION_UNAVAILABLE"
-    except OutputTruncated:
-        stopped = "REVIEW_OUTPUT_TRUNCATED"
-    except TimeoutError:
-        stopped = "REVIEW_TIMEOUT"
-    except ReviewInputLimitExceeded:
-        stopped = "REVIEW_INPUT_LIMIT_EXCEEDED"
-    records = [
-        record for attempt in (1, 2)
-        if (record := await ledger.lookup(task, attempt)) is not None
-    ]
+
+        def mapping(
+            output: ReviewGlobalOutput, target: set[int] = target,
+            directed: bool = directed, prior: N4Findings | None = prior,
+        ) -> N4Findings:
+            # Partial or scoped reads cannot establish a document-wide absence.
+            processed = process_global_output(
+                output, playbook=playbook, source=source, pages=pages,
+                revision_id=str(ledger.authority.revision_id), original=original,
+                allowed_pages=target if directed else None,
+                allow_absence=not directed and reported_pages(output, target) == all_pages,
+            )
+            return checkpoint(
+                output=output, findings=processed.findings, diagnostics=asdict(processed.diagnostics),
+                prior=prior if directed else None, scope=target, page_count=len(pages.text),
+            )
+
+        try:
+            result = await service.execute(
+                task=task, system_prompt=scoped_system, user_prompt=scoped_user,
+                output_schema=ReviewGlobalOutput, max_output_tokens=settings.initial_output_tokens,
+                map_findings=mapping, directed_attempt=next_attempt if directed else None,
+            )
+            if isinstance(result, ReviewReconciliation):
+                stopped = result.record.blocked_reason or "EXISTING_RESERVATION_REQUIRES_RECONCILIATION"
+            elif isinstance(result, ReplayedReview):
+                stopped = result.record.blocked_reason
+        except ReviewBudgetExceeded:
+            stopped = "BUDGET_OR_RESERVATION_UNAVAILABLE"
+            break
+        except OutputTruncated:
+            stopped = "REVIEW_OUTPUT_TRUNCATED"
+            break
+        except TimeoutError:
+            stopped = "REVIEW_TIMEOUT"
+            break
+        except ReviewInputLimitExceeded:
+            stopped = "REVIEW_INPUT_LIMIT_EXCEEDED"
+            break
+        records_by_attempt = await receipts()
+        next_attempt = None
+
+    records_by_attempt = await receipts()
+    records = [record for _, record in records_by_attempt]
+    latest = records[-1] if records else None
+    persisted_findings = latest.findings if latest is not None else None
+    snap = persisted_findings.coverage_snapshot if persisted_findings is not None else None
+    if (
+        latest is not None and latest.status == "SETTLED" and isinstance(snap, dict)
+        and not snap.get("finalized")
+        and latest.blocked_reason in CLOSED_RECOVERY_STOPS
+        and not any(r.status in ("RESERVED", "UNKNOWN") for r in records)
+    ):
+        await ledger.finalize_global_coverage(task, records_by_attempt[-1][0], stop_reason=stopped)
+        records_by_attempt = await receipts()
+        records = [record for _, record in records_by_attempt]
+        latest = records[-1]
+        persisted_findings = latest.findings
+        snap = persisted_findings.coverage_snapshot if persisted_findings is not None else None
+    diagnostic = None
+    if isinstance(snap, dict) and persisted_findings is not None:
+        diagnostic = ReviewDiagnostics(
+            accepted=snap["accepted"], rejected=snap["rejected"], capped=snap["capped"],
+            capped_to_none=snap["capped_to_none"], coverage_problem=snap["coverage_problem"],
+            document_examined_completely=not snap["not_examined"],
+            control_coverage=tuple(tuple(row) for row in snap["control_coverage"]),
+            outstanding_references=persisted_findings.unresolved_refs,
+            not_verified_findings=snap["not_verified_findings"], partial_findings=snap["partial_findings"],
+            not_verified_quotes=snap["not_verified_quotes"], ambiguous_quotes=snap["ambiguous_quotes"],
+            section_coverage=tuple(section_coverage(snap["examined"], snap["not_examined"])),
+            directed_passes=snap["directed_passes"],
+        )
     async with ledger.sessions() as session, session.begin():
         await ledger._context(session)
         current = await progress(session, tenant_id=ledger.authority.tenant_id, run_id=run_id)
@@ -676,7 +777,18 @@ async def run_global_review(
     outputs = [r.observed_usage.output_tokens if r.observed_usage else None for r in records]
     cost = sum((r.spent_usd for r in records if r.spent_usd is not None), Decimal(0))
     open_reservations = sum(r.status in ("UNKNOWN", "RESERVED") for r in records)
-    diagnostic = processed.diagnostics if processed is not None else None
+    # A paid, validated partial result is reviewable only when every financial
+    # liability is closed. Keep the actual ledger PARTIAL, never fake EXAMINED.
+    if (
+        outcome.status == "PARTIAL" and diagnostic is not None and diagnostic.coverage_problem
+        and latest is not None and latest.status == "SETTLED"
+        and latest.blocked_reason in CLOSED_RECOVERY_STOPS and open_reservations == 0
+    ):
+        from dataclasses import replace
+
+        from src.analysis.domain.n4_failure_kinds import N4CoverageStatus
+
+        outcome = replace(outcome, coverage_status=N4CoverageStatus.COMPLETE_WITH_GAPS)
     report = GlobalReviewRun(
         outcome, diagnostic,
         sum(n for n in inputs if n is not None) if inputs and None not in inputs else None,

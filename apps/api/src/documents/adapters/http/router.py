@@ -1840,7 +1840,7 @@ async def read_n4_partial_findings(
                     "ordinal": int(w["ordinal"]), "status": str(w["status"]),
                     "blocked_reason": w["blocked_reason"],
                     "blocked_detail": w.get("blocked_detail"),
-                    "unresolved_refs": w["unresolved_refs"] or [],
+                    "unresolved_refs": [ref for ref in (w["unresolved_refs"] or []) if isinstance(ref, str)],
                     "has_result": bool(w["has_result"]),
                 }
                 for w in windows

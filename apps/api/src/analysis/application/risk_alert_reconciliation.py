@@ -232,7 +232,8 @@ async def _load_prior(session: Any, ctx: ReconcileContext) -> list[PriorAlert]:
 
             prior_marker = marker(metadata)
             if prior_marker is not None and (
-                (prior_marker.get("decision") or {}).get("action") != "CONFIRMED"
+                metadata.get("coverage_notice") is not None
+                or (prior_marker.get("decision") or {}).get("action") != "CONFIRMED"
                 or row.approval_status.value != "approved"
             ):
                 # Prior provisional/dismissed findings were never trusted.

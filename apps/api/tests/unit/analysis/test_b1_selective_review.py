@@ -24,6 +24,7 @@ from src.analysis.domain.selective_review import (
     KEY,
     alert_id,
     candidate_binding,
+    candidate_items,
     confirmed_projection,
     coverage_fields,
     requires_review,
@@ -412,3 +413,45 @@ def test_alert_wire_coverage_is_required_even_if_stored_copy_is_missing():
     assert states["EPC-02"] == "AUSENTE"
     assert states["EPC-03"] == "NO_EVALUADO"
     assert states["EPC-20"] == "NO_EVALUADO"
+
+@pytest.mark.asyncio
+async def test_partial_coverage_requires_acknowledgement_without_creating_trust(offline):
+    o = offline
+    diagnostic = o.state["n4_review_diagnostics"]
+    diagnostic["complete"] = False
+    diagnostic["diagnostics"].update({
+        "section_coverage": [
+            {"page_start": 1, "page_end": 39, "status": "EXAMINED"},
+            {"page_start": 40, "page_end": 40, "status": "NOT_EXAMINED"},
+            {"page_start": 41, "page_end": 74, "status": "EXAMINED"},
+        ],
+        "control_coverage": [[f"EPC-{n:02}", "NOT_EXAMINED"] for n in range(1, 21)],
+    })
+    o.state["extracted_risks"] = []
+    result = await service.persist_provisional_run(o.state)
+    assert result["selective_review_completed"] and result["human_approval_required"]
+    assert o.store.candidate.payload["extracted_risks"] == []
+    assert len(o.store.alerts) == len(o.store.reviews) == 1
+    review = o.store.reviews[0]
+    assert review.review_metadata[KEY]["ordinals"] == [0]
+    assert review.item_data["gate_count"] == 1
+    notice, = candidate_items(o.store.candidate.payload)
+    assert notice["coverage_notice"]["sections"] == [
+        {"page_start": 40, "page_end": 40, "status": "NOT_EXAMINED"},
+    ]
+    digest = risk_hash(notice)
+    actor = uuid4()
+    args = {"tenant": o.tenant, "project": o.project, "binding": candidate_binding(o.store.candidate),
+                "ordinal": 0, "finding_hash": digest, "actor": actor, "reason": None}
+    with pytest.raises(StaleCandidateError):
+        await service.decide_finding(o.store, **{**args, "reason": "synthetic"}, action="DISMISSED")
+    alert, replay = await service.decide_finding(o.store, **args, action="CONFIRMED")
+    assert not replay and alert.approval_status == ApprovalStatus.APPROVED
+    assert review.current_status == ReviewStatus.CLOSED
+    assert o.store.active is None and not o.store.obligations
+    assert o.store.events[-1].event_type == "selective_review.coverage_decided"
+    assert o.store.events[-1].payload["projection"] is None
+    assert candidate_items(o.store.candidate.payload) == [notice]
+    assert not (await service.persist_provisional_run(o.state))["human_approval_required"]
+    assert len(o.store.alerts) == 1
+    o.reconcile.assert_not_awaited()

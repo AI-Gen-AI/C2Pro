@@ -29,6 +29,8 @@ export interface PilotReport {
   createdAt: string | null;
   findings: PilotFinding[];
   coverage: CoverageInput[] | null;
+  sectionCoverage?: SectionCoverage[];
+  unexaminedControls?: string[];
   /** Document revision of the analysis (B1); null for legacy runs. */
   revisionId: string | null;
   /** True when the report comes from a B1 `selective_reviews` entry (per-finding decisions). */
@@ -54,6 +56,30 @@ export interface SelectiveReview {
   revisionId: string;
   findingCount: number | null;
   coverage: CoverageInput[];
+  sectionCoverage?: SectionCoverage[];
+  unexaminedControls?: string[];
+}
+
+export interface SectionCoverage {
+  pageStart: number;
+  pageEnd: number;
+  status: "EXAMINED" | "NOT_EXAMINED";
+}
+
+function sectionCoverageFromList(raw: unknown): SectionCoverage[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const rows: SectionCoverage[] = [];
+  let previousEnd = 0;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") return undefined;
+    const { page_start: start, page_end: end, status } = entry;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start !== previousEnd + 1 || end < start ||
+        (status !== "EXAMINED" && status !== "NOT_EXAMINED")) return undefined;
+    rows.push({ pageStart: start, pageEnd: end, status });
+    previousEnd = end;
+  }
+  return rows;
 }
 
 export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | null {
@@ -71,6 +97,10 @@ export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | nul
       revisionId,
       findingCount: typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null,
       coverage: coverageFromItemData({ control_coverage: record.control_coverage }) ?? [],
+      sectionCoverage: sectionCoverageFromList(record.section_coverage),
+      unexaminedControls: Array.isArray(record.unexamined_controls)
+        ? record.unexamined_controls.filter((id): id is string => typeof id === "string" && /^EPC-(0[1-9]|1[0-9]|20)$/.test(id))
+        : undefined,
     }];
   });
 }
@@ -204,6 +234,8 @@ export function usePilotFindings(
         createdAt: created.length > 0 ? created[created.length - 1] : null,
         findings: alertFindings,
         coverage: selected ? selected.coverage : null,
+        sectionCoverage: selected?.sectionCoverage,
+        unexaminedControls: selected?.unexaminedControls,
         revisionId: selected?.revisionId ?? null,
         selective: selected !== null,
         findingCount: selected?.findingCount ?? null,

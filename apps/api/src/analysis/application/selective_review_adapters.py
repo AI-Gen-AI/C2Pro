@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.alerts.application.dtos import AlertResponse, SelectiveReviewSummary
 from src.analysis.adapters.persistence.models import Alert, DocumentArtifactORM
 from src.analysis.application.selective_review import _load_alert, _load_candidate, decide_finding
-from src.analysis.domain.selective_review import CANDIDATE, marker, risk_hash
+from src.analysis.domain.selective_review import CANDIDATE, candidate_items, marker, risk_hash
 from src.analysis.domain.selective_review import alert_id as expected_alert_id
 from src.analysis.domain.trust import (
     CandidateBinding,
@@ -94,7 +94,7 @@ async def review_alert_if_selective(
     )
     response = AlertMapper.to_response(SqlAlchemyAlertRepository(session)._to_domain(result), tenant)
     await _dispatch_after_commit(session, tenant=tenant, project=row.project_id,
-                                 confirmed=action == "CONFIRMED" and not replayed)
+                                 confirmed=action == "CONFIRMED" and not replayed and not result.alert_metadata.get("coverage_notice"))
     return response
 
 
@@ -120,8 +120,9 @@ async def read_gate(
         if revision is None:
             raise StaleCandidateError("SELECTIVE_REVISION_MISSING")
         findings = []
+        items = candidate_items(candidate.payload)
         for ordinal in meta["ordinals"]:
-            risk = candidate.payload["extracted_risks"][ordinal]
+            risk = items[ordinal]
             digest = risk_hash(risk)
             alert = await _load_alert(session, tenant, review["project_id"], revision, digest)
             alert_meta = marker(alert.alert_metadata or {}) if alert is not None else None
@@ -169,7 +170,13 @@ async def list_selective_review_summaries(
     The existing unique proposed-document index prevents multiple candidates
     for the same document. Never pick a project-wide latest alert or infer coverage.
     """
-    from src.analysis.domain.selective_review import KEY, SCHEMA, coverage_fields
+    from src.analysis.domain.selective_review import (
+        KEY,
+        SCHEMA,
+        coverage_fields,
+        section_coverage_fields,
+        unexamined_controls,
+    )
     from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
     rows = (await session.scalars(
@@ -194,6 +201,8 @@ async def list_selective_review_summaries(
             document_id=row.document_id, document_revision_id=row.document_revision_id,
             finding_count=len(row.payload["extracted_risks"]),
             control_coverage=coverage_fields(row.payload.get("n4_review_diagnostics")),
+            section_coverage=section_coverage_fields(row.payload.get("n4_review_diagnostics")) or None,
+            unexamined_controls=unexamined_controls(row.payload.get("n4_review_diagnostics")) or None,
         )
         for row in rows
         if row.document_revision_id is not None

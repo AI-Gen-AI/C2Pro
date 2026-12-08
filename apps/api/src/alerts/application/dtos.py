@@ -185,6 +185,8 @@ class SelectiveReviewSummary(BaseModel):
     document_revision_id: UUID
     finding_count: int
     control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
+    section_coverage: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda value: value is None)
+    unexamined_controls: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AlertListResponse(BaseModel):

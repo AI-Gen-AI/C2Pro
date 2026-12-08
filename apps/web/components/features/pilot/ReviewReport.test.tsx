@@ -61,6 +61,17 @@ function render(r: PilotReport | null = report(), extra: { noAnalysis?: boolean 
 afterEach(cleanup);
 
 describe("ReviewReport", () => {
+  it("reports unexamined pages even if no contractual risk was found", () => {
+    render({ ...report([]), sectionCoverage: [
+      { pageStart: 1, pageEnd: 39, status: "EXAMINED" },
+      { pageStart: 40, pageEnd: 40, status: "NOT_EXAMINED" },
+      { pageStart: 41, pageEnd: 74, status: "EXAMINED" },
+    ], unexaminedControls: ["EPC-02"] });
+    expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("Páginas no examinadas: 40");
+    expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("EPC-02");
+    expect(screen.getByTestId("report-no-findings")).toHaveTextContent("en las partes examinadas");
+  });
+
   it("shows the KPI strip, the contract and a Spanish date", () => {
     render();
     expect(screen.getByTestId("report-count-CRITICA")).toHaveTextContent("1");

@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 
-PROMPT_VERSION = "review-global-v1"
+PROMPT_VERSION = "review-global-v1-directed-coverage-v2"
 PLAYBOOK_DIR = Path(__file__).resolve().parent.parent / "playbook"
 CORE_PLAYBOOK_PATH = PLAYBOOK_DIR / "core_general.yaml"
 PAGE_MARKER = "<<<PAGINA {n}>>>"
@@ -94,8 +94,17 @@ class ControlCoverage(_Strict):
     note: str = Field(description="Una frase en español que justifica el estado.")
 
 
+class ExaminedPageRange(_Strict):
+    page_start: int
+    page_end: int
+
+
 class ReviewGlobalOutput(_Strict):
     document_examined_completely: bool
+    examined_page_ranges: list[ExaminedPageRange] = Field(
+        default_factory=list,
+        description="Rangos inclusivos de páginas físicas íntegramente leídas; no incluyas páginas omitidas.",
+    )
     findings: list[ReviewFinding]
     control_coverage: list[ControlCoverage] = Field(
         description="Exactamente un registro por control EPC-01..EPC-20."
@@ -346,8 +355,11 @@ de estilo sin efecto.
 COBERTURA
 - control_coverage: un registro por cada control EPC-01 a EPC-20, con su estado: CONFORME, \
 CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA.
-- document_examined_completely = false si no has podido leer alguna parte; nunca lo \
-pongas en true si no es cierto.
+- examined_page_ranges: rangos inclusivos de páginas físicas íntegramente leídas. No incluyas \
+páginas parcialmente leídas, omitidas ni páginas que solo aparecen en un índice.
+- document_examined_completely = false si no has podido leer alguna parte del cuerpo recibido; \
+nunca lo pongas en true si no es cierto. En un pase dirigido, la cobertura se refiere al cuerpo \
+dirigido, conserva los números físicos y no declares ausencias de todo el documento.
 
 PLAYBOOK (controles genéricos; aplícalos al texto, no los des por presentes; las líneas \
 marcadas [pack …] son propias del sector del proyecto)

@@ -90,6 +90,9 @@ export function ReviewReport({
   }
 
   const { findings, documentId } = report;
+  const missingSections = (report.sectionCoverage ?? []).filter((row) => row.status === "NOT_EXAMINED");
+  const missingControls = report.unexaminedControls ?? [];
+  const partialCoverage = missingSections.length > 0 || missingControls.length > 0;
   const counts = countBySeverity(findings);
   const pendingDecision = findings.filter(needsDecision).length;
   const confirmed = findings.filter((finding) => rowStatus(finding) === "CONFIRMED").length;
@@ -130,9 +133,20 @@ export function ReviewReport({
             Resultados incompletos: no uses estos totales para decidir. Recarga la página; si continúa, contacta con soporte.
           </p>
         ) : null}
+        {partialCoverage ? (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status" data-testid="report-partial-coverage">
+            <p className="font-semibold">Análisis completado con cobertura parcial</p>
+            {missingSections.length > 0 ? (
+              <p>Páginas no examinadas: {missingSections.map((row) =>
+                row.pageStart === row.pageEnd ? String(row.pageStart) : `${row.pageStart}–${row.pageEnd}`).join(", ")}.</p>
+            ) : null}
+            {missingControls.length > 0 ? <p>Controles sin conclusión: {missingControls.join(", ")}.</p> : null}
+            <p>Revisión manual pendiente. Reconocer el aviso en Revisión no convierte estas páginas o controles en examinados.</p>
+          </div>
+        ) : null}
         {findings.length === 0 && report.integrity === "ok" ? (
           <p className="rounded-md border bg-muted/40 p-2 text-sm" role="status" data-testid="report-no-findings">
-            Análisis completado sin hallazgos propuestos. Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
+            {partialCoverage ? "Sin hallazgos propuestos en las partes examinadas." : "Análisis completado sin hallazgos propuestos."} Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
@@ -143,7 +157,7 @@ export function ReviewReport({
       <section aria-labelledby="report-top" className="space-y-2">
         <h2 id="report-top" className="text-lg font-semibold">Riesgos prioritarios para negociar</h2>
         {top.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No se han propuesto riesgos de gravedad crítica o alta en este análisis.</p>
+          <p className="text-sm text-muted-foreground">{partialCoverage ? "No se han propuesto riesgos de gravedad crítica o alta en las partes examinadas." : "No se han propuesto riesgos de gravedad crítica o alta en este análisis."}</p>
         ) : (
           <RiskRegister projectId={projectId} findings={top} documentId={documentId} variant="top"
             onDecide={report.selective ? decide : undefined} testId="report-top-list" />
