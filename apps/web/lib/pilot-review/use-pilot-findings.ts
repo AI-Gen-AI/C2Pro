@@ -96,8 +96,10 @@ export function coverageFromItemData(data: Record<string, unknown> | undefined |
     if (!entry || typeof entry !== "object") return [];
     const record = entry as Record<string, unknown>;
     const controlId = str(record.epc_control_id) ?? str(record.control_id);
-    const status = str(record.status);
-    return controlId && status ? [{ controlId, status }] : [];
+    // Keep malformed states when the control ID is known: dropping a row
+    // would hide duplicates and could turn an ambiguous control into CUBIERTO.
+    const status = str(record.status) ?? "NO_EVALUADO";
+    return controlId ? [{ controlId, status }] : [];
   });
   return entries.length > 0 ? entries : null;
 }

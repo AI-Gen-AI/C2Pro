@@ -86,6 +86,36 @@ describe("usePilotFindings", () => {
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
 
+    it.each([
+      ["missing", { epc_control_id: "EPC-01" }],
+      ["null", { epc_control_id: "EPC-01", status: null }],
+      ["blank", { epc_control_id: "EPC-01", status: " " }],
+      ["non-string", { epc_control_id: "EPC-01", status: 1 }],
+      ["unknown", { epc_control_id: "EPC-01", status: "UNKNOWN" }],
+    ])("preserves a duplicate control with %s status through the report to fail closed", async (_label, duplicate) => {
+      const usePilotFindings = await loadHook();
+      const { controlStatusTable } = await import("./findings");
+      alertsMock.mockReturnValue(ok({
+        items: [],
+        total: 0,
+        selective_reviews: [{
+          ...review("r1", 0),
+          control_coverage: [
+            ...coverage({ "EPC-01": "CUBIERTO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" }),
+            duplicate,
+          ],
+        }],
+      }));
+      const { result } = renderHook(() => usePilotFindings("p1"));
+      const report = result.current.report;
+      expect(report?.selective).toBe(true);
+      const rows = controlStatusTable(report?.findings ?? [], report?.coverage);
+      expect(rows.find((r) => r.controlId === "EPC-01")?.status).toBe("NO_EVALUADO");
+      expect(rows.find((r) => r.controlId === "EPC-02")?.status).toBe("CUBIERTO");
+      expect(rows.find((r) => r.controlId === "EPC-03")?.status).toBe("AUSENTE");
+      expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
+    });
+
     it("38 findings, 6 gated: coverage comes from the published rows and counts reconcile", async () => {
       const usePilotFindings = await loadHook();
       const items = Array.from({ length: 38 }, (_, i) => alertIn(`a${i}`, "r1"));
