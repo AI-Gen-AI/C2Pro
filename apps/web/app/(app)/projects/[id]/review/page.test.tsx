@@ -42,8 +42,10 @@ const mockRejectMutate = vi.fn();
 const mockShowToast = vi.fn();
 
 vi.mock('@/components/features/review/ReviewFindingsPanel', () => ({
-  ReviewFindingsPanel: ({ reviewRowId }: { reviewRowId: string }) => (
-    <div data-testid={`findings-panel-${reviewRowId}`} />
+  ReviewFindingsPanel: ({ reviewRowId, onScopeChange }: { reviewRowId: string; onScopeChange?: (selective: boolean) => void }) => (
+    <div data-testid={`findings-panel-${reviewRowId}`}>
+      <button type="button" data-testid="mock-declare-selective" onClick={() => onScopeChange?.(true)}>b1</button>
+    </div>
   ),
 }));
 
@@ -268,6 +270,22 @@ describe('ReviewPage', () => {
     setupMock();
     render(<ReviewPage />);
     expect(screen.getByTestId('approve-item-1')).toBeEnabled();
+  });
+
+  it('B1: once the panel reports per-finding decisions, the whole-analysis approve/reject disappear', async () => {
+    mockCapabilities.mockReturnValue({ approve_candidate: true });
+    setupMock({
+      data: {
+        items: [{ ...MOCK_ITEMS[0], resumable: true, item_data: { critique_notes: 'Contract risk requires review', document_filename: 'contract.pdf' } }],
+        total: 1,
+      },
+    });
+    render(<ReviewPage />);
+    expect(screen.getByTestId('approve-item-1')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('mock-declare-selective'));
+    expect(screen.queryByTestId('approve-item-1')).toBeNull();
+    expect(screen.queryByTestId('reject-item-1')).toBeNull();
+    expect(screen.getByTestId('review-per-finding-item-1')).toHaveTextContent('Este análisis no tiene una aprobación final');
   });
 
   it('S5-02: with APPROVE_CANDIDATE the actions stay available', () => {

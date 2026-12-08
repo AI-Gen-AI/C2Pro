@@ -37,6 +37,11 @@ type ReviewItemCardProps = {
   finalDecisionNotGranted?: boolean;
   /** UI gate only; the API revalidates the ledger before final approval. */
   finalApprovalReady?: boolean;
+  /**
+   * B1 (ADR-034): findings are decided one by one and the server refuses whole-analysis approve/reject (409). The
+   * whole-analysis actions are not rendered at all; legacy runs keep them.
+   */
+  perFindingDecisions?: boolean;
   onApprove: (item: ReviewItemResponse) => void;
   onReject: (item: ReviewItemResponse) => void;
   /** S5: the per-finding decision surface of a pending analysis review (provided by the page). */
@@ -266,6 +271,7 @@ export function ReviewItemCard({
   actionsLocked = false,
   finalDecisionNotGranted = false,
   finalApprovalReady,
+  perFindingDecisions = false,
   onApprove,
   onReject,
   renderFindings,
@@ -556,7 +562,7 @@ export function ReviewItemCard({
             </div>
           ) : null}
 
-          {isPending && (approveMeaning || rejectMeaning) ? (
+          {isPending && !(isAnalysisReview && perFindingDecisions) && (approveMeaning || rejectMeaning) ? (
             <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               {approveMeaning ? (
                 <p>
@@ -574,7 +580,11 @@ export function ReviewItemCard({
         </div>
 
         <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t pt-3" data-testid={`review-actions-${item.item_id}`}>
-          {isPending ? (
+          {isPending && isAnalysisReview && perFindingDecisions ? (
+            <p className="w-full text-xs text-muted-foreground" role="status" data-testid={`review-per-finding-${item.item_id}`}>
+              Cada hallazgo se decide por separado, arriba. Este análisis no tiene una aprobación final.
+            </p>
+          ) : isPending ? (
             <>
               <Button
                 size="sm"

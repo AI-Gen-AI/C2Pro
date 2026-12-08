@@ -39,6 +39,7 @@ import {
   normalizeFinding,
   type PilotFinding,
 } from "@/lib/pilot-review/findings";
+import { isSelectiveRun } from "@/lib/pilot-review/selective";
 
 /** Present category as an AI-proposed business area, never as a validated classification. */
 function findingBusinessArea(finding: ReviewFindingResponse): string {
@@ -201,9 +202,11 @@ function isShownByDefault(finding: PilotFinding): boolean {
   return finding.decision !== null || needsDecision(finding);
 }
 
-export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId, documentId }: {
+export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeChange, projectId, documentId }: {
   reviewRowId: string;
   onReadinessChange?: (ready: boolean) => void;
+  /** B1: true when every finding is decided on its own and there is no whole-analysis approval. */
+  onScopeChange?: (selective: boolean) => void;
   /** With the document, lets each finding open the PDF on its page. */
   projectId?: string;
   documentId?: string | null;
@@ -341,6 +344,10 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
   useEffect(() => {
     onReadinessChange?.(readyForFinalApproval);
   }, [readyForFinalApproval, onReadinessChange]);
+  const selective = isSelectiveRun(query.data);
+  useEffect(() => {
+    onScopeChange?.(selective);
+  }, [selective, onScopeChange]);
 
   if (!isLoaded || !userId || query.isLoading) {
     return <p className="mt-3 text-sm text-muted-foreground" role="status" data-testid={`review-findings-loading-${reviewRowId}`}>Cargando los hallazgos individuales antes de la aprobación final…</p>;
@@ -355,7 +362,8 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
   }
   const view = query.data;
   // A DISMISSED / CORRECTION_PROPOSED decision cannot be approved "as is": it calls for the derived candidate Vn+1.
-  const needsDerivation = view.findings.some(
+  // B1 runs have no derived candidate: a dismissal simply decides that finding.
+  const needsDerivation = !selective && view.findings.some(
     (finding) => finding.current?.action === "DISMISSED" || finding.current?.action === "CORRECTION_PROPOSED",
   );
 
@@ -716,24 +724,29 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
           {hiddenCount > 0 ? (
             <p>
               Primero, los {groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).
-              Los otros {hiddenCount} cuentan hoy para la aprobación final, según la versión actual del servidor: los
-              encontrarás debajo, en «Otros hallazgos».
+              {selective
+                ? `Hay otros ${hiddenCount} con decisión ya tomada o sin decisión pendiente: los encontrarás debajo, en «Otros hallazgos».`
+                : `Los otros ${hiddenCount} cuentan hoy para la aprobación final, según la versión actual del servidor: los encontrarás debajo, en «Otros hallazgos».`}
             </p>
           ) : null}
         </div>
       ) : null}
       <p className="mt-1 text-xs text-muted-foreground" data-testid={`review-findings-scope-${reviewRowId}`}>
-        Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión.
+        {selective
+          ? "Cada hallazgo se decide por separado: al confirmarlo o descartarlo, tu decisión queda registrada sobre ese hallazgo. No hay una aprobación final del análisis completo."
+          : "Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión."}
       </p>
       <p className="mt-2 text-xs font-medium" role="status" data-testid={`review-findings-progress-${reviewRowId}`}>
         {recordedConfirmations}/{view.findings.length} confirmados.
         {" "}{sourceEligibleConfirmations}/{view.findings.length} con evidencia válida para confirmar.
-        {readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
+        {selective ? null : readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
       </p>
       <p role="note" className="mt-2 text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
       {view.findings.length === 0 ? (
         <p className="mt-2 text-muted-foreground" data-testid={`review-findings-empty-${reviewRowId}`}>
-          No hay hallazgos individuales en esta versión. La aprobación final permanece bloqueada hasta comprobar el análisis y su cobertura.
+          {selective
+            ? "No hay hallazgos que requieran tu decisión en esta versión."
+            : "No hay hallazgos individuales en esta versión. La aprobación final permanece bloqueada hasta comprobar el análisis y su cobertura."}
         </p>
       ) : null}
       {!mayReview ? (
@@ -761,7 +774,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
       {hiddenCount > 0 ? (
         <details className="mt-3 rounded border p-2" data-testid={`review-findings-others-${reviewRowId}`}>
           <summary className="cursor-pointer text-sm font-medium">
-            Otros hallazgos (requeridos por la versión actual del servidor) · {hiddenCount}
+            {selective ? "Otros hallazgos" : "Otros hallazgos (requeridos por la versión actual del servidor)"} · {hiddenCount}
           </summary>
           <ul className="mt-2 space-y-3">
             {otherFindings.map((finding, index) => renderFinding(finding, index, false, otherFindings))}

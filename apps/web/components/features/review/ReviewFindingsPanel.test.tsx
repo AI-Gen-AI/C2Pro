@@ -56,11 +56,11 @@ async function acknowledgeQuote(ordinal = 0) {
   if (!("checked" in checkbox && checkbox.checked)) await userEvent.click(checkbox);
 }
 
-function renderPanel(onReadinessChange?: (ready: boolean) => void) {
+function renderPanel(onReadinessChange?: (ready: boolean) => void, onScopeChange?: (selective: boolean) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ReviewFindingsPanel reviewRowId={ROW} onReadinessChange={onReadinessChange} />
+      <ReviewFindingsPanel reviewRowId={ROW} onReadinessChange={onReadinessChange} onScopeChange={onScopeChange} />
     </QueryClientProvider>,
   );
 }
@@ -175,6 +175,33 @@ describe("ReviewFindingsPanel", () => {
     expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/aprobación del análisis es una acción independiente/i);
     expect(screen.getByTestId("finding-0")).toHaveTextContent("Risk 0");
     expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Sin decisión");
+  });
+
+  describe("B1 selective run (PER_FINDING_TRUST_DECISION)", () => {
+    const selectiveView = (over: object = {}) =>
+      view({ decision_scope: "PER_FINDING_TRUST_DECISION", final_approval: "PER_FINDING", ...over });
+
+    it("reports the scope, drops the final-approval wording and never offers a derived version", async () => {
+      const onScope = vi.fn();
+      list.mockResolvedValue(selectiveView({
+        findings: [finding(0, { current: { action: "DISMISSED", reason: "no procede" } }), finding(1)],
+      }));
+      renderPanel(undefined, onScope);
+      const panel = await screen.findByTestId(`review-findings-${ROW}`);
+      expect(onScope).toHaveBeenLastCalledWith(true);
+      expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No hay una aprobación final del análisis completo/i);
+      expect(panel).not.toHaveTextContent(/Aprobación final bloqueada/i);
+      expect(screen.queryByTestId(`derive-panel-${ROW}`)).toBeNull();
+    });
+
+    it("a legacy run reports false and keeps the derived-version panel for a dismissal", async () => {
+      const onScope = vi.fn();
+      list.mockResolvedValue(view({ findings: [finding(0, { current: { action: "DISMISSED", reason: "no procede" } })] }));
+      renderPanel(undefined, onScope);
+      await screen.findByTestId(`review-findings-${ROW}`);
+      expect(onScope).toHaveBeenLastCalledWith(false);
+      expect(screen.getByTestId(`derive-panel-${ROW}`)).toBeInTheDocument();
+    });
   });
 
   describe("contract traceability (clause reference and quoted text, apart from the generated description)", () => {

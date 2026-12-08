@@ -136,6 +136,7 @@ function reviewDocumentId(item: ReviewItemResponse): string | null {
 function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>) {
   const capabilities = useReviewCapabilities(props.item.row_id);
   const [findingsReady, setFindingsReady] = useState(false);
+  const [perFinding, setPerFinding] = useState(false);
   const critiqueNotes = props.item.item_data?.['critique_notes'];
   const requiresFindingReview = Boolean(
     props.item.resumable &&
@@ -147,9 +148,10 @@ function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>
       {...props}
       finalDecisionNotGranted={capabilities?.approve_candidate === false}
       finalApprovalReady={!requiresFindingReview || findingsReady}
+      perFindingDecisions={perFinding}
       renderFindings={requiresFindingReview
         ? (item) => item.row_id
-          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady}
+          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} onScopeChange={setPerFinding}
               projectId={props.projectId} documentId={reviewDocumentId(item)} />
           : null
         : props.renderFindings}
