@@ -9,66 +9,56 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const PROJECT = "proj_pilot_001";
-const ROW = "11111111-1111-4111-8111-111111111111";
 const DOC = "22222222-2222-4222-8222-222222222222";
 const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW"] as const;
 const TYPES = ["RIESGO", "INCOHERENCIA", "AUSENCIA"] as const;
 const QUOTE_PAGE = 7;
 const QUOTE = "El Contratista responderá de los daños indirectos sin límite alguno";
 
-function finding(i: number) {
+function alertRow(i: number) {
   const severity = SEVERITIES[i % 4];
+  const page = i === 0 ? QUOTE_PAGE : (i % 30) + 1;
   return {
-    ordinal: i,
-    source_item_id: `item-${i}`,
-    finding_id: `f-${i}`,
-    risk: {
-      title: `Hallazgo número ${i}`,
-      description: `Descripción del hallazgo ${i}. Segunda frase.`,
-      severity_proposed: severity,
-      severity_status: "PROPOSED_UNVALIDATED",
-      finding_type: TYPES[i % 3],
+    id: `alert-${i}`,
+    project_id: PROJECT,
+    tenant_id: "t1",
+    rule_code: "GLOBAL_REVIEW",
+    category: "contract",
+    severity: severity.toLowerCase(),
+    severity_status: "PROPOSED_UNVALIDATED",
+    severity_proposed: severity.toLowerCase(),
+    approval_status: "PENDING",
+    status: "open",
+    message: `Hallazgo número ${i}`,
+    created_at: "2026-12-08T09:30:00Z",
+    alert_metadata: {
       epc_control_id: `EPC-${String((i % 20) + 1).padStart(2, "0")}`,
+      finding_type: TYPES[i % 3],
       negotiation_ask: `Pedir cambio ${i}`,
-      source_quote: i === 0 ? QUOTE : `Cita ${i} del contrato`,
-      page_number: i === 0 ? QUOTE_PAGE : (i % 30) + 1,
-      verification_citations: [
-        { text: i === 0 ? QUOTE : `Cita ${i} del contrato`, status: "VERIFIED_EXACT", actual_page: i === 0 ? QUOTE_PAGE : (i % 30) + 1 },
-      ],
+      severity_proposed: severity.toLowerCase(),
+      severity_status: "PROPOSED_UNVALIDATED",
+      finding_hash: `hash-${i}`,
+      document_id: DOC,
+      document_filename: "contrato-epc.pdf",
+      description: `Descripción del hallazgo ${i}. Segunda frase.`,
+      quotes: [{ text: i === 0 ? QUOTE : `Cita ${i} del contrato`, page, status: "VERIFIED_EXACT" }],
     },
-    current: null,
-    history: [],
   };
 }
 
-const FINDINGS = Array.from({ length: 38 }, (_, i) => finding(i));
+const ALERTS = Array.from({ length: 38 }, (_, i) => alertRow(i));
 
+// Visible English that must not appear on the four screens (the unit sweep in src/tests/english-sweep.ts is wider).
 const ENGLISH = [
   /\bPending\b/, /\bSeverity\b/, /\bConfidence\b/, /\bSLA\b/, /\bHITL\b/, /\bNo alerts\b/,
   /\bApprove\b/, /\bReject\b/, /Relationship Graph/, /Extracted Entities/, /\bView evidence\b/,
+  /\bLoading\b/, /\bFailed\b/, /\bTry again\b/, /\bNot measured\b/, /\bInspection only\b/,
+  /\bThe\b.*\bcould not\b/i, /\b(?:active|draft)\b/,
 ];
 
 async function mockApi(page: Page) {
-  await page.route("**/api/v1/hitl/reviews/*/findings*", (route) =>
-    route.fulfill({ json: { review_row_id: ROW, findings: FINDINGS } }),
-  );
-  await page.route("**/api/v1/hitl/queue*", (route) =>
-    route.fulfill({
-      json: {
-        total: 1,
-        items: [
-          {
-            row_id: ROW,
-            item_id: ROW,
-            project_id: PROJECT,
-            status: "pending",
-            created_at: "2026-12-08T09:30:00Z",
-            item_data: { document_id: DOC, document_filename: "contrato-epc.pdf" },
-          },
-        ],
-      },
-    }),
-  );
+  await page.route("**/api/v1/alerts/projects/*", (route) => route.fulfill({ json: { items: ALERTS, total: ALERTS.length } }));
+  await page.route("**/api/v1/hitl/queue*", (route) => route.fulfill({ json: { total: 0, items: [] } }));
 }
 
 async function expectNoEnglish(page: Page) {
@@ -90,8 +80,11 @@ test.describe("JV1-F1 pilot review surface", () => {
 
   test("clicking a finding opens Evidencia on its page with the quote highlighted", async ({ page }) => {
     await page.goto(`/projects/${PROJECT}`);
-    await page.getByRole("link", { name: /Ver evidencia/i }).first().click();
+    await page.getByRole("link", { name: /Ver en el documento/i }).first().click();
     await expect(page).toHaveURL(new RegExp(`page=${QUOTE_PAGE}`));
+    // Ids only: no contract text in the URL.
+    expect(page.url()).toContain("finding=alert-0");
+    expect(decodeURIComponent(page.url())).not.toContain(QUOTE);
     await expect(page.locator("mark[data-quote-highlight]").first()).toBeVisible({ timeout: 30_000 });
     await expectNoEnglish(page);
   });
