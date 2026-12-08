@@ -52,6 +52,7 @@ import type {
 
 import type {
   CurrentStateReport,
+  ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
   GetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet200,
   HTTPValidationError,
 } from "../models";
@@ -75,6 +76,281 @@ const withQueryKey = <T extends object, K>(
   }
   return result;
 };
+
+/**
+ * @summary Export selected B1 contract review as PDF or Word
+ */
+export const exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet = (
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<Blob>({
+    url: `/api/v1/projects/${projectId}/reports/review.${format}`,
+    method: "GET",
+    params,
+    responseType: "blob",
+    signal,
+  });
+};
+
+export const getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryKey =
+  (
+    projectId: string,
+    format: "pdf" | "docx",
+    params?: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/reports/review.${format}`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    format: "pdf" | "docx",
+    params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryKey(
+        projectId,
+        format,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+        >
+      >
+    > = ({ signal }) =>
+      exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet(
+        projectId,
+        format,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        format !== null &&
+        format !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+      >
+    >
+  >;
+export type ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryError =
+  void | HTTPValidationError;
+
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Export selected B1 contract review as PDF or Word
+ */
+
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryOptions(
+      projectId,
+      format,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 /**
  * Project the current state of a project the caller owns.
