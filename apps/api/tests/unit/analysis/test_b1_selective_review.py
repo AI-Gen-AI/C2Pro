@@ -193,6 +193,10 @@ async def test_38_provisional_alerts_selective_gate_and_idempotent_replay(offlin
     assert len(o.store.artifacts) == 1 and len(o.store.analyses) == 1
     assert o.store.candidate.trust_state == TrustState.PROPOSED.value
     assert len(o.store.alerts) == 38
+    for alert in o.store.alerts.values():
+        assert alert.alert_metadata["control_coverage"] == [
+            {"epc_control_id": f"EPC-{n:02}", "status": "CON_RIESGO"} for n in range(1, 21)
+        ]
     assert all(a.approval_status == ApprovalStatus.PENDING and a.status.value == "open" for a in o.store.alerts.values())
     assert len(o.store.reviews) == int(gate)
     assert first["human_approval_required"] is gate
@@ -315,11 +319,88 @@ async def test_projection_cas_retry_reloads_competing_confirmation(offline, monk
     ]
 
 
-def test_coverage_is_never_inferred_and_rejects_malformed_rows():
-    assert coverage_fields(None) == []
-    assert coverage_fields({"engine": "review_global_v1", "diagnostics": {
-        "control_coverage": [["EPC-02", "CON_RIESGO"]],
-    }}) == [{"epc_control_id": "EPC-02", "status": "CON_RIESGO"}]
-    assert coverage_fields({"engine": "review_global_v1", "diagnostics": {
-        "control_coverage": [[["EPC-02"], "CON_RIESGO"]],
-    }}) == []
+def _coverage_by_control(rows):
+    assert [row["epc_control_id"] for row in rows] == [f"EPC-{n:02}" for n in range(1, 21)]
+    return {row["epc_control_id"]: row["status"] for row in rows}
+
+
+@pytest.mark.parametrize("diagnostic", [
+    None, {}, {"engine": "legacy"}, {"engine": "review_global_v1", "diagnostics": {}},
+    {"engine": "review_global_v1", "diagnostics": {"control_coverage": None}},
+    {"engine": "review_global_v1", "diagnostics": {"control_coverage": []}},
+])
+def test_required_coverage_without_data_is_not_evaluated(diagnostic):
+    assert set(_coverage_by_control(coverage_fields(diagnostic)).values()) == {"NO_EVALUADO"}
+
+
+def test_coverage_maps_all_model_states_without_using_findings():
+    raw = [["EPC-01", "CONFORME"], ["EPC-02", "CON_RIESGO"], ["EPC-03", "AUSENTE"],
+           ["EPC-04", "EN_DOCUMENTO_NO_APORTADO"], ["EPC-05", "NO_APLICA"]]
+    result = _coverage_by_control(coverage_fields({
+        "engine": "review_global_v1", "diagnostics": {"control_coverage": raw},
+    }))
+    assert list(result.values()) == [
+        "CUBIERTO", "CON_RIESGO", "AUSENTE", "NO_EVALUADO", "NO_EVALUADO",
+        *(["NO_EVALUADO"] * 15),
+    ]
+    assert raw[0] == ["EPC-01", "CONFORME"]
+
+
+def test_partial_unknown_duplicate_and_malformed_coverage_never_becomes_covered():
+    result = _coverage_by_control(coverage_fields({"engine": "review_global_v1", "diagnostics": {
+        "control_coverage": [
+            ["EPC-01", "CONFORME"], ["EPC-02", "CON_RIESGO"], ["EPC-02", "CONFORME"],
+            ["EPC-03", "CONFORME"], ["EPC-03", "CONFORME"],
+            ["EPC-04", "UNKNOWN"], ["EPC-05"], ["EPC-06", []], ["EPC-07", "AUSENTE"],
+            [["EPC-08"], "CONFORME"], ["EPC-99", "CONFORME"],
+        ],
+    }}))
+    assert result["EPC-01"] == "CUBIERTO"
+    assert result["EPC-07"] == "AUSENTE"
+    assert all(value == "NO_EVALUADO" for key, value in result.items() if key not in {"EPC-01", "EPC-07"})
+
+
+@pytest.mark.asyncio
+async def test_zero_findings_zero_gate_still_publishes_required_coverage(offline):
+    o = offline
+    o.state["extracted_risks"] = []
+    o.state["n4_review_diagnostics"]["diagnostics"]["control_coverage"] = [
+        ["EPC-01", "CONFORME"], ["EPC-02", "EN_DOCUMENTO_NO_APORTADO"],
+    ]
+    result = await service.persist_provisional_run(o.state)
+    assert not result["human_approval_required"]
+    assert not o.store.alerts and not o.store.reviews and o.store.active is None
+    session = SimpleNamespace(scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [o.store.candidate])))
+    [summary] = await adapters.list_selective_review_summaries(session, tenant=o.tenant, project=o.project)
+    assert summary.finding_count == 0
+    wire = summary.model_dump(mode="json")
+    states = _coverage_by_control(wire["control_coverage"])
+    assert states["EPC-01"] == "CUBIERTO"
+    assert all(state == "NO_EVALUADO" for key, state in states.items() if key != "EPC-01")
+
+
+def test_alert_wire_coverage_is_required_even_if_stored_copy_is_missing():
+    from src.alerts.application.mappers.alert_mapper import AlertMapper
+    from src.alerts.domain.enums import AlertSeverity, AlertStatus
+    from src.alerts.domain.enums import ApprovalStatus as DomainApprovalStatus
+    from src.alerts.domain.models import Alert as DomainAlert
+
+    alert = DomainAlert(
+        id=uuid4(), project_id=uuid4(), severity=AlertSeverity.HIGH, category="legal",
+        status=AlertStatus.OPEN, approval_status=DomainApprovalStatus.PENDING,
+        rule_id=None, title="Synthetic", description="Synthetic",
+        alert_metadata={KEY: {"schema": "adr034/v1", "kind": "candidate"}},
+    )
+    response = AlertMapper.to_response(alert, uuid4()).model_dump(mode="json")
+    assert set(_coverage_by_control(response["alert_metadata"]["control_coverage"]).values()) == {"NO_EVALUADO"}
+    alert.alert_metadata["control_coverage"] = [
+        {"epc_control_id": "EPC-01", "status": "CUBIERTO"},
+        {"epc_control_id": "EPC-02", "status": "AUSENTE"},
+        {"epc_control_id": "EPC-03", "status": "INVALID"},
+    ]
+    response = AlertMapper.to_response(alert, uuid4()).model_dump(mode="json")
+    states = _coverage_by_control(response["alert_metadata"]["control_coverage"])
+    assert states["EPC-01"] == "CUBIERTO"
+    assert states["EPC-02"] == "AUSENTE"
+    assert states["EPC-03"] == "NO_EVALUADO"
+    assert states["EPC-20"] == "NO_EVALUADO"

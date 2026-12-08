@@ -12,6 +12,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from src.analysis.domain.selective_review import SelectiveCoverageRow
+
 
 class AlertRuleConfigPayload(BaseModel):
     id: str
@@ -182,7 +184,7 @@ class SelectiveReviewSummary(BaseModel):
     document_id: UUID
     document_revision_id: UUID
     finding_count: int
-    control_coverage: list[dict[str, str]]
+    control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
 
 
 class AlertListResponse(BaseModel):

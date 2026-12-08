@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid5
 
+from typing_extensions import TypedDict
+
 from src.analysis.domain.contracts import DocumentArtifact, RiskItem
+from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 from src.analysis.domain.trust import CandidateBinding, StaleCandidateError, artifact_digest
 from src.modules.hitl.domain.finding_source_membership import risk_source_item_id
 
@@ -23,7 +26,28 @@ _SEVERITY = {
     "CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW",
 }
 _VERIFIED = {"VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED"}
-_COVERAGE = {"CONFORME", "CON_RIESGO", "AUSENTE", "EN_DOCUMENTO_NO_APORTADO", "NO_APLICA"}
+SelectiveCoverageStatus = Literal["CON_RIESGO", "AUSENTE", "CUBIERTO", "NO_EVALUADO"]
+
+
+class SelectiveCoverageRow(TypedDict):
+    epc_control_id: str
+    status: SelectiveCoverageStatus
+
+
+_MODEL_COVERAGE: dict[str, SelectiveCoverageStatus] = {
+    "CONFORME": "CUBIERTO",
+    "CON_RIESGO": "CON_RIESGO",
+    "AUSENTE": "AUSENTE",
+    "EN_DOCUMENTO_NO_APORTADO": "NO_EVALUADO",
+    "NO_APLICA": "NO_EVALUADO",
+}
+_PUBLIC_COVERAGE: dict[str, SelectiveCoverageStatus] = {
+    "CUBIERTO": "CUBIERTO",
+    "CON_RIESGO": "CON_RIESGO",
+    "AUSENTE": "AUSENTE",
+    "NO_EVALUADO": "NO_EVALUADO",
+}
+
 _NAMESPACE = UUID("72e87336-7b6e-4d6d-93b0-f8175c312b0d")
 
 
@@ -68,26 +92,58 @@ def alert_id(tenant_id: UUID, revision_id: UUID, finding_hash: str) -> UUID:
     return uuid5(_NAMESPACE, f"{tenant_id}:{revision_id}:{finding_hash}")
 
 
-def coverage_fields(diagnostic: object) -> list[dict[str, str]]:
-    if not isinstance(diagnostic, Mapping) or diagnostic.get("engine") != "review_global_v1":
-        return []
-    data = diagnostic.get("diagnostics")
+def _coverage_matrix(
+    rows: object, *, persisted_public: bool,
+) -> list[SelectiveCoverageRow]:
+    """One row for every EPC control; ambiguous/missing data is not coverage.
+
+    The raw N4 diagnostic remains unchanged. This is a presentation mapping,
+    not a finding count, independent evidence check or trust decision.
+    """
+    states: dict[str, SelectiveCoverageStatus] = {}
+    seen: set[str] = set()
+    mapping = _PUBLIC_COVERAGE if persisted_public else _MODEL_COVERAGE
+    if isinstance(rows, (list, tuple)):
+        for entry in rows:
+            if persisted_public:
+                if not isinstance(entry, Mapping):
+                    continue
+                control, status = entry.get("epc_control_id"), entry.get("status")
+            else:
+                if not isinstance(entry, (list, tuple)) or not entry:
+                    continue
+                control = entry[0]
+                status = entry[1] if len(entry) == 2 else None
+            if not isinstance(control, str) or control not in EPC_CONTROL_DIMENSIONS:
+                continue
+            # Any duplicate makes this control ambiguous, including duplicates
+            # with identical values. Other independently reported controls stand.
+            states[control] = (
+                mapping.get(status, "NO_EVALUADO")
+                if control not in seen and isinstance(status, str)
+                else "NO_EVALUADO"
+            )
+            seen.add(control)
+    return [
+        {"epc_control_id": control, "status": states.get(control, "NO_EVALUADO")}
+        for control in sorted(EPC_CONTROL_DIMENSIONS)
+    ]
+
+
+def coverage_fields(diagnostic: object) -> list[SelectiveCoverageRow]:
+    """Required B1/F1 coverage from the persisted ReviewGlobalOutput pairs."""
+    data = (
+        diagnostic.get("diagnostics")
+        if isinstance(diagnostic, Mapping) and diagnostic.get("engine") == "review_global_v1"
+        else None
+    )
     rows = data.get("control_coverage") if isinstance(data, Mapping) else None
-    if not isinstance(rows, list):
-        return []
-    result = []
-    seen = set()
-    for entry in rows:
-        if not isinstance(entry, (tuple, list)) or len(entry) != 2:
-            return []
-        control, status = entry
-        if (not isinstance(control, str) or not isinstance(status, str)
-                or control not in {f"EPC-{n:02}" for n in range(1, 21)}
-                or status not in _COVERAGE or control in seen):
-            return []
-        seen.add(control)
-        result.append({"epc_control_id": control, "status": status})
-    return result
+    return _coverage_matrix(rows, persisted_public=False)
+
+
+def published_coverage_fields(rows: object) -> list[SelectiveCoverageRow]:
+    """Keep the wire contract complete even on a missing/malformed stored copy."""
+    return _coverage_matrix(rows, persisted_public=True)
 
 
 def quote_fields(risk: Mapping[str, Any]) -> list[dict[str, Any]]:
