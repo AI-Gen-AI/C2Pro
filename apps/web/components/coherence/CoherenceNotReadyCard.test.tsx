@@ -29,7 +29,7 @@ describe("CoherenceNotReadyCard", () => {
     documentsMock.mockReturnValue({ documents: [contractAwaiting] });
     const { container } = render(<CoherenceNotReadyCard projectId="p1" />);
     expect(screen.getByTestId("coherence-doc-contract")).toHaveTextContent("Pendiente de aprobación");
-    expect(screen.getByTestId("coherence-next-step")).toHaveTextContent("sube el cronograma y presupuesto");
+    expect(screen.getByTestId("coherence-next-step")).toHaveTextContent("sube el cronograma y el presupuesto");
     expect(screen.getByTestId("coherence-next-step")).toHaveTextContent("pendiente de aprobación en Revisión");
     expect(englishFindings(container)).toEqual([]);
   });
@@ -47,6 +47,14 @@ describe("CoherenceNotReadyCard", () => {
     expect(screen.getByRole("link", { name: "Ver Alertas" })).toHaveAttribute("href", "/projects/p1/alerts");
     expect(screen.getByRole("link", { name: /subir cronograma y presupuesto/i })).toBeInTheDocument();
     expect(englishFindings(container)).toEqual([]);
+  });
+
+  it("prefers the backend's missing dimensions and hides the rows while the document list is not known", () => {
+    documentsMock.mockReturnValue({ documents: [], loading: false, error: new Error("offline") });
+    render(<CoherenceNotReadyCard projectId="p1" missingDimensions={["schedule", "budget"]} />);
+    expect(screen.getByTestId("coherence-next-step")).toHaveTextContent("Siguiente paso: sube el cronograma y el presupuesto.");
+    expect(screen.queryByTestId("coherence-doc-contract")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /subir cronograma y presupuesto/i })).toBeInTheDocument();
   });
 
   it("no documents: asks for all three", () => {

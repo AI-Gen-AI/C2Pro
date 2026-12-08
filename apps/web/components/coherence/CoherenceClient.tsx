@@ -118,7 +118,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     typeof summary.projected_score !== "number" &&
     !exposureHasValues(summary.exposure);
   if (indexUnavailable) {
-    return <CoherenceNotReadyCard projectId={summary.project_id} />;
+    return <CoherenceNotReadyCard projectId={summary.project_id} missingDimensions={missingDimensions} />;
   }
 
   return (
