@@ -101,20 +101,28 @@ async function expectNoEnglish(page: Page) {
 }
 
 test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
-  test("Resumen: 38 findings, top 5 and the 20 controls exactly as the backend published them", async ({ page }) => {
+  test("Resumen: KPI strip, top 5 as a risk register and the controls as one summary line", async ({ page }) => {
     await mockApi(page, b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    // Every finding carries the label too (44 matches): the header note and one finding's label are enough.
     await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
-    await expect(page.getByTestId("report-ai-label-0").first()).toContainText("Propuesto por IA");
+    await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
+    await expect(page.getByTestId("report-decisions")).toContainText("Requieren tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
-    await expect(top.getByRole("listitem")).toHaveCount(5);
-    await expect(top.getByText(/Qué pedir/).first()).toBeVisible();
-    const controls = page.getByTestId("report-controls");
-    await expect(controls.locator("tbody tr")).toHaveCount(20);
-    await expect(page.getByTestId("report-control-EPC-02")).toContainText("Cubierto");
-    await expect(page.getByTestId("report-control-EPC-03")).toContainText("Ausente");
-    await expect(page.getByTestId("report-control-EPC-04")).toContainText("No evaluado");
+    const rows = top.locator('tbody tr[data-testid^="risk-row-"]');
+    await expect(rows).toHaveCount(5);
+    await expect(top.getByRole("columnheader")).toHaveText(["Gravedad", "Tipo", "Control EPC", "Riesgo", "Pág.", "Estado", "Acciones"]);
+    await expect(rows.first()).toContainText("Hallazgo número 0");
+    await expect(rows.first()).toContainText("Requiere tu decisión");
+    // What to ask and the literal quote are separate panels, opened on demand.
+    await top.getByRole("button", { name: "Qué pedir: Hallazgo número 0" }).click();
+    await expect(top.getByTestId("risk-ask-alert-0")).toContainText("Pedir cambio 0");
+    await top.getByRole("button", { name: "Cita: Hallazgo número 0" }).click();
+    await expect(top.getByTestId("risk-quotes-alert-0")).toContainText(QUOTE);
+    await expect(top.getByTestId("risk-ask-alert-0")).not.toContainText(QUOTE);
+    await expect(page.getByTestId("report-all-link")).toContainText("Ver todos los hallazgos (38)");
+    await expect(page.getByTestId("report-controls")).toHaveCount(0);
+    await expect(page.getByTestId("report-controls-summary"))
+      .toContainText("20 controles: 1 con riesgo · 1 ausentes · 1 tratados · 17 sin conclusión");
     expect(queueReads, "a B1 run never reads the HITL queue").toBe(0);
     await expectNoEnglish(page);
   });
@@ -147,12 +155,12 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expectNoEnglish(page);
   });
 
-  test("Resumen: a completed analysis with zero findings still shows the 20 controls and Sin hallazgos", async ({ page }) => {
+  test("Resumen: a completed analysis with zero findings still shows the controls summary and Sin hallazgos", async ({ page }) => {
     await mockApi(page, b1List(0, coverageRows({ "EPC-05": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByTestId("report-no-findings")).toContainText("sin hallazgos propuestos");
-    await expect(page.getByTestId("report-controls").locator("tbody tr")).toHaveCount(20);
-    await expect(page.getByTestId("report-control-EPC-05")).toContainText("Ausente");
+    await expect(page.getByTestId("report-controls-summary"))
+      .toContainText("20 controles: 0 con riesgo · 1 ausentes · 0 tratados · 19 sin conclusión");
     expect(queueReads).toBe(0);
     await expectNoEnglish(page);
   });
@@ -161,21 +169,37 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await mockApi(page, b1ListTwoDocuments(3, 2));
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByTestId("document-choice-required")).toBeVisible();
-    await expect(page.getByTestId("report-controls")).toHaveCount(0);
+    await expect(page.getByTestId("review-report")).toHaveCount(0);
     await page.getByLabel("Documento de la revisión").selectOption(B1_DOC_2);
-    await expect(page.getByTestId("report-decisions")).toContainText("2 hallazgos en total");
-    await expect(page.getByTestId("report-control-EPC-02")).toContainText("Ausente");
+    await expect(page.getByTestId("report-all-link")).toContainText("Ver todos los hallazgos (2)");
+    await expect(page.getByTestId("report-controls-summary")).toContainText("1 ausentes");
     await expectNoEnglish(page);
   });
 
   test("Evidencia: the link carries ids and the revision, never the quote, and highlights it", async ({ page }) => {
     await mockApi(page, b1List(38));
     await page.goto(`/projects/${PROJECT}`);
-    await page.getByRole("link", { name: /Ver en el documento/i }).first().click();
+    await page.getByRole("link", { name: "Ver en el PDF: Hallazgo número 0" }).click();
     await expect(page).toHaveURL(new RegExp(`page=${QUOTE_PAGE}`));
     expect(page.url()).toContain("finding=alert-0");
     expect(page.url()).toContain(`findingRevision=${B1_REVISION}`);
     expect(decodeURIComponent(page.url())).not.toContain(QUOTE);
+    await expect(page.locator("mark[data-quote-highlight]").first()).toBeVisible({ timeout: 30_000 });
+    await expectNoEnglish(page);
+  });
+
+  test("Evidencia: only the PDF and «Citas de este documento»; a quote jumps to its page and highlights it", async ({ page }) => {
+    await mockApi(page, b1List(5));
+    await page.goto(`/projects/${PROJECT}/evidence?documentId=${B1_DOC}`);
+    await expect(page.getByTestId("evidence-pilot-header"))
+      .toContainText("Comprueba en el contrato original cada cita en la que se basa un riesgo.");
+    await expect(page.getByTestId("document-quotes")).toContainText("Citas de este documento (5)");
+    for (const hidden of ["Datos extraídos", "Mapa de relaciones", "Vista 3D", "Explicación de relaciones (IA)"]) {
+      await expect(page.getByText(hidden)).toHaveCount(0);
+    }
+    await page.getByTestId("document-quote-alert-0-0").click();
+    await expect(page).toHaveURL(new RegExp(`page=${QUOTE_PAGE}`));
+    expect(page.url()).toContain("finding=alert-0");
     await expect(page.locator("mark[data-quote-highlight]").first()).toBeVisible({ timeout: 30_000 });
     await expectNoEnglish(page);
   });
@@ -191,29 +215,45 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expectNoEnglish(page);
   });
 
-  test("Alertas: AI proposal badge, Confirmar / No procede with a reason, filters", async ({ page }) => {
-    await mockApi(page, b1List(5));
+  test("Alertas: the full register, the Controles EPC facet filters it, and No procede asks for a reason", async ({ page }) => {
+    await mockApi(page, b1List(5, coverageRows({ "EPC-02": "AUSENTE", "EPC-03": "CUBIERTO", "EPC-04": "CON_RIESGO" })));
     await page.goto(`/projects/${PROJECT}/alerts`);
-    await expect(page.getByTestId("alert-ai-badge-alert-0")).toContainText("Propuesta por IA");
-    await page.getByRole("button", { name: /^No procede:/ }).first().click();
-    const dialog = page.getByRole("dialog", { name: "No procede" });
-    const submit = dialog.getByRole("button", { name: "Registrar «No procede»" });
-    await expect(submit).toBeDisabled();
-    await dialog.getByLabel("Por qué no procede (obligatorio)").fill("El tope ya está en el anexo 3");
-    await expect(submit).toBeEnabled();
-    await dialog.getByRole("button", { name: /Cancelar/ }).click();
-    await expect(page.locator("main")).toContainText("Hallazgo número 0");
+    const rows = page.locator('tbody tr[data-testid^="risk-row-"]');
+    await expect(rows).toHaveCount(5);
+    const facet = page.getByTestId("controls-facet");
+    await expect(facet.locator("li")).toHaveCount(20);
+    await expect(page.getByTestId("facet-state-EPC-02")).toContainText("Ausente en el contrato");
+    await expect(page.getByTestId("facet-state-EPC-03")).toContainText("Tratado sin riesgos detectados");
+    await expect(page.getByTestId("facet-state-EPC-01")).toContainText("Sin conclusión del análisis");
+    await expect(page.getByTestId("facet-state-EPC-01"))
+      .toHaveAttribute("title", "La IA no ha podido concluir sobre este control; revísalo tú.");
+    await page.getByTestId("facet-control-EPC-02").click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Hallazgo número 1");
+    await page.getByRole("button", { name: "Limpiar filtros" }).click();
+    await expect(rows).toHaveCount(5);
+    await page.getByTestId("risk-chip-CRITICA").click();
+    await expect(rows).toHaveCount(2);
+    await page.getByRole("button", { name: "Limpiar filtros" }).click();
+    await page.getByRole("button", { name: "No procede: Hallazgo número 1" }).click();
+    await page.getByTestId("risk-dismiss-submit-alert-1").click();
+    await expect(page.getByTestId("risk-error-alert-1")).toContainText("Escribe el motivo");
     await expectNoEnglish(page);
   });
 
-  test("Revisión: B1 runs decide finding by finding and offer no whole-analysis approval", async ({ page }) => {
+  test("Revisión: B1 runs decide finding by finding in the register (tabs, no whole-analysis approval)", async ({ page }) => {
     await mockApi(page, b1List(5), { selectiveReview: true });
     await page.goto(`/projects/${PROJECT}/review`);
-    // resumable=false on the queue item: the per-finding panel is mounted anyway (review_mode is the discriminant).
-    await expect(page.getByText("Responsabilidad ilimitada")).toBeVisible();
-    await expect(page.getByTestId("review-per-finding-item-1")).toContainText("no tiene una aprobación final");
+    await expect(page.getByTestId("selective-review-help")).toContainText("Solo los críticos, las discrepancias");
+    await expect(page.getByRole("tab", { name: "Requieren tu decisión (3)" })).toHaveAttribute("aria-selected", "true");
+    const rows = page.locator('tbody tr[data-testid^="risk-row-"]');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText("Requiere tu decisión");
+    await page.getByRole("tab", { name: "Todos (5)" }).click();
+    await expect(rows).toHaveCount(5);
     await expect(page.getByTestId("approve-item-1")).toHaveCount(0);
     await expect(page.getByTestId("reject-item-1")).toHaveCount(0);
+    await expect(page.getByTestId("review-per-finding-item-1")).toHaveCount(0);
     await expectNoEnglish(page);
   });
 });

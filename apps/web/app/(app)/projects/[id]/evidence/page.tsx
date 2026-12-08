@@ -42,7 +42,10 @@ import {
   severityLabelEs,
   validationStatusLabel,
 } from "@/lib/ui/user-messages";
+import { DocumentQuotesList } from "@/components/features/pilot/DocumentQuotesList";
 import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
+import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
+import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
@@ -176,6 +179,10 @@ export default function EvidencePage() {
       setSelectedDocumentId(documents[0]?.id ?? null);
     }
   }, [documents, requestedDocumentId, selectedDocumentId]);
+
+  // Pilot (B1 run): the Evidencia is the PDF plus the quotes the findings rest on; no extraction/graph/3D panels.
+  const { selective: pilotEvidence } = useSelectiveRun(id);
+  const pilotFindings = usePilotFindings(id, { documentId: selectedDocumentId });
 
   const selectedDocument = useMemo(
     () => documents.find((doc) => doc.id === selectedDocumentId) ?? null,
@@ -839,6 +846,14 @@ export default function EvidencePage() {
 
   return (
     <div className="space-y-6">
+      {pilotEvidence ? (
+        <header className="space-y-1" data-testid="evidence-pilot-header">
+          <h1 className="text-xl font-bold tracking-tight">Evidencia</h1>
+          <p className="text-sm text-muted-foreground">
+            Comprueba en el contrato original cada cita en la que se basa un riesgo.
+          </p>
+        </header>
+      ) : (
       <EvidenceHeader
         projectName={projectName}
         documentCount={documents.length}
@@ -853,6 +868,7 @@ export default function EvidencePage() {
         onOpenTemplates={() => setIsTemplateOpen(true)}
         onToggleSplitView={() => setSplitView((value) => !value)}
       />
+      )}
 
       {documentsError ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
@@ -957,7 +973,7 @@ export default function EvidencePage() {
         />
       ) : null}
 
-      <EvidenceRevisionHistoryPanel documentId={selectedDocumentId} projectId={id} />
+      {pilotEvidence ? null : <EvidenceRevisionHistoryPanel documentId={selectedDocumentId} projectId={id} />}
 
       <EvidenceWorkspace
         splitView={splitView}
@@ -994,22 +1010,31 @@ export default function EvidencePage() {
         onReviewAlert={requestReviewAlert}
         onResolveAlert={handleResolveAlertClick}
         quote={requestedRevisionUnavailable ? null : requestedQuote}
+        minimal={pilotEvidence ? true : undefined}
+        sidePanel={pilotEvidence && selectedDocumentId ? (
+          <DocumentQuotesList projectId={id} documentId={selectedDocumentId}
+            findings={pilotFindings.report?.findings ?? []} activeFindingId={evidenceTarget?.findingId ?? null} />
+        ) : null}
       />
 
-      <EvidenceTemplateDialog
-        open={isTemplateOpen}
-        templates={EVIDENCE_TEMPLATES}
-        selectedTemplate={selectedTemplate}
-        onOpenChange={setIsTemplateOpen}
-        onSelectTemplate={setSelectedTemplateId}
-      />
+      {pilotEvidence ? null : (
+        <EvidenceTemplateDialog
+          open={isTemplateOpen}
+          templates={EVIDENCE_TEMPLATES}
+          selectedTemplate={selectedTemplate}
+          onOpenChange={setIsTemplateOpen}
+          onSelectTemplate={setSelectedTemplateId}
+        />
+      )}
 
-      <EvidenceDocumentsCard
-        documents={documents}
-        documentsLoading={documentsLoading}
-        selectedDocumentId={selectedDocumentId}
-        onSelectDocument={setSelectedDocumentId}
-      />
+      {pilotEvidence && documents.length <= 1 ? null : (
+        <EvidenceDocumentsCard
+          documents={documents}
+          documentsLoading={documentsLoading}
+          selectedDocumentId={selectedDocumentId}
+          onSelectDocument={setSelectedDocumentId}
+        />
+      )}
 
       <EvidenceActionDialog
         pendingAction={pendingAction}

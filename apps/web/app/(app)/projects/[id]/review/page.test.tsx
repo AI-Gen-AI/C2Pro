@@ -92,6 +92,15 @@ vi.mock('@/lib/ui/toast', () => ({
 // Import after mocking
 import { useListReviewQueueApiV1HitlQueueGet } from '@/lib/api/generated/hitl/hitl';
 
+vi.mock('@/lib/pilot-review/use-selective-run', () => ({
+  useSelectiveRun: () => ({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null }),
+}));
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
+
 const mockUseQueue = vi.mocked(useListReviewQueueApiV1HitlQueueGet);
 
 const MOCK_ITEMS = [

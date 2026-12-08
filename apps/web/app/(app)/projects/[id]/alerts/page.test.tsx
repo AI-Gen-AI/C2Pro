@@ -6,6 +6,15 @@ import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AlertsPage from "./page";
 
+vi.mock('@/lib/pilot-review/use-selective-run', () => ({
+  useSelectiveRun: () => ({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null }),
+}));
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
+
 const useProjectAlertsQueryMock = vi.fn();
 const alertReviewCenterMock = vi.fn();
 const reviewAlertMock = vi.fn();

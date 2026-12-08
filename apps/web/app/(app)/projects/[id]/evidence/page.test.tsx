@@ -216,6 +216,15 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 
 import EvidencePage from "./page";
 
+vi.mock('@/lib/pilot-review/use-selective-run', () => ({
+  useSelectiveRun: () => ({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null }),
+}));
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
+
 describe("EvidencePage highlight mapping", () => {
   beforeEach(() => {
     useRequestedQuoteMock.mockReset();

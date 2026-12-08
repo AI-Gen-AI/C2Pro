@@ -23,11 +23,13 @@ async function renderReport(data: unknown, extra: Record<string, unknown> = {}, 
     listReviewFindingsApiV1HitlReviewsReviewRowIdFindingsGet: vi.fn(),
   }));
   vi.doMock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined, isLoading: false, error: null }) }));
+  vi.doMock("@/lib/pilot-review/use-finding-decision", () => ({ useFindingDecision: () => vi.fn() }));
   vi.doMock("@/components/features/review/useReviewCapabilities", () => ({ reviewFindingsKey: () => ["k"] }));
   alertsMock.mockReturnValue({ data, isLoading: false, isSuccess: true, isError: false, error: null, ...extra });
   const { usePilotFindings } = await import("@/lib/pilot-review/use-pilot-findings");
   const { DocumentSelector } = await import("@/components/features/pilot/DocumentSelector");
   const { ReviewReport } = await import("@/components/features/pilot/ReviewReport");
+  const { AlertsRegister } = await import("@/components/features/pilot/AlertsRegister");
   function Harness() {
     const [chosen, setChosen] = useState<string | null>(documentId);
     const { report, isLoading, error, noAnalysis, documents, needsDocumentChoice } = usePilotFindings("p1", { documentId: chosen });
@@ -36,13 +38,14 @@ async function renderReport(data: unknown, extra: Record<string, unknown> = {}, 
         <DocumentSelector documents={documents} value={chosen} onChange={setChosen} required={needsDocumentChoice} />
         <ReviewReport projectId="p1" report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis}
           awaitingDocument={needsDocumentChoice} />
+        {report ? <AlertsRegister key={report.documentId ?? "d"} projectId="p1" report={report} /> : null}
       </>
     );
   }
   return render(<Harness />);
 }
 
-const status = (id: string) => screen.getByTestId(`report-control-${id}`).textContent ?? "";
+const status = (id: string) => screen.getByTestId(`facet-control-${id}`).textContent ?? "";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -54,25 +57,26 @@ describe("B1 selective_reviews -> Resumen", () => {
   it("0 findings: the 20 controls and an explicit Sin hallazgos state, and the HITL queue is never read", async () => {
     await renderReport(b1List(0, coverageRows({ "EPC-02": "AUSENTE", "EPC-03": "CUBIERTO" })));
     expect(screen.getByTestId("report-no-findings")).toBeInTheDocument();
-    expect(screen.getByTestId("report-controls").querySelectorAll("tbody tr")).toHaveLength(20);
-    expect(status("EPC-02")).toContain("Ausente");
-    expect(status("EPC-03")).toContain("Cubierto");
-    expect(status("EPC-01")).toContain("No evaluado");
+    expect(screen.getByTestId("controls-facet").querySelectorAll("li")).toHaveLength(20);
+    expect(screen.getByTestId("report-controls-summary")).toHaveTextContent("20 controles: 0 con riesgo · 1 ausentes · 1 tratados · 18 sin conclusión");
+    expect(status("EPC-02")).toContain("Ausente en el contrato");
+    expect(status("EPC-03")).toContain("Tratado sin riesgos detectados");
+    expect(status("EPC-01")).toContain("Sin conclusión del análisis");
     expect(queueMock.mock.calls.every((call) => call[1].query.enabled === false)).toBe(true);
   });
 
   it("38 findings (6 gated): counts reconcile and the statuses are the published ones", async () => {
     await renderReport(b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO" })));
     expect(screen.queryByTestId("report-integrity")).toBeNull();
-    expect(screen.getByTestId("report-decisions")).toHaveTextContent("38 hallazgos en total");
+    expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (38)");
     expect(status("EPC-01")).toContain("Con riesgo");
-    expect(status("EPC-02")).toContain("Cubierto");
-    expect(screen.getByTestId("report-top-list").querySelectorAll("li").length).toBeGreaterThanOrEqual(5);
+    expect(status("EPC-02")).toContain("Tratado sin riesgos detectados");
+    expect(screen.getByTestId("report-top-list").querySelectorAll("tbody tr").length).toBeGreaterThanOrEqual(5);
   });
 
   it("an AUSENTE control without any finding stays Ausente", async () => {
     await renderReport(b1List(2, coverageRows({ "EPC-09": "AUSENTE" })));
-    expect(status("EPC-09")).toContain("Ausente");
+    expect(status("EPC-09")).toContain("Ausente en el contrato");
     expect(status("EPC-09")).toMatch(/0$/);
   });
 
@@ -84,10 +88,10 @@ describe("B1 selective_reviews -> Resumen", () => {
       { epc_control_id: "EPC-03", status: "CUBIERTO" },
     ]);
     await renderReport(data);
-    expect(status("EPC-01")).toContain("No evaluado");
-    expect(status("EPC-02")).toContain("No evaluado");
-    expect(status("EPC-03")).toContain("Cubierto");
-    expect(status("EPC-20")).toContain("No evaluado");
+    expect(status("EPC-01")).toContain("Sin conclusión del análisis");
+    expect(status("EPC-02")).toContain("Sin conclusión del análisis");
+    expect(status("EPC-03")).toContain("Tratado sin riesgos detectados");
+    expect(status("EPC-20")).toContain("Sin conclusión del análisis");
   });
 
   it("finding_count that disagrees with the list is flagged instead of trusted", async () => {
@@ -102,19 +106,19 @@ describe("B1 selective_reviews -> Resumen", () => {
     data.items.push({ ...b1List(1, coverageRows(), "other-revision").items[0], id: "alien" });
     data.total = 3;
     await renderReport(data);
-    expect(screen.getByTestId("report-decisions")).toHaveTextContent("2 hallazgos en total");
+    expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (2)");
     expect(B1_REVISION).toBeTruthy();
   });
 
   it("two documents: a selector, no report and no empty state until one is chosen; then only that document", async () => {
     await renderReport(b1ListTwoDocuments(3, 2));
     expect(screen.getByTestId("document-choice-required")).toBeInTheDocument();
-    expect(screen.queryByTestId("report-controls")).toBeNull();
+    expect(screen.queryByTestId("controls-facet")).toBeNull();
     expect(screen.queryByTestId("report-empty")).toBeNull();
     fireEvent.change(screen.getByLabelText("Documento de la revisión"), { target: { value: B1_DOC_2 } });
-    expect(screen.getByTestId("report-decisions")).toHaveTextContent("2 hallazgos en total");
-    expect(status("EPC-02")).toContain("Ausente");
-    expect(status("EPC-01")).toContain("No evaluado");
+    expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (2)");
+    expect(status("EPC-02")).toContain("Ausente en el contrato");
+    expect(status("EPC-01")).toContain("Sin conclusión del análisis");
   });
 
   it("a read error shows the Spanish error and never the HITL queue", async () => {

@@ -7,6 +7,12 @@ import { englishFindings } from "@/src/tests/english-sweep";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AlertsPage from "./page";
 
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
+
 const useProjectAlertsQueryMock = vi.fn();
 
 vi.mock("next/navigation", () => ({

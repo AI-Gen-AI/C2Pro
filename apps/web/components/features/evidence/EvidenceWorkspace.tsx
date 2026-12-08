@@ -10,7 +10,7 @@ import type { Alert as ProjectAlert } from "@/types/project";
 import { EvidenceInspectorPanel } from "./EvidenceInspectorPanel";
 import { EvidenceViewerPanel } from "./EvidenceViewerPanel";
 import type { EvidencePanelTab } from "./evidence-page-utils";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useIsNarrowViewport } from "@/hooks/useIsNarrowViewport";
 import { env } from "@/config/env";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -76,6 +76,8 @@ interface EvidenceWorkspaceProps {
    * graph / 3D view are hidden, not removed. Defaults to NEXT_PUBLIC_C2PRO_PILOT_EVIDENCE_MINIMAL=1.
    */
   minimal?: boolean;
+  /** Pilot (minimal) mode only: a list beside the viewer, e.g. "Citas de este documento". */
+  sidePanel?: ReactNode;
 }
 
 export function EvidenceWorkspace({
@@ -113,6 +115,7 @@ export function EvidenceWorkspace({
   onResolveAlert,
   quote = null,
   minimal = env.PILOT_EVIDENCE_MINIMAL,
+  sidePanel = null,
 }: EvidenceWorkspaceProps) {
   const narrow = useIsNarrowViewport();
   const [mobileTab, setMobileTab] = useState<"source" | "entities">("source");
@@ -170,8 +173,10 @@ export function EvidenceWorkspace({
 
   if (minimal) {
     return (
-      <div className="min-w-0" data-testid="evidence-minimal-workspace">
-        {viewer}
+      <div className={sidePanel ? "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]" : "min-w-0"}
+        data-testid="evidence-minimal-workspace">
+        <div className="min-w-0">{viewer}</div>
+        {sidePanel}
       </div>
     );
   }
