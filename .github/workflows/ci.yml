@@ -1308,8 +1308,10 @@ jobs:
         run: |
           ./node_modules/.bin/playwright test src/tests/e2e/coherence-v1.spec.ts --project=chromium
           ./node_modules/.bin/playwright test src/tests/e2e/journeys/journey-3-wedge.spec.ts --grep '@real-backend' --project=chromium
-          ./node_modules/.bin/playwright test src/tests/e2e/pq-hitl-03.1-revision-readonly.spec.ts --project=pq-hitl-03.1-revision-readonly
+          # The pilot spec runs before pq-hitl-03.1: each Playwright run wipes test-results/,
+          # and the next step uploads the screenshots pq-hitl-03.1 leaves there.
           ./node_modules/.bin/playwright test src/tests/e2e/pilot-review-surface.spec.ts --project=chromium
+          ./node_modules/.bin/playwright test src/tests/e2e/pq-hitl-03.1-revision-readonly.spec.ts --project=pq-hitl-03.1-revision-readonly
 
       - name: Skip E2E smoke tests when full-stack harness is unavailable
         if: ${{ vars.RUN_FULL_E2E != 'true' || env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY == '' || env.CLERK_SECRET_KEY == '' }}
