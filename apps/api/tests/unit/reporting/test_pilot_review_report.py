@@ -337,3 +337,18 @@ def test_g6_criterion_8_synthetic_buyer_can_trace_report_quote_to_pdf():
         assert top.title in text and "Página física 2" in text and citation.text in text
         assert "Confidencial" in text
         assert all(control in text for control in CONTROLS)
+
+
+def test_g6_decisions_follow_published_b1_gate_membership_not_heuristics():
+    from src.reporting.application.build_pilot_review_report import _summary
+
+    gated = alert(0)
+    gated["alert_metadata"]["hitl_review_row_id"] = str(UUID(int=9999))
+    gated["alert_metadata"]["quotes"] = []
+    ungated = alert(1)
+    ungated["alert_metadata"]["hitl_review_row_id"] = None
+    reviewed = alert(2, decision="APPROVED")
+    reviewed["alert_metadata"]["hitl_review_row_id"] = str(UUID(int=9999))
+    model = report(snapshot([gated, ungated, reviewed]))
+    assert [finding.requires_decision for finding in model.findings] == [True, False, False]
+    assert "1 confirmadas, 0 no proceden, 1 requieren decisión y 1 restantes" in _summary(model)[3]

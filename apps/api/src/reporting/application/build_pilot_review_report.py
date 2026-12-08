@@ -139,6 +139,7 @@ class Finding:
     reviewed_at: str
     reviewer: str
     created_at: str
+    gate_member: bool | None
 
     @property
     def active(self) -> bool:
@@ -146,7 +147,13 @@ class Finding:
 
     @property
     def requires_decision(self) -> bool:
-        return self.decision == "PENDING" and (
+        if self.decision != "PENDING":
+            return False
+        # The final B1 wire contract includes the real gate membership.
+        # When available it is authoritative, rather than inferring a gate.
+        if self.gate_member is not None:
+            return self.gate_member
+        return (
             self.severity == "critical"
             or self.kind == "Discrepancia"
             or any(q.status == "NOT_VERIFIED" for q in self.quotes)
@@ -319,6 +326,9 @@ def project_review(
             _text(row.get("reviewed_at")),
             _text(row.get("reviewed_by")),
             _text(row.get("created_at")),
+            bool(_text(metadata.get("hitl_review_row_id")))
+            if "hitl_review_row_id" in metadata
+            else None,
         )
         if alert_id in findings:
             warnings.append("Hay alertas duplicadas; el recuento no es fiable.")
