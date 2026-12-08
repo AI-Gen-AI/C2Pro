@@ -1361,9 +1361,7 @@
     },
     "/api/v1/projects/{project_id}/reports/review.{format}": {
       "get": {
-        "tags": [
-          "project-reports"
-        ],
+        "tags": ["project-reports"],
         "summary": "Export selected B1 contract review as PDF or Word",
         "operationId": "export_pilot_review_api_v1_projects__project_id__reports_review__format__get",
         "security": [
@@ -1387,10 +1385,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "enum": [
-                "pdf",
-                "docx"
-              ],
+              "enum": ["pdf", "docx"],
               "type": "string",
               "title": "Format"
             }
