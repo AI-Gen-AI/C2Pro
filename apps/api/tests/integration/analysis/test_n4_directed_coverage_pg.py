@@ -130,6 +130,7 @@ async def test_long_contract_directed_recovery_and_durable_partial(mode, expecte
         assert run.diagnostics.accepted == (1 if mode == "budget" else 2)
         snapshot = run.result_snapshot(playbook=playbook, source_sha256=sha256(source.encode()).hexdigest())
         assert snapshot is not None
+        assert snapshot["diagnostics"]["page_count"] == 74
         missing = [row for row in snapshot["diagnostics"]["section_coverage"] if row["status"] == "NOT_EXAMINED"]
         if mode == "recovered":
             assert run.outcome.status == "COMPLETE" and snapshot["complete"] is True

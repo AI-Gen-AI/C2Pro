@@ -28,6 +28,7 @@ _SEVERITY = {
 }
 _VERIFIED = {"VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED"}
 SelectiveCoverageStatus = Literal["CON_RIESGO", "AUSENTE", "CUBIERTO", "NO_EVALUADO"]
+GlobalCoverageStatus = Literal["COMPLETE", "COMPLETE_WITH_GAPS", "UNKNOWN", "LEGACY"]
 
 
 class SelectiveCoverageRow(TypedDict):
@@ -149,11 +150,19 @@ def published_coverage_fields(rows: object) -> list[SelectiveCoverageRow]:
     return _coverage_matrix(rows, persisted_public=True)
 
 
+def coverage_page_count(diagnostic: object) -> int | None:
+    """Physical page count pinned by the N4 run, never inferred from its ranges."""
+    data = diagnostic.get("diagnostics") if isinstance(diagnostic, Mapping) and diagnostic.get("engine") == "review_global_v1" else None
+    count = data.get("page_count") if isinstance(data, Mapping) else None
+    return count if type(count) is int and count > 0 else None
+
+
 def section_coverage_fields(diagnostic: object) -> list[dict[str, Any]]:
     """Page attestation from the exact run, never inferred from findings."""
     data = diagnostic.get("diagnostics") if isinstance(diagnostic, Mapping) and diagnostic.get("engine") == "review_global_v1" else None
     rows = data.get("section_coverage") if isinstance(data, Mapping) else None
-    if not isinstance(rows, (list, tuple)):
+    page_count = coverage_page_count(diagnostic)
+    if not isinstance(rows, (list, tuple)) or page_count is None:
         return []
     result = []
     previous_end = 0
@@ -162,11 +171,11 @@ def section_coverage_fields(diagnostic: object) -> list[dict[str, Any]]:
             return []
         start, end, status = row.get("page_start"), row.get("page_end"), row.get("status")
         if (type(start) is not int or type(end) is not int or start != previous_end + 1
-                or end < start or status not in ("EXAMINED", "NOT_EXAMINED")):
+                or end < start or end > page_count or status not in ("EXAMINED", "NOT_EXAMINED")):
             return []
         result.append({"page_start": start, "page_end": end, "status": status})
         previous_end = end
-    return result
+    return result if previous_end == page_count else []
 
 
 def unexamined_controls(diagnostic: object) -> list[str]:
@@ -177,6 +186,29 @@ def unexamined_controls(diagnostic: object) -> list[str]:
     return sorted({row[0] for row in rows if isinstance(row, (list, tuple)) and len(row) == 2
                    and isinstance(row[0], str) and row[0] in EPC_CONTROL_DIMENSIONS
                    and row[1] == "NOT_EXAMINED"})
+
+
+def global_coverage_status(diagnostic: object) -> GlobalCoverageStatus:
+    """Publish the pinned outcome independently of findings; fail closed on bad inventory.
+
+    Historical diagnostics without a page inventory are explicitly LEGACY.
+    An explicit incomplete run never becomes legacy, even if details are missing.
+    """
+    if not isinstance(diagnostic, Mapping) or diagnostic.get("engine") != "review_global_v1":
+        return "LEGACY"
+    if diagnostic.get("complete") is False:
+        return "COMPLETE_WITH_GAPS"
+    data = diagnostic.get("diagnostics")
+    if not isinstance(data, Mapping):
+        return "UNKNOWN"
+    if "section_coverage" not in data and "page_count" not in data:
+        return "UNKNOWN" if unexamined_controls(diagnostic) else "LEGACY"
+    sections = section_coverage_fields(diagnostic)
+    if (diagnostic.get("complete") is True and sections
+            and all(row["status"] == "EXAMINED" for row in sections)
+            and not unexamined_controls(diagnostic)):
+        return "COMPLETE"
+    return "UNKNOWN"
 
 
 def is_coverage_notice(risk: Mapping[str, Any]) -> bool:
@@ -191,17 +223,19 @@ def candidate_items(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     """
     risks = list(payload["extracted_risks"])
     diagnostic = payload.get("n4_review_diagnostics")
-    sections = [row for row in section_coverage_fields(diagnostic) if row["status"] == "NOT_EXAMINED"]
-    controls = unexamined_controls(diagnostic)
-    if not sections and not controls:
+    status = global_coverage_status(diagnostic)
+    if status in ("COMPLETE", "LEGACY"):
         return risks
-    if not isinstance(diagnostic, Mapping) or diagnostic.get("complete") is not False:
-        raise StaleCandidateError("SELECTIVE_COVERAGE_DIAGNOSTIC_INCONSISTENT")
+    inventory = section_coverage_fields(diagnostic)
+    sections = [row for row in inventory if row["status"] == "NOT_EXAMINED"]
+    controls = unexamined_controls(diagnostic)
     page_labels = [str(row["page_start"]) if row["page_start"] == row["page_end"]
                    else f'{row["page_start"]}-{row["page_end"]}' for row in sections]
     detail = "; ".join([
         *(["Páginas no examinadas: " + ", ".join(page_labels)] if page_labels else []),
         *(["Controles sin conclusión: " + ", ".join(controls)] if controls else []),
+        *([] if inventory else ["Inventario de páginas no acreditado"]),
+        *([] if sections or controls or not inventory else ["Cobertura global no acreditada"]),
     ])
     risks.append({
         "title": "Cobertura incompleta: revisión manual pendiente",

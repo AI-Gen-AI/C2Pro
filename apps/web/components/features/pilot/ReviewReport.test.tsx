@@ -48,7 +48,7 @@ function report(findings = [
   return {
     source: "alerts", row: null, rowId: null, documentId: "doc-1", documentName: "contrato.pdf",
     createdAt: "2026-12-08T10:00:00Z", findings, coverage: COVERAGE, revisionId: "rev-1", selective: true,
-    findingCount: findings.length, integrity: "ok",
+    findingCount: findings.length, integrity: "ok", coverageStatus: "COMPLETE",
   };
 }
 
@@ -62,7 +62,7 @@ afterEach(cleanup);
 
 describe("ReviewReport", () => {
   it("reports unexamined pages even if no contractual risk was found", () => {
-    render({ ...report([]), sectionCoverage: [
+    render({ ...report([]), coverageStatus: "COMPLETE_WITH_GAPS", sectionCoverage: [
       { pageStart: 1, pageEnd: 39, status: "EXAMINED" },
       { pageStart: 40, pageEnd: 40, status: "NOT_EXAMINED" },
       { pageStart: 41, pageEnd: 74, status: "EXAMINED" },
@@ -70,6 +70,20 @@ describe("ReviewReport", () => {
     expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("Páginas no examinadas: 40");
     expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("EPC-02");
     expect(screen.getByTestId("report-no-findings")).toHaveTextContent("en las partes examinadas");
+  });
+
+  it.each(["COMPLETE_WITH_GAPS", "UNKNOWN"] as const)("never presents %s without inventory as complete", (coverageStatus) => {
+    render({ ...report([]), coverageStatus, sectionCoverage: undefined, unexaminedControls: [] });
+    expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("inventario completo de páginas");
+    expect(screen.getByTestId("report-no-findings")).not.toHaveTextContent("Análisis completado sin hallazgos propuestos");
+    expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("Revisión manual pendiente");
+  });
+
+  it("distinguishes historical runs without inventing full coverage or a new gate", () => {
+    render({ ...report([]), coverageStatus: "LEGACY" });
+    expect(screen.getByTestId("report-legacy-coverage")).toHaveTextContent("Resultado histórico");
+    expect(screen.queryByTestId("report-partial-coverage")).toBeNull();
+    expect(screen.getByTestId("report-no-findings")).not.toHaveTextContent("Análisis completado sin hallazgos propuestos");
   });
 
   it("shows the KPI strip, the contract and a Spanish date", () => {

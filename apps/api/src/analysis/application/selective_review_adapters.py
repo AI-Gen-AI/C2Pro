@@ -174,6 +174,8 @@ async def list_selective_review_summaries(
         KEY,
         SCHEMA,
         coverage_fields,
+        coverage_page_count,
+        global_coverage_status,
         section_coverage_fields,
         unexamined_controls,
     )
@@ -201,6 +203,8 @@ async def list_selective_review_summaries(
             document_id=row.document_id, document_revision_id=row.document_revision_id,
             finding_count=len(row.payload["extracted_risks"]),
             control_coverage=coverage_fields(row.payload.get("n4_review_diagnostics")),
+            coverage_status=global_coverage_status(row.payload.get("n4_review_diagnostics")),
+            page_count=coverage_page_count(row.payload.get("n4_review_diagnostics")),
             section_coverage=section_coverage_fields(row.payload.get("n4_review_diagnostics")) or None,
             unexamined_controls=unexamined_controls(row.payload.get("n4_review_diagnostics")) or None,
         )

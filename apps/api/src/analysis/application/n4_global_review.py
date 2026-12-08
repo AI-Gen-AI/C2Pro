@@ -467,6 +467,7 @@ class ReviewDiagnostics:
     ambiguous_quotes: int
     section_coverage: tuple[dict[str, Any], ...] = ()
     directed_passes: int = 0
+    page_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -601,6 +602,7 @@ class GlobalReviewRun:
                 "ambiguous_quotes": diag.ambiguous_quotes,
                 "section_coverage": list(diag.section_coverage),
                 "directed_passes": diag.directed_passes,
+                **({"page_count": diag.page_count} if diag.page_count is not None else {}),
             },
         }
 
@@ -755,6 +757,7 @@ async def run_global_review(
             not_verified_quotes=snap["not_verified_quotes"], ambiguous_quotes=snap["ambiguous_quotes"],
             section_coverage=tuple(section_coverage(snap["examined"], snap["not_examined"])),
             directed_passes=snap["directed_passes"],
+            page_count=len(pages.text),
         )
     async with ledger.sessions() as session, session.begin():
         await ledger._context(session)
