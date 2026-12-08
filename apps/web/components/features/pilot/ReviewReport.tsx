@@ -28,6 +28,7 @@ import {
 } from "@/lib/pilot-review/findings";
 import type { PilotReport } from "@/lib/pilot-review/use-pilot-findings";
 import { FindingQuote } from "./FindingSourceLine";
+import { ReportExport } from "./ReportExport";
 import { formatDateEs, gravedadClass } from "./pilot-ui";
 
 const CONTROL_STATUS_VARIANT: Record<ControlStatus, "success" | "warning" | "destructive" | "outline"> = {
@@ -139,6 +140,9 @@ export function ReviewReport({
             {date ? ` · ${date}` : ""}
           </p>
         </div>
+        {report.selective && report.documentId && report.revisionId ? (
+          <ReportExport projectId={projectId} documentId={report.documentId} revisionId={report.revisionId} />
+        ) : null}
         <ul className="flex flex-wrap gap-2" aria-label="Hallazgos por gravedad" data-testid="report-counts">
           {GRAVEDADES.map((gravedad) => (
             <li key={gravedad}>

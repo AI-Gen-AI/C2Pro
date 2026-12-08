@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { DocumentType } from "@/lib/api/generated/models";
 import type { DocumentInfo } from "@/types/document";
+import { selectiveStatusLabel } from "@/lib/pilot-review/selective-status";
 
 export type TripletSlotType = Extract<DocumentType, "contract" | "budget" | "schedule">;
 /**
@@ -77,6 +78,8 @@ type TripletChecklistProps = {
   documents: DocumentInfo[];
   /** B1 run: a contract awaiting approval is shown as analysed. */
   selective?: boolean;
+  /** B1 run: decisions still pending, shown next to the analysed contract. */
+  pendingDecisions?: number | null;
   compact?: boolean;
   coherenceHref?: string;
   onUploadType?: (type: TripletSlotType) => void;
@@ -86,10 +89,14 @@ type TripletChecklistProps = {
 
 export function stateLabel(state: TripletSlotState): string {
   if (state === "ready") return "Listo";
-  if (state === "analyzed") return "Analizado";
+  if (state === "analyzed") return "Análisis completado";
   if (state === "processing") return "En proceso";
   if (state === "awaiting_approval") return "Pendiente de aprobación";
-  return "Falta";
+  return "No subido";
+}
+
+function slotText(slot: TripletSlot, pendingDecisions: number | null | undefined): string {
+  return slot.state === "analyzed" ? selectiveStatusLabel(pendingDecisions) : stateLabel(slot.state);
 }
 
 /** One sentence per document type that waits for a decision; null when nothing does. */
@@ -122,6 +129,7 @@ function SlotIcon({ state }: { state: TripletSlotState }) {
 export function TripletChecklist({
   documents,
   selective = false,
+  pendingDecisions,
   compact = false,
   coherenceHref,
   onUploadType,
@@ -133,9 +141,9 @@ export function TripletChecklist({
 
   if (compact) {
     return (
-      <section className="rounded-lg border bg-card p-4" aria-label="Tríada de documentos obligatoria">
+      <section className="rounded-lg border bg-card p-4" aria-label="Documentos para evaluar la coherencia">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
+          <h2 className="text-sm font-semibold">Documentos para evaluar la coherencia</h2>
           <Badge variant={checklist.complete ? "default" : "outline"}>
             {checklist.complete ? "Completa" : "Incompleta"}
           </Badge>
@@ -145,7 +153,7 @@ export function TripletChecklist({
             <div key={slot.type} className="flex items-center gap-2 text-sm">
               <SlotIcon state={slot.state} />
               <span>
-                {slot.label}: {stateLabel(slot.state).toLowerCase()}
+                {slot.label}: {slotText(slot, pendingDecisions).toLowerCase()}
               </span>
             </div>
           ))}
@@ -166,7 +174,7 @@ export function TripletChecklist({
           <CheckCircle2 className="h-5 w-5 text-primary" />
           <div>
             <h2 className="text-sm font-semibold">
-              Tríada completa: ejecuta la auditoría de coherencia
+              Documentos disponibles para evaluar la coherencia
             </h2>
             <p className="text-sm text-muted-foreground">
               La evidencia del contrato, el presupuesto y el cronograma está lista.
@@ -192,11 +200,11 @@ export function TripletChecklist({
   }
 
   return (
-    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Tríada de documentos obligatoria">
+    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Documentos para evaluar la coherencia">
       <div className="mb-4 flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
+        <h2 className="text-sm font-semibold">Documentos para evaluar la coherencia</h2>
         <p className="text-sm text-muted-foreground">
-          Sube el contrato, el presupuesto y el cronograma antes de ejecutar la auditoría de coherencia.
+          Puedes revisar el contrato por separado. Añade el presupuesto y el cronograma para evaluar la coherencia.
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
@@ -207,7 +215,7 @@ export function TripletChecklist({
                 <SlotIcon state={slot.state} />
                 <span className="font-medium">{slot.label}</span>
               </div>
-              <Badge variant={stateVariant(slot.state)}>{stateLabel(slot.state)}</Badge>
+              <Badge variant={stateVariant(slot.state)}>{slotText(slot, pendingDecisions)}</Badge>
             </div>
             {slot.state === "missing" ? (
               <Button

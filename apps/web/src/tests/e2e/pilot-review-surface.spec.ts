@@ -119,6 +119,34 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expectNoEnglish(page);
   });
 
+  test("Resumen P5: downloads the PDF of the selected revision and says why a report is not available", async ({ page }) => {
+    await mockApi(page, b1List(5));
+    const requests: string[] = [];
+    let unavailable = false;
+    await page.route(route(`/projects/${PROJECT}/reports/review\\.(?:pdf|docx)`), (r) => {
+      requests.push(r.request().url());
+      if (unavailable) return r.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: "Selected review not available" }) });
+      return r.fulfill({ status: 200, contentType: "application/pdf", body: buildPdf(2) });
+    });
+    await page.goto(`/projects/${PROJECT}`);
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Descargar informe (PDF)" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`informe-revision-${B1_REVISION}.pdf`);
+    expect(requests).toHaveLength(1);
+    const query = new URL(requests[0]).searchParams;
+    expect(query.get("document_id")).toBe(B1_DOC);
+    expect(query.get("document_revision_id")).toBe(B1_REVISION);
+    await expect(page.getByTestId("report-export-error")).toHaveCount(0);
+
+    unavailable = true;
+    await page.getByRole("button", { name: "Descargar informe (Word)" }).click();
+    await expect(page.getByTestId("report-export-error")).toHaveText("Informe no disponible: resultados incompletos");
+    await expectNoEnglish(page);
+  });
+
   test("Resumen: a completed analysis with zero findings still shows the 20 controls and Sin hallazgos", async ({ page }) => {
     await mockApi(page, b1List(0, coverageRows({ "EPC-05": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);

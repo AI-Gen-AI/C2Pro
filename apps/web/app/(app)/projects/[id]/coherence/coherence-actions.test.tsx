@@ -104,7 +104,7 @@ describe("CoherenceActions", () => {
     expect(
       screen.getByRole("button", { name: /evaluar coherencia/i }),
     ).toBeDisabled();
-    expect(screen.getByText(/sube el contrato, el presupuesto y el cronograma/i)).toBeInTheDocument();
+    expect(screen.getByText(/puedes revisar el contrato por separado/i)).toBeInTheDocument();
   });
 
   it("runs coherence evaluation when the triplet is complete", async () => {

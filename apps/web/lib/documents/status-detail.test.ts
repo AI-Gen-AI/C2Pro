@@ -11,7 +11,7 @@ function english(text: string): string[] {
 describe("localizeStatusDetail", () => {
   it("translates the ingestion sentence the founder saw", () => {
     expect(localizeStatusDetail("Document ingestion is still in progress. Analysis has not started."))
-      .toBe("La ingesta del documento sigue en curso. El análisis no ha empezado.");
+      .toBe("Estamos preparando el documento. El análisis aún no ha comenzado.");
   });
 
   it("translates every backend sentence, including counts and N4 details", () => {

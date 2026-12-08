@@ -21,6 +21,7 @@ import { ReviewReport } from '@/components/features/pilot/ReviewReport';
 import { TechnicalDetail } from '@/components/ui/technical-detail';
 import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
 import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { ExposurePanel } from '@/components/coherence/ExposurePanel';
@@ -96,6 +97,7 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
   const { data: project } = useProject(id);
   const { documents } = useProjectDocuments(id);
+  const { selective, pendingDecisions } = useSelectiveRun(id);
 
   const isLoading = dashboardLoading || alertsLoading;
   const hasError = dashboardError || !dashboard;
@@ -202,7 +204,7 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
         })}
       </div>
 
-      <TripletChecklist documents={documents} compact />
+      <TripletChecklist documents={documents} selective={selective} pendingDecisions={pendingDecisions} compact />
 
       <ExposurePanel summary={dashboard} />
 
