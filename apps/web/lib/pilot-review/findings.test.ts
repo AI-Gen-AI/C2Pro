@@ -125,7 +125,27 @@ describe("controlStatusTable", () => {
     expect(table.map((row) => row.controlId)).toEqual(EPC_CONTROLS.map((c) => c.id));
     expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "CON_RIESGO", count: 2 });
     expect(table.find((r) => r.controlId === "EPC-05")).toMatchObject({ status: "AUSENTE", count: 2 });
-    expect(table.find((r) => r.controlId === "EPC-01")).toMatchObject({ status: "CUBIERTO", count: 0 });
+    // No finding is NOT evidence of coverage.
+    expect(table.find((r) => r.controlId === "EPC-01")).toMatchObject({ status: "NO_EVALUADO", count: 0 });
+    expect(table.some((r) => r.status === "CUBIERTO")).toBe(false);
+  });
+
+  it("never reports Cubierto without backend coverage, and a missing document is not Ausente", () => {
+    const table = controlStatusTable([], [
+      { controlId: "EPC-02", status: "EN_DOCUMENTO_NO_APORTADO" },
+      { controlId: "EPC-03", status: "ALGO_DESCONOCIDO" },
+      { controlId: "EPC-04", status: "AUSENTE" },
+    ]);
+    expect(table.filter((r) => r.status === "CUBIERTO")).toHaveLength(0);
+    expect(table.find((r) => r.controlId === "EPC-02")?.status).toBe("NO_EVALUADO");
+    expect(table.find((r) => r.controlId === "EPC-03")?.status).toBe("NO_EVALUADO");
+    // Ausente needs an absence finding, not a bare coverage flag.
+    expect(table.find((r) => r.controlId === "EPC-04")?.status).toBe("NO_EVALUADO");
+  });
+
+  it("a finding overrides a backend CONFORME (fail closed)", () => {
+    const table = controlStatusTable([make(1, "LOW", "EPC-04")], [{ controlId: "EPC-04", status: "CONFORME" }]);
+    expect(table.find((r) => r.controlId === "EPC-04")?.status).toBe("CON_RIESGO");
   });
 
   it("prefers the backend coverage when it is published", () => {
@@ -133,9 +153,12 @@ describe("controlStatusTable", () => {
       { controlId: "EPC-04", status: "CONFORME" },
       { controlId: "EPC-16", status: "AUSENTE" },
       { controlId: "EPC-17", status: "NO_APLICA" },
+      { controlId: "EPC-18", status: "CONFORME" },
     ]);
-    expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "CUBIERTO", count: 1 });
-    expect(table.find((r) => r.controlId === "EPC-16")?.status).toBe("AUSENTE");
+    expect(table.find((r) => r.controlId === "EPC-18")?.status).toBe("CUBIERTO");
+    expect(table.find((r) => r.controlId === "EPC-04")).toMatchObject({ status: "CON_RIESGO", count: 1 });
+    expect(table.find((r) => r.controlId === "EPC-15")?.status).toBe("NO_EVALUADO");
+    expect(table.find((r) => r.controlId === "EPC-16")?.status).toBe("NO_EVALUADO");
     expect(table.find((r) => r.controlId === "EPC-17")?.status).toBe("NO_APLICA");
   });
 });

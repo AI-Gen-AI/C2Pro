@@ -20,22 +20,22 @@ test.describe("PQ-HITL-03.1 revision read-only evidence", () => {
     const panel = page.getByTestId("revision-history-readonly");
     await expect(panel).toBeVisible();
 
-    await expect(panel.getByText(/No trusted-current revision is available/i)).toBeVisible();
+    await expect(panel.getByText(/No hay una versión vigente de confianza/i)).toBeVisible();
 
-    const revButtons = page.getByRole("button", { name: /^Revision \d+ —/ });
+    const revButtons = page.getByRole("button", { name: /^Versión \d+ —/ });
     await expect(revButtons).toHaveCount(2);
 
-    await page.getByRole("button", { name: /^Revision 1 —/ }).click();
+    await page.getByRole("button", { name: /^Versión 1 —/ }).click();
     const preview = page.getByTestId("revision-specific-preview");
     await expect(preview).toBeVisible();
-    await expect(preview.getByText(/9 stored clauses in this selected revision/i)).toBeVisible();
-    await expect(preview.getByText(/Proposed — not trusted/i)).toBeHidden();
+    await expect(preview.getByText(/9 cláusulas guardadas en la versión seleccionada/i)).toBeVisible();
+    await expect(preview.getByText(/Propuesta — sin confianza/i)).toBeHidden();
     // Synthetic revision panel only: do not capture Clerk identity or contract source.
     await panel.screenshot({ path: test.info().outputPath("pq-hitl-031-rev-a.png") });
 
-    await page.getByRole("button", { name: /^Revision 2 —/ }).click();
-    await expect(preview.getByText(/7 stored clauses in this selected revision/i)).toBeVisible();
-    await expect(preview.getByText(/Proposed — not trusted/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Versión 2 —/ }).click();
+    await expect(preview.getByText(/7 cláusulas guardadas en la versión seleccionada/i)).toBeVisible();
+    await expect(preview.getByText(/Propuesta — sin confianza/i)).toBeVisible();
 
     await expect(preview.getByRole("listitem")).toHaveCount(7);
     await panel.screenshot({ path: test.info().outputPath("pq-hitl-031-rev-b.png") });
@@ -45,7 +45,7 @@ test.describe("PQ-HITL-03.1 revision read-only evidence", () => {
     await openProjects(page);
     await page.goto(`/projects/${PROJECT_ID}/evidence?documentId=${DOCUMENT_ID}`);
     const panel = page.getByTestId("revision-history-readonly");
-    await expect(panel.getByText(/No trusted-current revision is available/i)).toBeVisible();
+    await expect(panel.getByText(/No hay una versión vigente de confianza/i)).toBeVisible();
 
     await page.getByRole("button", { name: /User menu/i }).click();
     await page.getByRole("menuitem", { name: /Sign out/i }).click();
@@ -53,17 +53,17 @@ test.describe("PQ-HITL-03.1 revision read-only evidence", () => {
 
     await establishAuthenticatedSession(page);
     await page.goto(`/projects/${PROJECT_ID}/evidence?documentId=${DOCUMENT_ID}`);
-    await expect(panel.getByText(/No trusted-current revision is available/i)).toBeVisible();
-    await page.getByRole("button", { name: /^Revision 1 —/ }).click();
+    await expect(panel.getByText(/No hay una versión vigente de confianza/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Versión 1 —/ }).click();
     const preview = page.getByTestId("revision-specific-preview");
-    await expect(preview.getByText(/9 stored clauses in this selected revision/i)).toBeVisible();
+    await expect(preview.getByText(/9 cláusulas guardadas en la versión seleccionada/i)).toBeVisible();
 
     // Re-login must preserve the complete A/B inventory and B's non-trusted state.
-    const revisions = page.getByRole("button", { name: /^Revision [0-9]+ —/ });
+    const revisions = page.getByRole("button", { name: /^Versión [0-9]+ —/ });
     await expect(revisions).toHaveCount(2);
-    await page.getByRole("button", { name: /^Revision 2 —/ }).click();
-    await expect(preview.getByText(/7 stored clauses in this selected revision/i)).toBeVisible();
-    await expect(preview.getByText(/Proposed — not trusted/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Versión 2 —/ }).click();
+    await expect(preview.getByText(/7 cláusulas guardadas en la versión seleccionada/i)).toBeVisible();
+    await expect(preview.getByText(/Propuesta — sin confianza/i)).toBeVisible();
     await expect(preview.getByRole("listitem")).toHaveCount(7);
   });
 
@@ -122,7 +122,7 @@ test.describe("PQ-HITL-03.1 revision read-only evidence", () => {
     expect((await projectResponse).status()).toBe(200);
     await expect(page.getByTestId("evidence-link-unavailable")).toBeVisible();
     await expect(page.getByTestId("revision-history-readonly")).toHaveCount(0);
-    await expect(page.getByText(/9 stored clauses in this selected revision/i)).toHaveCount(0);
+    await expect(page.getByText(/9 cláusulas guardadas en la versión seleccionada/i)).toHaveCount(0);
   });
 });
 
@@ -158,8 +158,8 @@ test.describe("PQ-HITL-09 anonymous document isolation", () => {
         // No response payload may disclose seeded tenant/revision content.
         const body = await response.text();
         expect(body).not.toContain("tenant-b-private.pdf");
-        expect(body).not.toContain("9 stored clauses in this selected revision");
-        expect(body).not.toContain("7 stored clauses in this selected revision");
+        expect(body).not.toContain("9 cláusulas guardadas en la versión seleccionada");
+        expect(body).not.toContain("7 cláusulas guardadas en la versión seleccionada");
       }
     } finally {
       await context.close();

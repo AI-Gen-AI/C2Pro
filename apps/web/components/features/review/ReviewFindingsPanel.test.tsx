@@ -1334,7 +1334,7 @@ function renderGlobalPanel() {
 describe("ReviewFindingsPanel — global-review findings", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("shows only findings that need a decision, ordered by severity then control, with ask and quote", async () => {
+  it("shows decision-required findings first, ordered by severity then control, with ask and quote", async () => {
     list.mockResolvedValue(gView([
       gFinding(0, "LOW", "EPC-01"),                      // hidden: low, risk, verified
       gFinding(1, "HIGH", "EPC-09"),                     // hidden: high but verified RIESGO
@@ -1348,28 +1348,36 @@ describe("ReviewFindingsPanel — global-review findings", () => {
     renderGlobalPanel();
     await screen.findByTestId("finding-pilot-5");
 
-    const shown = screen.getAllByTestId(/^finding-pilot-\d+$/).map((node) => node.getAttribute("data-testid"));
-    expect(shown).toEqual(["finding-pilot-5", "finding-pilot-2", "finding-pilot-3", "finding-pilot-4"]);
-    expect(screen.queryByTestId("finding-pilot-0")).not.toBeInTheDocument();
+    const primary = within(screen.getByTestId(`review-findings-${ROW}`)).getAllByTestId(/^finding-pilot-\d+$/)
+      .filter((node) => !node.closest("details"))
+      .map((node) => node.getAttribute("data-testid"));
+    expect(primary).toEqual(["finding-pilot-5", "finding-pilot-2", "finding-pilot-3", "finding-pilot-4"]);
+    // The rest is not hidden: it sits in a collapsed section because the server still requires it.
+    const others = screen.getByTestId(`review-findings-others-${ROW}`);
+    expect(others.tagName).toBe("DETAILS");
+    expect(others).not.toHaveAttribute("open");
+    expect(others).toHaveTextContent("Otros hallazgos (requeridos por la versión actual del servidor) · 2");
+    expect(within(others).getByTestId("finding-pilot-0")).toBeInTheDocument();
+    expect(within(others).getByTestId("finding-pilot-1")).toBeInTheDocument();
 
     expect(screen.getByTestId("finding-control-5")).toHaveTextContent("Pagos, hitos, retenciones y garantía de cobro (EPC-02)");
     expect(screen.getByTestId("finding-ask-5")).toHaveTextContent("Qué pedir: Pedir 5");
     const quote = screen.getByTestId("finding-pilot-quote-5-0");
     expect(quote).toHaveTextContent("pág. 3");
     expect(within(quote).getByRole("link", { name: "Ver en el documento" }).getAttribute("href"))
-      .toContain("/projects/p1/evidence?documentId=doc-1&page=3&quote=cita+5");
+      .toContain("/projects/p1/evidence?documentId=doc-1&page=3&finding=" + "f5".padEnd(64, "0") + "&q=0");
     expect(screen.getByTestId("finding-pilot-quote-4-0")).toHaveTextContent("Cita no verificada");
 
-    expect(screen.getByTestId(`review-findings-focus-${ROW}`)).toHaveTextContent("Hay 2 más de menor riesgo");
+    expect(screen.getByTestId(`review-findings-focus-${ROW}`)).toHaveTextContent("Los otros 2 cuentan hoy para la aprobación final");
     expect(screen.getByRole("heading", { name: "Gravedad crítica" })).toBeInTheDocument();
   });
 
-  it("lets the reviewer reveal the remaining findings", async () => {
+  it("keeps the non-decision findings reachable in the collapsed section and still counts them for approval", async () => {
     list.mockResolvedValue(gView([gFinding(0, "LOW", "EPC-01"), gFinding(1, "CRITICAL", "EPC-05")]));
     renderGlobalPanel();
     await screen.findByTestId("finding-pilot-1");
-    expect(screen.queryByTestId("finding-pilot-0")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByTestId(`review-findings-show-all-${ROW}`));
-    expect(await screen.findByTestId("finding-pilot-0")).toBeInTheDocument();
+    const others = screen.getByTestId(`review-findings-others-${ROW}`);
+    expect(within(others).getByTestId("finding-pilot-0")).toBeInTheDocument();
+    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("0/2 confirmados");
   });
 });

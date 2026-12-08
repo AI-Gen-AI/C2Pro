@@ -7,9 +7,18 @@ import { pageLabel, quoteStatusLabel, type PilotQuote } from "@/lib/pilot-review
 export function FindingQuote({
   projectId,
   documentId,
+  findingId,
+  quoteIndex,
   quote,
   testId,
-}: Readonly<{ projectId: string; documentId: string | null; quote: PilotQuote; testId?: string }>) {
+}: Readonly<{
+  projectId: string;
+  documentId: string | null;
+  findingId: string;
+  quoteIndex: number;
+  quote: PilotQuote;
+  testId?: string;
+}>) {
   const notVerified = quote.status === "NOT_VERIFIED";
   return (
     <figure className="space-y-1 border-l-2 pl-3 text-sm" data-testid={testId}>
@@ -22,7 +31,7 @@ export function FindingQuote({
         {documentId ? (
           <Link
             className="font-medium text-primary underline-offset-4 hover:underline"
-            href={evidenceHref({ projectId, documentId, page: quote.page, quote: quote.text })}
+            href={evidenceHref({ projectId, documentId, page: quote.page, findingId, quoteIndex })}
           >
             Ver en el documento
           </Link>

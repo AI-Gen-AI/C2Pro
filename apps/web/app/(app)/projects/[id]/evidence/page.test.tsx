@@ -14,6 +14,12 @@ const reviewApprovalMutateAsyncMock = vi.fn();
 const reviewAlertMutateAsyncMock = vi.fn();
 const resolveAlertMutateAsyncMock = vi.fn();
 
+const useRequestedQuoteMock = vi.fn();
+
+vi.mock("@/lib/pilot-review/use-requested-quote", () => ({
+  useRequestedQuote: (...args: unknown[]) => useRequestedQuoteMock(...args),
+}));
+
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-1" }),
   useSearchParams: () => useSearchParamsMock(),
@@ -211,6 +217,8 @@ import EvidencePage from "./page";
 
 describe("EvidencePage highlight mapping", () => {
   beforeEach(() => {
+    useRequestedQuoteMock.mockReset();
+    useRequestedQuoteMock.mockReturnValue(null);
     useSearchParamsMock.mockReset();
     useProjectDocumentsMock.mockReset();
     useProjectMock.mockReset();
@@ -388,6 +396,22 @@ describe("EvidencePage highlight mapping", () => {
       /versión de la fuente no se puede comprobar/i,
     );
     expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+  });
+
+  it("resolves the quote from the finding id in the link, never from text in the URL", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", page: "7", finding: "f-9", q: "1", quote: "TEXTO CONTRACTUAL EN URL",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", { page: 7, findingId: "f-9", quoteIndex: 1 });
   });
 
   it("opens a fresh Report source link without inventing a highlight", () => {

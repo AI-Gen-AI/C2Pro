@@ -248,7 +248,6 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
   // Receipt of a decision the server accepted in this session, keyed by finding_id, so the
   // reviewer sees it registered and does not click again. Never shown for a refused request.
   const [recorded, setRecorded] = useState<Record<string, FindingDecisionAction | undefined>>({});
-  const [showAll, setShowAll] = useState(false);
   const [confirmingDerive, setConfirmingDerive] = useState(false);
   const [derived, setDerived] = useState<DerivedCandidateResponse | null>(null);
   const [deriveRefusal, setDeriveRefusal] = useState<string | null>(null);
@@ -369,10 +368,15 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
     : [...view.findings].sort((a, b) =>
       findingBusinessArea(a).localeCompare(findingBusinessArea(b)) || a.ordinal - b.ordinal,
     );
-  const groupedFindings = globalReview && !showAll
+  // Decision-required findings come first. The rest are never hidden: while the server still counts every finding
+  // for the final approval, they sit in a collapsed section (true selective approval depends on backend B1).
+  const groupedFindings = globalReview
     ? orderedFindings.filter((finding) => isShownByDefault(pilotById.get(finding.finding_id)!))
     : orderedFindings;
-  const hiddenCount = orderedFindings.length - groupedFindings.length;
+  const otherFindings = globalReview
+    ? orderedFindings.filter((finding) => !isShownByDefault(pilotById.get(finding.finding_id)!))
+    : [];
+  const hiddenCount = otherFindings.length;
   const groupLabel = (finding: ReviewFindingResponse): string => {
     if (!globalReview) return findingBusinessArea(finding);
     const severity = pilotById.get(finding.finding_id)!.severity;
@@ -402,7 +406,12 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
     };
   }) : [];
 
-  const renderFinding = (finding: ReviewFindingResponse, index: number, compact = false) => {
+  const renderFinding = (
+    finding: ReviewFindingResponse,
+    index: number,
+    compact = false,
+    list: readonly ReviewFindingResponse[] = groupedFindings,
+  ) => {
     const draft = drafts[finding.ordinal];
     const title = String(finding.risk.title ?? `Hallazgo ${finding.ordinal + 1}`);
     const accessibleFinding = `Hallazgo ${finding.ordinal + 1}: ${title}`;
@@ -432,7 +441,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
         isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }))
       ? recordedAction : null;
     const area = groupLabel(finding);
-    const newArea = !compact && (index === 0 || groupLabel(groupedFindings[index - 1]) !== area);
+    const newArea = !compact && (index === 0 || groupLabel(list[index - 1]) !== area);
     const pilot = pilotById.get(finding.finding_id)!;
     return (
       <Fragment key={finding.finding_id}>
@@ -489,7 +498,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
             ) : null}
             {projectId ? pilot.quotes.map((quote, index) => (
               <FindingQuote key={`${finding.finding_id}-q${index}`} projectId={projectId} documentId={documentId ?? null}
-                quote={quote} testId={`finding-pilot-quote-${finding.ordinal}-${index}`} />
+                findingId={finding.finding_id} quoteIndex={index} quote={quote} testId={`finding-pilot-quote-${finding.ordinal}-${index}`} />
             )) : null}
           </div>
         ) : null}
@@ -705,18 +714,11 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
       {globalReview ? (
         <div className="mt-1 text-xs" data-testid={`review-findings-focus-${reviewRowId}`}>
           {hiddenCount > 0 ? (
-            <>
-              <p>
-                Te mostramos los {groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).
-                Hay {hiddenCount} más de menor riesgo que también cuentan para la aprobación final.
-              </p>
-              <Button size="sm" variant="outline" className="mt-1" onClick={() => setShowAll(true)}
-                data-testid={`review-findings-show-all-${reviewRowId}`}>
-                Mostrar los {hiddenCount} restantes
-              </Button>
-            </>
-          ) : showAll ? (
-            <Button size="sm" variant="outline" onClick={() => setShowAll(false)}>Mostrar solo los que requieren decisión</Button>
+            <p>
+              Primero, los {groupedFindings.length} que requieren tu decisión (críticos, discrepancias y citas sin verificar).
+              Los otros {hiddenCount} cuentan hoy para la aprobación final, según la versión actual del servidor: los
+              encontrarás debajo, en «Otros hallazgos».
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -756,6 +758,16 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, projectId,
           {groupedFindings.map((finding, index) => renderFinding(finding, index))}
         </ul>
       )}
+      {hiddenCount > 0 ? (
+        <details className="mt-3 rounded border p-2" data-testid={`review-findings-others-${reviewRowId}`}>
+          <summary className="cursor-pointer text-sm font-medium">
+            Otros hallazgos (requeridos por la versión actual del servidor) · {hiddenCount}
+          </summary>
+          <ul className="mt-2 space-y-3">
+            {otherFindings.map((finding, index) => renderFinding(finding, index, false, otherFindings))}
+          </ul>
+        </details>
+      ) : null}
       {derived ? (
         <div className="mt-3 rounded border border-emerald-500 p-2" role="status" data-testid={`derived-result-${reviewRowId}`}>
           <p className="font-medium">

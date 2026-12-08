@@ -12,11 +12,16 @@
  *     negotiation_ask: string,
  *     document_id?: string,
  *     quotes: [{ text, page, status: "VERIFIED_EXACT"|"VERIFIED_NORMALIZED"|"PAGE_CORRECTED"|"NOT_VERIFIED",
- *                start?, end?, clause? }]
+ *                start?, end?, clause? }],
+ *     severity_proposed: "critical"|"high"|"medium"|"low",   (or the top-level `severity_proposed`)
+ *     severity_status: "PROPOSED_UNVALIDATED",
+ *     finding_hash: string,
+ *     description?: string, document_filename?: string
  *   }
+ * The list response may also carry `control_coverage: [{ epc_control_id, status: "CONFORME"|"CON_RIESGO"|... }]`.
  */
 import { normalizeControlId } from "./epc-controls";
-import type { FindingType, PilotQuote, QuoteStatus } from "./findings";
+import { toGravedad, type FindingType, type PilotFinding, type PilotQuote, type QuoteStatus } from "./findings";
 
 export interface ProvisionalAlertSource {
   approval_status?: string | null;
@@ -85,5 +90,51 @@ export function provisionalAlertFields(alert: ProvisionalAlertSource): Provision
     ...(ask ? { negotiationAsk: ask } : {}),
     ...(quotes.length > 0 ? { quotes } : {}),
     ...(documentId ? { quoteDocumentId: documentId } : {}),
+  };
+}
+
+export interface B1AlertRow extends ProvisionalAlertSource {
+  id: string;
+  message?: string | null;
+  created_at?: string | null;
+  severity?: string | null;
+  severity_proposed?: string | null;
+}
+
+/** Whether an alert row is a global-review alert of the B1 contract (carries control or finding type). */
+export function isGlobalReviewAlert(alert: ProvisionalAlertSource): boolean {
+  const fields = provisionalAlertFields(alert);
+  return fields.controlId !== null || fields.findingType !== null;
+}
+
+/**
+ * A global-review alert as a finding for the Resumen. Only B1 alerts qualify: ordinary rule alerts are not part of
+ * the contract review report. The decision comes from `approval_status` (APPROVED -> confirmed, REJECTED -> rejected).
+ */
+export function alertToFinding(alert: B1AlertRow, ordinal: number): PilotFinding | null {
+  if (!isGlobalReviewAlert(alert)) return null;
+  const metadata = alert.alert_metadata ?? {};
+  const fields = provisionalAlertFields(alert);
+  const proposed = alert.severity_status === "ASSESSED"
+    ? alert.severity
+    : metadata.severity_proposed ?? alert.severity_proposed;
+  const description = text(metadata.description) ?? "";
+  const decision = alert.approval_status === "APPROVED"
+    ? "CONFIRMED"
+    : alert.approval_status === "REJECTED" ? "REJECTED" : null;
+  return {
+    id: alert.id,
+    ordinal,
+    title: text(alert.message) ?? `Hallazgo ${ordinal + 1}`,
+    summary: description.split(/(?<=[.!?])\s/)[0]?.slice(0, 220) ?? "",
+    description,
+    severity: toGravedad(proposed),
+    type: fields.findingType,
+    controlId: fields.controlId,
+    ask: fields.negotiationAsk ?? null,
+    quotes: fields.quotes ?? [],
+    decision,
+    isGlobalReview: true,
+    raw: null,
   };
 }

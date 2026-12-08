@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { provisionalAlertFields } from "./alert-contract";
+import { alertToFinding, provisionalAlertFields } from "./alert-contract";
 
 describe("provisionalAlertFields (B1 contract)", () => {
   it("reads control, type, ask and verified quotes from alert_metadata", () => {
@@ -33,5 +33,34 @@ describe("provisionalAlertFields (B1 contract)", () => {
       alert_metadata: { epc_control_id: "EPC-01", quotes: [{ text: "x", page: 3, status: "NOT_VERIFIED" }] },
     });
     expect(fields.quotes?.[0].pageConfirmed).toBe(false);
+  });
+});
+
+describe("alertToFinding (Resumen source, B1 alerts)", () => {
+  const base = {
+    id: "a-1",
+    message: "Responsabilidad sin límite",
+    approval_status: "PENDING",
+    severity_status: "PROPOSED_UNVALIDATED",
+    alert_metadata: {
+      epc_control_id: "EPC-07",
+      finding_type: "RIESGO",
+      negotiation_ask: "Limitar al 100%",
+      severity_proposed: "critical",
+      finding_hash: "h1",
+      quotes: [{ text: "Sin límite.", page: 4, status: "VERIFIED_EXACT" }],
+    },
+  };
+  it("maps a global-review alert to a finding with the alert id", () => {
+    const finding = alertToFinding(base, 0);
+    expect(finding).toMatchObject({ id: "a-1", severity: "CRITICA", controlId: "EPC-07", type: "RIESGO", decision: null, raw: null });
+    expect(finding?.quotes[0]).toMatchObject({ page: 4, pageConfirmed: true });
+  });
+  it("maps approval_status to the decision", () => {
+    expect(alertToFinding({ ...base, approval_status: "APPROVED" }, 0)?.decision).toBe("CONFIRMED");
+    expect(alertToFinding({ ...base, approval_status: "REJECTED" }, 0)?.decision).toBe("REJECTED");
+  });
+  it("ignores ordinary alerts without B1 metadata", () => {
+    expect(alertToFinding({ id: "a-2", message: "x", severity_status: "ASSESSED" }, 0)).toBeNull();
   });
 });

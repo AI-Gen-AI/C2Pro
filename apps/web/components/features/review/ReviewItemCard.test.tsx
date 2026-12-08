@@ -688,7 +688,7 @@ describe('JV1-F1 review card copy', () => {
 });
 
 describe('JV1-F1 "Ver evidencia" link', () => {
-  it('carries the page and the quote when the review has them, and keeps the way back', () => {
+  it('carries the page (never the quote text) when the review has it, and keeps the way back', () => {
     const withQuote = { ...item, item_data: { ...item.item_data, page_number: 7, source_quote: 'Texto citado del contrato' } };
     render(<ReviewItemCard item={withQuote} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
     const href = screen.getByRole('link', { name: 'Ver evidencia' }).getAttribute('href') ?? '';
@@ -696,7 +696,8 @@ describe('JV1-F1 "Ver evidencia" link', () => {
     expect(url.pathname).toBe('/projects/project-1/evidence');
     expect(url.searchParams.get('documentId')).toBe('doc-123');
     expect(url.searchParams.get('page')).toBe('7');
-    expect(url.searchParams.get('quote')).toBe('Texto citado del contrato');
+    expect(url.searchParams.has('quote')).toBe(false);
+    expect(href).not.toContain('Texto');
     expect(url.searchParams.get('returnReviewItemId')).toBe('item-1');
   });
 });

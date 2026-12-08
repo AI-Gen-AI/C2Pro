@@ -485,7 +485,6 @@ export function ReviewItemCard({
                   projectId,
                   documentId,
                   page: typeof item.item_data?.['page_number'] === 'number' ? item.item_data['page_number'] : null,
-                  quote: getString(item.item_data, 'source_quote'),
                   returnReviewItemId: item.item_id,
                 })}
               >

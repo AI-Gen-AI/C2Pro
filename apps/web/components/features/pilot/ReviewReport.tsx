@@ -34,6 +34,7 @@ const CONTROL_STATUS_VARIANT: Record<ControlStatus, "success" | "warning" | "des
   CUBIERTO: "success",
   CON_RIESGO: "warning",
   AUSENTE: "destructive",
+  NO_EVALUADO: "outline",
   NO_APLICA: "outline",
 };
 
@@ -67,12 +68,13 @@ function FindingLine({
         </p>
       ) : null}
       {expanded ? finding.quotes.map((quote, index) => (
-        <FindingQuote key={`${finding.id}-${index}`} projectId={projectId} documentId={documentId} quote={quote}
+        <FindingQuote key={`${finding.id}-${index}`} projectId={projectId} documentId={documentId}
+          findingId={finding.id} quoteIndex={index} quote={quote}
           testId={`report-quote-${finding.ordinal}-${index}`} />
       )) : first && documentId ? (
         <Link
           className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-          href={evidenceHref({ projectId, documentId, page: first.page, quote: first.text })}
+          href={evidenceHref({ projectId, documentId, page: first.page, findingId: finding.id, quoteIndex: 0 })}
         >
           Ver en el documento
         </Link>
@@ -109,7 +111,8 @@ export function ReviewReport({
     return (
       <Card data-testid="report-empty">
         <CardContent className="p-6 text-sm text-muted-foreground">
-          Aún no hay informe de revisión. Sube el contrato en Documentos: el informe aparecerá aquí cuando termine el análisis.
+          <p className="font-medium text-foreground">Análisis sin resultados disponibles todavía</p>
+          <p className="mt-1">Sube el contrato en Documentos: el informe aparecerá aquí cuando termine el análisis.</p>
         </CardContent>
       </Card>
     );
@@ -195,11 +198,10 @@ export function ReviewReport({
               ))}
             </tbody>
           </table>
-          {controls.some((row) => row.source === "derived") ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              «Cubierto» significa que el análisis no encontró hallazgos en ese control.
-            </p>
-          ) : null}
+          <p className="mt-2 text-xs text-muted-foreground">
+            «Cubierto» solo aparece cuando el análisis lo confirma expresamente. «No evaluado» significa que no hay
+            evidencia suficiente: no es lo mismo que cubierto ni que ausente.
+          </p>
         </CardContent>
       </Card>
 

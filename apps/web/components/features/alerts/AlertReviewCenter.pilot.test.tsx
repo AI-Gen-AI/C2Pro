@@ -52,7 +52,8 @@ describe("AlertReviewCenter — provisional AI alerts", () => {
     expect(q).toHaveTextContent("pág. 14");
     expect(q).toHaveTextContent("Cita verificada en el documento");
     const href = within(q).getByRole("link", { name: "Ver en el documento" }).getAttribute("href") ?? "";
-    expect(href).toContain("/projects/p1/evidence?documentId=doc-1&page=14&quote=");
+    expect(href).toBe("/projects/p1/evidence?documentId=doc-1&page=14&finding=a1&q=0");
+    expect(href).not.toContain("quote=");
   });
 
   it("an ordinary alert keeps Aprobar / Rechazar and has no AI badge", () => {

@@ -618,7 +618,7 @@ export function AlertReviewCenter({
                         ) : null}
                         {alert.quotes?.map((quote, index) => (
                           <FindingQuote key={alert.id + "-quote-" + index} projectId={projectId}
-                            documentId={alert.quoteDocumentId ?? null} quote={quote}
+                            documentId={alert.quoteDocumentId ?? null} findingId={alert.id} quoteIndex={index} quote={quote}
                             testId={"alert-quote-" + alert.id + "-" + index} />
                         ))}
                         {alert.evidenceClaim ? <div>{alert.evidenceClaim}</div> : null}

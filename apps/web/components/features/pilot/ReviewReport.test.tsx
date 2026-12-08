@@ -40,7 +40,7 @@ function report(findings = [
   finding(7, "HIGH", "EPC-09"),
 ]): PilotReport {
   return {
-    row: {} as PilotReport["row"], rowId: "r1", documentId: "doc-1", documentName: "contrato.pdf",
+    source: "alerts", row: null, rowId: null, documentId: "doc-1", documentName: "contrato.pdf",
     createdAt: "2026-12-08T10:00:00Z", findings, coverage: null,
   };
 }
@@ -82,7 +82,7 @@ describe("ReviewReport", () => {
     expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("Ausente");
     expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("Con riesgo");
     expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("2");
-    expect(screen.getByTestId("report-control-EPC-01")).toHaveTextContent("Cubierto");
+    expect(screen.getByTestId("report-control-EPC-01")).toHaveTextContent("No evaluado");
   });
 
   it("lists every finding grouped by control with quote, page and verification status", () => {
@@ -93,11 +93,12 @@ describe("ReviewReport", () => {
     expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("Cita verificada en el documento");
     expect(within(group).getByText("Ausencia")).toBeInTheDocument();
     const link = within(group).getAllByRole("link", { name: "Ver en el documento" })[0];
-    expect(link.getAttribute("href")).toContain("/projects/p1/evidence?documentId=doc-1&page=1&quote=");
+    expect(link.getAttribute("href")).toContain("/projects/p1/evidence?documentId=doc-1&page=1&finding=f1&q=0");
+    expect(link.getAttribute("href")).not.toContain("quote=");
   });
 
   it("explains the empty state", () => {
     render(null, { noAnalysis: true });
-    expect(screen.getByTestId("report-empty")).toHaveTextContent("Aún no hay informe de revisión");
+    expect(screen.getByTestId("report-empty")).toHaveTextContent("Análisis sin resultados disponibles todavía");
   });
 });

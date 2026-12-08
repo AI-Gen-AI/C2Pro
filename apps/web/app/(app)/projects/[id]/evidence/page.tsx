@@ -34,7 +34,8 @@ import {
   type EvidencePanelTab,
   type PendingEvidenceAction,
 } from "@/components/features/evidence/evidence-page-utils";
-import { readRequestedQuote } from "@/lib/pilot-review/evidence-link";
+import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
+import { useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
 import { useDocumentHistory } from "@/hooks/useDocumentHistory";
@@ -108,7 +109,8 @@ export default function EvidencePage() {
   // never from a user-supplied full URL (no open redirects or cross-project jump).
   const returnReviewItemId = searchParams.get("returnReviewItemId");
   // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
-  const requestedQuote = useMemo(() => readRequestedQuote(searchParams), [searchParams]);
+  const evidenceTarget = useMemo(() => readEvidenceTarget(searchParams), [searchParams]);
+  const requestedQuote = useRequestedQuote(id, evidenceTarget);
   // Health links cite the persisted source clause, not a semantic/alert alias.
   const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);

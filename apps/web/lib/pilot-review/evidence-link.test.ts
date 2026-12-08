@@ -1,29 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { evidenceHref, readRequestedQuote } from "./evidence-link";
+import { evidenceHref, readEvidenceTarget } from "./evidence-link";
 
 describe("evidenceHref", () => {
-  it("carries document, page and quote", () => {
-    const href = evidenceHref({ projectId: "p 1", documentId: "d1", page: 5, quote: "  Las   penalizaciones\nno tienen límite " });
+  it("carries only ids, page and quote index", () => {
+    const href = evidenceHref({ projectId: "p 1", documentId: "d1", page: 5, findingId: "f-9", quoteIndex: 1 });
     const url = new URL(href, "http://x");
     expect(url.pathname).toBe("/projects/p%201/evidence");
     expect(url.searchParams.get("documentId")).toBe("d1");
     expect(url.searchParams.get("page")).toBe("5");
-    expect(url.searchParams.get("quote")).toBe("Las penalizaciones no tienen límite");
+    expect(url.searchParams.get("finding")).toBe("f-9");
+    expect(url.searchParams.get("q")).toBe("1");
+    expect([...url.searchParams.keys()].sort()).toEqual(["documentId", "finding", "page", "q"]);
   });
-  it("omits an invalid page and clips a very long quote", () => {
-    const url = new URL(evidenceHref({ projectId: "p", page: 0, quote: "a".repeat(900) }), "http://x");
+  it("never puts contract text in the URL", () => {
+    const href = evidenceHref({ projectId: "p", findingId: "f", quoteIndex: 0, page: 2 } as never);
+    expect(href).not.toMatch(/quote=/);
+    expect(decodeURIComponent(href)).not.toMatch(/penalizaciones|responder/i);
+  });
+  it("omits an invalid page and a quote index without a finding", () => {
+    const url = new URL(evidenceHref({ projectId: "p", page: 0, quoteIndex: 2 }), "http://x");
     expect(url.searchParams.has("page")).toBe(false);
-    expect(url.searchParams.get("quote")).toHaveLength(400);
+    expect(url.searchParams.has("q")).toBe(false);
   });
 });
 
-describe("readRequestedQuote", () => {
+describe("readEvidenceTarget", () => {
   it("round-trips", () => {
-    const url = new URL(evidenceHref({ projectId: "p", page: 3, quote: "texto citado" }), "http://x");
-    expect(readRequestedQuote(url.searchParams)).toEqual({ page: 3, text: "texto citado" });
+    const url = new URL(evidenceHref({ projectId: "p", page: 3, findingId: "f1", quoteIndex: 2 }), "http://x");
+    expect(readEvidenceTarget(url.searchParams)).toEqual({ page: 3, findingId: "f1", quoteIndex: 2 });
   });
-  it("is null without a quote and ignores a bad page", () => {
-    expect(readRequestedQuote(new URLSearchParams("page=3"))).toBeNull();
-    expect(readRequestedQuote(new URLSearchParams("quote=x&page=abc"))).toEqual({ page: null, text: "x" });
+  it("is null without a finding and tolerates a bad page or index", () => {
+    expect(readEvidenceTarget(new URLSearchParams("page=3"))).toBeNull();
+    expect(readEvidenceTarget(new URLSearchParams("finding=x&page=abc&q=zz"))).toEqual({ page: null, findingId: "x", quoteIndex: 0 });
   });
 });
