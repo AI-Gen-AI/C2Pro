@@ -189,3 +189,20 @@ async def test_foreign_document_rejected_before_alert_read(monkeypatch):
         await adapter.load_pilot_review(PROJECT, TENANT, DOC, REV)
     assert exc.value.status_code == 404
     read_alerts.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_g6_criterion_7_source_error_never_returns_a_report(monkeypatch):
+    load = AsyncMock(side_effect=RuntimeError("Synthetic read failure"))
+    monkeypatch.setattr(adapter, "load_pilot_review", load)
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(), raise_app_exceptions=False),
+        base_url="http://test",
+    ) as client:
+        response = await client.get(
+            f"/api/v1/projects/{PROJECT}/reports/review.pdf",
+            params={"document_id": str(DOC), "document_revision_id": str(REV)},
+        )
+    assert response.status_code == 500
+    assert "content-disposition" not in response.headers
+    assert not response.content.startswith(b"%PDF-")

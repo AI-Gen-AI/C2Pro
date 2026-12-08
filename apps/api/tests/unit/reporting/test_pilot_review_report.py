@@ -140,7 +140,10 @@ def test_discarded_never_active_even_when_critical_and_annex_keeps_decision():
     for text in rendered_texts(data):
         executive, annex = text.split("Anexo de hallazgos, citas y decisiones", 1)
         assert "Hallazgo sintético 00" not in executive
-        assert "Crítica 0" in executive
+        assert "Gravedad de todas las propuestas" in executive
+        assert "Riesgos vigentes (incluye propuestas pendientes): Crítica 0" in executive.replace(
+            "\n", " "
+        )
         assert "Hallazgo sintético 00" in annex
         assert "No procede (descartada)" in annex
         assert "Motivo ficticio registrado." in annex
@@ -183,8 +186,8 @@ def test_unverified_missing_and_corrected_quote_pages_are_distinct():
     ]
     for text in rendered_texts(snapshot([item])):
         assert "Página física 7" in text and "Cita localizada" in text
-        assert "Página indicada 8 (no verificada)" in text
-        assert "Página no disponible" in text
+        assert "Página por confirmar (indicada 8, no verificada)" in text
+        assert "Página por confirmar (no disponible)" in text
 
 
 def test_truncated_counts_and_duplicate_identity_warn_without_resurrecting_discarded():
@@ -210,3 +213,127 @@ def test_no_b1_summary_or_ambiguous_revision_never_invents_coverage():
     assert model.expected is None and model.warnings
     with pytest.raises(ReviewNotAvailable):
         report({"items": data["items"], "total": 1})
+
+
+def test_g6_criterion_2_exact_five_summary_lines_and_separate_human_decisions():
+    from src.reporting.application.build_pilot_review_report import _summary
+
+    high = alert(0)
+    critical = alert(1, severity="critical")
+    rejected = alert(2, severity="critical", decision="REJECTED")
+    confirmed = alert(3, decision="APPROVED")
+    data = snapshot([high, critical, rejected, confirmed])
+    data["selective_reviews"][0]["control_coverage"][0]["status"] = "CON_RIESGO"
+    data["selective_reviews"][0]["control_coverage"][1]["status"] = "NO_EVALUADO"
+    lines = _summary(report(data))
+    assert len(lines) == 5
+    assert lines[0].startswith("1. Alcance:") and REV in lines[0]
+    assert "Hallazgos observados: 4; publicados: 4" in lines[1]
+    assert "Crítica 2, Alta 2" in lines[1]
+    assert "Riesgos vigentes (incluye propuestas pendientes): Crítica 1, Alta 2" in lines[1]
+    assert "1 con riesgo, 1 ausente, 17 cubierto, 1 no evaluado" in lines[2]
+    assert "1 confirmadas, 1 no proceden, 1 requieren decisión y 1 restantes" in lines[3]
+    assert "Decisión de adjudicación pendiente del comprador" in lines[4]
+
+
+def test_g6_criterion_3_priority_order_and_evidence_reference():
+    data = snapshot(
+        [
+            alert(0, control="EPC-20"),
+            alert(1, severity="critical", control="EPC-02"),
+            alert(2, severity="critical", control="EPC-01"),
+            alert(3, control="EPC-01"),
+        ]
+    )
+    model = report(data)
+    assert [f.title for f in model.top] == [
+        "Hallazgo sintético 02",
+        "Hallazgo sintético 01",
+        "Hallazgo sintético 03",
+        "Hallazgo sintético 00",
+    ]
+    for text in rendered_texts(data):
+        executive, annex = text.split("Anexo de hallazgos, citas y decisiones", 1)
+        assert "Véase anexo H-03" in executive
+        assert "H-03 · Hallazgo sintético 02" in annex
+        assert "Página física 3" in executive and "Página física 3" in annex
+
+
+def test_g6_criterion_4_matrix_associated_counts_are_not_coverage():
+    data = snapshot([alert(0), alert(1, decision="REJECTED"), alert(2, control="")])
+    model = report(data)
+    assert len(model.coverage_rows) == 20
+    assert [row[0] for row in model.coverage_rows] == list(CONTROLS)
+    assert model.coverage_rows[0] == ("EPC-01", model.coverage[0][1], "Cubierto", "2")
+    assert model.coverage_rows[15][2:] == ("Ausente", "0")
+    for text in rendered_texts(data):
+        assert "Hallazgos sin control asignado: 1" in text
+        assert "Hallazgos asociados" in text.replace("\n", " ")
+
+
+def test_g6_criterion_5_all_quotes_unknown_and_absence_and_no_control():
+    item = alert(0, control="")
+    item["alert_metadata"]["finding_type"] = "AUSENCIA"
+    item["alert_metadata"]["quotes"] = [
+        {"text": "No se exigirá el elemento ficticio.", "page": 2, "status": "VERIFIED_EXACT"},
+        {"text": "Texto ficticio no localizado.", "page": None, "status": "NOT_VERIFIED"},
+        {"text": "Texto ficticio sin estado.", "page": None},
+    ]
+    second = alert(1)
+    second["alert_metadata"]["quotes"] = []
+    for text in rendered_texts(snapshot([item, second])):
+        annex = text.split("Anexo de hallazgos, citas y decisiones", 1)[1]
+        assert "Sin control asignado" in annex
+        assert "Ausencia propuesta por IA; requiere comprobación humana" in annex
+        assert "No se exigirá el elemento ficticio." in annex
+        assert "Texto propuesto por IA" in annex
+        assert "Estado de cita desconocido" in annex
+        assert "Sin cita disponible" in annex
+        assert REV in annex
+
+
+@pytest.mark.parametrize("decision", ["PENDING", "APPROVED", "REJECTED"])
+def test_g6_criterion_6_human_note_conditional(decision):
+    for text in rendered_texts(snapshot([alert(0, decision=decision)])):
+        note = text.split("Nota de IA y validación humana", 1)[1].replace("\n", " ")
+        if decision == "PENDING":
+            assert "No consta todavía una validación humana registrada" in note
+            assert "consta revisión humana de hallazgos individuales" not in note
+        else:
+            assert "consta revisión humana de hallazgos individuales" in note
+            assert "Ninguna de estas decisiones equivale a una aprobación del contrato" in note
+
+
+def test_g6_criterion_7_missing_verified_quote_is_explicit_draft():
+    item = alert(0)
+    item["alert_metadata"]["quotes"] = [{"text": "", "page": 3, "status": "VERIFIED_EXACT"}]
+    model = report(snapshot([item]))
+    assert model.warnings
+    assert not model.findings[0].quotes[0].located
+    for text in rendered_texts(snapshot([item])):
+        cover = text.split("Resumen ejecutivo", 1)[0]
+        assert "BORRADOR INCOMPLETO" in cover
+        annex = text.split("Anexo de hallazgos, citas y decisiones", 1)[1]
+        assert "Texto de fuente: No disponible" not in annex
+        assert "Texto propuesto por IA" in annex
+
+
+def test_g6_criterion_8_synthetic_buyer_can_trace_report_quote_to_pdf():
+    # Simulate the buyer offline; real P5 acceptance still requires pilot UI.
+    with fitz.open() as contract:
+        for index in range(3):
+            page = contract.new_page()
+            page.insert_text((72, 72), f"Texto artificial de ejemplo {index:02}.")
+        original = contract.tobytes()
+    data = snapshot([alert(0), alert(1, severity="critical"), alert(2)])
+    model = report(data)
+    top = model.top[0]
+    assert top.title == "Hallazgo sintético 01"
+    citation = top.quotes[0]
+    assert citation.located and citation.page == 2
+    with fitz.open(stream=original, filetype="pdf") as source:
+        assert citation.text in source[citation.page - 1].get_text()
+    for text in rendered_texts(data):
+        assert top.title in text and "Página física 2" in text and citation.text in text
+        assert "Confidencial" in text
+        assert all(control in text for control in CONTROLS)
