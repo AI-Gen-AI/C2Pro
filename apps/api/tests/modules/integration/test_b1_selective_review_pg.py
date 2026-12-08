@@ -11,13 +11,17 @@ from src.analysis.adapters.persistence.models import Alert, DocumentArtifactORM
 from src.analysis.application import selective_review as service
 from src.analysis.domain.selective_review import KEY, candidate_binding, risk_hash
 from src.analysis.domain.trust import TrustState, artifact_digest
-from src.core.auth.models import Tenant
+from src.core.auth.models import Tenant, User, UserRole
 from src.core.processing_authority import ProcessingAuthority, ProcessingStage, bound_authority
 from src.documents.adapters.persistence.models import DocumentProcessingOperationORM
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
+from src.modules.hitl.adapters.persistence.project_review_grants import ProjectReviewGrantRepository
+from src.modules.hitl.application.project_review_authorization import ProjectCapability
 from src.temporal.adapters.persistence.models import ProjectEventORM
+from tests.modules.integration.grants_world import apply_grants_schema
 from tests.modules.integration.test_p0b_crash_safe_resume_recovery import (
     _seed,
+    independent_sessions,  # noqa: F401 - pytest fixture discovery
 )
 from tests.unit.analysis.test_b1_selective_review import _risk
 
@@ -27,10 +31,29 @@ pytestmark = pytest.mark.asyncio
 async def test_two_independent_confirmation_transactions_keep_both_findings(
     db, test_user, independent_sessions, monkeypatch,
 ):
-    tenant_id, actor = test_user.tenant_id, test_user.id
+    tenant_id, grantor = test_user.tenant_id, test_user.id
+    # Metadata bootstrap does not install the migration-owned grants table.
+    # Exercise the real authorizer in enforce mode, not a bypass for test actors.
+    await apply_grants_schema(db)
     tenant = await db.get(Tenant, tenant_id)
+    await db.refresh(tenant)
+    tenant.settings = {**(tenant.settings or {}), "hitl_project_authorization": {"mode": "enforce"}}
+    reviewer = User(
+        id=uuid4(), tenant_id=tenant_id, email=f"b1-reviewer-{uuid4().hex}@example.invalid",
+        role=UserRole.USER, is_active=True, is_verified=True,
+        first_name="B1", last_name="Reviewer",
+    )
+    db.add(reviewer)
+    await db.commit()
+    actor = reviewer.id
     document = await _seed(db, tenant)
     doc, project = document.id, document.project_id
+    for capability in ProjectCapability:
+        await ProjectReviewGrantRepository(db).grant(
+            tenant_id=tenant_id, project_id=project, user_id=actor, capability=capability,
+            granted_by=grantor, reason="Synthetic B1 integration test",
+        )
+    await db.commit()
     operation = (await db.execute(select(DocumentProcessingOperationORM).where(
         DocumentProcessingOperationORM.document_id == doc,
         DocumentProcessingOperationORM.tenant_id == tenant_id,
@@ -84,7 +107,7 @@ async def test_two_independent_confirmation_transactions_keep_both_findings(
             )
             assert not replayed
 
-    await asyncio.gather(confirm(0), confirm(1))
+    await asyncio.wait_for(asyncio.gather(confirm(0), confirm(1)), timeout=30)
     async with independent_sessions(tenant_id) as session:
         versions = (await session.scalars(select(DocumentArtifactORM).where(
             DocumentArtifactORM.document_id == doc,
