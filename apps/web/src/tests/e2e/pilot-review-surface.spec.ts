@@ -28,17 +28,66 @@ const ENGLISH_ATTRIBUTE = /\b(?:Toggle|Notifications?|User menu|Breadcrumb|Selec
 
 let queueReads = 0;
 
+// The browser calls `/api/<resource>`: `normalizeGeneratedApiUrl` (lib/api/client.ts) strips the generated
+// `/api/v1` prefix and applies the `/api` base URL once, and the Next proxy adds `/v1` server-side. A glob on
+// `/api/v1/...` therefore never matches (the first CI run proved it), so the mocks match both spellings.
+const API = String.raw`/api(?:/v1)?`;
+const route = (path: string) => new RegExp(`${API}${path}(?:\\?.*)?$`);
+
+/** A real, minimal PDF: `pages` pages of text, with the contract quote on `QUOTE_PAGE` (WinAnsi, so á is \\341). */
+function buildPdf(pages = 8): Buffer {
+  const winAnsi = (text: string) => text.replace(/á/g, "\\341").replace(/é/g, "\\351").replace(/í/g, "\\355")
+    .replace(/ó/g, "\\363").replace(/ú/g, "\\372").replace(/ñ/g, "\\361");
+  const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+  const kids: number[] = [];
+  const fontId = 3 + pages * 2;
+  for (let i = 1; i <= pages; i += 1) {
+    const pageId = 3 + (i - 1) * 2;
+    const text = i === QUOTE_PAGE ? QUOTE : `Pagina ${i} del contrato`;
+    const stream = `BT /F1 12 Tf 40 700 Td (${winAnsi(text)}) Tj ET`;
+    objects[pageId - 1] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${pageId + 1} 0 R >>`;
+    objects[pageId] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+    kids.push(pageId);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages} >>`;
+  objects[fontId - 1] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(body, "latin1"));
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(body, "latin1");
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(body, "latin1");
+}
+
 async function mockApi(page: Page, list: unknown, options: { selectiveReview?: boolean } = {}) {
   queueReads = 0;
-  await page.route("**/api/v1/alerts/projects/*", (route) => route.fulfill({ json: list }));
-  await page.route("**/api/v1/hitl/queue*", (route) => {
+  await page.route(route(`/alerts/projects/${PROJECT}`), (r) => r.fulfill({ json: list }));
+  await page.route(route("/hitl/queue"), (r) => {
     queueReads += 1;
-    return route.fulfill({
+    return r.fulfill({
       json: options.selectiveReview ? { total: 1, items: [hitlQueueItem()] } : { total: 0, items: [] },
     });
   });
+  // The documents of the project (the evidence page only opens a document the project lists) and their PDF.
+  await page.route(route(`/projects/${PROJECT}/documents`), (r) => r.fulfill({
+    json: {
+      items: [B1_DOC, B1_DOC_2].map((id, index) => ({
+        id, filename: index === 0 ? "contrato-epc.pdf" : "anexo-tecnico.pdf", document_type: "contract",
+        status: "completed", status_detail: "", lifecycle_status: "analyzed", retryable: false,
+        uploaded_at: "2026-12-08T09:00:00Z", file_size_bytes: 1024,
+      })),
+      total_count: 2, skip: 0, limit: 100,
+    },
+  }));
+  await page.route(new RegExp(`${API}/documents/[^/]+/download`), (r) =>
+    r.fulfill({ status: 200, contentType: "application/pdf", body: buildPdf() }));
   if (options.selectiveReview) {
-    await page.route(`**/api/v1/hitl/reviews/${B1_ROW}/findings`, (route) => route.fulfill({ json: hitlFindingsView() }));
+    await page.route(route(`/hitl/reviews/${B1_ROW}/findings`), (r) => r.fulfill({ json: hitlFindingsView() }));
   }
 }
 
