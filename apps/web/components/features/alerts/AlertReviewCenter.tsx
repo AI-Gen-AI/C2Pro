@@ -85,6 +85,8 @@ export interface ReviewAlert {
   quotes?: PilotQuote[];
   /** Document the quotes belong to (needed to open the PDF on the right page). */
   quoteDocumentId?: string;
+  /** Revision of that document the finding was raised on (B1); evidence links only resolve within it. */
+  documentRevisionId?: string;
   assignee?: string;
   rejectionReason?: string;
   resolutionNotes?: string;
@@ -619,6 +621,7 @@ export function AlertReviewCenter({
                         {alert.quotes?.map((quote, index) => (
                           <FindingQuote key={alert.id + "-quote-" + index} projectId={projectId}
                             documentId={alert.quoteDocumentId ?? null} findingId={alert.id} quoteIndex={index} quote={quote}
+                            revisionId={alert.documentRevisionId ?? null}
                             testId={"alert-quote-" + alert.id + "-" + index} />
                         ))}
                         {alert.evidenceClaim ? <div>{alert.evidenceClaim}</div> : null}

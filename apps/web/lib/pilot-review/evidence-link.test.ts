@@ -27,10 +27,24 @@ describe("evidenceHref", () => {
 describe("readEvidenceTarget", () => {
   it("round-trips", () => {
     const url = new URL(evidenceHref({ projectId: "p", page: 3, findingId: "f1", quoteIndex: 2 }), "http://x");
-    expect(readEvidenceTarget(url.searchParams)).toEqual({ page: 3, findingId: "f1", quoteIndex: 2 });
+    expect(readEvidenceTarget(url.searchParams)).toEqual({
+      page: 3, findingId: "f1", quoteIndex: 2, revisionId: null, documentId: null,
+    });
   });
   it("is null without a finding and tolerates a bad page or index", () => {
     expect(readEvidenceTarget(new URLSearchParams("page=3"))).toBeNull();
-    expect(readEvidenceTarget(new URLSearchParams("finding=x&page=abc&q=zz"))).toEqual({ page: null, findingId: "x", quoteIndex: 0 });
+    expect(readEvidenceTarget(new URLSearchParams("finding=x&page=abc&q=zz"))).toEqual({
+      page: null, findingId: "x", quoteIndex: -1, revisionId: null, documentId: null,
+    });
+  });
+});
+
+describe("evidence link revision identity", () => {
+  it("carries the finding's revision as findingRevision (never the pinned-PDF revisionId) and reads it back", () => {
+    const href = evidenceHref({ projectId: "p", documentId: "d1", findingId: "f1", quoteIndex: 0, revisionId: "rev-7" });
+    const url = new URL(href, "http://x");
+    expect(url.searchParams.get("findingRevision")).toBe("rev-7");
+    expect(url.searchParams.has("revisionId")).toBe(false);
+    expect(readEvidenceTarget(url.searchParams)).toMatchObject({ revisionId: "rev-7", documentId: "d1" });
   });
 });

@@ -11,6 +11,7 @@ export function FindingQuote({
   quoteIndex,
   quote,
   testId,
+  revisionId,
 }: Readonly<{
   projectId: string;
   documentId: string | null;
@@ -18,6 +19,7 @@ export function FindingQuote({
   quoteIndex: number;
   quote: PilotQuote;
   testId?: string;
+  revisionId?: string | null;
 }>) {
   const notVerified = quote.status === "NOT_VERIFIED";
   return (
@@ -31,7 +33,7 @@ export function FindingQuote({
         {documentId ? (
           <Link
             className="font-medium text-primary underline-offset-4 hover:underline"
-            href={evidenceHref({ projectId, documentId, page: quote.page, findingId, quoteIndex })}
+            href={evidenceHref({ projectId, documentId, page: quote.page, findingId, quoteIndex, revisionId })}
           >
             Ver en el documento
           </Link>

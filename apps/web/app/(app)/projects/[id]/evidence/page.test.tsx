@@ -18,6 +18,7 @@ const useRequestedQuoteMock = vi.fn();
 
 vi.mock("@/lib/pilot-review/use-requested-quote", () => ({
   useRequestedQuote: (...args: unknown[]) => useRequestedQuoteMock(...args),
+  QUOTE_UNAVAILABLE_MESSAGE: "Cita no disponible para esta versión del documento",
 }));
 
 vi.mock("next/navigation", () => ({
@@ -218,7 +219,7 @@ import EvidencePage from "./page";
 describe("EvidencePage highlight mapping", () => {
   beforeEach(() => {
     useRequestedQuoteMock.mockReset();
-    useRequestedQuoteMock.mockReturnValue(null);
+    useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: false });
     useSearchParamsMock.mockReset();
     useProjectDocumentsMock.mockReset();
     useProjectMock.mockReset();
@@ -411,7 +412,23 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", { page: 7, findingId: "f-9", quoteIndex: 1 });
+    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", {
+      page: 7, findingId: "f-9", quoteIndex: 1, revisionId: null, documentId: "doc-1",
+    });
+  });
+
+  it("says the quote is not available for this document version instead of showing another one", () => {
+    useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: true });
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({ documentId: "doc-1", page: "7", finding: "f-9", q: "9", findingRevision: "r-old" } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({ data: { id: "doc-1", project_id: "proj-1", clauses: [] }, isLoading: false });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-quote-unavailable")).toHaveTextContent(
+      "Cita no disponible para esta versión del documento",
+    );
   });
 
   it("opens a fresh Report source link without inventing a highlight", () => {

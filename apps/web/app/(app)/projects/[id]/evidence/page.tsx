@@ -43,7 +43,7 @@ import {
   validationStatusLabel,
 } from "@/lib/ui/user-messages";
 import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
-import { useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
+import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
 import { useDocumentHistory } from "@/hooks/useDocumentHistory";
@@ -118,7 +118,7 @@ export default function EvidencePage() {
   const returnReviewItemId = searchParams.get("returnReviewItemId");
   // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
   const evidenceTarget = useMemo(() => readEvidenceTarget(searchParams), [searchParams]);
-  const requestedQuote = useRequestedQuote(id, evidenceTarget);
+  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = useRequestedQuote(id, evidenceTarget);
   // Health links cite the persisted source clause, not a semantic/alert alias.
   const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);
@@ -904,6 +904,12 @@ export default function EvidencePage() {
         </Alert>
       )}
 
+      {requestedQuoteUnavailable ? (
+        <p className="mx-4 mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status"
+          data-testid="evidence-quote-unavailable">
+          {QUOTE_UNAVAILABLE_MESSAGE}
+        </p>
+      ) : null}
       {exactSourceClause && selectedDocument && !requestedRevisionUnavailable && (
         <section
           data-testid="evidence-exact-source"

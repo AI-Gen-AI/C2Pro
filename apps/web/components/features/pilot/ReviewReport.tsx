@@ -68,12 +68,12 @@ function FindingLine({
       ) : null}
       {expanded ? finding.quotes.map((quote, index) => (
         <FindingQuote key={`${finding.id}-${index}`} projectId={projectId} documentId={documentId}
-          findingId={finding.id} quoteIndex={index} quote={quote}
+          findingId={finding.id} quoteIndex={index} quote={quote} revisionId={finding.revisionId}
           testId={`report-quote-${finding.ordinal}-${index}`} />
       )) : first && documentId ? (
         <Link
           className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-          href={evidenceHref({ projectId, documentId, page: first.page, findingId: finding.id, quoteIndex: 0 })}
+          href={evidenceHref({ projectId, documentId, page: first.page, findingId: finding.id, quoteIndex: 0, revisionId: finding.revisionId })}
         >
           Ver en el documento
         </Link>
