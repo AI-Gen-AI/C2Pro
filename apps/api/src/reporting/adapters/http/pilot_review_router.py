@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session_factory
-from src.core.tenants.types import require_tenant_id
+from src.core.tenants.types import TenantId, require_tenant_id
 from src.documents.adapters.persistence.models import DocumentORM
 from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
 from src.reporting.application.build_journey_export import journey_read_session
@@ -32,7 +32,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 async def load_pilot_review(
     project_id: UUID,
-    tenant_id: UUID,
+    tenant_id: TenantId,
     document_id: UUID,
     revision_id: UUID,
 ) -> ReviewReport:
