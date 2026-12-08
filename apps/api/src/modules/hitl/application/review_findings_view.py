@@ -136,6 +136,8 @@ class ReviewFinding:
     risk: dict[str, Any]
     current: FindingDecisionRecord | None
     history: list[FindingDecisionRecord] = field(default_factory=list)
+    alert_id: UUID | None = None
+    finding_hash: str | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +153,7 @@ class ReviewFindingsView:
     findings: list[ReviewFinding]
     # S5-02: the caller's own effective capabilities on this review's project, in the SAME read (advisory, for the UI).
     capabilities: EffectiveCapabilities | None = None
+    selective: bool = False
 
 
 def _project(risk: dict[str, Any]) -> dict[str, Any]:
@@ -193,6 +196,15 @@ class ReviewFindingsViewService:
         )
 
         metadata = review.get("review_metadata")
+        from src.analysis.domain.selective_review import marker
+
+        selective = marker(metadata) if isinstance(metadata, dict) else None
+        if selective is not None and selective.get("kind") == "gate":
+            from src.analysis.application.selective_review_adapters import read_gate
+
+            return await read_gate(
+                self._session, tenant=tenant_id, actor=actor.reviewer_id, review=dict(review),
+            )
         bound = metadata.get("candidate_binding") if isinstance(metadata, dict) else None
         if not (
             isinstance(metadata, dict)

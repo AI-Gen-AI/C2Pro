@@ -12,6 +12,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from src.analysis.domain.selective_review import SelectiveCoverageRow
+
 
 class AlertRuleConfigPayload(BaseModel):
     id: str
@@ -151,6 +153,9 @@ class AlertResponse(BaseModel):
     # is a storage placeholder and must not be presented as an assessment.
     severity_status: Literal["ASSESSED", "PROPOSED_UNVALIDATED", "UNASSESSED"] = "ASSESSED"
     severity_proposed: Literal["critical", "high", "medium", "low"] | None = None
+    # ADR-034 F1 contract, absent on legacy alerts.
+    approval_status: Literal["PENDING", "APPROVED", "REJECTED"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    alert_metadata: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     finding_source: FindingSourceResponse | None = None
     message: str
     status: str
@@ -175,9 +180,19 @@ class AlertResponse(BaseModel):
         from_attributes = True
 
 
+class SelectiveReviewSummary(BaseModel):
+    document_id: UUID
+    document_revision_id: UUID
+    finding_count: int
+    control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
+
+
 class AlertListResponse(BaseModel):
     items: list[AlertResponse]
     total: int
+    # Current candidate diagnostics are available even with zero findings
+    # and zero HITL items. Missing coverage remains unknown, not compliant.
+    selective_reviews: list[SelectiveReviewSummary] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AlertHistoryResponse(BaseModel):

@@ -1796,6 +1796,8 @@ async def get_coherence_dashboard(
         .where(
             Analysis.project_id == project_id,
             cast(Analysis.status, String).ilike(AnalysisStatus.COMPLETED.value),
+            # ADR-034 run receipt is not a trusted score snapshot.
+            Analysis.result_json["selective_review"]["kind"].astext.is_distinct_from("provisional_run"),
         )
         .order_by(Analysis.completed_at.desc().nullslast(), Analysis.created_at.desc())
         .limit(1)

@@ -46,6 +46,7 @@ class ProjectState(TypedDict):
     n4_reference_register: list[dict[str, Any]]
     n4_candidate_provenance: list[dict[str, Any]]
     n4_review_diagnostics: dict[str, Any] | None  # private, run-pinned WP3b result
+    selective_review_completed: bool  # ADR-034 proposal and alert transaction committed
     # Pre-HITL literal source matching in the N2 analysis projection, not
     # original PDF authenticity or legal-semantic validation.
     risk_pre_hitl_evidence_passed: bool | None

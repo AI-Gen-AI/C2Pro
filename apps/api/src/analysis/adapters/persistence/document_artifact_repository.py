@@ -726,6 +726,83 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
             and row.artifact_hash == binding.artifact_hash
         )
 
+    async def save_selective_candidate(
+        self, artifact: DocumentArtifact, *, project_id: UUID, tenant_id: TenantId,
+    ) -> DocumentArtifactORM:
+        """ADR-034: caller holds document/project locks and current authority.
+
+        Retire only old proposals, never the active trusted artifact. Review
+        creation is explicitly separate; no fake HITL item for an ungated run.
+        """
+        from src.analysis.domain.selective_review import CANDIDATE, marker
+
+        meta = marker(artifact.model_dump(mode="json"))
+        if meta is None or meta.get("kind") != CANDIDATE:
+            raise StaleCandidateError("SELECTIVE_CANDIDATE_REQUIRED")
+        document_id = self._artifact_document_id(artifact)
+        superseded = await self._supersede_proposed(document_id)
+        row = await self._insert(
+            artifact, project_id=project_id, tenant_id=tenant_id,
+            trust_state=TrustState.PROPOSED, scoring=None,
+        )
+        await self._close_superseded_reviews(
+            superseded, tenant_id=tenant_id, superseded_by=row.artifact_id,
+        )
+        return row
+
+    async def advance_selective_projection(
+        self, candidate: DocumentArtifactORM, confirmation: dict[str, Any],
+    ) -> DocumentArtifactORM:
+        """CAS against the previous version, never update its content.
+
+        Caller owns the transaction, locks DOCUMENT then PROJECT and has
+        checked current authority and human authorization. If a concurrent
+        writer wins the CAS, rebuild the union from its new active version.
+        """
+        from src.analysis.domain.selective_review import candidate_binding, confirmed_projection
+        from src.core.tenants.types import require_tenant_id
+
+        binding = candidate_binding(candidate)
+        scope = (
+            DocumentArtifactORM.tenant_id == candidate.tenant_id,
+            DocumentArtifactORM.project_id == candidate.project_id,
+            DocumentArtifactORM.document_id == candidate.document_id,
+            DocumentArtifactORM.trust_state == TrustState.TRUSTED.value,
+            DocumentArtifactORM.lifecycle_status == "active",
+        )
+        for _attempt in range(3):
+            previous = await self._session.scalar(
+                select(DocumentArtifactORM).where(*scope).execution_options(populate_existing=True)
+            )
+            if previous is not None and previous.artifact_hash is not None and artifact_digest(previous.payload) != previous.artifact_hash:
+                raise StaleCandidateError("SELECTIVE_PREVIOUS_PROJECTION_HASH_MISMATCH")
+            previous_pin = candidate_binding(previous).as_json() if previous is not None else None
+            projected = confirmed_projection(
+                candidate=candidate.payload, binding=binding,
+                previous=previous.payload if previous is not None else None,
+                confirmation=confirmation, previous_binding=previous_pin,
+            )
+            if previous is not None:
+                changed = await self._session.execute(
+                    update(DocumentArtifactORM).where(
+                        *scope,
+                        DocumentArtifactORM.artifact_id == previous.artifact_id,
+                        DocumentArtifactORM.artifact_version == previous.artifact_version,
+                        DocumentArtifactORM.artifact_hash == previous.artifact_hash,
+                    ).values(lifecycle_status="superseded").returning(DocumentArtifactORM.artifact_id)
+                )
+                if changed.scalar_one_or_none() is None:
+                    continue
+            row = await self._insert(
+                projected, project_id=candidate.project_id, tenant_id=require_tenant_id(candidate.tenant_id),
+                trust_state=TrustState.TRUSTED, scoring=None,
+            )
+            # Existing durable dispatch, not the legacy whole-artifact alert
+            # materializer; ADR-034 decisions reconcile their own alerts.
+            await self._record_projection_obligation(row)
+            return row
+        raise StaleCandidateError("SELECTIVE_PROJECTION_CONCURRENT_UPDATE")
+
     async def commit_candidate(
         self,
         binding: CandidateBinding,
@@ -747,6 +824,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "match the reviewed version; refusing to commit"
             )
         _refuse_structured(row, "commit_candidate")
+        _refuse_selective_candidate(row)
         if row.trust_state == TrustState.TRUSTED.value:
             return TrustedCommit(
                 outcome=TrustedCommitOutcome.ALREADY_TRUSTED,
@@ -834,6 +912,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         row = await self._lock(binding.artifact_id, tenant_id)
         if row is not None and self._matches(row, binding):
             _refuse_structured(row, "reject_candidate")
+            _refuse_selective_candidate(row)
             if row.trust_state == TrustState.REJECTED.value:
                 return False
             if row.trust_state == TrustState.PROPOSED.value:
@@ -877,6 +956,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "refusing to correct a stale version"
             )
         _refuse_structured(row, "propose_correction")
+        _refuse_selective_candidate(row)
         if UUID(corrected.document_id) != binding.document_id:
             raise ValueError("A correction must target the same document")
         # A human correction changes the proposed findings, NOT their original
@@ -1056,6 +1136,14 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
             )
         ).scalar_one()
         return count > 0
+
+
+def _refuse_selective_candidate(row: DocumentArtifactORM) -> None:
+    from src.analysis.domain.selective_review import CANDIDATE, marker
+
+    selective = marker(row.payload)
+    if selective is not None and selective.get("kind") == CANDIDATE:
+        raise StaleCandidateError("SELECTIVE_REVIEW_REQUIRES_FINDING_DECISION")
 
 
 def _refuse_structured(row: DocumentArtifactORM, operation: str) -> None:

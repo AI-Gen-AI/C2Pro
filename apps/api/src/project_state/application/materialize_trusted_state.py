@@ -15,8 +15,10 @@ from uuid import UUID
 from src.core.tenants.types import require_tenant_id
 from src.project_state.application.trusted_artifact_projector import (
     TrustedRevisionBundle,
+    TrustedStateCandidate,
     build_trusted_state_candidate,
 )
+from src.project_state.domain.aggregate import ProjectState
 from src.project_state.ports.project_state_repository import ProjectStateRepository
 
 MaterializationStatus = Literal[
@@ -25,6 +27,7 @@ MaterializationStatus = Literal[
     "created",
     "unchanged",
     "reconciliation_required",
+    "selective_projection_read_only",
 ]
 
 
@@ -35,6 +38,55 @@ class MaterializationOutcome:
     risk_count: int
     trusted_revisions: int
     rejected_unverified_risks: int
+
+
+def _source_guard(
+    candidate: TrustedStateCandidate, bundles: Sequence[TrustedRevisionBundle],
+) -> MaterializationOutcome | None:
+    diagnostics = candidate.diagnostics
+    # A subset of the input risks cannot be presented as a complete risk
+    # assessment: risk_scorer would otherwise assign 90 (clean assessment)
+    # to an empty list or under-penalize an incomplete set. Do not persist
+    # *any* canonical state from this provisional/partial evidence.
+    if (
+        diagnostics.revision_bound_clauses == 0
+        or diagnostics.source_bound_risks == 0
+        or diagnostics.rejected_unverified_risks != 0
+        or diagnostics.missing_clause_source_revisions != 0
+        or any(not bundle.source_clauses for bundle in bundles)
+    ):
+        return MaterializationOutcome(
+            "source_provenance_unavailable",
+            0,
+            0,
+            diagnostics.input_bundles,
+            diagnostics.rejected_unverified_risks,
+        )
+
+    return None
+
+
+def read_selective_trusted_state(
+    *, project_id: UUID, tenant_id: UUID, bundles: Sequence[TrustedRevisionBundle],
+) -> tuple[MaterializationOutcome, ProjectState | None]:
+    """ADR-034: score the current trusted projection without editing ProjectState.
+
+    The caller must use the authoritative TRUSTED+ACTIVE repository. The
+    physical-source guard is identical to canonical materialization.
+    """
+    candidate = build_trusted_state_candidate(
+        project_id=project_id, tenant_id=tenant_id, bundles=bundles,
+    )
+    if candidate is None:
+        return MaterializationOutcome("no_trusted_artifacts", 0, 0, 0, 0), None
+    blocked = _source_guard(candidate, bundles)
+    if blocked is not None:
+        return blocked, None
+    state = candidate.state
+    return MaterializationOutcome(
+        "selective_projection_read_only", len(state.clauses), len(state.risks),
+        candidate.diagnostics.input_bundles, candidate.diagnostics.rejected_unverified_risks,
+    ), state
 
 
 async def materialize_trusted_state_if_absent(
@@ -58,24 +110,9 @@ async def materialize_trusted_state_if_absent(
     if candidate is None:
         return MaterializationOutcome("no_trusted_artifacts", 0, 0, 0, 0)
     diagnostics = candidate.diagnostics
-    # A subset of the input risks cannot be presented as a complete risk
-    # assessment: risk_scorer would otherwise assign 90 (clean assessment)
-    # to an empty list or under-penalize an incomplete set. Do not persist
-    # *any* canonical state from this provisional/partial evidence.
-    if (
-        diagnostics.revision_bound_clauses == 0
-        or diagnostics.source_bound_risks == 0
-        or diagnostics.rejected_unverified_risks != 0
-        or diagnostics.missing_clause_source_revisions != 0
-        or any(not bundle.source_clauses for bundle in bundles)
-    ):
-        return MaterializationOutcome(
-            "source_provenance_unavailable",
-            0,
-            0,
-            diagnostics.input_bundles,
-            diagnostics.rejected_unverified_risks,
-        )
+    blocked = _source_guard(candidate, bundles)
+    if blocked is not None:
+        return blocked
 
     state = candidate.state
     insert_if_absent = getattr(repository, "insert_if_absent", None)
@@ -120,4 +157,5 @@ __all__ = [
     "MaterializationOutcome",
     "MaterializationStatus",
     "materialize_trusted_state_if_absent",
+    "read_selective_trusted_state",
 ]
