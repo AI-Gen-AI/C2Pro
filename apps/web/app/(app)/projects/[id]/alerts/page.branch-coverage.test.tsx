@@ -3,6 +3,7 @@
  * Branch coverage tests for alerts page component
  */
 import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AlertsPage from "./page";
 
@@ -53,7 +54,7 @@ describe("AlertsPage branch coverage", () => {
     });
 
     renderWithProviders(<AlertsPage />);
-    expect(screen.getByText(/loading alerts/i)).toBeInTheDocument();
+    expect(screen.getByText(/Cargando las alertas/i)).toBeInTheDocument();
   });
 
   it("renders error message when error is an Error instance", () => {
@@ -63,8 +64,12 @@ describe("AlertsPage branch coverage", () => {
       error: new Error("Connection refused"),
     });
 
-    renderWithProviders(<AlertsPage />);
-    expect(screen.getByText("Connection refused")).toBeInTheDocument();
+    const { container } = renderWithProviders(<AlertsPage />);
+    // The raw network text is never shown: a generic Spanish message is.
+    expect(screen.queryByText("Connection refused")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar las alertas");
+    expect(container.textContent).not.toContain("refused");
+    expect(englishFindings(container)).toEqual([]);
   });
 
   it("renders fallback error when error is not an Error instance", () => {
@@ -75,7 +80,7 @@ describe("AlertsPage branch coverage", () => {
     });
 
     renderWithProviders(<AlertsPage />);
-    expect(screen.getByText("Failed to load alerts")).toBeInTheDocument();
+    expect(screen.getByText(/No se pudieron cargar las alertas/)).toBeInTheDocument();
   });
 
   it("renders empty state when data.items is undefined", async () => {

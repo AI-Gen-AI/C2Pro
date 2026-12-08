@@ -41,8 +41,8 @@ export function evidenceLabel(input: EvidenceInput) {
   const usefulLocator = page === null && input.pageStatus !== "PAGE_UNRESOLVED" && locator &&
     !/(?:^|[^a-z])(?:pp?\.?|p[áa]g\.?|p[áa]gina|pages?)\s*\d/i.test(locator) ? locator : null;
   return {
-    text: "Cita literal verificada en el texto analizado" +
-      (page !== null ? ` · pág. ${page} (sugerida)` : usefulLocator ? ` · ${usefulLocator} (sugerida)` : ""),
+    text: "Cita encontrada en el texto" +
+      (page !== null ? ` · pág. ${page} por confirmar` : usefulLocator ? ` · ${usefulLocator} · página por confirmar` : " · página por confirmar"),
     tooltip: "La cita coincide con el texto analizado; no se ha comprobado de forma independiente en el PDF original ni su ubicación.",
     missing: false,
   };

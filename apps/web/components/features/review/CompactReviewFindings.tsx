@@ -50,9 +50,12 @@ const DECISIONS: { key: Decision; label: string }[] = [
 export function CompactReviewFindings({
   rows,
   renderDetail,
+  areaLabel = "Área",
 }: Readonly<{
   rows: readonly CompactFindingRow[];
   renderDetail: (finding: ReviewFindingResponse) => ReactNode;
+  /** What the grouping column is called: "Área" for legacy findings, "Control" for global-review ones. */
+  areaLabel?: string;
 }>) {
   const [severity, setSeverity] = useState(ALL);
   const [area, setArea] = useState(ALL);
@@ -157,8 +160,8 @@ export function CompactReviewFindings({
           </select>
         </label>
         <label className="text-xs font-medium">
-          <span>Área</span>
-          <select aria-label="Filtrar por área" className={selectClass} value={area}
+          <span>{areaLabel}</span>
+          <select aria-label={`Filtrar por ${areaLabel.toLowerCase()}`} className={selectClass} value={area}
             onChange={(event) => { setArea(event.target.value); resetPage(); }}>
             <option value={ALL}>Todas</option>
             {areas.map((value) => <option key={value} value={value}>{value}</option>)}

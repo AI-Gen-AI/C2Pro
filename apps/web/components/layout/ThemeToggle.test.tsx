@@ -46,7 +46,7 @@ describe("ThemeToggle", () => {
     renderWithProviders(<ThemeToggle />);
 
     await user.click(
-      screen.getByRole("button", { name: /toggle dark mode/i }),
+      screen.getByRole("button", { name: /cambiar entre modo claro y oscuro/i }),
     );
 
     expect(setTheme).toHaveBeenCalledWith("dark");
@@ -58,7 +58,7 @@ describe("ThemeToggle", () => {
     renderWithProviders(<ThemeToggle />);
 
     await user.click(
-      screen.getByRole("button", { name: /toggle dark mode/i }),
+      screen.getByRole("button", { name: /cambiar entre modo claro y oscuro/i }),
     );
 
     expect(setTheme).toHaveBeenCalledWith("light");

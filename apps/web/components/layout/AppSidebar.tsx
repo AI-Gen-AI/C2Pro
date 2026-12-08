@@ -86,7 +86,7 @@ export function AppSidebar() {
 
   return (
     <aside
-      aria-label="Application sidebar"
+      aria-label="Barra lateral de la aplicación"
       className={cn(
         'fixed inset-y-0 left-0 z-50 flex flex-col bg-sidebar transition-all duration-300 md:relative',
         isCollapsed ? 'w-0 -translate-x-full md:w-14 md:translate-x-0' : 'w-[210px] translate-x-0'
@@ -131,7 +131,7 @@ export function AppSidebar() {
         <nav
           id="primary-navigation"
           className="flex-1 space-y-0.5 px-0"
-          aria-label="Primary"
+          aria-label="Navegación principal"
         >
           {visibleNavItems.map((item: NavItem) => {
             const active = isActive(item.href);

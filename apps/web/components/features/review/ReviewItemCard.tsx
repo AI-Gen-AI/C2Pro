@@ -3,6 +3,7 @@
  */
 'use client';
 
+import { isSelectiveItem } from '@/lib/pilot-review/selective';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -21,7 +22,8 @@ import type { ReviewItemResponse } from '@/lib/api/generated/models';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 
 import { statusToToken, severityToToken } from '@/lib/ui/severity-tokens';
-import { REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
+import { evidenceHref } from '@/lib/pilot-review/evidence-link';
+import { findingSeverity, REVIEW_COPY, evaluatedReviewConfidence } from './review-copy';
 
 type ReviewItemCardProps = {
   item: ReviewItemResponse;
@@ -36,6 +38,11 @@ type ReviewItemCardProps = {
   finalDecisionNotGranted?: boolean;
   /** UI gate only; the API revalidates the ledger before final approval. */
   finalApprovalReady?: boolean;
+  /**
+   * B1 (ADR-034): findings are decided one by one and the server refuses whole-analysis approve/reject (409). The
+   * whole-analysis actions are not rendered at all; legacy runs keep them.
+   */
+  perFindingDecisions?: boolean;
   onApprove: (item: ReviewItemResponse) => void;
   onReject: (item: ReviewItemResponse) => void;
   /** S5: the per-finding decision surface of a pending analysis review (provided by the page). */
@@ -64,8 +71,26 @@ function statusLabel(status: string): string {
     case ReviewStatus.CLOSED:
       return 'Cerrado';
     default:
-      return status;
+      return 'Sin clasificar';
   }
+}
+
+const ITEM_TYPE_LABEL: Record<string, string> = {
+  alert: 'Alerta',
+  coherence_alert: 'Alerta de coherencia',
+  budget: 'Presupuesto',
+  schedule: 'Cronograma',
+  contract: 'Contrato',
+  finding: 'Hallazgo',
+  technical_spec: 'Especificación técnica',
+  wbs: 'Estructura de desglose (WBS)',
+  stakeholder: 'Parte interesada',
+  raci: 'Matriz RACI',
+};
+
+/** Spanish name of a review item type; an unknown backend value is never shown raw. */
+function itemTypeLabel(type: string): string {
+  return ITEM_TYPE_LABEL[type] ?? 'Otro elemento';
 }
 
 function statusColor(status: string): string {
@@ -94,13 +119,18 @@ function StatusIcon({ status }: { status: string }) {
 
 function formatDate(dateStr: string | null | undefined): string | null {
   if (!dateStr) return null;
-  return new Date(dateStr).toLocaleDateString('en-US', {
+  return new Date(dateStr).toLocaleDateString('es-ES', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** Spanish label for the review's priority level; never the raw enum. */
+function impactLabel(level: string): string {
+  return findingSeverity(level) ?? 'Sin evaluar';
 }
 
 function isOverdue(slaDueDate: string): boolean {
@@ -242,6 +272,7 @@ export function ReviewItemCard({
   actionsLocked = false,
   finalDecisionNotGranted = false,
   finalApprovalReady,
+  perFindingDecisions = false,
   onApprove,
   onReject,
   renderFindings,
@@ -276,7 +307,13 @@ export function ReviewItemCard({
   const critiqueDisabled = Boolean(modelConclusion && /^N12 critique disabled \(C2PRO_N12_MODE=off\)/.test(modelConclusion));
   const critiqueObservations = modelConclusion && !critiqueDisabled ? parseCritiqueObservations(modelConclusion) : null;
   const structuredSource = item.trust_kind === 'structured_source';
-  const isAnalysisReview = Boolean(item.resumable && !structuredSource && (modelConclusion || item.candidate_binding));
+  // B1 (review_mode=SELECTIVE_PER_FINDING): `resumable` is ignored; the item is an analysis review decided per finding.
+  const selectiveItem = isSelectiveItem(item);
+  const perFindingMode = perFindingDecisions || selectiveItem;
+  const isAnalysisReview = Boolean(
+    selectiveItem ||
+      (item.resumable && !structuredSource && (modelConclusion || item.candidate_binding)),
+  );
   const coverage = item.item_data?.['n4_coverage'];
   const coveragePresent = Object.prototype.hasOwnProperty.call(item.item_data ?? {}, 'n4_coverage');
   const n4 = coverage && typeof coverage === 'object' && !Array.isArray(coverage)
@@ -319,11 +356,11 @@ export function ReviewItemCard({
         : DEFAULT_REJECT_MEANING);
 
   const title = structuredSource
-    ? `Confiar en la fuente estructurada (${item.item_type})`
+    ? `Confiar en la fuente estructurada (${itemTypeLabel(item.item_type)})`
     : documentFilename
     ? `Aprobar el análisis de ${documentFilename}`
     : (firstString(item.item_data, ['title', 'summary', 'message', 'description', 'category']) ??
-      item.item_type);
+      itemTypeLabel(item.item_type));
 
   const documentId = firstString(item.item_data, [
     'document_id',
@@ -368,22 +405,21 @@ export function ReviewItemCard({
             <Badge className={statusColor(item.current_status)}>
               {statusLabel(item.current_status)}
             </Badge>
-            {isAnalysisReview ? (
-              <Badge variant="outline" title={REVIEW_COPY.severityNote}>{coveragePresent || typeof item.approvable === 'boolean' ? REVIEW_COPY.pendingSeverity : 'Severidad: consultar hallazgos'}</Badge>
-            ) : item.impact_level ? (
-              <Badge className={impactColor(item.impact_level)}>{item.impact_level}</Badge>
+            {isAnalysisReview ? null : item.impact_level ? (
+              <Badge className={impactColor(item.impact_level)}>{impactLabel(item.impact_level)}</Badge>
             ) : null}
             {confidenceIsMeaningful ? (
               <Badge variant="outline">Confianza {(item.confidence * 100).toFixed(0)}%</Badge>
-            ) : (
-              <Badge variant="outline" title="No se evalúa para este tipo de revisión">
-                Confianza: sin evaluar
-              </Badge>
-            )}
+            ) : null}
             {overdue && isPending ? <Badge variant="destructive">Vencido</Badge> : null}
           </div>
 
-          {reason ? <p className="mt-1 text-sm">{reason}</p> : null}
+          {/* The backend's own reason is English free text: never the headline of an analysis review. */}
+          {isAnalysisReview ? (
+            <p className="mt-1 text-sm">
+              Revisa los hallazgos que requieren tu decisión y confirma o descarta cada uno.
+            </p>
+          ) : reason ? <p className="mt-1 text-sm">{reason}</p> : null}
           {summary && summary !== title ? (
             <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
           ) : null}
@@ -469,14 +505,19 @@ export function ReviewItemCard({
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {category ? <span>Categoría: {category}</span> : null}
-            {slaDueDate ? <span>Plazo (SLA): {slaDueDate}</span> : null}
+            {slaDueDate ? <span>Revisar antes de: {slaDueDate}</span> : null}
             {createdAt ? <span>Creado: {createdAt}</span> : null}
             {item.approved_by ? <span>Revisor: {item.approved_by}</span> : null}
             {reviewedAt ? <span>Revisado: {reviewedAt}</span> : null}
             {documentId ? (
               <Link
                 className="font-medium text-primary underline-offset-4 hover:underline"
-                href={`/projects/${encodeURIComponent(projectId)}/evidence?documentId=${encodeURIComponent(documentId)}&returnReviewItemId=${encodeURIComponent(item.item_id)}`}
+                href={evidenceHref({
+                  projectId,
+                  documentId,
+                  page: typeof item.item_data?.['page_number'] === 'number' ? item.item_data['page_number'] : null,
+                  returnReviewItemId: item.item_id,
+                })}
               >
                 Ver evidencia
               </Link>
@@ -528,7 +569,7 @@ export function ReviewItemCard({
             </div>
           ) : null}
 
-          {isPending && (approveMeaning || rejectMeaning) ? (
+          {isPending && !(isAnalysisReview && perFindingMode) && (approveMeaning || rejectMeaning) ? (
             <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
               {approveMeaning ? (
                 <p>
@@ -546,7 +587,11 @@ export function ReviewItemCard({
         </div>
 
         <div className="mt-1 flex flex-wrap items-center justify-end gap-2 border-t pt-3" data-testid={`review-actions-${item.item_id}`}>
-          {isPending ? (
+          {isPending && isAnalysisReview && perFindingMode ? (
+            <p className="w-full text-xs text-muted-foreground" role="status" data-testid={`review-per-finding-${item.item_id}`}>
+              Confirma o marca «No procede» en cada hallazgo, arriba. Este análisis no tiene una aprobación final: no se aprueba el contrato desde esta pantalla.
+            </p>
+          ) : isPending ? (
             <>
               <Button
                 size="sm"
@@ -628,10 +673,10 @@ export function ReviewItemCard({
               </div>
             ) : null}
             <div>
-              <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {item.item_type}
+              <span className="font-medium text-muted-foreground">Tipo de elemento:</span> {itemTypeLabel(item.item_type)}
             </div>
             <div>
-              <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {item.impact_level}
+              <span className="font-medium text-muted-foreground">Prioridad de revisión del documento:</span> {impactLabel(item.impact_level)}
             </div>
             <div>
               <span className="font-medium text-muted-foreground">Confianza:</span>{' '}

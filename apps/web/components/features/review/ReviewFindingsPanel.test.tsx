@@ -1,17 +1,23 @@
 /** S5: per-finding decisions are provisional, attributed server-side, and echo the server's own pins. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { englishFindings } from "@/src/tests/english-sweep";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReviewFindingsPanel } from "./ReviewFindingsPanel";
 import { reviewFindingsKey } from "./useReviewCapabilities";
 
-const { list, record, derive, auth } = vi.hoisted(() => ({
+const { list, record, derive, auth, reviewAlert } = vi.hoisted(() => ({
+  reviewAlert: vi.fn(),
   list: vi.fn(),
   record: vi.fn(),
   derive: vi.fn(),
   auth: { orgId: "o", userId: "u", isLoaded: true },
+}));
+vi.mock("@/lib/api/generated/alerts/alerts", () => ({
+  reviewAlertApiV1AlertsAlertIdReviewPost: (...args: unknown[]) => reviewAlert(...args),
+  getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey: (id: string) => ["alerts", id],
 }));
 vi.mock("@clerk/nextjs", () => ({ useAuth: () => auth }));
 vi.mock("@/lib/api/generated/hitl-findings/hitl-findings", () => ({
@@ -55,11 +61,11 @@ async function acknowledgeQuote(ordinal = 0) {
   if (!("checked" in checkbox && checkbox.checked)) await userEvent.click(checkbox);
 }
 
-function renderPanel(onReadinessChange?: (ready: boolean) => void) {
+function renderPanel(onReadinessChange?: (ready: boolean) => void, onScopeChange?: (selective: boolean) => void) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ReviewFindingsPanel reviewRowId={ROW} onReadinessChange={onReadinessChange} />
+      <ReviewFindingsPanel reviewRowId={ROW} onReadinessChange={onReadinessChange} onScopeChange={onScopeChange} />
     </QueryClientProvider>,
   );
 }
@@ -176,6 +182,64 @@ describe("ReviewFindingsPanel", () => {
     expect(screen.getByTestId("finding-current-1")).toHaveTextContent("Sin decisión");
   });
 
+  describe("B1 selective run (PER_FINDING_TRUST_DECISION)", () => {
+    const selectiveView = (over: object = {}) =>
+      view({ decision_scope: "PER_FINDING_TRUST_DECISION", final_approval: "PER_FINDING", ...over });
+
+    it("reports the scope, drops the final-approval wording and never offers a derived version", async () => {
+      const onScope = vi.fn();
+      list.mockResolvedValue(selectiveView({
+        findings: [finding(0, { current: { action: "DISMISSED", reason: "no procede" } }), finding(1)],
+      }));
+      renderPanel(undefined, onScope);
+      const panel = await screen.findByTestId(`review-findings-${ROW}`);
+      expect(onScope).toHaveBeenLastCalledWith(true);
+      expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No se aprueba el contrato desde esta pantalla/i);
+      expect(panel).not.toHaveTextContent(/Aprobación final bloqueada/i);
+      expect(screen.queryByTestId(`derive-panel-${ROW}`)).toBeNull();
+    });
+
+    it("decides through POST /alerts/{alert_id}/review (the only B1 path), offers no correction and needs a reason for No procede", async () => {
+      reviewAlert.mockResolvedValue({});
+      list.mockResolvedValue(selectiveView({
+        findings: [finding(0, { alert_id: "alert-uuid-0", finding_hash: "hash-0" })],
+      }));
+      renderPanel();
+      await screen.findByTestId(`review-findings-${ROW}`);
+      expect(screen.queryByTestId("finding-action-0-CORRECTION_PROPOSED")).toBeNull();
+      await userEvent.click(screen.getByTestId("finding-action-0-DISMISSED"));
+      const submit = screen.getByRole("button", { name: /^Registrar decisión/ });
+      expect(submit).toBeDisabled();
+      await userEvent.type(screen.getByTestId("finding-reason-0"), "El tope está en el anexo 3");
+      await userEvent.click(submit);
+      await waitFor(() => expect(reviewAlert).toHaveBeenCalledWith("alert-uuid-0", {
+        decision: "reject", comment: "El tope está en el anexo 3",
+      }));
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it("a finding without alert_id is never decided by position or title", async () => {
+      list.mockResolvedValue(selectiveView({ findings: [finding(0)] }));
+      renderPanel();
+      await screen.findByTestId(`review-findings-${ROW}`);
+      await userEvent.click(screen.getByTestId("finding-action-0-DISMISSED"));
+      await userEvent.type(screen.getByTestId("finding-reason-0"), "motivo");
+      await userEvent.click(screen.getByRole("button", { name: /^Registrar decisión/ }));
+      await waitFor(() => expect(screen.getByTestId(`review-findings-${ROW}`)).toBeInTheDocument());
+      expect(reviewAlert).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it("a legacy run reports false and keeps the derived-version panel for a dismissal", async () => {
+      const onScope = vi.fn();
+      list.mockResolvedValue(view({ findings: [finding(0, { current: { action: "DISMISSED", reason: "no procede" } })] }));
+      renderPanel(undefined, onScope);
+      await screen.findByTestId(`review-findings-${ROW}`);
+      expect(onScope).toHaveBeenLastCalledWith(false);
+      expect(screen.getByTestId(`derive-panel-${ROW}`)).toBeInTheDocument();
+    });
+  });
+
   describe("contract traceability (clause reference and quoted text, apart from the generated description)", () => {
     const QUOTE = "The Contractor shall achieve the structural milestone within 120 days of commencement.";
     const traced = (risk: object) => view({ findings: [finding(0, { risk: { title: "Milestone", description: "A generated summary.", category: "SCHEDULE", ...risk } })] });
@@ -188,7 +252,7 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-quote-0")).toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Análisis (generado por IA): A generated summary.");
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
-      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita literal verificada en el texto analizado/i);
+      expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita encontrada en el texto · página por confirmar/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
     });
 
@@ -219,7 +283,7 @@ describe("ReviewFindingsPanel", () => {
       }));
       renderPanel();
       const badge = await screen.findByTestId("finding-evidence-badge-0");
-      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado");
+      expect(badge.textContent).toBe("Cita encontrada en el texto · página por confirmar");
     });
 
     it("GPT-6: PAGE_LOCATED with original PDF UNVERIFIED (#1339) is a suggested page only", async () => {
@@ -229,7 +293,7 @@ describe("ReviewFindingsPanel", () => {
       }));
       renderPanel();
       const badge = await screen.findByTestId("finding-evidence-badge-0");
-      expect(badge.textContent).toBe("Cita literal verificada en el texto analizado · pág. 8 (sugerida)");
+      expect(badge.textContent).toBe("Cita encontrada en el texto · pág. 8 por confirmar");
     });
 
     it("GPT-6: only original_pdf_quote_status VERIFIED with PAGE_LOCATED claims the PDF", async () => {
@@ -617,9 +681,9 @@ describe("HITL-UX-01 concise, source-bounded risk review", () => {
     expect(screen.getByTestId("finding-action-summary-0")).toHaveTextContent("Negotiate a release deadline");
     expect(screen.getByTestId("finding-consequences-0")).toHaveTextContent("Retention may stay outstanding");
     expect(screen.getByTestId("finding-impact-0")).toHaveTextContent("amount not quantified");
-    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita literal verificada en el texto analizado · Section 2.3 (sugerida)");
+    expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("Cita encontrada en el texto · Section 2.3 · página por confirmar");
     expect(screen.getByTestId("finding-evidence-0")).not.toHaveAttribute("open");
-    await userEvent.click(screen.getByText("Ver evidencia y análisis completo de la IA"));
+    await userEvent.click(screen.getByText("Ver cita y explicación de la IA"));
     expect(screen.getByTestId("finding-evidence-0")).toHaveAttribute("open");
     expect(screen.getByTestId("finding-description-0")).toHaveTextContent(full.trim());
     expect(screen.getByTestId("finding-quote-0")).toHaveTextContent("A retention of 5%");
@@ -1155,7 +1219,7 @@ describe("JV1-A21 grouped business risk review (synthetic)", () => {
     renderPanel();
     await screen.findByTestId("finding-0");
     expect(screen.getByTestId("finding-original-location-0")).toHaveTextContent("pág. 9");
-    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita literal verificada en el texto analizado · pág. 9 (sugerida)");
+    expect(screen.getByTestId("finding-evidence-badge-0").textContent).toBe("Cita encontrada en el texto · pág. 9 por confirmar");
     expect(screen.getByTestId("finding-evidence-badge-0")).toHaveAttribute("title", expect.stringContaining("no se ha comprobado"));
     expect(screen.getByTestId("finding-evidence-badge-1")).toHaveTextContent("Cita no localizada");
     expect(screen.queryByText("Never display this as an exact quote")).not.toBeInTheDocument();
@@ -1282,5 +1346,109 @@ describe("A30b compact review for C1", () => {
     expect(screen.queryByRole("checkbox", { name: /Cita de origen comparada/i })).not.toBeInTheDocument();
     await userEvent.keyboard("k");
     expect(screen.getByTestId("compact-open-24")).toHaveFocus();
+  });
+});
+
+/** JV1-F1: global-review findings in the Revisión — severity-then-control order, only those that need a decision. */
+function gFinding(ordinal: number, severity: string, control: string, type = "RIESGO", extra: Record<string, unknown> = {}) {
+  return {
+    ordinal,
+    source_item_id: `risk-sha256:${String(ordinal).repeat(64)}`,
+    finding_id: `f${ordinal}`.padEnd(64, "0"),
+    risk: {
+      title: `Hallazgo ${ordinal}`,
+      description: `Resumen ${ordinal}. Más detalle.`,
+      severity_proposed: severity,
+      severity_status: "PROPOSED_UNVALIDATED",
+      finding_type: type,
+      epc_control_id: control,
+      negotiation_ask: `Pedir ${ordinal}`,
+      verification_citations: [
+        { text: `cita ${ordinal}`, status: "VERIFIED_EXACT", claimed_page: 3, actual_page: 3, original_spans: [] },
+      ],
+      ...extra,
+    },
+    current: null,
+    history: [],
+  };
+}
+const gView = (findings: unknown[]) => ({
+  review_row_id: ROW,
+  artifact_id: "123e4567-e89b-42d3-a456-426614174001",
+  artifact_version: 2,
+  artifact_hash: "a".repeat(64),
+  document_revision_id: "123e4567-e89b-42d3-a456-426614174002",
+  generation: 3,
+  fencing_token: 10,
+  ledger_revision: 0,
+  findings,
+  decision_scope: "PROVISIONAL_REVIEWER_INTENT",
+  final_approval: "SEPARATE_ACT",
+});
+
+function renderGlobalPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ReviewFindingsPanel reviewRowId={ROW} projectId="p1" documentId="doc-1" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("ReviewFindingsPanel — global-review findings", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows decision-required findings first, ordered by severity then control, with ask and quote", async () => {
+    list.mockResolvedValue(gView([
+      gFinding(0, "LOW", "EPC-01"),                      // hidden: low, risk, verified
+      gFinding(1, "HIGH", "EPC-09"),                     // hidden: high but verified RIESGO
+      gFinding(2, "CRITICAL", "EPC-05"),                 // shown: critical
+      gFinding(3, "MEDIUM", "EPC-02", "INCOHERENCIA"),   // shown: discrepancy
+      gFinding(4, "LOW", "EPC-03", "RIESGO", {           // shown: unverified quote
+        verification_citations: [{ text: "x", status: "NOT_VERIFIED", claimed_page: 8, actual_page: null, original_spans: [] }],
+      }),
+      gFinding(5, "CRITICAL", "EPC-02"),                 // shown: critical, earlier control than finding 2
+    ]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-5");
+
+    const primary = within(screen.getByTestId(`review-findings-${ROW}`)).getAllByTestId(/^finding-pilot-\d+$/)
+      .filter((node) => !node.closest("details"))
+      .map((node) => node.getAttribute("data-testid"));
+    expect(primary).toEqual(["finding-pilot-5", "finding-pilot-2", "finding-pilot-3", "finding-pilot-4"]);
+    // The rest is not hidden: it sits in a collapsed section because the server still requires it.
+    const others = screen.getByTestId(`review-findings-others-${ROW}`);
+    expect(others.tagName).toBe("DETAILS");
+    expect(others).not.toHaveAttribute("open");
+    expect(others).toHaveTextContent("Otros hallazgos (requeridos por la versión actual del servidor) · 2");
+    expect(within(others).getByTestId("finding-pilot-0")).toBeInTheDocument();
+    expect(within(others).getByTestId("finding-pilot-1")).toBeInTheDocument();
+
+    expect(screen.getByTestId("finding-control-5")).toHaveTextContent("Pagos, hitos, retenciones y garantía de cobro (EPC-02)");
+    expect(screen.getByTestId("finding-ask-5")).toHaveTextContent("Qué pedir: Pedir 5");
+    const quote = screen.getByTestId("finding-pilot-quote-5-0");
+    expect(quote).toHaveTextContent("pág. 3");
+    expect(within(quote).getByRole("link", { name: "Ver en el documento" }).getAttribute("href"))
+      .toContain("/projects/p1/evidence?documentId=doc-1&page=3&finding=" + "f5".padEnd(64, "0") + "&q=0");
+    expect(screen.getByTestId("finding-pilot-quote-4-0")).toHaveTextContent("Cita no verificada");
+
+    expect(screen.getByTestId(`review-findings-focus-${ROW}`)).toHaveTextContent("Los otros 2 cuentan hoy para la aprobación final");
+    expect(screen.getByRole("heading", { name: "Gravedad crítica" })).toBeInTheDocument();
+  });
+
+  it("keeps the non-decision findings reachable in the collapsed section and still counts them for approval", async () => {
+    list.mockResolvedValue(gView([gFinding(0, "LOW", "EPC-01"), gFinding(1, "CRITICAL", "EPC-05")]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-1");
+    const others = screen.getByTestId(`review-findings-others-${ROW}`);
+    expect(within(others).getByTestId("finding-pilot-0")).toBeInTheDocument();
+    expect(screen.getByTestId(`review-findings-progress-${ROW}`)).toHaveTextContent("0/2 confirmados");
+  });
+
+  it("shows no English text or raw enums in the global-review panel", async () => {
+    list.mockResolvedValue(gView([gFinding(0, "LOW", "EPC-01"), gFinding(1, "CRITICAL", "EPC-05"), gFinding(2, "MEDIUM", "EPC-02", "INCOHERENCIA")]));
+    renderGlobalPanel();
+    await screen.findByTestId("finding-pilot-1");
+    expect(englishFindings(screen.getByTestId(`review-findings-${ROW}`))).toEqual([]);
   });
 });

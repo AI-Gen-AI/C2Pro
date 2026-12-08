@@ -11,16 +11,19 @@ vi.mock("@/components/evidence/pdf/PDFViewer", () => ({
     file,
     initialPage,
     activeHighlightId,
+    quoteHighlight,
   }: {
     file: string;
     initialPage?: number;
     activeHighlightId?: string | null;
+    quoteHighlight?: { page: number | null; text: string } | null;
   }) => (
     <div
       data-testid="react-pdf-viewer-proxy"
       data-file={file}
       data-page={String(initialPage ?? 1)}
       data-active-highlight={activeHighlightId ?? "none"}
+      data-quote={quoteHighlight?.text ?? "none"}
     />
   ),
 }));
@@ -126,7 +129,7 @@ describe("S3-01 RED - PdfEvidenceViewer", () => {
       />,
     );
 
-    expect(screen.getByText(/loading pdf viewer/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando el visor del documento/i)).toBeInTheDocument();
   });
 
   it("[S3-01-RED-UNIT-02] does not eagerly render pdf page container on initial paint", async () => {
@@ -511,4 +514,33 @@ describe("S3-01 RED - PdfEvidenceViewer", () => {
     await waitFor(() => expect(viewer).toHaveAttribute("data-page", "1"));
   });
 
+});
+
+describe("JV1-F1 - a finding's quote opens the PDF on its page, highlighted", () => {
+  it("opens on the quote's page and hands the quote to the viewer", async () => {
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    render(
+      <PdfEvidenceViewer
+        fileUrl="/api/documents/doc-1/download"
+        highlights={[]}
+        activeHighlightId={null}
+        onHighlightClick={vi.fn()}
+        quote={{ page: 14, text: "Las penalizaciones no tendrán límite." }}
+      />,
+    );
+    const viewer = await screen.findByTestId("react-pdf-viewer-proxy");
+    expect(viewer).toHaveAttribute("data-page", "14");
+    expect(viewer).toHaveAttribute("data-quote", "Las penalizaciones no tendrán límite.");
+  });
+
+  it("without a quote it opens on page 1 as before", async () => {
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    render(
+      <PdfEvidenceViewer fileUrl="/api/documents/doc-1/download" highlights={[]} activeHighlightId={null}
+        onHighlightClick={vi.fn()} />,
+    );
+    const viewer = await screen.findByTestId("react-pdf-viewer-proxy");
+    expect(viewer).toHaveAttribute("data-page", "1");
+    expect(viewer).toHaveAttribute("data-quote", "none");
+  });
 });

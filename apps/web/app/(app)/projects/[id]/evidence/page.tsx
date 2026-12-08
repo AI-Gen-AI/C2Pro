@@ -34,6 +34,16 @@ import {
   type EvidencePanelTab,
   type PendingEvidenceAction,
 } from "@/components/features/evidence/evidence-page-utils";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import {
+  alertStatusLabelEs,
+  entityTypeLabel,
+  friendlyError,
+  severityLabelEs,
+  validationStatusLabel,
+} from "@/lib/ui/user-messages";
+import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
+import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
 import { useDocumentHistory } from "@/hooks/useDocumentHistory";
@@ -106,6 +116,9 @@ export default function EvidencePage() {
   // Return path is constructed locally from the authenticated project scope,
   // never from a user-supplied full URL (no open redirects or cross-project jump).
   const returnReviewItemId = searchParams.get("returnReviewItemId");
+  // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
+  const evidenceTarget = useMemo(() => readEvidenceTarget(searchParams), [searchParams]);
+  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = useRequestedQuote(id, evidenceTarget);
   // Health links cite the persisted source clause, not a semantic/alert alias.
   const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);
@@ -494,7 +507,7 @@ export default function EvidencePage() {
     ) => {
       const entity = entities.find((item) => item.id === entityId);
       if (!entity) {
-        throw new Error("This item is no longer in the list. Nothing was changed.");
+        throw new Error("Este elemento ya no está en la lista. No se ha cambiado nada.");
       }
       if (!entity.approvalResourceType) {
         // Defensive: unsupported types render no actions, so this must never look like a success.
@@ -512,7 +525,7 @@ export default function EvidencePage() {
           data: { status, correction_data: undefined, feedback_comment: comment },
         })) as { status?: string } | undefined;
       } catch {
-        throw new Error("The server did not save the decision. Nothing was changed; try again.");
+        throw new Error("No se pudo guardar la decisión. No se ha cambiado nada; inténtalo de nuevo.");
       }
 
       // Trust the persisted record the server returned, not the click.
@@ -571,7 +584,7 @@ export default function EvidencePage() {
   const handleRefreshClick = useCallback(() => {
     setActionError(null);
     handleRefresh().catch(() => {
-      setActionError("Unable to refresh evidence.");
+      setActionError("No se pudo actualizar la evidencia.");
     });
   }, [handleRefresh]);
 
@@ -621,7 +634,7 @@ export default function EvidencePage() {
   const handleResolveAlertClick = useCallback(
     (alertId: string) => {
       handleResolveAlert(alertId).catch(() => {
-        setActionError("Unable to resolve alert.");
+        setActionError("No se pudo resolver la alerta.");
       });
     },
     [handleResolveAlert],
@@ -657,7 +670,7 @@ export default function EvidencePage() {
 
   const handleConfirmPendingActionClick = useCallback(() => {
     confirmPendingAction().catch(() => {
-      setActionError("Unable to complete evidence action.");
+      setActionError("No se pudo completar la acción.");
     });
   }, [confirmPendingAction]);
 
@@ -674,14 +687,16 @@ export default function EvidencePage() {
     }
 
     if (pendingAction.kind === "entity-approve") {
-      return `You are about to approve ${pendingAction.label}.`;
+      return `Vas a aprobar ${pendingAction.label}.`;
     }
 
     if (pendingAction.kind === "entity-reject") {
-      return `You are about to reject ${pendingAction.label}.`;
+      return `Vas a rechazar ${pendingAction.label}.`;
     }
 
-    return `You are about to ${pendingAction.decision} ${pendingAction.label}.`;
+    return pendingAction.decision === "approve"
+      ? `Vas a aprobar ${pendingAction.label}.`
+      : `Vas a rechazar ${pendingAction.label}.`;
   }, [pendingAction]);
 
   const handleExportJson = useCallback(() => {
@@ -720,7 +735,7 @@ export default function EvidencePage() {
         entity.id,
         entity.text,
         String(entity.page ?? ""),
-        entity.approvalResourceType ? (entity.validationStatus ?? "pending") : "inspection_only",
+        entity.approvalResourceType ? (validationStatusLabel(entity.validationStatus)) : "inspection_only",
       ]),
       ...alertsState.map((alert) => [
         "alert",
@@ -763,10 +778,10 @@ export default function EvidencePage() {
     const entityRows = entities
       .map(
         (entity) =>
-          `<tr><td>${escapeXml(entity.type)}</td><td>${escapeXml(
+          `<tr><td>${escapeXml(entityTypeLabel(entity.type))}</td><td>${escapeXml(
             entity.text,
           )}</td><td>${entity.page ?? ""}</td><td>${escapeXml(
-            entity.validationStatus ?? "pending",
+            validationStatusLabel(entity.validationStatus),
           )}</td></tr>`,
       )
       .join("");
@@ -774,15 +789,15 @@ export default function EvidencePage() {
       .map(
         (alert) =>
           `<tr><td>${escapeXml(alert.title)}</td><td>${escapeXml(
-            String(alert.severity),
-          )}</td><td>${escapeXml(String(alert.status))}</td></tr>`,
+            severityLabelEs(String(alert.severity)),
+          )}</td><td>${escapeXml(alertStatusLabelEs(String(alert.status)))}</td></tr>`,
       )
       .join("");
 
     popup.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
   <head>
-    <title>${escapeXml(selectedDocument.name)} Evidence Export</title>
+    <title>${escapeXml(selectedDocument.name)} Exportación de evidencia</title>
     <style>
       body { font-family: Arial, sans-serif; padding: 32px; color: #111827; }
       h1 { margin-bottom: 8px; font-size: 28px; }
@@ -794,17 +809,17 @@ export default function EvidencePage() {
     </style>
   </head>
   <body>
-    <h1>Evidence Export</h1>
+    <h1>Exportación de evidencia</h1>
     <p>${escapeXml(selectedDocument.name)}</p>
-    <p>${highlights.length} highlights, ${entities.length} entities, ${alertsState.length} alerts</p>
-    <h2>Entities</h2>
+    <p>${highlights.length} resaltados, ${entities.length} elementos extraídos, ${alertsState.length} alertas</p>
+    <h2>Elementos extraídos</h2>
     <table>
-      <thead><tr><th>Type</th><th>Text</th><th>Page</th><th>Status</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Texto</th><th>Página</th><th>Estado</th></tr></thead>
       <tbody>${entityRows}</tbody>
     </table>
-    <h2>Alerts</h2>
+    <h2>Alertas</h2>
     <table>
-      <thead><tr><th>Title</th><th>Severity</th><th>Status</th></tr></thead>
+      <thead><tr><th>Título</th><th>Gravedad</th><th>Estado</th></tr></thead>
       <tbody>${alertRows}</tbody>
     </table>
   </body>
@@ -840,8 +855,9 @@ export default function EvidencePage() {
       />
 
       {documentsError ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          Failed to load documents: {documentsError.message}
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          {friendlyError(documentsError, "No se pudieron cargar los documentos")}
+          <TechnicalDetail error={documentsError} />
         </div>
       ) : null}
 
@@ -854,52 +870,58 @@ export default function EvidencePage() {
       {sourceLinkNotice === "revision" && (
         <Alert data-testid="evidence-link-revision-unavailable">
           <AlertDescription>
-            This source revision cannot be verified against the PDF currently
-            available. No document or highlight was opened for this revision-bound link.
+            Esta versión de la fuente no se puede comprobar con el PDF disponible.
+            No se abrió ningún documento ni resaltado para este enlace de versión.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "document" && (
         <Alert data-testid="evidence-link-unavailable">
           <AlertDescription>
-            The linked document is not available in this project, so no other document was opened.
+            El documento enlazado no está disponible en este proyecto, así que no se abrió ningún otro.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "highlight" && (
         <Alert data-testid="evidence-link-unavailable">
           <AlertDescription>
-            The linked evidence was not found in this document. Nothing else was selected.
+            No se encontró la evidencia enlazada en este documento. No se seleccionó nada más.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "source-clause" && requestedSourceClause && (
         <Alert data-testid="evidence-link-source-clause">
           <AlertDescription>
-            Showing source clause {requestedSourceClause.clauseCode ?? requestedSourceClause.id} on page {requestedSourceClause.page}. Exact highlight unavailable when source geometry is not persisted.
+            Página {requestedSourceClause.page} de la cláusula {requestedSourceClause.clauseCode ?? requestedSourceClause.id}. La posición exacta no está disponible: localiza el texto en esta página.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "fallback" && (
         <Alert data-testid="evidence-link-document-fallback">
           <AlertDescription>
-            Exact highlight unavailable. The linked source evidence has no resolvable page span, so its source document is shown without inventing a page.
+            No hay resaltado exacto. La evidencia enlazada no indica una página concreta, así que se muestra el documento sin inventar una.
           </AlertDescription>
         </Alert>
       )}
 
+      {requestedQuoteUnavailable ? (
+        <p className="mx-4 mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status"
+          data-testid="evidence-quote-unavailable">
+          {QUOTE_UNAVAILABLE_MESSAGE}
+        </p>
+      ) : null}
       {exactSourceClause && selectedDocument && !requestedRevisionUnavailable && (
         <section
           data-testid="evidence-exact-source"
           data-source-document-id={selectedDocumentId ?? ""}
           data-source-clause-id={exactSourceClause.id}
-          aria-label="Verified source clause"
+          aria-label="Cláusula de origen verificada"
           className="rounded-xl border bg-card p-4 text-sm"
         >
-          <h2 className="font-semibold">Source clause {exactSourceClause.clauseCode ?? exactSourceClause.id}</h2>
+          <h2 className="font-semibold">Cláusula {exactSourceClause.clauseCode ?? exactSourceClause.id}</h2>
           <p className="mt-1 text-muted-foreground" data-testid="evidence-source-document">
-            From {selectedDocument.name}
-            {exactSourceClause.page !== null ? ` · Page ${exactSourceClause.page}` : " · Page not verified"}
+            De {selectedDocument.name}
+            {exactSourceClause.page !== null ? ` · pág. ${exactSourceClause.page}` : " · página no verificada"}
           </p>
           {exactSourceClause.excerpt ? (
             <blockquote
@@ -910,7 +932,7 @@ export default function EvidencePage() {
             </blockquote>
           ) : (
             <p data-testid="evidence-source-text-unavailable" className="mt-2 text-muted-foreground">
-              Original clause text is not available in this document response; no text was invented.
+              El texto original de la cláusula no está disponible; no se ha inventado ninguno.
             </p>
           )}
         </section>
@@ -922,7 +944,7 @@ export default function EvidencePage() {
           href={`/projects/${encodeURIComponent(id)}/review?itemId=${encodeURIComponent(returnReviewItemId)}`}
           className="inline-flex rounded-md border px-3 py-2 text-sm font-medium text-primary hover:underline"
         >
-          Back to this review
+          Volver a la revisión
         </Link>
       ) : null}
 
@@ -943,7 +965,8 @@ export default function EvidencePage() {
         selectedDocument={requestedRevisionUnavailable ? null : selectedDocument}
         selectedDocumentId={requestedRevisionUnavailable ? null : selectedDocumentId}
         highlights={requestedRevisionUnavailable ? [] : highlights}
-        selectedRevisionId={requestedRevisionUnavailable ? null : requestedRevisionId}
+        // A finding link opens the exact revision the finding was raised on (download URL carries revision_id).
+        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? null)}
         activeHighlightId={activeHighlightId}
         activePanelTab={activePanelTab}
         entities={revisionReadOnly ? [] : entities}
@@ -970,6 +993,7 @@ export default function EvidencePage() {
         onRelationshipViewModeChange={setRelationshipViewMode}
         onReviewAlert={requestReviewAlert}
         onResolveAlert={handleResolveAlertClick}
+        quote={requestedRevisionUnavailable ? null : requestedQuote}
       />
 
       <EvidenceTemplateDialog

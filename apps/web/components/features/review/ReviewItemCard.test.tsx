@@ -113,9 +113,9 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     expect(
       screen.getByText('Aprobar el análisis de contract_english_only.pdf'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/flagged as high impact and requires human review/i),
-    ).toBeInTheDocument();
+    // The backend's English reason is never the headline of an analysis review.
+    expect(screen.queryByText(/flagged as high impact and requires human review/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Revisa los hallazgos que requieren tu decisión/i)).toBeInTheDocument();
     expect(
       screen.getByText(/termination-for-convenience clause/i),
     ).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('ReviewItemCard - graph-gated HITL review', () => {
     );
 
     expect(screen.queryByText(/Confianza 0%/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Confianza: sin evaluar/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Confianza: sin evaluar/i)).not.toBeInTheDocument();
   });
 
   it('distinguishes an explicitly assessed zero from unknown confidence', () => {
@@ -370,7 +370,7 @@ describe('ReviewItemCard structured-source trust review', () => {
       <ReviewItemCard item={structured} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />,
     );
 
-    expect(screen.getByText('Confiar en la fuente estructurada (budget)')).toBeInTheDocument();
+    expect(screen.getByText('Confiar en la fuente estructurada (Presupuesto)')).toBeInTheDocument();
     expect(screen.getByText(/No aprueba costes, fechas, una línea base del WBS, la salud del proyecto ni la coherencia/i)).toBeInTheDocument();
     expect(screen.getByText(/no se considerará fiable y no se podrá vincular al WBS/i)).toBeInTheDocument();
   });
@@ -515,7 +515,8 @@ describe('A30a review presentation', () => {
     render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady finalApprovalReady onApprove={vi.fn()} onReject={vi.fn()} />);
     expect(screen.queryByTestId('critique-disclosure-doc-456')).not.toBeInTheDocument();
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent('C2PRO_N12_MODE=off');
-    expect(screen.getByText('Pendiente de evaluar')).toBeInTheDocument();
+    expect(screen.queryByText('Pendiente de evaluar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Severidad: consultar hallazgos/)).not.toBeInTheDocument();
     expect(screen.getByTestId('approve-doc-456')).toBeDisabled();
     expect(screen.getByTestId('approve-doc-456')).toHaveTextContent('Cerrar revisión y aprobar análisis');
   });
@@ -669,7 +670,34 @@ describe('A30a end-user view hides technical internals', () => {
   it('presents a null confidence as not evaluated, never as a score', () => {
     const item = { ...graphGatedItem, confidence: null as unknown as number };
     render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
-    expect(screen.getByText('Confianza: sin evaluar')).toBeInTheDocument();
+    expect(screen.queryByText(/Confianza: sin evaluar/)).not.toBeInTheDocument();
     expect(screen.getByTestId('review-item-doc-456')).not.toHaveTextContent(/NaN|Confidence 0%/);
+  });
+});
+
+describe('JV1-F1 review card copy', () => {
+  it('uses Spanish dates, "Revisar antes de" and a Spanish priority label, never SLA or raw enums', () => {
+    render(<ReviewItemCard item={item} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    const card = screen.getByTestId('review-item-item-1');
+    expect(card).toHaveTextContent('Revisar antes de: 31 dic 2026');
+    expect(card).toHaveTextContent('Creado: 9 abr 2026');
+    expect(card).not.toHaveTextContent(/SLA|Plazo \(/);
+    expect(card).not.toHaveTextContent(/\b(HIGH|MEDIUM|LOW|CRITICAL)\b/);
+    expect(card).toHaveTextContent('Alta');
+  });
+});
+
+describe('JV1-F1 "Ver evidencia" link', () => {
+  it('carries the page (never the quote text) when the review has it, and keeps the way back', () => {
+    const withQuote = { ...item, item_data: { ...item.item_data, page_number: 7, source_quote: 'Texto citado del contrato' } };
+    render(<ReviewItemCard item={withQuote} projectId="project-1" reviewerIdentityReady onApprove={vi.fn()} onReject={vi.fn()} />);
+    const href = screen.getByRole('link', { name: 'Ver evidencia' }).getAttribute('href') ?? '';
+    const url = new URL(href, 'http://x');
+    expect(url.pathname).toBe('/projects/project-1/evidence');
+    expect(url.searchParams.get('documentId')).toBe('doc-123');
+    expect(url.searchParams.get('page')).toBe('7');
+    expect(url.searchParams.has('quote')).toBe(false);
+    expect(href).not.toContain('Texto');
+    expect(url.searchParams.get('returnReviewItemId')).toBe('item-1');
   });
 });

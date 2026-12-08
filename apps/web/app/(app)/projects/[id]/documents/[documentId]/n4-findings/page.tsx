@@ -169,7 +169,7 @@ export default function N4FindingsPage() {
         </p>
       ) : data ? (
         <>
-          <section className="space-y-3 rounded-xl border p-4" data-testid="n4-coverage" aria-label="Analysis coverage and missing sections">
+          <section className="space-y-3 rounded-xl border p-4" data-testid="n4-coverage" aria-label="Cobertura del análisis y secciones que faltan">
             <Badge variant="outline">Review required — analysis not validated</Badge>
             {coverage ? (
               <p data-testid="n4-coverage-counts">
@@ -233,7 +233,7 @@ export default function N4FindingsPage() {
             </p>
           </section>
 
-          <section className="space-y-4" aria-label="Proposed findings by business area">
+          <section className="space-y-4" aria-label="Hallazgos propuestos por área de negocio">
             <p role="note" className="text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
             <h2 className="text-lg font-medium">
               {data.total_findings ?? "Uncounted"} proposed findings
@@ -290,7 +290,7 @@ export default function N4FindingsPage() {
             ))}
           </section>
 
-          <nav className="flex justify-between gap-4" aria-label="Finding pages">
+          <nav className="flex justify-between gap-4" aria-label="Páginas de hallazgos">
             <Button variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>
               Previous
             </Button>

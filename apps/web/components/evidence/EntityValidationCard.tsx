@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { entityTypeLabel, friendlyError } from "@/lib/ui/user-messages";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -80,18 +81,18 @@ export function EntityValidationCard({
   };
 
   const getConfidenceBadge = (confidence: number | null) => {
-    if (confidence === null) return { label: "Not measured", variant: "outline" as const };
-    if (confidence >= 80) return { label: "High", variant: "default" as const };
+    if (confidence === null) return { label: "Sin medir", variant: "outline" as const };
+    if (confidence >= 80) return { label: "Alta", variant: "default" as const };
     if (confidence >= 60)
-      return { label: "Medium", variant: "secondary" as const };
-    return { label: "Low", variant: "destructive" as const };
+      return { label: "Media", variant: "secondary" as const };
+    return { label: "Baja", variant: "destructive" as const };
   };
 
   const getStatusBadge = () => {
     if (!decisionSupported) {
       return (
         <Badge variant="outline" data-testid="entity-inspection-only">
-          Inspection only
+          Solo consulta
         </Badge>
       );
     }
@@ -99,7 +100,7 @@ export function EntityValidationCard({
       return (
         <Badge variant="default" className="bg-green-600">
           <CheckCircle className="mr-1 h-3 w-3" />
-          Approved
+          Aprobado
         </Badge>
       );
     }
@@ -107,14 +108,14 @@ export function EntityValidationCard({
       return (
         <Badge variant="destructive">
           <XCircle className="mr-1 h-3 w-3" />
-          Rejected
+          Rechazado
         </Badge>
       );
     }
     return (
       <Badge variant="outline">
         <AlertTriangle className="mr-1 h-3 w-3" />
-        Pending Review
+        Pendiente de revisión
       </Badge>
     );
   };
@@ -122,7 +123,7 @@ export function EntityValidationCard({
   const confidenceBadge = getConfidenceBadge(entity.confidence);
 
   const decisionFailure = (error: unknown) =>
-    error instanceof Error && error.message ? error.message : "The decision could not be saved. Nothing was changed.";
+    friendlyError(error, "No se pudo guardar la decisión. No se ha cambiado nada");
 
   const handleApproveConfirm = async () => {
     setSubmitting(true);
@@ -176,17 +177,17 @@ export function EntityValidationCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="break-words text-sm font-medium">{entity.type}</span>
+              <span className="break-words text-sm font-medium">{entityTypeLabel(entity.type)}</span>
             </div>
             {getStatusBadge()}
           </div>
 
           {/* Extracted text */}
           <div className="space-y-1">
-            <p className="break-words text-sm line-clamp-3">{entity.text}</p>
+            <p className="break-words text-sm line-clamp-3" data-contract-text>{entity.text}</p>
             {entity.originalText && entity.originalText !== entity.text && (
-              <p className="text-xs text-muted-foreground italic">
-                Original: {entity.originalText.substring(0, 100)}...
+              <p className="text-xs text-muted-foreground italic" data-contract-text>
+                Texto original: {entity.originalText.substring(0, 100)}...
               </p>
             )}
           </div>
@@ -194,27 +195,27 @@ export function EntityValidationCard({
           {/* Metadata */}
           <div className="flex items-center gap-2 flex-wrap">
             {entity.technicalSourceSection && (
-              <Badge variant="outline">Source section {entity.technicalSourceSection}</Badge>
+              <Badge variant="outline">Sección de origen {entity.technicalSourceSection}</Badge>
             )}
             {entity.technicalSourceUnverified && (
-              <Badge variant="outline">Technical requirement not verified</Badge>
+              <Badge variant="outline">Requisito técnico sin verificar</Badge>
             )}
             <Badge variant={confidenceBadge.variant}>
               {entity.confidence === null ? confidenceBadge.label : `${entity.confidence}% - ${confidenceBadge.label}`}
             </Badge>
             <Badge variant="outline" className="text-xs">
-              {entity.page !== null ? `Page ${entity.page}` : "Exact location unavailable"}
+              {entity.page !== null ? `Página ${entity.page}` : "Ubicación exacta no disponible"}
             </Badge>
             {entity.linkedWbs && entity.linkedWbs.length > 0 && (
               <Badge variant="outline" className="text-xs">
                 <LinkIcon className="mr-1 h-3 w-3" />
-                {entity.linkedWbs.length} WBS
+                {entity.linkedWbs.length} de la estructura de desglose (WBS)
               </Badge>
             )}
             {entity.linkedAlerts && entity.linkedAlerts.length > 0 && (
               <Badge variant="outline" className="text-xs text-amber-600">
                 <AlertTriangle className="mr-1 h-3 w-3" />
-                {entity.linkedAlerts.length} Alerts
+                {entity.linkedAlerts.length} {entity.linkedAlerts.length === 1 ? "alerta" : "alertas"}
               </Badge>
             )}
           </div>
@@ -222,14 +223,14 @@ export function EntityValidationCard({
           {/* Rejection reason if rejected */}
           {entity.validationStatus === "rejected" && entity.rejectionReason && (
             <div className="p-2 bg-red-50 rounded text-xs text-red-700">
-              <strong>Rejection reason:</strong> {entity.rejectionReason}
+              <strong>Motivo del rechazo:</strong> {entity.rejectionReason}
             </div>
           )}
 
           {!decisionSupported && (
             <p className="border-t pt-2 text-xs text-muted-foreground" data-testid="entity-inspection-note">
-              Source inspection only. This item type has no individual approval: nothing is saved from here. The
-              document as a whole is approved or rejected in Review.
+              Solo consulta de la fuente. Este tipo de elemento no se aprueba de forma individual: desde aquí no se guarda nada.
+              El documento en conjunto se aprueba o se rechaza en Revisión.
             </p>
           )}
 
@@ -247,7 +248,7 @@ export function EntityValidationCard({
                 }}
               >
                 <CheckCircle className="mr-1 h-4 w-4" />
-                Approve
+                Aprobar
               </Button>
               <Button
                 size="sm"
@@ -260,7 +261,7 @@ export function EntityValidationCard({
                 }}
               >
                 <XCircle className="mr-1 h-4 w-4" />
-                Reject
+                Rechazar
               </Button>
             </div>
           )}
@@ -278,35 +279,33 @@ export function EntityValidationCard({
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <CheckCircle className="h-5 w-5 text-green-600" />
-              Confirm Approval
+              Confirmar la aprobación
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
-              <p>Are you sure you want to approve this extraction?</p>
+              <p>¿Seguro que quieres aprobar este elemento extraído?</p>
               <div className="mt-3 p-3 bg-muted rounded-lg">
                 <p className="font-medium text-sm text-foreground">
                   {entity.type}
                 </p>
-                <p className="text-sm mt-1">
+                <p className="text-sm mt-1" data-contract-text>
                   {entity.text.substring(0, 150)}...
                 </p>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Confidence: {entity.confidence === null ? "Not measured" : `${entity.confidence}%`} | Page {entity.page ?? "unavailable"}
+                  Confianza: {entity.confidence === null ? "sin medir" : `${entity.confidence}%`} | Página {entity.page ?? "no disponible"}
                 </p>
               </div>
               <p className="text-sm mt-3">
-                This asks the server to record your decision. It is shown as approved only after the server
-                confirms it.
+                Esto pide al servidor que registre tu decisión. Solo se mostrará como aprobado cuando el servidor lo confirme.
               </p>
             </AlertDialogDescription>
           </AlertDialogHeader>
           {noteRequired ? (
             <div className="px-6 pb-2">
               <Label htmlFor={`approval-note-${entity.id}`} className="text-sm font-medium">
-                Validation note <span className="text-red-500">*</span>
+                Nota de validación <span className="text-red-500">*</span>
               </Label>
               <p className="mt-1 text-xs text-amber-700">
-                Confidence {entity.confidence === null ? "is not measured" : "is below 90%"}: explain why this
-                extraction is still acceptable.
+                La confianza {entity.confidence === null ? "no se ha medido" : "es inferior al 90 %"}: explica por qué este elemento extraído sigue siendo aceptable.
               </p>
               <Textarea
                 id={`approval-note-${entity.id}`}
@@ -324,7 +323,7 @@ export function EntityValidationCard({
             </p>
           ) : null}
           <AlertDialogFooter className="gap-2">
-            <AlertDialogCancel disabled={submitting}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={submitting}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={submitting || (noteRequired && !approvalNote.trim())}
               data-testid="entity-approve-confirm"
@@ -335,7 +334,7 @@ export function EntityValidationCard({
               className="bg-green-600 hover:bg-green-700"
             >
               <CheckCircle className="mr-2 h-4 w-4" />
-              {submitting ? "Saving…" : "Confirm Approval"}
+              {submitting ? "Guardando…" : "Confirmar la aprobación"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -352,38 +351,37 @@ export function EntityValidationCard({
           <AlertDialogHeader>
             <AlertDialogTitle className="flex items-center gap-2">
               <XCircle className="h-5 w-5 text-red-600" />
-              Confirm Rejection
+              Confirmar el rechazo
             </AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
-              <p>Are you sure you want to reject this extraction?</p>
+              <p>¿Seguro que quieres rechazar este elemento extraído?</p>
               <div className="mt-3 p-3 bg-muted rounded-lg">
                 <p className="font-medium text-sm text-foreground">
                   {entity.type}
                 </p>
-                <p className="text-sm mt-1">
+                <p className="text-sm mt-1" data-contract-text>
                   {entity.text.substring(0, 150)}...
                 </p>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Confidence: {entity.confidence === null ? "Not measured" : `${entity.confidence}%`} | Page {entity.page ?? "unavailable"}
+                  Confianza: {entity.confidence === null ? "sin medir" : `${entity.confidence}%`} | Página {entity.page ?? "no disponible"}
                 </p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="px-6 pb-2">
             <Label htmlFor="rejection-reason" className="text-sm font-medium">
-              Rejection Reason <span className="text-red-500">*</span>
+              Motivo del rechazo <span className="text-red-500">*</span>
             </Label>
             <Textarea
               id="rejection-reason"
-              placeholder="Please provide a reason for rejecting this extraction (e.g., incorrect extraction, wrong category, incomplete data)..."
+              placeholder="Indica el motivo del rechazo (por ejemplo: extracción incorrecta, categoría equivocada o datos incompletos)…"
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
               className="mt-2"
               rows={3}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              This feedback will be logged for audit purposes and used to
-              improve future extractions.
+              Este comentario queda registrado para auditoría y sirve para mejorar futuras extracciones.
             </p>
           </div>
           {decisionError ? (
@@ -393,7 +391,7 @@ export function EntityValidationCard({
           ) : null}
           <AlertDialogFooter className="gap-2">
             <AlertDialogCancel disabled={submitting} onClick={() => setRejectionReason("")}>
-              Cancel
+              Cancelar
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => {
@@ -405,7 +403,7 @@ export function EntityValidationCard({
               className="bg-red-600 hover:bg-red-700 disabled:opacity-50"
             >
               <XCircle className="mr-2 h-4 w-4" />
-              {submitting ? "Saving…" : "Confirm Rejection"}
+              {submitting ? "Guardando…" : "Confirmar el rechazo"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

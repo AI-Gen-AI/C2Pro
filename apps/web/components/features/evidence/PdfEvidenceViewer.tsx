@@ -26,6 +26,8 @@ interface PdfEvidenceViewerProps {
   highlights: PdfHighlight[];
   activeHighlightId: string | null;
   onHighlightClick: (id: string) => void;
+  /** A finding's or alert's quote: the viewer opens on its page and highlights it in the page text. */
+  quote?: { page: number | null; text: string } | null;
 }
 
 const WATERMARK_STORAGE_KEY = "s3-03-watermark-state";
@@ -54,10 +56,11 @@ export function PdfEvidenceViewer({
   highlights,
   activeHighlightId,
   onHighlightClick,
+  quote = null,
 }: PdfEvidenceViewerProps) {
   const [isPdfReady, setIsPdfReady] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(activeHighlightId);
-  const [statePage, setStatePage] = useState(1);
+  const [statePage, setStatePage] = useState(quote?.page ?? 1);
   const lastExternalCitationRef = useRef<string | null>(null);
   const [currentFileUrl, setCurrentFileUrl] = useState(fileUrl);
   const [currentHighlights, setCurrentHighlights] =
@@ -96,7 +99,7 @@ export function PdfEvidenceViewer({
    useEffect(() => {
     if (fileUrl !== currentFileUrl) {
       setCurrentFileUrl(fileUrl);
-      setStatePage(1);
+      setStatePage(quote?.page ?? 1);
       setActiveId(null);
       lastExternalCitationRef.current = null;
       setCurrentHighlights(highlights);
@@ -210,24 +213,23 @@ export function PdfEvidenceViewer({
     return (
       <div className="flex h-64 flex-col items-center justify-center rounded-lg border-2 border-dashed border-destructive/20 bg-destructive/5 p-8 text-center">
         <div className="mb-2 text-lg font-semibold text-destructive">
-          Evidence Not Found
+          Evidencia no encontrada
         </div>
         <p className="text-sm text-muted-foreground">
-          The requested document evidence could not be retrieved from secure
-          storage. Please verify the document exists and you have the necessary
-          permissions.
+          No se pudo recuperar la evidencia del documento solicitado. Comprueba que
+          el documento existe y que tienes permiso para verlo.
         </p>
       </div>
     );
   }
 
   return (
-    <section aria-label="PDF Evidence Viewer" className="text-primary-text">
+    <section aria-label="Visor del documento" className="text-primary-text">
       {/* The watermark is an absolutely positioned layer clipped to the PDF
           area: it must never flow into the document header. */}
       <div className="relative overflow-hidden">
         <EvidenceWatermarkOverlay watermark={watermark} />
-        {!isPdfReady ? <p>Loading PDF viewer...</p> : null}
+        {!isPdfReady ? <p>Cargando el visor del documento…</p> : null}
         {isPdfReady ? (
           <PDFViewer
             key={currentFileUrl}
@@ -236,6 +238,7 @@ export function PdfEvidenceViewer({
             initialPage={statePage}
             activeHighlightId={null}
             highlights={[]}
+            quoteHighlight={quote}
             onPageChange={setStatePage}
             className="h-[70vh]"
           />
@@ -260,7 +263,7 @@ export function PdfEvidenceViewer({
       {activeHighlights.length > 0 ? (
         <div className="border-t p-4">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Cited source text
+            Texto citado del documento
           </h3>
           <div data-testid="highlight-list" className="flex flex-col gap-2">
             {activeHighlights.map((highlight) => (
@@ -286,7 +289,7 @@ export function PdfEvidenceViewer({
                   {highlight.text}
                 </button>
                 <span className="shrink-0 whitespace-nowrap pt-2 text-xs text-muted-foreground">
-                  {highlight.clauseId} · p. {highlight.page}
+                  {highlight.clauseId} · pág. {highlight.page}
                 </span>
               </div>
             ))}
