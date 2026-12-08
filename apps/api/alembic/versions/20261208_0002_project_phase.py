@@ -1,17 +1,17 @@
 """Add optional contractual project phase without changing lifecycle status.
 
-Revision ID: 20261208_0001
-Revises: 20261202_0001
+Revision ID: 20261208_0002
+Revises: 20261208_0001
 """
 
 from alembic import op
 
-revision = "20261208_0001"
-down_revision = "20261202_0001"
+revision = "20261208_0002"
+down_revision = "20261208_0001"
 branch_labels = None
 depends_on = None
 
-SUPABASE_MIRROR = "20261208000100_project_phase.sql"
+SUPABASE_MIRROR = "20261208000200_project_phase.sql"
 UPGRADE_STATEMENTS = (
     "ALTER TABLE public.projects ADD COLUMN project_phase varchar(32) NULL",
     "ALTER TABLE public.projects ADD CONSTRAINT ck_projects_project_phase CHECK ("
@@ -21,7 +21,7 @@ UPGRADE_STATEMENTS = (
 
 
 def supabase_sql() -> str:
-    return "-- Mirror of 20261208_0001_project_phase.py\n" + "\n".join(
+    return "-- Mirror of 20261208_0002_project_phase.py\n" + "\n".join(
         statement + ";\n" for statement in UPGRADE_STATEMENTS
     )
 

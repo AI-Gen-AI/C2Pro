@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sqlalchemy import CheckConstraint
 
 from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import UserRole
 from src.projects.adapters.http import router as project_routes
 from src.projects.adapters.persistence.models import ProjectORM
 from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
@@ -59,12 +60,12 @@ def test_invalid_phase_rejected_and_legacy_optional():
 
 def test_migration_mirror_and_orm_constraint():
     root = Path(__file__).resolve().parents[5]
-    migration = root / "apps/api/alembic/versions/20261208_0001_project_phase.py"
+    migration = root / "apps/api/alembic/versions/20261208_0002_project_phase.py"
     spec = importlib.util.spec_from_file_location(migration.stem, migration)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert (module.revision, module.down_revision) == ("20261208_0001", "20261202_0001")
+    assert (module.revision, module.down_revision) == ("20261208_0002", "20261208_0001")
     assert (
         root / "supabase/migrations" / module.SUPABASE_MIRROR
     ).read_text() == module.supabase_sql()
@@ -97,7 +98,9 @@ async def test_phase_persisted_through_project_http_create_get_patch_put_and_lis
         project = projects.get(project_id)
         return project if project and project.tenant_id == tenant_id else None
 
-    def execute(query):
+    def execute(query, params=None):
+        if "set_config" in str(query):
+            return SimpleNamespace()
         if "count(" in str(query).lower():
             return SimpleNamespace(scalar=lambda: len(projects))
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: list(projects.values())))
@@ -113,7 +116,9 @@ async def test_phase_persisted_through_project_http_create_get_patch_put_and_lis
     monkeypatch.setattr(project_routes, "_get_project_for_tenant", get_project)
     app = FastAPI()
     app.include_router(project_routes.router)
-    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(tenant_id=TENANT, id=USER)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        tenant_id=TENANT, id=USER, is_active=True, role=UserRole.ADMIN
+    )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         invalid = await client.post("/projects", json={"name": "Synthetic", "phase": "active"})
         assert invalid.status_code == 422
