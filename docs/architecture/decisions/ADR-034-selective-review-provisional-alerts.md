@@ -58,3 +58,28 @@ A pilot run on Gate 0 is accepted when all of the following hold:
 - Revisión lists only the gated findings;
 - confirming or dismissing an alert is audited;
 - no Coherence or Health value changes before trusted commits.
+
+## Enmienda 1 (08/12/2026): aceptación automática de hallazgos sin gate
+
+**Estado:** Decisión del propietario de producto (08/12/2026). Se activa con `C2PRO_AUTO_ACCEPT_NON_GATED=1`, además de `C2PRO_SELECTIVE_REVIEW`; por defecto está desactivada.
+
+**Contexto.** Esperar la confirmación humana de hallazgos no gated deja Resumen, Alertas e informe vacíos o provisionales aunque el riesgo de aceptarlos sea bajo y acotado. El gate de B1 (`requires_review`) ya aísla lo que sí necesita una persona.
+
+**Regla.**
+
+- **Hallazgos con gate** (B1 `requires_review`: CRÍTICO o severidad desconocida, `INCOHERENCIA`, citas no verificadas o ausentes): siguen en "Requiere tu decisión" en Revisión, sin cambios.
+- **Cualquier otro hallazgo** se acepta automáticamente al terminar el análisis, con el estado visible **"Aceptado por C2Pro"** y sin intervención humana. Cuenta como riesgo vigente en Resumen, Alertas, el informe exportado y Coherence.
+- **Anulación humana.** En Alertas, la persona puede anular cualquier hallazgo aceptado automáticamente: **"Confirmar"** (pasa a confirmado por una persona) o **"No procede"** con motivo obligatorio (sale de la proyección TRUSTED y de los riesgos activos). Una decisión humana siempre prevalece sobre la automática. Las decisiones humanas sobre hallazgos ya decididos por una persona mantienen las reglas 409 existentes.
+- **Aviso en todas las pantallas:** "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir." (Resumen, Alertas, Revisión, Evidencia y la nota del informe).
+- **Recuento visible.** Resumen e informe distinguen siempre: "X confirmados por ti · Y aceptados por C2Pro · Z no proceden · N pendientes de tu decisión".
+
+**Efectos de diseño.**
+
+1. Los hallazgos aceptados automáticamente entran en la proyección **TRUSTED** con procedencia `system:c2pro-auto-accept`, distinguible de una confirmación humana (`acceptance_source`: `AUTO_C2PRO` o `HUMAN`).
+2. Se decide como un lote por el mismo camino CAS y bloqueos que una confirmación humana, con **un único avance de proyección** por lote. El candidato original sigue inmutable.
+3. **Confirmar** una aceptación automática registra la decisión humana y actualiza la procedencia; la proyección no cambia. **No procede** reconstruye la proyección sin ese hash en una versión nueva que sustituye a la anterior; la versión anterior se conserva y la retirada queda auditada.
+4. Coherence y Health pueden usar estos hallazgos, pero deben etiquetar el resultado como **"incluye hallazgos aceptados por C2Pro"** mientras quede alguno sin confirmar por una persona.
+5. Una decisión humana siempre gana, incluso si coincide en el tiempo con otra; solo hay un ganador por hallazgo.
+6. Esta enmienda sustituye, para los hallazgos sin gate, la alternativa rechazada "Auto-trust every finding" solo en la medida descrita. Los hallazgos con gate nunca se aceptan sin una persona, de modo que la garantía de integridad de las citas y la severidad CRÍTICA no cambian.
+
+**Riesgos aceptados.** Un hallazgo no gated puede ser incorrecto y contar como riesgo vigente hasta que alguien lo anule. Se mitiga con el estado visible, el aviso permanente de IA, el recuento separado y la anulación en un clic.

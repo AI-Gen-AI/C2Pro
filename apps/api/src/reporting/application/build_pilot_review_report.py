@@ -55,6 +55,8 @@ DECISIONS = {
     "PENDING": "Pendiente",
 }
 VERIFIED = {"VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED"}
+AUTO_SOURCE = "AUTO_C2PRO"
+AI_BANNER = "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir."
 TYPES = {"RIESGO": "Riesgo", "INCOHERENCIA": "Discrepancia", "AUSENCIA": "Ausencia"}
 
 
@@ -140,6 +142,11 @@ class Finding:
     reviewer: str
     created_at: str
     gate_member: bool | None
+    acceptance_source: str = ""
+
+    @property
+    def auto_accepted(self) -> bool:
+        return self.decision == "APPROVED" and self.acceptance_source == AUTO_SOURCE
 
     @property
     def active(self) -> bool:
@@ -165,6 +172,8 @@ class Finding:
 
     @property
     def decision_label(self) -> str:
+        if self.auto_accepted:
+            return "Aceptado por C2Pro (sin revisión humana)"
         return DECISIONS.get(self.decision, "Decisión no disponible")
 
 
@@ -201,7 +210,24 @@ class ReviewReport:
 
     @property
     def human_reviewed(self) -> bool:
-        return any(f.decision in {"APPROVED", "REJECTED"} for f in self.findings)
+        return any(
+            f.decision == "REJECTED" or (f.decision == "APPROVED" and not f.auto_accepted)
+            for f in self.findings
+        )
+
+    @property
+    def has_auto_accepted(self) -> bool:
+        return any(f.auto_accepted for f in self.findings)
+
+    @property
+    def decision_counts(self) -> tuple[int, int, int, int]:
+        """confirmed by a human, accepted by C2Pro, not applicable, awaiting the buyer."""
+        return (
+            sum(f.decision == "APPROVED" and not f.auto_accepted for f in self.findings),
+            sum(f.auto_accepted for f in self.findings),
+            sum(f.decision == "REJECTED" for f in self.findings),
+            sum(f.requires_decision for f in self.findings),
+        )
 
     @property
     def coverage_rows(self) -> list[tuple[str, str, str, str]]:
@@ -329,6 +355,7 @@ def project_review(
             bool(_text(metadata.get("hitl_review_row_id")))
             if "hitl_review_row_id" in metadata
             else None,
+            _text(row.get("acceptance_source")),
         )
         if alert_id in findings:
             warnings.append("Hay alertas duplicadas; el recuento no es fiable.")
@@ -376,10 +403,8 @@ def _severity_counts(findings: list[Finding] | tuple[Finding, ...]) -> str:
 
 def _summary(report: ReviewReport) -> list[str]:
     coverage = Counter(row[2] for row in report.coverage)
-    confirmed = sum(f.decision == "APPROVED" for f in report.findings)
-    rejected = sum(f.decision == "REJECTED" for f in report.findings)
-    pending_gate = sum(f.requires_decision for f in report.findings)
-    other = len(report.findings) - confirmed - rejected - pending_gate
+    confirmed, auto, rejected, pending_gate = report.decision_counts
+    other = len(report.findings) - confirmed - auto - rejected - pending_gate
     unverified = sum(any(not q.located for q in f.quotes) for f in report.findings)
     expected = report.expected if report.expected is not None else "no disponible"
     return [
@@ -390,7 +415,14 @@ def _summary(report: ReviewReport) -> list[str]:
         "3. Cobertura: "
         + ", ".join(f"{coverage[label]} {label.lower()}" for label in COVERAGE_LABELS.values())
         + ".",
-        f"4. Decisiones: {confirmed} confirmadas, {rejected} no proceden, "
+        (
+            f"4. Decisiones: {confirmed} confirmados por ti · {auto} aceptados por C2Pro · "
+            f"{rejected} no proceden · {pending_gate} pendientes de tu decisión"
+            + (f" · {other} restantes sin decisión" if other else "")
+            + f"; {unverified} hallazgos con cita no verificada o desconocida."
+        )
+        if report.has_auto_accepted
+        else f"4. Decisiones: {confirmed} confirmadas, {rejected} no proceden, "
         f"{pending_gate} requieren decisión y {other} restantes sin decisión humana; "
         f"{unverified} hallazgos con cita no verificada o desconocida.",
         "5. Siguiente paso: Decisión de adjudicación pendiente del comprador. "
@@ -399,7 +431,16 @@ def _summary(report: ReviewReport) -> list[str]:
 
 
 def _note(report: ReviewReport) -> str:
-    if report.human_reviewed:
+    if report.has_auto_accepted:
+        confirmed, auto, rejected, _ = report.decision_counts
+        human = (
+            f"Revisión humana: {confirmed} confirmados · {auto} aceptados por C2Pro "
+            f"sin revisión humana · {rejected} no proceden. "
+            "Los aceptados por C2Pro cuentan como riesgos vigentes pero no han sido validados por una "
+            "persona; los hallazgos críticos, discrepancias o con citas no verificadas esperan tu decisión. "
+            "Ninguna de estas decisiones equivale a una aprobación del contrato."
+        )
+    elif report.human_reviewed:
         human = (
             "La revisión ha sido generada con inteligencia artificial y consta revisión humana de "
             "hallazgos individuales. La validación humana se limita a los confirmados; los no "
@@ -412,7 +453,7 @@ def _note(report: ReviewReport) -> str:
             "validación humana registrada para esta versión; los resultados son propuestas pendientes "
             "de comprobación."
         )
-    return human + (
+    return AI_BANNER + " " + human + (
         " La verificación de una cita acredita su localización textual según el estado indicado, "
         "no que la interpretación contractual sea correcta ni que se hayan detectado todos los riesgos. "
         "El informe apoya la negociación y no sustituye la revisión jurídica, técnica y comercial "
@@ -513,7 +554,11 @@ def _cover(report: ReviewReport) -> list[str]:
         f"Fecha de emisión (UTC): {report.generated_at.astimezone(UTC):%d/%m/%Y %H:%M}",
         "Revisión humana: "
         + (
-            "decisiones individuales registradas"
+            "{} confirmados · {} aceptados por C2Pro sin revisión humana · {} no proceden".format(
+                *report.decision_counts[:3]
+            )
+            if report.has_auto_accepted
+            else "decisiones individuales registradas"
             if report.human_reviewed
             else "sin decisiones registradas"
         ),

@@ -6285,6 +6285,13 @@ components:
         total:
           type: integer
           title: Total
+        selective_reviews:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/SelectiveReviewSummary'
+            type: array
+          - type: 'null'
+          title: Selective Reviews
       type: object
       required:
       - items
@@ -6331,6 +6338,29 @@ components:
             - low
           - type: 'null'
           title: Severity Proposed
+        approval_status:
+          anyOf:
+          - type: string
+            enum:
+            - PENDING
+            - APPROVED
+            - REJECTED
+          - type: 'null'
+          title: Approval Status
+        acceptance_source:
+          anyOf:
+          - type: string
+            enum:
+            - AUTO_C2PRO
+            - HUMAN
+          - type: 'null'
+          title: Acceptance Source
+        alert_metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Alert Metadata
         finding_source:
           anyOf:
           - $ref: '#/components/schemas/FindingSourceResponse'
@@ -8856,6 +8886,15 @@ components:
           anyOf:
           - $ref: '#/components/schemas/CoherenceV2Payload'
           - type: 'null'
+        includes_auto_accepted:
+          type: boolean
+          title: Includes Auto Accepted
+          default: false
+        includes_auto_accepted_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Includes Auto Accepted Label
         trusted_score:
           anyOf:
           - type: number
@@ -13128,6 +13167,17 @@ components:
             $ref: '#/components/schemas/FindingDecisionEntry'
           type: array
           title: History
+        alert_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Alert Id
+        finding_hash:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Finding Hash
       type: object
       required:
       - ordinal
@@ -13176,12 +13226,16 @@ components:
           - type: 'null'
         decision_scope:
           type: string
-          const: PROVISIONAL_REVIEWER_INTENT
+          enum:
+          - PROVISIONAL_REVIEWER_INTENT
+          - PER_FINDING_TRUST_DECISION
           title: Decision Scope
           default: PROVISIONAL_REVIEWER_INTENT
         final_approval:
           type: string
-          const: SEPARATE_ACT
+          enum:
+          - SEPARATE_ACT
+          - PER_FINDING
           title: Final Approval
           default: SEPARATE_ACT
       type: object
@@ -13510,6 +13564,75 @@ components:
       - not_modeled
       - error
       title: SectionStatus
+    SelectiveCoverageRow:
+      properties:
+        epc_control_id:
+          type: string
+          title: Epc Control Id
+        status:
+          type: string
+          enum:
+          - CON_RIESGO
+          - AUSENTE
+          - CUBIERTO
+          - NO_EVALUADO
+          title: Status
+      type: object
+      required:
+      - epc_control_id
+      - status
+      title: SelectiveCoverageRow
+    SelectiveDecisionCounts:
+      properties:
+        confirmed_human:
+          type: integer
+          title: Confirmed Human
+          default: 0
+        accepted_auto:
+          type: integer
+          title: Accepted Auto
+          default: 0
+        dismissed:
+          type: integer
+          title: Dismissed
+          default: 0
+        pending_decision:
+          type: integer
+          title: Pending Decision
+          default: 0
+      type: object
+      title: SelectiveDecisionCounts
+      description: 'ADR-034 Enmienda 1: the four numbers every screen and the report
+        must distinguish.'
+    SelectiveReviewSummary:
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        document_revision_id:
+          type: string
+          format: uuid
+          title: Document Revision Id
+        finding_count:
+          type: integer
+          title: Finding Count
+        counts:
+          $ref: '#/components/schemas/SelectiveDecisionCounts'
+        control_coverage:
+          items:
+            $ref: '#/components/schemas/SelectiveCoverageRow'
+          type: array
+          maxItems: 20
+          minItems: 20
+          title: Control Coverage
+      type: object
+      required:
+      - document_id
+      - document_revision_id
+      - finding_count
+      - control_coverage
+      title: SelectiveReviewSummary
     Severity:
       type: string
       enum:
