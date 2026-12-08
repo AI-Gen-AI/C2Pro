@@ -19,6 +19,24 @@ class ProjectStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class ProjectPhase(StrEnum):
+    """Contractual/commercial phase, independent of the application lifecycle."""
+
+    OFERTA = "OFERTA"
+    NEGOCIACION = "NEGOCIACION"
+    FIRMADO = "FIRMADO"
+    EJECUCION = "EJECUCION"
+
+    @property
+    def label_es(self) -> str:
+        return {
+            ProjectPhase.OFERTA: "Licitación/oferta",
+            ProjectPhase.NEGOCIACION: "Negociación pre-firma",
+            ProjectPhase.FIRMADO: "Firmado",
+            ProjectPhase.EJECUCION: "Ejecución",
+        }[self]
+
+
 class ProjectType(StrEnum):
     """Types of projects supported by the system.
 
@@ -73,6 +91,7 @@ class Project:
     # For now, we'll keep it simple and assume the use case layer will populate this.
     # In a full DDD model, this would be a list of Document entities.
     _document_types: list[str] = field(default_factory=list)
+    project_phase: ProjectPhase | None = None
 
     def __post_init__(self) -> None:
         if self.tenant_id is None:

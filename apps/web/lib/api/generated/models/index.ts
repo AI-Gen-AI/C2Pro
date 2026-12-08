@@ -338,6 +338,7 @@ export * from "./projectCreateRequest";
 export * from "./projectIdentity";
 export * from "./projectionCandidate";
 export * from "./projectListResponse";
+export * from "./projectPhase";
 export * from "./projectQuickViewAlertResponse";
 export * from "./projectQuickViewSummaryResponse";
 export * from "./projectResponse";

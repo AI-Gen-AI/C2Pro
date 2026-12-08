@@ -89,6 +89,7 @@ class ProjectService:
             code=request.code,
             project_type=request.project_type.value,
             status=ProjectStatus.DRAFT.value,
+            project_phase=request.phase,
             estimated_budget=request.estimated_budget,
             currency=request.currency,
             start_date=request.start_date,
@@ -181,6 +182,8 @@ class ProjectService:
             project.project_type = request.project_type.value
         if request.status is not None:
             project.status = request.status.value
+        if "phase" in request.model_fields_set:
+            project.project_phase = request.phase
         if request.estimated_budget is not None:
             project.estimated_budget = request.estimated_budget
         if request.currency is not None:

@@ -352,3 +352,22 @@ def test_g6_decisions_follow_published_b1_gate_membership_not_heuristics():
     model = report(snapshot([gated, ungated, reviewed]))
     assert [finding.requires_decision for finding in model.findings] == [True, False, False]
     assert "1 confirmadas, 0 no proceden, 1 requieren decisión y 1 restantes" in _summary(model)[3]
+
+
+@pytest.mark.parametrize("phase", [None, "OFERTA", "NEGOCIACION", "FIRMADO", "EJECUCION"])
+def test_project_phase_in_both_cover_pages(phase):
+    from src.projects.domain.models import ProjectPhase
+
+    value = ProjectPhase(phase) if phase else None
+    model = project_review(
+        snapshot([]),
+        project="Synthetic",
+        document_id=DOC,
+        revision_id=REV,
+        project_phase=value,
+    )
+    expected = f"Fase: {value.label_es if value else 'No indicada'}"
+    with fitz.open(stream=render_pdf(model), filetype="pdf") as pdf:
+        assert expected in pdf[0].get_text()
+    word = Document(io.BytesIO(render_docx(model)))
+    assert expected in [paragraph.text for paragraph in word.paragraphs]

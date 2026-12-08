@@ -8,7 +8,7 @@ from uuid import UUID
 
 import structlog
 
-from src.projects.domain.models import Project, ProjectStatus, ProjectType
+from src.projects.domain.models import Project, ProjectPhase, ProjectStatus, ProjectType
 from src.projects.ports.project_repository import ProjectRepository
 
 logger = structlog.get_logger()
@@ -41,6 +41,7 @@ class UpdateProjectUseCase:
         currency: str | None = None,
         start_date: datetime | None = None,
         end_date: datetime | None = None,
+        project_phase: ProjectPhase | None = None,
     ) -> Project:
         """
         Update an existing project.
@@ -95,6 +96,8 @@ class UpdateProjectUseCase:
 
         if status is not None:
             project.status = status
+        if project_phase is not None:
+            project.project_phase = project_phase
 
         if estimated_budget is not None:
             project.estimated_budget = estimated_budget

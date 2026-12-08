@@ -1013,6 +1013,8 @@ paths:
           content:
             application/pdf: {}
             application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+        '403':
+          description: READ_REVIEW on this project is required
         '404':
           description: Project or selected selective review not found
         '422':
@@ -11940,6 +11942,10 @@ components:
           type: string
           title: Project Type
           default: construction
+        phase:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectPhase'
+          - type: 'null'
         location:
           anyOf:
           - type: string
@@ -12022,6 +12028,15 @@ components:
       - total
       title: ProjectListResponse
       description: Project list response.
+    ProjectPhase:
+      type: string
+      enum:
+      - OFERTA
+      - NEGOCIACION
+      - FIRMADO
+      - EJECUCION
+      title: ProjectPhase
+      description: Contractual/commercial phase, independent of the application lifecycle.
     ProjectQuickViewAlertResponse:
       properties:
         id:
@@ -12079,6 +12094,10 @@ components:
         status:
           type: string
           title: Status
+        phase:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectPhase'
+          - type: 'null'
         coherence_score:
           anyOf:
           - type: number
@@ -12147,6 +12166,10 @@ components:
           type: string
           title: Status
           default: draft
+        phase:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectPhase'
+          - type: 'null'
         coherence_score:
           anyOf:
           - type: number
@@ -12214,6 +12237,10 @@ components:
           - type: string
           - type: 'null'
           title: Status
+        phase:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectPhase'
+          - type: 'null'
         location:
           anyOf:
           - type: string
