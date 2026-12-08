@@ -74,11 +74,42 @@ describe("ProjectSettingsPage", () => {
           status: "active",
           estimated_budget: 1500000,
           currency: "EUR",
+          phase: null,
           expected_version: 1,
         },
       });
     });
 
-    expect(screen.getByText(/settings saved/i)).toBeInTheDocument();
+    expect(screen.getByText("Ajustes guardados.")).toBeInTheDocument();
+  });
+
+  it("shows the saved phase, saves a changed one and lets it be cleared with «Sin indicar»", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 3 } });
+    updateProjectMutateAsyncMock.mockClear().mockResolvedValue({});
+    renderWithProviders(<ProjectSettingsPage />);
+    const select = screen.getByLabelText("Fase del proyecto") as HTMLSelectElement;
+    expect(select.value).toBe("OFERTA");
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Sin indicar", "Licitación/oferta", "Negociación pre-firma", "Firmado", "Ejecución",
+    ]);
+    fireEvent.change(select, { target: { value: "NEGOCIACION" } });
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ phase: "NEGOCIACION", expected_version: 3 }) })));
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ phase: null }) })));
+  });
+
+  it("shows a Spanish error when the save fails", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: null } });
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("409"));
+    renderWithProviders(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    expect(await screen.findByTestId("project-save-error")).toHaveTextContent("No se pudo guardar el proyecto");
+    expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
 });

@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectPhase } from "./projectPhase";
 import type { ProjectQuickViewAlertResponse } from "./projectQuickViewAlertResponse";
 
 /**
@@ -50,6 +51,7 @@ export interface ProjectQuickViewSummaryResponse {
   description?: string | null;
   project_type: string;
   status: string;
+  phase?: ProjectPhase | null;
   coherence_score?: number | null;
   client_name?: string | null;
   open_alert_count?: number;
