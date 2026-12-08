@@ -415,7 +415,7 @@ describe("ProjectDocumentsPage", () => {
 
     expect(screen.getByTestId("document-row-doc_review")).toHaveTextContent("Requiere revisión");
     expect(
-      screen.getByText("Analysis completed and is waiting for a human review decision."),
+      screen.getByText("Análisis completado; falta la decisión de una persona revisora."),
     ).toBeInTheDocument();
     // Never "Analysis has not started" -- analysis ran and is paused on a human.
     expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/not started/i);
@@ -532,7 +532,7 @@ describe("ProjectDocumentsPage", () => {
     });
     render(<ProjectDocumentsPage />);
     expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar presupuesto de IA");
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("AI budget authorization required");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar el presupuesto de IA");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });

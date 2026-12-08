@@ -1,8 +1,8 @@
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { CoherenceClient } from "@/components/coherence/CoherenceClient";
+import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { getDashboardSummary } from "@/lib/api/services/dashboard";
 import { auth } from "@clerk/nextjs/server";
-import { BarChart3 } from "lucide-react";
 import { CoherenceActions } from "./coherence-actions";
 
 export default async function ProjectCoherencePage({
@@ -34,11 +34,9 @@ export default async function ProjectCoherencePage({
         });
       }
     }
-  } catch (error) {
-    loadError =
-      error instanceof Error
-        ? error.message
-        : "Could not load coherence data right now.";
+  } catch {
+    // The raw error text is backend/network English: the screen says it in Spanish.
+    loadError = "No se han podido cargar los datos de coherencia ahora mismo";
   }
 
   return (
@@ -47,22 +45,11 @@ export default async function ProjectCoherencePage({
 
       {loadError ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {loadError}. Verify the backend service is available and try again.
+          {loadError}. Comprueba que el servicio esté disponible e inténtalo de nuevo.
         </div>
       ) : null}
 
-      {!loadError && !summary ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-card py-16 text-center">
-          <BarChart3 className="mb-3 h-10 w-10 text-muted-foreground/50" />
-          <h3 className="text-sm font-medium text-foreground">
-            No coherence data yet
-          </h3>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Upload and analyze documents for this project to generate coherence
-            scores.
-          </p>
-        </div>
-      ) : null}
+      {!loadError && !summary ? <CoherenceNotReadyCard projectId={id} /> : null}
 
       {summary ? <CoherenceClient summary={summary} /> : null}
     </div>
