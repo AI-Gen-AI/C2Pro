@@ -45,6 +45,7 @@ const TYPES: readonly FindingType[] = ["RIESGO", "INCOHERENCIA", "AUSENCIA"];
 const STATUS_VARIANT: Record<RowStatus, "outline" | "warning" | "success" | "secondary"> = {
   NEEDS_DECISION: "warning",
   PROPOSED: "outline",
+  AUTO_ACCEPTED: "secondary",
   CONFIRMED: "success",
   DISMISSED: "secondary",
 };
@@ -178,6 +179,11 @@ function Row({
           <Badge variant={STATUS_VARIANT[status]} className="whitespace-normal" data-testid={`risk-status-${finding.id}`}>
             {ROW_STATUS_LABEL[status]}
           </Badge>
+          {status === "AUTO_ACCEPTED" ? (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid={`risk-auto-hint-${finding.id}`}>
+              Sin revisión humana. Confírmalo o márcalo «No procede».
+            </span>
+          ) : null}
         </td>
         <td className="px-2 py-2">
           <div className="flex flex-wrap gap-1">

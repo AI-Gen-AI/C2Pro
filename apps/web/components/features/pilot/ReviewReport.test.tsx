@@ -68,8 +68,9 @@ describe("ReviewReport", () => {
     expect(screen.getByTestId("report-count-ALTA")).toHaveTextContent("5");
     expect(screen.getByTestId("report-count-ALTA")).toHaveTextContent("Altos");
     expect(screen.getByTestId("report-decisions")).toHaveTextContent("1");
-    expect(screen.getByTestId("report-decisions")).toHaveTextContent("Requieren tu decisión");
-    expect(screen.getByTestId("report-confirmed")).toHaveTextContent("Confirmados");
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("Pendientes de tu decisión");
+    expect(screen.getByTestId("report-confirmed")).toHaveTextContent("Confirmados por ti");
+    expect(screen.getByTestId("report-auto-accepted")).toHaveTextContent("Aceptados por C2Pro");
     expect(screen.getByTestId("report-dismissed")).toHaveTextContent("No proceden");
     expect(screen.getByTestId("report-meta")).toHaveTextContent("Contrato: contrato.pdf · 8 de diciembre de 2026");
   });
@@ -155,5 +156,29 @@ describe("ReviewReport — language sweep (data, empty, loading and error states
     );
     expect(englishFindings(failed.container)).toEqual([]);
     expect(failed.container.textContent).not.toContain("Connection refused");
+  });
+
+  it("distinguishes confirmed by you, accepted by C2Pro, dismissed and pending, and shows the AI notice", () => {
+    const auto = { ...finding(1, "HIGH", "EPC-02"), decision: "CONFIRMED", acceptanceSource: "AUTO_C2PRO" as const };
+    const human = { ...finding(2, "HIGH", "EPC-03"), decision: "CONFIRMED", acceptanceSource: "HUMAN" as const };
+    const dismissed = { ...finding(3, "LOW", "EPC-04"), decision: "REJECTED" };
+    render(report([finding(0, "CRITICAL", "EPC-05"), auto, human, dismissed]));
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-confirmed")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-auto-accepted")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-dismissed")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-decision-line")).toHaveTextContent(
+      "1 confirmados por ti · 1 aceptados por C2Pro · 1 no proceden · 1 pendientes de tu decisión");
+    expect(screen.getByTestId("ai-notice")).toHaveTextContent(
+      "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.");
+    // Auto-accepted findings are active risks: they stay in the top list with their own status.
+    expect(screen.getByTestId(`risk-status-${auto.id}`)).toHaveTextContent("Aceptado por C2Pro");
+    expect(screen.getByTestId(`risk-status-${human.id}`)).toHaveTextContent("Confirmado");
+  });
+
+  it("prefers the counts the server published over a client derivation", () => {
+    render({ ...report(), decisionCounts: { confirmedHuman: 3, acceptedAuto: 30, dismissed: 2, pendingDecision: 4 } });
+    expect(screen.getByTestId("report-decision-line")).toHaveTextContent(
+      "3 confirmados por ti · 30 aceptados por C2Pro · 2 no proceden · 4 pendientes de tu decisión");
   });
 });

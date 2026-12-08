@@ -3,10 +3,10 @@
  * 20-control table and the counts come out. This is the DTO coverage that always runs in the Frontend Tests job
  * (the Playwright spec of the same name runs only where the authenticated browser job lists it).
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { B1_DOC_2, B1_REVISION, b1List, b1ListTwoDocuments, coverageRows } from "./fixtures/b1-contract";
+import { B1_DOC_2, B1_REVISION, b1AutoAccepted, b1List, b1ListTwoDocuments, coverageRows } from "./fixtures/b1-contract";
 import { englishFindings } from "./english-sweep";
 
 const alertsMock = vi.hoisted(() => vi.fn());
@@ -125,6 +125,29 @@ describe("B1 selective_reviews -> Resumen", () => {
     await renderReport(undefined, { isSuccess: false, isError: true, error: new Error("Connection refused") });
     expect(screen.getByRole("alert")).toHaveTextContent("No se pudo cargar el informe de revisión");
     expect(queueMock.mock.calls.every((call) => call[1].query.enabled === false)).toBe(true);
+  });
+
+  it("Enmienda 1: auto-accepted findings reach Resumen as «Aceptados por C2Pro», with the server counts and the notice", async () => {
+    const data = b1List(6, coverageRows({ "EPC-01": "CON_RIESGO" }));
+    // 0..1 gated (pending); 2..4 accepted by C2Pro; 5 accepted by C2Pro and then confirmed by the buyer.
+    data.items = [
+      ...data.items.slice(0, 2),
+      ...[2, 3, 4].map((i) => b1AutoAccepted(i)),
+      b1AutoAccepted(5, "HUMAN"),
+    ] as typeof data.items;
+    data.selective_reviews[0].counts = { confirmed_human: 1, accepted_auto: 3, dismissed: 0, pending_decision: 2 };
+    await renderReport(data);
+    expect(screen.getByTestId("report-auto-accepted")).toHaveTextContent("3");
+    expect(screen.getByTestId("report-confirmed")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-decision-line")).toHaveTextContent(
+      "1 confirmados por ti · 3 aceptados por C2Pro · 0 no proceden · 2 pendientes de tu decisión");
+    expect(screen.getAllByTestId("ai-notice").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId("alerts-register")).toBeInTheDocument();
+    const register = within(screen.getByTestId("alerts-risk-register"));
+    expect(register.getByTestId("risk-status-alert-3")).toHaveTextContent("Aceptado por C2Pro");
+    expect(register.getByTestId("risk-status-alert-5")).toHaveTextContent("Confirmado");
+    expect(register.getByTestId("risk-confirm-alert-3")).toBeInTheDocument();
+    expect(register.queryByTestId("risk-confirm-alert-5")).toBeNull();
   });
 
   it("renders no English text or attribute on the report", async () => {

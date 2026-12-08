@@ -14,7 +14,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
-  B1_REVISION, B1_ROW, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
+  B1_REVISION, B1_ROW, b1AutoAccepted, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
 } from "../fixtures/b1-contract";
 
 // Visible English that must not appear on the four screens (the unit sweep in src/tests/english-sweep.ts is wider).
@@ -106,7 +106,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
-    await expect(page.getByTestId("report-decisions")).toContainText("Requieren tu decisión");
+    await expect(page.getByTestId("report-decisions")).toContainText("Pendientes de tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
     const rows = top.locator('tbody tr[data-testid^="risk-row-"]');
     await expect(rows).toHaveCount(5);
@@ -292,6 +292,72 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await page.getByRole("button", { name: "Cita: Riesgo parcial 0" }).click();
     await expect(page.getByTestId("risk-quotes-partial-0")).toContainText("Cita encontrada en el texto · página por confirmar");
     await expect(page.getByRole("button", { name: /^Confirmar|^No procede/ })).toHaveCount(0);
+    await expectNoEnglish(page);
+  });
+
+  /** ADR-034 Enmienda 1: 6 findings, 0..1 gated, 2..4 accepted by C2Pro, 5 accepted by C2Pro and confirmed by the buyer. */
+  function autoAcceptedList() {
+    const data = b1List(6, coverageRows({ "EPC-01": "CON_RIESGO" }));
+    data.items = [
+      ...data.items.slice(0, 2), ...[2, 3, 4].map((i) => b1AutoAccepted(i)), b1AutoAccepted(5, "HUMAN"),
+    ] as typeof data.items;
+    data.selective_reviews[0].counts = { confirmed_human: 1, accepted_auto: 3, dismissed: 0, pending_decision: 2 };
+    return data;
+  }
+  const NOTICE = "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.";
+
+  test("Enmienda 1: every screen shows the AI notice and Resumen separates the four counts", async ({ page }) => {
+    await mockApi(page, autoAcceptedList(), { selectiveReview: true });
+    await page.goto(`/projects/${PROJECT}`);
+    await expect(page.getByTestId("ai-notice")).toHaveText(NOTICE);
+    await expect(page.getByTestId("report-decision-line"))
+      .toHaveText("1 confirmados por ti · 3 aceptados por C2Pro · 0 no proceden · 2 pendientes de tu decisión");
+    await expect(page.getByTestId("report-auto-accepted")).toContainText("Aceptados por C2Pro");
+    for (const path of ["alerts", "review", `evidence?documentId=${B1_DOC}`]) {
+      await page.goto(`/projects/${PROJECT}/${path}`);
+      await expect(page.getByTestId("ai-notice").first(), path).toHaveText(NOTICE);
+    }
+    await expectNoEnglish(page);
+  });
+
+  test("Enmienda 1: Alertas shows «Aceptado por C2Pro», filters by it and the buyer can override it", async ({ page }) => {
+    let state = autoAcceptedList();
+    await mockApi(page, state);
+    await page.route(route(`/alerts/projects/${PROJECT}`), (r) => r.fulfill({ json: state }));
+    const reviews: Array<{ id: string; body: { decision: string; comment: string } }> = [];
+    await page.route(route("/alerts/[^/]+/review"), (r) => {
+      const id = r.request().url().match(/alerts\/([^/]+)\/review/)?.[1] ?? "";
+      const body = r.request().postDataJSON();
+      reviews.push({ id, body });
+      state = {
+        ...state,
+        items: state.items.map((item) => item.id !== id ? item : body.decision === "approve"
+          ? { ...item, acceptance_source: "HUMAN" }
+          : { ...item, approval_status: "REJECTED", status: "dismissed", acceptance_source: undefined }),
+      } as typeof state;
+      return r.fulfill({ json: state.items.find((item) => item.id === id) });
+    });
+    await page.goto(`/projects/${PROJECT}/alerts`);
+    const status = (id: string) => page.getByTestId(`risk-status-${id}`);
+    await expect(status("alert-3")).toContainText("Aceptado por C2Pro");
+    await expect(status("alert-5")).toContainText("Confirmado");
+    await page.getByLabel("Estado").selectOption("AUTO_ACCEPTED");
+    await expect(page.locator('tbody tr[data-testid^="risk-row-"]')).toHaveCount(3);
+    await page.getByRole("button", { name: "Limpiar filtros" }).click();
+
+    await page.getByRole("button", { name: "Confirmar: Hallazgo número 2" }).click();
+    await expect.poll(() => reviews.length).toBe(1);
+    expect(reviews[0]).toEqual({ id: "alert-2", body: { decision: "approve", comment: "" } });
+    await expect(status("alert-2")).toContainText("Confirmado");
+
+    await page.getByRole("button", { name: "No procede: Hallazgo número 3" }).click();
+    await page.getByTestId("risk-dismiss-submit-alert-3").click();
+    await expect(page.getByTestId("risk-error-alert-3")).toContainText("Escribe el motivo");
+    await page.getByLabel(/Motivo/).fill("La cláusula no aplica a este alcance");
+    await page.getByTestId("risk-dismiss-submit-alert-3").click();
+    await expect.poll(() => reviews.length).toBe(2);
+    expect(reviews[1]).toEqual({ id: "alert-3", body: { decision: "reject", comment: "La cláusula no aplica a este alcance" } });
+    await expect(status("alert-3")).toContainText("No procede");
     await expectNoEnglish(page);
   });
 });

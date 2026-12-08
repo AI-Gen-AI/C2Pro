@@ -41,6 +41,15 @@ export const CONTROL_STATUS_LABEL: Record<ControlStatus, string> = {
 
 export const AI_PROPOSED_LABEL = "Propuesto por IA · pendiente de confirmar";
 
+/** ADR-034 Enmienda 1: the status a non-gated finding carries once C2Pro accepted it without a human. */
+export const AUTO_ACCEPTED_LABEL = "Aceptado por C2Pro";
+/** The notice every pilot screen shows (Resumen, Alertas, Revisión, Evidencia) and the report's note repeats. */
+export const AI_ERRORS_NOTICE = "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.";
+/** Label Coherence/Health results must carry while they include findings nobody confirmed. */
+export const INCLUDES_AUTO_ACCEPTED_LABEL = "incluye hallazgos aceptados por C2Pro";
+
+export type AcceptanceSource = "AUTO_C2PRO" | "HUMAN";
+
 const SEVERITY_ALIASES: Record<string, Gravedad> = {
   CRITICA: "CRITICA", CRÍTICA: "CRITICA", CRITICAL: "CRITICA",
   ALTA: "ALTA", HIGH: "ALTA",
@@ -89,6 +98,8 @@ export interface PilotFinding {
   ask: string | null;
   quotes: PilotQuote[];
   decision: string | null;
+  /** Who accepted a CONFIRMED finding: C2Pro automatically or a person. Null when undecided, dismissed or unknown. */
+  acceptanceSource?: AcceptanceSource | null;
   /** True when the finding carries global-review fields (control or type); legacy findings do not. */
   isGlobalReview: boolean;
   /** Document revision the finding belongs to (B1 alerts); null for legacy findings. */

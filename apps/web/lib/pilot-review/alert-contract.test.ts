@@ -60,6 +60,15 @@ describe("alertToFinding (Resumen source, B1 alerts)", () => {
     expect(alertToFinding({ ...base, approval_status: "APPROVED" }, 0)?.decision).toBe("CONFIRMED");
     expect(alertToFinding({ ...base, approval_status: "REJECTED" }, 0)?.decision).toBe("REJECTED");
   });
+  it("carries who accepted a confirmed finding (ADR-034 Enmienda 1)", () => {
+    const auto = alertToFinding({ ...base, approval_status: "APPROVED", acceptance_source: "AUTO_C2PRO" }, 0);
+    expect(auto).toMatchObject({ decision: "CONFIRMED", acceptanceSource: "AUTO_C2PRO" });
+    expect(alertToFinding({ ...base, approval_status: "APPROVED", acceptance_source: "HUMAN" }, 0)?.acceptanceSource).toBe("HUMAN");
+    // Absent on legacy rows, never inferred for a pending or dismissed finding, unknown values are dropped.
+    expect(alertToFinding({ ...base, approval_status: "APPROVED" }, 0)?.acceptanceSource).toBeNull();
+    expect(alertToFinding({ ...base, acceptance_source: "AUTO_C2PRO" }, 0)?.acceptanceSource).toBeNull();
+    expect(alertToFinding({ ...base, approval_status: "APPROVED", acceptance_source: "ROBOT" }, 0)?.acceptanceSource).toBeNull();
+  });
   it("ignores ordinary alerts without B1 metadata", () => {
     expect(alertToFinding({ id: "a-2", message: "x", severity_status: "ASSESSED" }, 0)).toBeNull();
   });
