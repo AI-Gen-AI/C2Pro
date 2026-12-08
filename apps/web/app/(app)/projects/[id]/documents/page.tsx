@@ -26,6 +26,8 @@ import {
 import { AnalysisProgressTracker } from '@/components/features/analysis/AnalysisProgressTracker';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { localizeStatusDetail } from '@/lib/documents/status-detail';
+import { selectiveStatusLabel } from '@/lib/pilot-review/selective-status';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import type { DocumentType as ApiDocumentType } from '@/lib/api/generated/models';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { useProjectCoherenceActions } from '@/hooks/useProjectCoherenceActions';
@@ -49,7 +51,7 @@ const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
   review_required: 'Requiere revisión',
   analyzed: 'Analizado',
   needs_changes: 'Requiere cambios',
-  failed_retryable: 'Hay que reintentar',
+  failed_retryable: 'Análisis no completado',
   error: 'Error',
 };
 
@@ -180,6 +182,7 @@ export default function ProjectDocumentsPage() {
   const projectId = params.id as string;
   const { data: project } = useProject(projectId);
   const { documents, loading, error, refetch } = useProjectDocuments(projectId);
+  const { selective, byDocument, pendingDecisions } = useSelectiveRun(projectId);
   const hasTechnicalSpecification = documents.some((doc) => doc.type === 'technical_spec');
   const { evaluateCoherence, isEvaluating } = useProjectCoherenceActions(projectId);
   const deleteDocument = useDeleteDocumentEndpointApiV1DocumentsDocumentIdDelete();
@@ -333,6 +336,11 @@ export default function ProjectDocumentsPage() {
             !(['processing', 'parsed', 'analyzed', 'parsed_pending_analysis'] as string[]).includes(
               doc.status ?? 'parsed',
             ),
+          // B1: a contract with a selective review is analysed and decided per finding; never "pending approval".
+          selectiveLabel:
+            status === 'review_required' && byDocument.has(doc.id)
+              ? selectiveStatusLabel(byDocument.get(doc.id)?.pendingDecisions)
+              : null,
           reviewCount: doc.reviewCount,
           // A single stable pending review deep-links straight to it; more
           // than one (or an unknown count) routes to the project's review
@@ -347,7 +355,7 @@ export default function ProjectDocumentsPage() {
           size: formatFileSize(doc.fileSize),
         };
       }),
-    [documents, projectId]
+    [documents, projectId, byDocument]
   );
 
   const typeOptions = useMemo(
@@ -418,6 +426,8 @@ export default function ProjectDocumentsPage() {
 
       <TripletChecklist
         documents={documents}
+        selective={selective}
+        pendingDecisions={pendingDecisions}
         coherenceHref={`/projects/${projectId}/coherence`}
         onUploadType={handleOpenUploadDialog}
         onEvaluateCoherence={() => void evaluateCoherence()}
@@ -545,7 +555,7 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[480px] sm:rounded-2xl" data-testid="document-request-trust-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Solicitar aprobación de confianza para {trustTarget?.name}</DialogTitle>
+            <DialogTitle>Solicitar validación de la fuente para {trustTarget?.name}</DialogTitle>
             <DialogDescription>
               Esto pide a una persona que decida si la versión actual de este archivo es una fuente aprobada.
               Nada se da por bueno hasta que una persona lo apruebe en la cola de revisión, y esa aprobación no
@@ -562,7 +572,7 @@ export default function ProjectDocumentsPage() {
               onClick={() => void handleRequestTrust()}
             >
               {isRequestingTrust ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Solicitar aprobación de confianza
+              Solicitar validación de la fuente
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -814,14 +824,14 @@ export default function ProjectDocumentsPage() {
                             ? 'Resultados parciales'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                               doc.statusDetail?.startsWith('An earlier N4 execution')
-                              ? 'Requiere conciliación'
+                              ? 'Pendiente de comprobación de una ejecución anterior'
                               : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                           doc.statusDetail?.startsWith('AI budget authorization required:')
                             ? 'Falta autorizar presupuesto de IA'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
                               doc.statusDetail?.startsWith('AI budget limit reached.')
                               ? 'Límite de presupuesto de IA alcanzado'
-                              : LIFECYCLE_LABELS[doc.status]}
+                              : doc.selectiveLabel ?? LIFECYCLE_LABELS[doc.status]}
                         </Badge>
                         {doc.statusDetail ? (
                           <p className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">
@@ -887,7 +897,7 @@ export default function ProjectDocumentsPage() {
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Solicitar aprobación de confianza para ${doc.name}`}
+                              aria-label={`Solicitar validación de la fuente para ${doc.name}`}
                               data-testid="document-request-trust"
                               className="rounded-xl bg-background/95 shadow-sm"
                               onClick={() => setTrustTarget({ id: doc.id, name: doc.name })}
@@ -943,7 +953,7 @@ export default function ProjectDocumentsPage() {
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     {hasBackendDocuments
                       ? 'Ningún documento coincide con los filtros actuales'
-                      : 'No hay documentos en este proyecto'}
+                      : 'Aún no has subido documentos. Sube el contrato para iniciar la revisión.'}
                   </td>
                 </tr>
               )}

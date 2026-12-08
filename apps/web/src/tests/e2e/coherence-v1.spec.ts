@@ -17,8 +17,10 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
 
   // No computable index: ONE card says what Coherencia does and what is missing (no empty index tables).
   await expect(page.getByTestId("coherence-not-ready")).toBeVisible();
-  await expect(page.getByText("Coherencia contrasta contrato, presupuesto y cronograma entre sí.")).toBeVisible();
-  await expect(page.getByTestId("coherence-next-step")).toContainText("sube el cronograma y el presupuesto");
+  await expect(
+    page.getByText("Compara el contrato, el presupuesto y el cronograma para detectar posibles discrepancias de alcance, costes y plazos."),
+  ).toBeVisible();
+  await expect(page.getByTestId("coherence-next-step")).toContainText("sube el presupuesto y el cronograma");
   await expect(page.getByTestId("exposure-panel")).toHaveCount(0);
   await page.screenshot({
     fullPage: true,

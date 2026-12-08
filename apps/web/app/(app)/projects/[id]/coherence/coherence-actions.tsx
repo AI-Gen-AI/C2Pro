@@ -26,9 +26,9 @@ export function CoherenceActions({ projectId }: CoherenceActionsProps) {
     <section className="rounded-lg border bg-card p-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <h2 className="text-sm font-semibold">Auditoría de coherencia</h2>
+          <h2 className="text-sm font-semibold">Evaluación de coherencia</h2>
           <p className="text-sm text-muted-foreground">
-            Sube el contrato, el presupuesto y el cronograma antes de evaluar la coherencia.
+            Puedes revisar el contrato por separado. Añade el presupuesto y el cronograma para evaluar la coherencia.
           </p>
         </div>
         <Button
@@ -38,7 +38,7 @@ export function CoherenceActions({ projectId }: CoherenceActionsProps) {
           title={
             checklist.complete
               ? undefined
-              : "Sube el contrato, el presupuesto y el cronograma antes de evaluar la coherencia."
+              : "Puedes revisar el contrato por separado. Añade el presupuesto y el cronograma para evaluar la coherencia."
           }
           onClick={() => void evaluateCoherence()}
         >

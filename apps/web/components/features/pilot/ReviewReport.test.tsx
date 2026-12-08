@@ -71,6 +71,15 @@ describe("ReviewReport", () => {
     expect(screen.getByTestId("report-meta")).toHaveTextContent("Documento: contrato.pdf · 8 de diciembre de 2026");
   });
 
+  it("offers the PDF and Word downloads of the selected revision only for a selective (B1) report", () => {
+    render();
+    expect(screen.getByRole("button", { name: "Descargar informe (PDF)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar informe (Word)" })).toBeInTheDocument();
+    cleanup();
+    render({ ...report(), selective: false, revisionId: null });
+    expect(screen.queryByTestId("report-export")).not.toBeInTheDocument();
+  });
+
   it("lists the first five CRITICA/ALTA with control, one line and what to ask", () => {
     render();
     const top = screen.getByTestId("report-top-list");

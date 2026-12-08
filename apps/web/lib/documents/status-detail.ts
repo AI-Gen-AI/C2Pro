@@ -5,7 +5,7 @@
  */
 const EXACT: Record<string, string> = {
   "Upload accepted. Ingestion is queued; analysis has not started.":
-    "Subida aceptada. La ingesta está en cola; el análisis no ha empezado.",
+    "Archivo recibido. Pendiente de lectura.",
   "Document parsing is in progress. Analysis has not started.":
     "Se está leyendo el documento. El análisis no ha empezado.",
   "Document parsing and RAG ingestion completed. Analysis must be triggered separately.":
@@ -14,9 +14,9 @@ const EXACT: Record<string, string> = {
   "Document processing failed before analysis could start.":
     "El procesamiento del documento falló antes de empezar el análisis.",
   "Document ingestion is still in progress. Analysis has not started.":
-    "La ingesta del documento sigue en curso. El análisis no ha empezado.",
+    "Estamos preparando el documento. El análisis aún no ha comenzado.",
   "Analysis completed and is waiting for a human review decision.":
-    "Análisis completado; falta la decisión de una persona revisora.",
+    "Análisis completado. Revisa los hallazgos que requieren tu decisión.",
   "Automatic analysis did not complete after several attempts. Retry to try again.":
     "El análisis automático no se completó tras varios intentos. Reintenta para probar de nuevo.",
   "A reviewer requested changes. Upload a corrected version to continue.":
@@ -42,7 +42,7 @@ export function localizeStatusDetail(detail: string | null | undefined): string 
   if (!text) return null;
   if (Object.hasOwn(EXACT, text)) return EXACT[text];
   if (text.startsWith("Partial N4 findings")) {
-    return "Hay hallazgos parciales de N4 sin aprobar. Abre los hallazgos propuestos para ver las secciones analizadas, la evidencia y las referencias sin resolver. El reintento automático está desactivado.";
+    return "El análisis está incompleto. Puedes consultar los hallazgos disponibles, todavía no confirmados.";
   }
   if (text.startsWith("An earlier N4 execution")) {
     return "Una ejecución anterior de N4 requiere conciliación financiera. Puede haber hallazgos ya guardados. El reintento automático está desactivado para evitar cobros duplicados.";

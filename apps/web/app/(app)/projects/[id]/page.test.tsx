@@ -35,6 +35,11 @@ vi.mock("@/lib/pilot-review/use-pilot-findings", () => ({
   usePilotFindings: (...args: unknown[]) => usePilotFindingsMock(...args),
 }));
 
+const useSelectiveRunMock = vi.fn();
+vi.mock("@/lib/pilot-review/use-selective-run", () => ({
+  useSelectiveRun: (...args: unknown[]) => useSelectiveRunMock(...args),
+}));
+
 vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
@@ -45,6 +50,8 @@ afterEach(cleanup);
 
 describe("ProjectOverviewPage", () => {
   beforeEach(() => {
+    useSelectiveRunMock.mockReset();
+    useSelectiveRunMock.mockReturnValue({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null });
     getDashboardMock.mockReset();
     listProjectAlertsMock.mockReset();
     useProjectMock.mockReset();
@@ -322,10 +329,31 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(useProjectDocumentsMock).toHaveBeenCalledWith("proj_real_001");
-    expect(screen.getByText(/tríada de documentos obligatoria/i)).toBeInTheDocument();
+    expect(screen.getByText(/documentos para evaluar la coherencia/i)).toBeInTheDocument();
     expect(screen.getByText(/contrato: listo/i)).toBeInTheDocument();
     expect(screen.getByText(/presupuesto: en proceso/i)).toBeInTheDocument();
-    expect(screen.getByText(/cronograma: falta/i)).toBeInTheDocument();
+    expect(screen.getByText(/cronograma: no subido/i)).toBeInTheDocument();
+  });
+
+  it("B1: an analysed contract says 'Análisis completado · N decisiones pendientes', never 'pendiente de aprobación'", () => {
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: null, sub_scores: {}, alert_count: 0, document_count: 1 },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    useSelectiveRunMock.mockReturnValue({ selective: true, isLoading: false, byDocument: new Map(), pendingDecisions: 3 });
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-contract", name: "Contract.pdf", type: "contract", fileSize: 1, status: "processing", lifecycleStatus: "review_required" }],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByText(/contrato: análisis completado · 3 decisiones pendientes/i)).toBeInTheDocument();
+    expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
   });
 
   it("links to the alerts route from the recent alerts panel", () => {

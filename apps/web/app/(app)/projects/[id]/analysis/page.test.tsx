@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/src/tests/test-utils";
+import { b1List } from "@/src/tests/fixtures/b1-contract";
 import AnalysisPage from "./page";
 
 const getDashboardMock = vi.fn();
@@ -449,6 +450,25 @@ describe("P0b-L4-5 — Health surface placement and Coherence suppression", () =
     expect(screen.getByTitle("A la espera de la aprobación del contrato para evaluar la coherencia"))
       .toHaveTextContent("—");
     expect(screen.queryByText("87")).not.toBeInTheDocument();
+  });
+
+  it("B1 — a selective-review contract says 'Análisis completado · N decisiones pendientes', never 'pendiente de aprobación'", () => {
+    baseMocks();
+    listProjectAlertsMock.mockReturnValue({ data: b1List(5), isLoading: false, error: null });
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: null, score_reason: "contract_pending_approval", sub_scores: {}, document_count: 1 },
+      isLoading: false,
+      error: null,
+    });
+    projectHealthMock.mockReturnValue({ data: vectorWithCoherence(true), isLoading: false, isError: false });
+
+    renderWithProviders(<AnalysisPage />);
+
+    const note = expectNoCoherenceNumber();
+    expect(note).toHaveTextContent(/análisis completado · \d+ decisiones? pendientes?/i);
+    expect(note).toHaveTextContent(/presupuesto y el cronograma/i);
+    expect(note).not.toHaveTextContent(/pendiente de aprobación/i);
+    expect(screen.queryByTitle(/aprobación del contrato/i)).not.toBeInTheDocument();
   });
 
   it("S3 — a stale numeric dashboard cannot override an explicit pending-approval reason", () => {
