@@ -20,7 +20,8 @@ else:
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import String, case, cast, func, select
+from sqlalchemy import String, case, cast, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -28,7 +29,7 @@ from src.analysis.adapters.persistence.models import Alert
 from src.analysis.domain.enums import AlertSeverity, AlertStatus
 from src.bulk_operations.store import register_job
 from src.core.auth.dependencies import get_current_user
-from src.core.auth.models import User
+from src.core.auth.models import User, UserRole
 from src.core.database import get_session_with_tenant
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
@@ -451,6 +452,15 @@ async def create_project(
                 PROJECT_METADATA_BUDGET_PLANNED_KEY: request.budget_planned,
             },
         )
+        if current_user.is_active and current_user.role in {UserRole.ADMIN, UserRole.USER}:
+            # WP14: pin the authenticated creator and this one new UUID in
+            # this transaction, not in mutable or copied project metadata.
+            # The migration trigger writes receipt, grants and events atomically.
+            await session.execute(
+                text("SELECT set_config('app.project_creator_project_id', :p, true), "
+                     "set_config('app.project_creator_user_id', :u, true)"),
+                {"p": str(project_id), "u": str(current_user.id)},
+            )
         session.add(project_orm)
         await session.commit()
         await session.refresh(project_orm)
@@ -754,7 +764,21 @@ async def delete_project(
             )
 
         await session.delete(project)
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError as exc:
+            # The append-only grant/creator history already forbids physical
+            # deletion. B2 makes that constraint relevant to new projects.
+            constraint = getattr(exc.orig, "constraint_name", None) or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None
+            )
+            if constraint not in {"fk_prg_project", "fk_prcr_project"}:
+                raise
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Project has review grant history; archive it instead.",
+            ) from None
 
 
 @router.patch("/{project_id}/status", response_model=ProjectResponse)
