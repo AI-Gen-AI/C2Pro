@@ -1,0 +1,212 @@
+"""Synthetic P5 acceptance cases; never load customer contracts or oracles."""
+
+from __future__ import annotations
+
+import io
+from copy import deepcopy
+from uuid import UUID
+
+import fitz
+import pytest
+from docx import Document
+
+from src.reporting.application.build_pilot_review_report import (
+    CONTROLS,
+    ReviewNotAvailable,
+    project_review,
+    render_docx,
+    render_pdf,
+)
+
+DOC = str(UUID(int=101))
+REV = str(UUID(int=102))
+OTHER = str(UUID(int=103))
+OTHER_REV = str(UUID(int=104))
+
+
+def alert(
+    index: int,
+    *,
+    severity: str = "high",
+    decision: str = "PENDING",
+    doc: str = DOC,
+    rev: str = REV,
+    control: str = "EPC-01",
+) -> dict:
+    return {
+        "id": str(UUID(int=1000 + index)),
+        "message": f"Hallazgo sintético {index:02}",
+        "approval_status": decision,
+        "severity_status": "PROPOSED_UNVALIDATED",
+        "severity_proposed": severity,
+        "alert_metadata": {
+            "document_id": doc,
+            "document_revision_id": rev,
+            "document_filename": "Contrato ficticio P5.pdf",
+            "epc_control_id": control,
+            "finding_type": "RIESGO",
+            "description": "Descripción inventada sin datos de cliente.",
+            "negotiation_ask": f"Solicitar aclaración ficticia {index:02}.",
+            "quotes": [
+                {
+                    "text": f"Texto artificial de ejemplo {index:02}.",
+                    "page": index + 1,
+                    "status": "VERIFIED_EXACT",
+                }
+            ],
+        },
+    }
+
+
+def snapshot(items: list[dict], *, expected: int | None = None) -> dict:
+    return {
+        "items": items,
+        "total": len(items),
+        "selective_reviews": [
+            {
+                "document_id": DOC,
+                "document_revision_id": REV,
+                "finding_count": len(items) if expected is None else expected,
+                "control_coverage": [
+                    {"epc_control_id": c, "status": "AUSENTE" if c == "EPC-16" else "CUBIERTO"}
+                    for c in CONTROLS
+                ],
+            }
+        ],
+    }
+
+
+def report(data: dict):
+    return project_review(data, project="Proyecto sintético", document_id=DOC, revision_id=REV)
+
+
+def rendered_texts(data: dict) -> tuple[str, str]:
+    model = report(data)
+    pdf = render_pdf(model)
+    docx = render_docx(model)
+    assert pdf.startswith(b"%PDF-")
+    assert docx.startswith(b"PK")
+    with fitz.open(stream=pdf, filetype="pdf") as parsed:
+        pdf_text = "\n".join(page.get_text() for page in parsed)
+        assert len(parsed) >= 3
+    word = Document(io.BytesIO(docx))
+    word_text = "\n".join(
+        [p.text for p in word.paragraphs]
+        + [cell.text for table in word.tables for row in table.rows for cell in row.cells]
+    )
+    return pdf_text, word_text
+
+
+def test_synthetic_38_findings_real_pdf_and_word():
+    data = snapshot([alert(i, severity="critical" if i < 6 else "medium") for i in range(38)])
+    model = report(data)
+    assert not model.warnings
+    assert len(model.findings) == 38
+    assert len(model.top) == 5
+    for text in rendered_texts(data):
+        assert "Resumen ejecutivo" in text
+        assert "Hallazgos observados: 38; publicados: 38" in text
+        assert "Anexo de hallazgos, citas y decisiones" in text
+        assert "Texto artificial de ejemplo 37." in text
+        assert "Página física 38" in text
+        assert "Qué pedir: Solicitar aclaración ficticia 00." in text
+        for control in CONTROLS:
+            assert control in text
+
+
+def test_zero_findings_keeps_matrix_and_no_false_risk():
+    data = snapshot([])
+    model = report(data)
+    assert not model.warnings
+    assert model.top == []
+    assert len(model.coverage) == 20
+    for text in rendered_texts(data):
+        assert "Hallazgos observados: 0; publicados: 0" in text
+        assert "Sin hallazgos observados" in text
+        assert "EPC-16" in text and "Ausente" in text
+
+
+def test_discarded_never_active_even_when_critical_and_annex_keeps_decision():
+    discarded = alert(0, severity="critical", decision="REJECTED")
+    discarded["alert_metadata"]["selective_review"] = {
+        "decision": {"reason": "Motivo ficticio registrado."}
+    }
+    data = snapshot([discarded, alert(1, decision="APPROVED"), alert(2)])
+    data["selective_reviews"][0]["control_coverage"][0]["status"] = "CON_RIESGO"
+    model = report(data)
+    assert [f.title for f in model.top] == ["Hallazgo sintético 01", "Hallazgo sintético 02"]
+    assert len(model.active) == 2
+    assert model.coverage[0][2] == "Con riesgo"
+    for text in rendered_texts(data):
+        executive, annex = text.split("Anexo de hallazgos, citas y decisiones", 1)
+        assert "Hallazgo sintético 00" not in executive
+        assert "Crítica 0" in executive
+        assert "Hallazgo sintético 00" in annex
+        assert "No procede (descartada)" in annex
+        assert "Motivo ficticio registrado." in annex
+        assert "Solicitar aclaración ficticia 00." not in annex
+
+
+def test_exact_document_and_revision_no_cross_contamination():
+    current = alert(1)
+    wrong_doc = alert(2, doc=OTHER, rev=REV)
+    wrong_rev = alert(3, doc=DOC, rev=OTHER_REV)
+    data = snapshot([current, wrong_doc, wrong_rev], expected=1)
+    model = report(data)
+    assert not model.warnings
+    assert [f.title for f in model.findings] == ["Hallazgo sintético 01"]
+    for text in rendered_texts(data):
+        assert "Hallazgo sintético 02" not in text
+        assert "Hallazgo sintético 03" not in text
+    with pytest.raises(ReviewNotAvailable):
+        project_review(data, project="Sintético", document_id=DOC, revision_id=OTHER_REV)
+
+
+def test_missing_or_duplicate_coverage_is_not_evaluated_and_absent_is_authoritative():
+    data = snapshot([alert(0, control="EPC-01")])
+    matrix = data["selective_reviews"][0]["control_coverage"]
+    matrix.pop(0)
+    matrix.append({"epc_control_id": "EPC-02", "status": "CON_RIESGO"})
+    matrix[1]["status"] = "NO_APLICA"
+    model = report(data)
+    assert [r[2] for r in model.coverage[:3]] == ["No evaluado"] * 3
+    assert model.coverage[15][2] == "Ausente"
+    assert model.warnings
+
+
+def test_unverified_missing_and_corrected_quote_pages_are_distinct():
+    item = alert(0)
+    item["alert_metadata"]["quotes"] = [
+        {"text": "Frase ficticia corregida.", "page": 7, "status": "PAGE_CORRECTED"},
+        {"text": "Frase ficticia sin anclaje.", "page": 8, "status": "NOT_VERIFIED"},
+        {"text": "Frase ficticia sin página.", "page": None, "status": "NOT_VERIFIED"},
+    ]
+    for text in rendered_texts(snapshot([item])):
+        assert "Página física 7" in text and "Cita localizada" in text
+        assert "Página indicada 8 (no verificada)" in text
+        assert "Página no disponible" in text
+
+
+def test_truncated_counts_and_duplicate_identity_warn_without_resurrecting_discarded():
+    rejected = alert(0, decision="REJECTED")
+    conflicting = deepcopy(rejected)
+    conflicting["approval_status"] = "PENDING"
+    data = snapshot([rejected, conflicting], expected=3)
+    data["total"] = 4
+    model = report(data)
+    assert len(model.findings) == 1
+    assert not model.active
+    assert len(model.warnings) >= 3
+    for text in rendered_texts(data):
+        assert "Aviso de integridad" in text
+        assert "resultados incompletos" in text
+
+
+def test_no_b1_summary_or_ambiguous_revision_never_invents_coverage():
+    data = snapshot([alert(0)])
+    data["selective_reviews"].append(deepcopy(data["selective_reviews"][0]))
+    model = report(data)
+    assert all(row[2] == "No evaluado" for row in model.coverage)
+    assert model.expected is None and model.warnings
+    with pytest.raises(ReviewNotAvailable):
+        report({"items": data["items"], "total": 1})
