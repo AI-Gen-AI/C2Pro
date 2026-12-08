@@ -256,4 +256,42 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(page.getByTestId("review-per-finding-item-1")).toHaveCount(0);
     await expectNoEnglish(page);
   });
+
+  test("Resultados parciales: banner, secciones sin revisar y registro de solo lectura", async ({ page }) => {
+    await mockApi(page, b1List(0));
+    const finding = (i: number, severity: string, exact: boolean) => ({
+      finding_key: `partial-${i}`, window_ordinal: 0, title: `Riesgo parcial ${i}`,
+      interpretation: `Análisis de la IA ${i}. Más contexto.`, clause_ref: "2.5",
+      source_quote: exact ? QUOTE : "Candidato", n2_quote_status: exact ? "N2_EXACT_MATCH" : "NOT_LOCATED",
+      severity: "UNASSESSED", severity_status: "PROPOSED_UNVALIDATED", severity_proposed: severity,
+      page_start: exact ? QUOTE_PAGE : null, page_end: exact ? QUOTE_PAGE : null,
+      page_status: exact ? "PAGE_LOCATED" : "PAGE_UNRESOLVED", original_pdf_quote_status: "UNVERIFIED",
+    });
+    await page.route(route(`/projects/${PROJECT}/documents/${B1_DOC}/n4-findings`), (r) => r.fulfill({
+      json: {
+        status: "PARTIAL_UNASSESSED", run_id: "00000000-0000-4000-8000-000000000001",
+        document_revision_id: "00000000-0000-4000-8000-000000000002", total_findings: 2,
+        coverage: {
+          total: 3, windows_with_result: 2, examined: 2, blocked: 1,
+          windows: [
+            { ordinal: 0, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+            { ordinal: 1, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+            { ordinal: 2, status: "BLOCKED", blocked_reason: "MODEL_DID_NOT_EXAMINE_WINDOW", unresolved_refs: [], has_result: false },
+          ],
+        },
+        findings: [finding(0, "CRITICAL", true), finding(1, "LOW", false)],
+      },
+    }));
+    await page.goto(`/projects/${PROJECT}/documents/${B1_DOC}/n4-findings`);
+    await expect(page.getByTestId("n4-banner")).toContainText("Análisis incompleto: la IA no revisó todas las secciones");
+    await expect(page.getByTestId("n4-banner")).toContainText("no se han guardado como alertas");
+    await expect(page.getByTestId("n4-unresolved")).toContainText("Sección 3 de 3");
+    const rows = page.locator('tbody tr[data-testid^="risk-row-"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("Riesgo parcial 0");
+    await page.getByRole("button", { name: "Cita: Riesgo parcial 0" }).click();
+    await expect(page.getByTestId("risk-quotes-partial-0")).toContainText("Cita encontrada en el texto · página por confirmar");
+    await expect(page.getByRole("button", { name: /^Confirmar|^No procede/ })).toHaveCount(0);
+    await expectNoEnglish(page);
+  });
 });
