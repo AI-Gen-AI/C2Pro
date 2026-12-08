@@ -197,6 +197,13 @@ async def test_38_provisional_alerts_selective_gate_and_idempotent_replay(offlin
         assert alert.alert_metadata["control_coverage"] == [
             {"epc_control_id": f"EPC-{n:02}", "status": "CON_RIESGO"} for n in range(1, 21)
         ]
+    for ordinal, risk in enumerate(o.store.candidate.payload["extracted_risks"]):
+        digest = risk_hash(risk)
+        row = o.store.alerts[alert_id(o.tenant, o.revision, digest)]
+        assert row.alert_metadata["finding_hash"] == digest
+        assert row.alert_metadata["hitl_review_row_id"] == (
+            str(o.store.reviews[0].id) if gate and ordinal < 6 else None
+        )
     assert all(a.approval_status == ApprovalStatus.PENDING and a.status.value == "open" for a in o.store.alerts.values())
     assert len(o.store.reviews) == int(gate)
     assert first["human_approval_required"] is gate
@@ -204,6 +211,7 @@ async def test_38_provisional_alerts_selective_gate_and_idempotent_replay(offlin
         review = o.store.reviews[0]
         assert review.review_metadata[KEY]["ordinals"] == list(range(6))
         assert review.item_data["gate_count"] == 6
+        assert review.item_data["review_mode"] == "SELECTIVE_PER_FINDING"
         assert len(review.item_data["control_coverage"]) == 20
     assert o.store.active is None and not o.store.obligations
     assert o.store.analyses[0].coherence_score is None

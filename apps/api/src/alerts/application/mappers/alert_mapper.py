@@ -169,6 +169,8 @@ class AlertMapper:
                 "document_revision_id", "quotes",
             ) if key in metadata}
             public_metadata["control_coverage"] = published_coverage_fields(metadata.get("control_coverage"))
+            public_metadata["finding_hash"] = selective.get("finding_hash")
+            public_metadata["hitl_review_row_id"] = metadata.get("hitl_review_row_id")
             public_fields = {
                 "approval_status": str(alert.approval_status.value).upper(),
                 "alert_metadata": public_metadata,

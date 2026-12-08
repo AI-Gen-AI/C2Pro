@@ -28,6 +28,7 @@ from src.analysis.domain.enums import AlertStatus, AlertType, AnalysisStatus, An
 from src.analysis.domain.selective_review import (
     CANDIDATE,
     KEY,
+    REVIEW_MODE,
     SCHEMA,
     alert_id,
     candidate_binding,
@@ -206,6 +207,8 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
         )
         dtos = AlertGenerator(project, analysis.id).generate_risk_alerts(bound_risks)
         gated = []
+        alerts: list[Alert] = []
+        gate_ordinals = [n for n, risk in enumerate(risks) if requires_review(risk)]
         for ordinal, (risk, digest, dto) in enumerate(zip(risks, hashes, dtos, strict=True)):
             existing_alert = await _load_alert(session, tenant, project, revision, digest)
             if existing_alert is None:
@@ -226,7 +229,8 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
                 meta = marker(existing_alert.alert_metadata or {})
                 if meta is None or meta.get("binding") != binding.as_json() or meta.get("finding_hash") != digest:
                     raise StaleCandidateError("SELECTIVE_ALERT_IDENTITY_CONFLICT")
-            if requires_review(risk) and existing_alert.approval_status == ApprovalStatus.PENDING:
+            alerts.append(existing_alert)
+            if ordinal in gate_ordinals and existing_alert.approval_status == ApprovalStatus.PENDING:
                 gated.append(ordinal)
         await session.flush()
         review = await _review_for_candidate(session, candidate)
@@ -241,6 +245,7 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
                     "project_id": str(project), "document_id": str(document),
                     "doc_type": str(state["doc_type"]), "document_filename": state.get("document_filename"),
                     "reason": reason, "risk_count": len(gated), "gate_count": len(gated),
+                    "review_mode": REVIEW_MODE,
                     "control_coverage": coverage_fields(candidate.payload.get("n4_review_diagnostics")),
                 },
                 review_metadata={
@@ -248,7 +253,7 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
                     "review_type": "selective_review", "trust_candidate_required": True,
                     "candidate_binding": binding.as_json(),
                     KEY: {"schema": SCHEMA, "kind": "gate", "candidate_id": str(candidate.artifact_id),
-                          "ordinals": [n for n, risk in enumerate(risks) if requires_review(risk)],
+                          "ordinals": gate_ordinals,
                           "ledger_revision": 0},
                 },
                 lineage_generation=authority.generation, lineage_fencing_token=authority.fencing_token,
@@ -257,6 +262,28 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
             await session.flush()
         elif gated and review is not None and review.current_status not in _PENDING:
             raise StaleCandidateError("SELECTIVE_GATE_CLOSED_WITH_PENDING_FINDINGS")
+
+        # Link only actual gate members. The complete candidate and the alert
+        # UUID/hash are unchanged; ungated findings explicitly have no HITL row.
+        if review is not None:
+            gate = marker(review.review_metadata or {})
+            if gate is None or gate.get("kind") != "gate" or gate.get("ordinals") != gate_ordinals:
+                raise StaleCandidateError("SELECTIVE_GATE_MEMBERSHIP_MISMATCH")
+            if review.item_data.get("review_mode") != REVIEW_MODE:
+                review.item_data = {**review.item_data, "review_mode": REVIEW_MODE}
+        elif gate_ordinals:
+            raise StaleCandidateError("SELECTIVE_GATE_MISSING")
+        for ordinal, alert in enumerate(alerts):
+            linked_row = str(review.id) if review is not None and ordinal in gate_ordinals else None
+            metadata = dict(alert.alert_metadata or {})
+            if metadata.get("finding_hash", hashes[ordinal]) != hashes[ordinal] or (
+                metadata.get("hitl_review_row_id") is not None
+                and metadata.get("hitl_review_row_id") != linked_row
+            ):
+                raise StaleCandidateError("SELECTIVE_ALERT_IDENTITY_CONFLICT")
+            if metadata.get("finding_hash") != hashes[ordinal] or metadata.get("hitl_review_row_id") != linked_row or "hitl_review_row_id" not in metadata:
+                alert.alert_metadata = {**metadata, "finding_hash": hashes[ordinal], "hitl_review_row_id": linked_row}
+        await session.flush()
         return {"analysis_id": str(analysis.id), "human_approval_required": bool(gated),
                 "candidate_binding": binding.as_json(), "selective_review_completed": True}
 
@@ -293,6 +320,14 @@ async def decide_finding(
     gated = requires_review(risks[ordinal])
     if gated and (review is None or gate is None or ordinal not in gate.get("ordinals", [])):
         raise StaleCandidateError("SELECTIVE_GATE_MISSING")
+    linked_row = str(review.id) if gated and review is not None else None
+    if (
+        alert.id != alert_id(tenant, revision, finding_hash)
+        or meta.get("finding_hash") != finding_hash
+        or alert.alert_metadata.get("finding_hash") != finding_hash
+        or alert.alert_metadata.get("hitl_review_row_id") != linked_row
+    ):
+        raise StaleCandidateError("SELECTIVE_ALERT_IDENTITY_CONFLICT")
     if review_row_id is not None and (review is None or review.id != review_row_id or not gated):
         raise StaleCandidateError("SELECTIVE_FINDING_NOT_GATED")
     ledger_revision = int(gate.get("ledger_revision", 0)) if gate else 0

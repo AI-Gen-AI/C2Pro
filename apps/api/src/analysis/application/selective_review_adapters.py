@@ -21,13 +21,7 @@ from src.analysis.domain.trust import (
     artifact_digest,
 )
 from src.core.auth.models import User
-from src.modules.hitl.adapters.persistence.finding_decision_writer import (
-    FindingDecisionIdentityError,
-    FindingDecisionWriteReceipt,
-)
-from src.modules.hitl.adapters.persistence.models import ReviewItemORM
 from src.modules.hitl.application.finding_review_authorization import (
-    FindingDecisionSubmission,
     authorize_finding_reviewer,
 )
 from src.modules.hitl.application.project_review_authorization import (
@@ -104,50 +98,6 @@ async def review_alert_if_selective(
     return response
 
 
-async def record_gate_if_selective(
-    session: AsyncSession, *, tenant: UUID, actor: UUID, review_row_id: UUID,
-    submission: FindingDecisionSubmission,
-) -> FindingDecisionWriteReceipt | None:
-    """Exact candidate membership; no legacy whole-candidate resume."""
-    row = await session.scalar(
-        select(ReviewItemORM).where(ReviewItemORM.id == review_row_id, ReviewItemORM.tenant_id == tenant)
-    )
-    meta = marker(row.review_metadata or {}) if row is not None else None
-    if row is None or meta is None or meta.get("kind") != "gate":
-        return None
-    try:
-        binding = _binding(row.review_metadata.get("candidate_binding"))
-        if (
-            row.project_id is None
-            or binding.artifact_id != submission.artifact_id
-            or binding.artifact_hash != submission.artifact_hash
-            or binding.artifact_version != submission.artifact_version
-            or row.lineage_generation != submission.generation
-            or row.lineage_fencing_token != submission.fencing_token
-            or submission.ordinal not in meta.get("ordinals", [])
-            or submission.classification is not None
-            or submission.proposed_text is not None
-        ):
-            raise StaleCandidateError("SELECTIVE_REVIEW_PIN_MISMATCH")
-        source = submission.source_item_id
-        if not source.startswith("risk-sha256:"):
-            raise StaleCandidateError("SELECTIVE_FINDING_MEMBERSHIP_MISMATCH")
-        result, replayed = await decide_finding(
-            session, tenant=tenant, project=row.project_id, binding=binding,
-            ordinal=submission.ordinal, finding_hash=source.removeprefix("risk-sha256:"),
-            actor=actor, action=submission.action.value, reason=(submission.reason or "").strip() or None,
-            review_row_id=review_row_id, expected_ledger_revision=submission.expected_ledger_revision,
-            idempotency_key=submission.idempotency_key, expected_revision=submission.document_revision_id,
-        )
-        decision = result.alert_metadata["selective_review"]["decision"]
-        receipt = FindingDecisionWriteReceipt(UUID(decision["event_id"]), int(decision["ledger_revision"]), replayed, True)
-        await _dispatch_after_commit(session, tenant=tenant, project=row.project_id,
-                                     confirmed=submission.action.value == "CONFIRMED" and not replayed)
-        return receipt
-    except StaleCandidateError as exc:
-        raise FindingDecisionIdentityError(str(exc)) from None
-
-
 async def read_gate(
     session: AsyncSession, *, tenant: UUID, actor: UUID, review: Mapping[str, Any],
 ) -> ReviewFindingsView:
@@ -175,7 +125,15 @@ async def read_gate(
             digest = risk_hash(risk)
             alert = await _load_alert(session, tenant, review["project_id"], revision, digest)
             alert_meta = marker(alert.alert_metadata or {}) if alert is not None else None
-            if alert_meta is None or alert_meta.get("binding") != binding.as_json():
+            if (
+                alert is None or alert_meta is None
+                or alert.id != expected_alert_id(tenant, revision, digest)
+                or alert_meta.get("binding") != binding.as_json()
+                or alert_meta.get("finding_hash") != digest
+                or alert_meta.get("ordinal") != ordinal
+                or alert.alert_metadata.get("finding_hash") != digest
+                or alert.alert_metadata.get("hitl_review_row_id") != str(review["id"])
+            ):
                 raise StaleCandidateError("SELECTIVE_ALERT_STALE")
             raw = alert_meta.get("decision")
             decision = FindingDecisionRecord(
@@ -185,7 +143,10 @@ async def read_gate(
             ) if raw else None
             source = risk_source_item_id(risk)
             finding_id = artifact_digest({"binding": binding.as_json(), "ordinal": ordinal, "source_item_id": source})
-            findings.append(ReviewFinding(ordinal, source, finding_id, _project(risk), decision, [decision] if decision else []))
+            findings.append(ReviewFinding(
+                ordinal, source, finding_id, _project(risk), decision, [decision] if decision else [],
+                alert_id=alert.id, finding_hash=digest,
+            ))
         capabilities = await ProjectReviewAuthorizer(session).capabilities(
             tenant_id=tenant, user_id=actor, project_id=review["project_id"],
         )
@@ -203,7 +164,11 @@ async def read_gate(
 async def list_selective_review_summaries(
     session: AsyncSession, *, tenant: UUID, project: UUID,
 ) -> list[SelectiveReviewSummary]:
-    """Current-revision coverage from persisted, unmodified N4 diagnostics."""
+    """One current PROPOSED summary per (document, revision).
+
+    The existing unique proposed-document index prevents multiple candidates
+    for the same document. Never pick a project-wide latest alert or infer coverage.
+    """
     from src.analysis.domain.selective_review import KEY, SCHEMA, coverage_fields
     from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
@@ -222,7 +187,7 @@ async def list_selective_review_summaries(
             DocumentRevisionORM.project_id == project,
             DocumentRevisionORM.document_id == DocumentArtifactORM.document_id,
             DocumentRevisionORM.valid_to.is_(None),
-        ).order_by(DocumentArtifactORM.document_id)
+        ).order_by(DocumentArtifactORM.document_id, DocumentArtifactORM.document_revision_id)
     )).all()
     return [
         SelectiveReviewSummary(

@@ -21,6 +21,7 @@ KEY = "selective_review"
 CANDIDATE = "candidate"
 PROJECTION = "trusted_projection"
 SCHEMA = "adr034/v1"
+REVIEW_MODE = "SELECTIVE_PER_FINDING"
 _SEVERITY = {
     "CRITICA": "CRITICAL", "ALTA": "HIGH", "MEDIA": "MEDIUM", "BAJA": "LOW",
     "CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW",
@@ -194,6 +195,7 @@ def proposal_metadata(
         "epc_control_id": risk.get("epc_control_id"), "finding_type": risk.get("finding_type"),
         "negotiation_ask": risk.get("negotiation_ask"), "quotes": quote_fields(risk),
         "control_coverage": coverage_fields(diagnostic),
+        "finding_hash": risk_hash(risk), "hitl_review_row_id": None,
         KEY: {
             "schema": SCHEMA, "kind": CANDIDATE, "binding": binding.as_json(),
             "finding_hash": risk_hash(risk), "ordinal": ordinal,

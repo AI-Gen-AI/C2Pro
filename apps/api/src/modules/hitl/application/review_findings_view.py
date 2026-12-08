@@ -136,6 +136,8 @@ class ReviewFinding:
     risk: dict[str, Any]
     current: FindingDecisionRecord | None
     history: list[FindingDecisionRecord] = field(default_factory=list)
+    alert_id: UUID | None = None
+    finding_hash: str | None = None
 
 
 @dataclass(frozen=True)

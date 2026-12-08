@@ -227,6 +227,12 @@ def _exposed_binding(metadata: dict[str, Any]) -> dict[str, Any] | None:
 
 def _to_review_item_response(item: ReviewItem) -> ReviewItemResponse:
     row_id_raw = item.metadata.get("row_id")
+    from src.analysis.domain.selective_review import REVIEW_MODE, marker
+
+    selective = marker(item.metadata)
+    item_data = item.item_data
+    if selective is not None and selective.get("kind") == "gate":
+        item_data = {**item_data, "review_mode": REVIEW_MODE}
     return ReviewItemResponse(
         item_id=item.item_id,
         item_type=item.item_type,
@@ -237,7 +243,7 @@ def _to_review_item_response(item: ReviewItem) -> ReviewItemResponse:
         approved_at=item.approved_at,
         sla_due_date=item.sla_due_date,
         created_at=item.created_at,
-        item_data=item.item_data,
+        item_data=item_data,
         row_id=UUID(str(row_id_raw)) if row_id_raw else None,
         resumable=bool(item.metadata.get("thread_id")),
         decision_ready=review_decision_ready(item.metadata),

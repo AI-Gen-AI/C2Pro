@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -28,9 +29,8 @@ from tests.unit.analysis.test_b1_selective_review import _risk
 pytestmark = pytest.mark.asyncio
 
 
-async def test_two_independent_confirmation_transactions_keep_both_findings(
-    db, test_user, independent_sessions, monkeypatch,
-):
+@pytest.fixture
+async def b1_world(db, test_user, independent_sessions, monkeypatch):
     tenant_id, grantor = test_user.tenant_id, test_user.id
     # Metadata bootstrap does not install the migration-owned grants table.
     # Exercise the real authorizer in enforce mode, not a bypass for test actors.
@@ -74,12 +74,24 @@ async def test_two_independent_confirmation_transactions_keep_both_findings(
         "tenant_id": str(tenant_id), "project_id": str(project),
         "document_id": str(doc), "document_revision_id": str(revision),
         "doc_type": "contract", "n4_incremental_run_id": run,
-        "n4_review_diagnostics": {"engine": "review_global_v1", "run_id": run},
+        "n4_review_diagnostics": {"engine": "review_global_v1", "run_id": run, "diagnostics": {
+            "control_coverage": [["EPC-01", "CONFORME"], ["EPC-02", "CON_RIESGO"], ["EPC-03", "AUSENTE"]],
+        }},
         "extracted_risks": [_risk(n) for n in range(38)],
     }
     with bound_authority(authority):
         result = await service.persist_provisional_run(state)
         assert result == await service.persist_provisional_run(state)
+    return SimpleNamespace(
+        tenant_id=tenant_id, actor=actor, reviewer=reviewer, doc=doc, project=project, revision=revision,
+    )
+
+
+async def test_two_independent_confirmation_transactions_keep_both_findings(
+    b1_world, independent_sessions,
+):
+    tenant_id, actor = b1_world.tenant_id, b1_world.actor
+    doc, project = b1_world.doc, b1_world.project
     async with independent_sessions(tenant_id) as session:
         candidate = (await session.execute(select(DocumentArtifactORM).where(
             DocumentArtifactORM.document_id == doc,
