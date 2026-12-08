@@ -249,6 +249,8 @@ class DocumentArtifact(BaseModel):
     # Additive run diagnostic; it is not evidence or a trusted decision.
     # Absent on legacy artifacts so their serialized identity is unchanged.
     n4_review_diagnostics: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ADR-034: immutable candidate/projection lineage in the existing JSON payload.
+    selective_review: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 __all__ = [

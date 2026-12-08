@@ -2,7 +2,9 @@
  * Test Suite ID: TASK-1347
  * Route Coverage: Project overview detail page uses generated backend queries
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup } from "@testing-library/react";
+import { englishFindings } from "@/src/tests/english-sweep";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/src/tests/test-utils";
 
 const getDashboardMock = vi.fn();
@@ -28,17 +30,33 @@ vi.mock("@/hooks/useProject", () => ({
   useProject: (...args: unknown[]) => useProjectMock(...args),
 }));
 
+const usePilotFindingsMock = vi.fn();
+vi.mock("@/lib/pilot-review/use-pilot-findings", () => ({
+  usePilotFindings: (...args: unknown[]) => usePilotFindingsMock(...args),
+}));
+
+const useSelectiveRunMock = vi.fn();
+vi.mock("@/lib/pilot-review/use-selective-run", () => ({
+  useSelectiveRun: (...args: unknown[]) => useSelectiveRunMock(...args),
+}));
+
 vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
 
 import ProjectOverviewPage from "./page";
 
+afterEach(cleanup);
+
 describe("ProjectOverviewPage", () => {
   beforeEach(() => {
+    useSelectiveRunMock.mockReset();
+    useSelectiveRunMock.mockReturnValue({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null });
     getDashboardMock.mockReset();
     listProjectAlertsMock.mockReset();
     useProjectMock.mockReset();
+    usePilotFindingsMock.mockReset();
+    usePilotFindingsMock.mockReturnValue({ report: null, isLoading: false, error: null, noAnalysis: true });
     useProjectMock.mockReturnValue({
       data: { status: "active" },
       isLoading: false,
@@ -81,9 +99,12 @@ describe("ProjectOverviewPage", () => {
       error: null,
     });
 
-    renderWithProviders(<ProjectOverviewPage />);
+    const { container } = renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByText(/boom/i)).toBeInTheDocument();
+    // The raw error text is never shown as the message.
+    expect(screen.queryByText(/boom/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/No se pudo cargar el resumen del proyecto/i)).toBeInTheDocument();
+    expect(englishFindings(container)).toEqual([]);
   });
 
   it("P0 — a null coherence score is NOT EVALUATED (never 0) and an empty alert list is not 'no open alerts'", () => {
@@ -260,7 +281,7 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(useProjectMock).toHaveBeenCalledWith("proj_real_001");
-    expect(screen.getByText("draft")).toBeInTheDocument();
+    expect(screen.getByText("Borrador")).toBeInTheDocument();
     expect(screen.queryByText("Active")).not.toBeInTheDocument();
     expect(screen.getAllByText("Coherencia del presupuesto")).toHaveLength(2);
     expect(screen.getAllByText("—")).toHaveLength(2);
@@ -308,10 +329,31 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(useProjectDocumentsMock).toHaveBeenCalledWith("proj_real_001");
-    expect(screen.getByText(/tríada de documentos obligatoria/i)).toBeInTheDocument();
+    expect(screen.getByText(/documentos para evaluar la coherencia/i)).toBeInTheDocument();
     expect(screen.getByText(/contrato: listo/i)).toBeInTheDocument();
     expect(screen.getByText(/presupuesto: en proceso/i)).toBeInTheDocument();
-    expect(screen.getByText(/cronograma: falta/i)).toBeInTheDocument();
+    expect(screen.getByText(/cronograma: no subido/i)).toBeInTheDocument();
+  });
+
+  it("B1: an analysed contract says 'Análisis completado · N decisiones pendientes', never 'pendiente de aprobación'", () => {
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: null, sub_scores: {}, alert_count: 0, document_count: 1 },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    useSelectiveRunMock.mockReturnValue({ selective: true, isLoading: false, byDocument: new Map(), pendingDecisions: 3 });
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-contract", name: "Contract.pdf", type: "contract", fileSize: 1, status: "processing", lifecycleStatus: "review_required" }],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByText(/contrato: análisis completado · 3 decisiones pendientes/i)).toBeInTheDocument();
+    expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
   });
 
   it("links to the alerts route from the recent alerts panel", () => {

@@ -10,8 +10,9 @@ import type { Alert as ProjectAlert } from "@/types/project";
 import { EvidenceInspectorPanel } from "./EvidenceInspectorPanel";
 import { EvidenceViewerPanel } from "./EvidenceViewerPanel";
 import type { EvidencePanelTab } from "./evidence-page-utils";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useIsNarrowViewport } from "@/hooks/useIsNarrowViewport";
+import { env } from "@/config/env";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface EvidenceWorkspaceProps {
@@ -68,6 +69,15 @@ interface EvidenceWorkspaceProps {
   onRelationshipViewModeChange: (mode: "graph" | "3d") => void;
   onReviewAlert: (alertId: string, decision: "approve" | "reject") => void;
   onResolveAlert: (alertId: string) => void;
+  /** Quote to open the PDF on and highlight (from a finding or an alert). */
+  quote?: { page: number | null; text: string } | null;
+  /**
+   * Pilot mode: only the document and its highlighted quote. The extracted-data panel and the relationship
+   * graph / 3D view are hidden, not removed. Defaults to NEXT_PUBLIC_C2PRO_PILOT_EVIDENCE_MINIMAL=1.
+   */
+  minimal?: boolean;
+  /** Pilot (minimal) mode only: a list beside the viewer, e.g. "Citas de este documento". */
+  sidePanel?: ReactNode;
 }
 
 export function EvidenceWorkspace({
@@ -103,6 +113,9 @@ export function EvidenceWorkspace({
   onRelationshipViewModeChange,
   onReviewAlert,
   onResolveAlert,
+  quote = null,
+  minimal = env.PILOT_EVIDENCE_MINIMAL,
+  sidePanel = null,
 }: EvidenceWorkspaceProps) {
   const narrow = useIsNarrowViewport();
   const [mobileTab, setMobileTab] = useState<"source" | "entities">("source");
@@ -115,6 +128,7 @@ export function EvidenceWorkspace({
       highlights={highlights}
       activeHighlightId={activeHighlightId}
       onHighlightClick={onHighlightClick}
+      quote={quote}
     />
   );
 
@@ -123,9 +137,9 @@ export function EvidenceWorkspace({
       className="m-4 rounded-lg border border-border/70 bg-muted/30 p-5 text-sm"
       data-testid="historical-evidence-read-only"
     >
-      Historical source inspection is read-only. Current-revision alerts,
-      entity overlays and approval actions are hidden to avoid mixing evidence
-      from different document versions.
+      Esta es una consulta de solo lectura de una versión anterior. Las alertas,
+      los datos extraídos y las acciones de aprobación de la versión actual se
+      ocultan para no mezclar evidencias de versiones distintas.
     </div>
   ) : (
     <EvidenceInspectorPanel
@@ -157,6 +171,16 @@ export function EvidenceWorkspace({
     />
   );
 
+  if (minimal) {
+    return (
+      <div className={sidePanel ? "grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]" : "min-w-0"}
+        data-testid="evidence-minimal-workspace">
+        <div className="min-w-0">{viewer}</div>
+        {sidePanel}
+      </div>
+    );
+  }
+
   if (narrow) {
     // Phones: one full-width column at a time. A horizontal split would squeeze the source and the entities
     // into unreadable slivers.
@@ -169,10 +193,10 @@ export function EvidenceWorkspace({
       >
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="source" data-testid="evidence-tab-source">
-            Source
+            Documento
           </TabsTrigger>
           <TabsTrigger value="entities" data-testid="evidence-tab-entities">
-            Entities
+            Datos extraídos
           </TabsTrigger>
         </TabsList>
         <TabsContent value="source" className="min-w-0 overflow-x-hidden">

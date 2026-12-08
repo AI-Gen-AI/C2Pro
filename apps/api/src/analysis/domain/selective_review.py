@@ -1,0 +1,268 @@
+"""ADR-034: exact finding membership, provisional alert data and trusted subsets.
+
+No I/O. The original candidate is immutable; only an explicit human
+confirmation can contribute an item to a new trusted projection.
+"""
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from typing import Any, Literal
+from uuid import UUID, uuid5
+
+from typing_extensions import TypedDict
+
+from src.analysis.domain.contracts import DocumentArtifact, RiskItem
+from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
+from src.analysis.domain.trust import CandidateBinding, StaleCandidateError, artifact_digest
+from src.modules.hitl.domain.finding_source_membership import risk_source_item_id
+
+KEY = "selective_review"
+CANDIDATE = "candidate"
+PROJECTION = "trusted_projection"
+SCHEMA = "adr034/v1"
+REVIEW_MODE = "SELECTIVE_PER_FINDING"
+_SEVERITY = {
+    "CRITICA": "CRITICAL", "ALTA": "HIGH", "MEDIA": "MEDIUM", "BAJA": "LOW",
+    "CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW",
+}
+_VERIFIED = {"VERIFIED_EXACT", "VERIFIED_NORMALIZED", "PAGE_CORRECTED"}
+SelectiveCoverageStatus = Literal["CON_RIESGO", "AUSENTE", "CUBIERTO", "NO_EVALUADO"]
+
+
+class SelectiveCoverageRow(TypedDict):
+    epc_control_id: str
+    status: SelectiveCoverageStatus
+
+
+_MODEL_COVERAGE: dict[str, SelectiveCoverageStatus] = {
+    "CONFORME": "CUBIERTO",
+    "CON_RIESGO": "CON_RIESGO",
+    "AUSENTE": "AUSENTE",
+    "EN_DOCUMENTO_NO_APORTADO": "NO_EVALUADO",
+    "NO_APLICA": "NO_EVALUADO",
+}
+_PUBLIC_COVERAGE: dict[str, SelectiveCoverageStatus] = {
+    "CUBIERTO": "CUBIERTO",
+    "CON_RIESGO": "CON_RIESGO",
+    "AUSENTE": "AUSENTE",
+    "NO_EVALUADO": "NO_EVALUADO",
+}
+
+_NAMESPACE = UUID("72e87336-7b6e-4d6d-93b0-f8175c312b0d")
+
+
+def enabled() -> bool:
+    return os.getenv("C2PRO_SELECTIVE_REVIEW") == "1" and os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+
+
+def applies(state: Mapping[str, Any]) -> bool:
+    return enabled() and state.get("doc_type") in {"contract", "other"} and bool(state.get("n4_incremental_run_id"))
+
+
+def marker(payload: Mapping[str, Any]) -> dict[str, Any] | None:
+    value = payload.get(KEY)
+    if isinstance(value, dict) and value.get("schema") == SCHEMA:
+        return value
+    return None
+
+
+def proposed_severity(risk: Mapping[str, Any]) -> str | None:
+    value = risk.get("severity_proposed")
+    return _SEVERITY.get(value.strip().upper()) if isinstance(value, str) else None
+
+
+def requires_review(risk: Mapping[str, Any]) -> bool:
+    quotes = risk.get("verification_citations")
+    # Unknown verification metadata is not permission to bypass review.
+    # A legitimate absence can have zero quotes; it is not itself a failed quote.
+    return (
+        proposed_severity(risk) in {"CRITICAL", None}
+        or risk.get("finding_type") == "INCOHERENCIA"
+        or not isinstance(quotes, list)
+        or any(not isinstance(q, Mapping) or q.get("status") not in _VERIFIED for q in quotes)
+        or (not quotes and risk.get("finding_type") != "AUSENCIA")
+    )
+
+
+def risk_hash(risk: Mapping[str, Any]) -> str:
+    return risk_source_item_id(risk).removeprefix("risk-sha256:")
+
+
+def alert_id(tenant_id: UUID, revision_id: UUID, finding_hash: str) -> UUID:
+    return uuid5(_NAMESPACE, f"{tenant_id}:{revision_id}:{finding_hash}")
+
+
+def _coverage_matrix(
+    rows: object, *, persisted_public: bool,
+) -> list[SelectiveCoverageRow]:
+    """One row for every EPC control; ambiguous/missing data is not coverage.
+
+    The raw N4 diagnostic remains unchanged. This is a presentation mapping,
+    not a finding count, independent evidence check or trust decision.
+    """
+    states: dict[str, SelectiveCoverageStatus] = {}
+    seen: set[str] = set()
+    mapping = _PUBLIC_COVERAGE if persisted_public else _MODEL_COVERAGE
+    if isinstance(rows, (list, tuple)):
+        for entry in rows:
+            if persisted_public:
+                if not isinstance(entry, Mapping):
+                    continue
+                control, status = entry.get("epc_control_id"), entry.get("status")
+            else:
+                if not isinstance(entry, (list, tuple)) or not entry:
+                    continue
+                control = entry[0]
+                status = entry[1] if len(entry) == 2 else None
+            if not isinstance(control, str) or control not in EPC_CONTROL_DIMENSIONS:
+                continue
+            # Any duplicate makes this control ambiguous, including duplicates
+            # with identical values. Other independently reported controls stand.
+            states[control] = (
+                mapping.get(status, "NO_EVALUADO")
+                if control not in seen and isinstance(status, str)
+                else "NO_EVALUADO"
+            )
+            seen.add(control)
+    return [
+        {"epc_control_id": control, "status": states.get(control, "NO_EVALUADO")}
+        for control in sorted(EPC_CONTROL_DIMENSIONS)
+    ]
+
+
+def coverage_fields(diagnostic: object) -> list[SelectiveCoverageRow]:
+    """Required B1/F1 coverage from the persisted ReviewGlobalOutput pairs."""
+    data = (
+        diagnostic.get("diagnostics")
+        if isinstance(diagnostic, Mapping) and diagnostic.get("engine") == "review_global_v1"
+        else None
+    )
+    rows = data.get("control_coverage") if isinstance(data, Mapping) else None
+    return _coverage_matrix(rows, persisted_public=False)
+
+
+def published_coverage_fields(rows: object) -> list[SelectiveCoverageRow]:
+    """Keep the wire contract complete even on a missing/malformed stored copy."""
+    return _coverage_matrix(rows, persisted_public=True)
+
+
+def quote_fields(risk: Mapping[str, Any]) -> list[dict[str, Any]]:
+    result = []
+    for q in risk.get("verification_citations") or []:
+        if not isinstance(q, Mapping):
+            raise StaleCandidateError("SELECTIVE_QUOTE_METADATA_INVALID")
+        status = q.get("status")
+        if status not in _VERIFIED and status != "NOT_VERIFIED":
+            raise StaleCandidateError("SELECTIVE_QUOTE_STATUS_INVALID")
+        verified = status in _VERIFIED
+        spans = q.get("original_spans") or []
+        page = q.get("actual_page") if verified else None
+        first = spans[0] if verified and spans else {}
+        if verified and (
+            type(page) is not int or page < 1 or not isinstance(first, Mapping)
+            or first.get("page") != page
+            or type(first.get("start")) is not int or type(first.get("end")) is not int
+            or not 0 <= first["start"] < first["end"]
+            or not isinstance(spans, list)
+            or any(not isinstance(span, Mapping) or type(span.get("page")) is not int
+                   or span["page"] < 1 or type(span.get("start")) is not int
+                   or type(span.get("end")) is not int or not 0 <= span["start"] < span["end"]
+                   for span in spans)
+        ):
+            raise StaleCandidateError("SELECTIVE_QUOTE_PROVENANCE_INVALID")
+        if not verified and (q.get("actual_page") is not None or spans or q.get("analysis_span") is not None):
+            raise StaleCandidateError("SELECTIVE_UNVERIFIED_QUOTE_HAS_ANCHOR")
+        result.append({
+            "text": q.get("text"), "page": page, "status": status, "clause": q.get("clause"),
+            "start": first.get("start"), "end": first.get("end"),
+            "original_spans": list(spans), "analysis_span": q.get("analysis_span"),
+            "ambiguous": bool(q.get("ambiguous")), "occurrences": q.get("occurrences", 0),
+        })
+    return result
+
+
+def candidate_binding(row: Any) -> CandidateBinding:
+    return CandidateBinding(row.artifact_id, row.document_id, row.artifact_version, row.artifact_hash)
+
+
+def proposal_metadata(
+    *, risk: Mapping[str, Any], binding: CandidateBinding, revision_id: UUID,
+    ordinal: int, diagnostic: object,
+) -> dict[str, Any]:
+    return {
+        "document_id": str(binding.document_id), "document_revision_id": str(revision_id),
+        "epc_control_id": risk.get("epc_control_id"), "finding_type": risk.get("finding_type"),
+        "negotiation_ask": risk.get("negotiation_ask"), "quotes": quote_fields(risk),
+        "control_coverage": coverage_fields(diagnostic),
+        "finding_hash": risk_hash(risk), "hitl_review_row_id": None,
+        KEY: {
+            "schema": SCHEMA, "kind": CANDIDATE, "binding": binding.as_json(),
+            "finding_hash": risk_hash(risk), "ordinal": ordinal,
+            "requires_review": requires_review(risk), "decision": None,
+        },
+    }
+
+
+def confirmed_projection(
+    *, candidate: Mapping[str, Any], binding: CandidateBinding,
+    previous: Mapping[str, Any] | None, confirmation: Mapping[str, Any],
+    previous_binding: Mapping[str, Any] | None,
+) -> DocumentArtifact:
+    """Rebuild a cumulative projection from the original immutable candidate.
+
+    No pending/dismissed risk or candidate-level score, coverage, critique,
+    decision package, WBS or other proposed observations enter this projection.
+    The preceding version stays immutable; its exact binding is recorded.
+    """
+    if artifact_digest(dict(candidate)) != binding.artifact_hash:
+        raise StaleCandidateError("SELECTIVE_CANDIDATE_HASH_MISMATCH")
+    identity = marker(candidate)
+    if identity is None or identity.get("kind") != CANDIDATE:
+        raise StaleCandidateError("SELECTIVE_CANDIDATE_REQUIRED")
+    risks = candidate.get("extracted_risks")
+    if not isinstance(risks, list):
+        raise StaleCandidateError("SELECTIVE_CANDIDATE_RISKS_MISSING")
+    by_hash = {risk_hash(r): r for r in risks}
+    if len(by_hash) != len(risks):
+        raise StaleCandidateError("SELECTIVE_DUPLICATE_FINDING")
+    prior = marker(previous) if previous is not None else None
+    entries: list[dict[str, Any]] = []
+    if prior and prior.get("kind") == PROJECTION and prior.get("binding") == binding.as_json():
+        entries = [dict(entry) for entry in prior.get("confirmations", [])]
+    entry = dict(confirmation)
+    finding_hash = entry.get("finding_hash")
+    if (
+        entry.get("action") != "CONFIRMED" or not isinstance(finding_hash, str) or finding_hash not in by_hash
+        or not entry.get("actor") or not entry.get("at") or not entry.get("event_id")
+        or entry.get("candidate_hash") != binding.artifact_hash
+    ):
+        raise StaleCandidateError("SELECTIVE_CONFIRMATION_INVALID")
+    if any(item.get("finding_hash") == finding_hash for item in entries):
+        raise StaleCandidateError("SELECTIVE_ALREADY_COMMITTED")
+    entries.append(entry)
+    confirmed = []
+    for item in entries:
+        raw = by_hash.get(str(item.get("finding_hash")))
+        if raw is None or item.get("action") != "CONFIRMED" or item.get("candidate_hash") != binding.artifact_hash:
+            raise StaleCandidateError("SELECTIVE_PRIOR_PROJECTION_INVALID")
+        # A human confirms the finding/severity, not a fictional quote.
+        # WP4 evidence flags and original offsets are preserved verbatim.
+        severity = proposed_severity(raw)
+        if severity is None:
+            raise StaleCandidateError("SELECTIVE_SEVERITY_UNASSESSED")
+        confirmed.append(RiskItem.model_validate({
+            **raw, "severity": severity, "severity_proposed": None, "severity_status": None,
+        }))
+    return DocumentArtifact(
+        document_id=str(binding.document_id),
+        document_revision_id=str(candidate["document_revision_id"]),
+        doc_type=str(candidate["doc_type"]),
+        document_category=candidate.get("document_category"),
+        extracted_risks=confirmed,
+        selective_review={
+            "schema": SCHEMA, "kind": PROJECTION, "binding": binding.as_json(),
+            "previous_binding": dict(previous_binding) if previous_binding else None,
+            "confirmations": entries,
+        },
+    )

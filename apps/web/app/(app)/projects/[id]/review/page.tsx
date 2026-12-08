@@ -1,5 +1,10 @@
 'use client';
 
+import { isSelectiveItem } from '@/lib/pilot-review/selective';
+import { SelectiveReview } from '@/components/features/pilot/SelectiveReview';
+import { DocumentSelector } from '@/components/features/pilot/DocumentSelector';
+import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useOrganization, useUser } from '@clerk/nextjs';
@@ -32,6 +37,8 @@ import { useDecideStructuredSourceTrustApiV1StructuredSourceTrustDecisionsPost }
 import { DecideStructuredSourceTrustBodyDecision } from '@/lib/api/generated/models/decideStructuredSourceTrustBodyDecision';
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 import { getGetProjectHealthApiV1ProjectsProjectIdHealthGetQueryKey } from '@/lib/api/generated/project-health/project-health';
+import { TechnicalDetail } from '@/components/ui/technical-detail';
+import { friendlyError, technicalText } from '@/lib/ui/user-messages';
 import {
   getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey,
   getGetCoherenceDashboardApiV1CoherenceDashboardProjectIdGetQueryKey,
@@ -76,31 +83,38 @@ function decisionKey(item: ReviewItemResponse): string {
   return item.row_id ?? item.item_id;
 }
 
+// The reviewer sees a generic Spanish sentence. The server's own reason (detail, blockers, codes) is never shown as
+// the message: it stays available as collapsed technical detail for administrators.
 function errorMessage(error: unknown, fallback: string): string {
-  // Axios surfaces HTTP status in error.message, while the API's precise
-  // fail-closed reason is in response.data.detail. Preserve that reason so a
-  // reviewer can distinguish a not-yet-bound checkpoint from other 400s.
+  if (outcomeMayAlreadyBeRecorded(error)) {
+    return `${fallback}. Puede que la decisión ya esté registrada: actualiza la página antes de volver a decidir.`;
+  }
   if (error && typeof error === 'object' && 'response' in error) {
-    const response = (error as { response?: { data?: unknown } }).response;
-    const data = response?.data;
-    if (data && typeof data === 'object' && 'detail' in data) {
-      const detail = (data as { detail?: unknown }).detail;
-      if (typeof detail === 'string' && detail.trim()) return detail;
-      if (detail && typeof detail === 'object') {
-        const responseDetail = detail as { message?: unknown; code?: unknown; blockers?: unknown };
-        if (typeof responseDetail.message === 'string' && responseDetail.message.trim()) {
-          const blockers = Array.isArray(responseDetail.blockers) && responseDetail.blockers.length
-            ? ` Bloqueado por: ${responseDetail.blockers.map(String).join(', ')}.`
-            : '';
-          return `${responseDetail.message}${blockers}`;
-        }
-        if (typeof responseDetail.code === 'string') return `Aprobación rechazada: ${responseDetail.code}`;
+    const data = (error as { response?: { data?: unknown } }).response?.data;
+    const detail = data && typeof data === 'object' ? (data as { detail?: unknown }).detail : undefined;
+    // A checkpoint that is not bound yet is transient: say so, so the reviewer retries instead of giving up.
+    if (typeof detail === 'string' && /not ready|checkpoint/i.test(detail)) {
+      return 'El análisis todavía se está preparando. Espera un momento y vuelve a pulsar «Confirmar aprobación».';
+    }
+    if (detail && typeof detail === 'object') {
+      const { code, blockers } = detail as { code?: unknown; blockers?: unknown };
+      if (typeof code === 'string' || (Array.isArray(blockers) && blockers.length > 0)) {
+        return 'No se pudo completar la aprobación. Revisa los hallazgos pendientes e inténtalo de nuevo.';
       }
     }
   }
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : fallback;
+  return friendlyError(error, fallback);
+}
+
+function technicalDetailOf(error: unknown): string | null {
+  if (error && typeof error === 'object' && 'response' in error) {
+    const data = (error as { response?: { data?: unknown } }).response?.data;
+    if (data && typeof data === 'object' && 'detail' in data) {
+      const detail = (data as { detail?: unknown }).detail;
+      return typeof detail === 'string' ? detail : JSON.stringify(detail);
+    }
+  }
+  return technicalText(error);
 }
 
 function outcomeMayAlreadyBeRecorded(error: unknown): boolean {
@@ -114,12 +128,23 @@ function outcomeMayAlreadyBeRecorded(error: unknown): boolean {
 }
 
 
+function reviewDocumentId(item: ReviewItemResponse): string | null {
+  const data = (item.item_data ?? {}) as Record<string, unknown>;
+  for (const key of ['document_id', 'documentId', 'source_document_id', 'evidence_document_id']) {
+    const value = data[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 /** S5-02: asks the server what the caller may do on THIS review's project, and stops offering what would be refused. */
 function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>) {
   const capabilities = useReviewCapabilities(props.item.row_id);
   const [findingsReady, setFindingsReady] = useState(false);
+  const [perFinding, setPerFinding] = useState(false);
   const critiqueNotes = props.item.item_data?.['critique_notes'];
-  const requiresFindingReview = Boolean(
+  const selectiveItem = isSelectiveItem(props.item);
+  const requiresFindingReview = selectiveItem || Boolean(
     props.item.resumable &&
     props.item.trust_kind !== 'structured_source' &&
     (props.item.candidate_binding || (typeof critiqueNotes === 'string' && critiqueNotes.trim().length > 0)),
@@ -129,9 +154,11 @@ function ReviewItemWithCapabilities(props: ComponentProps<typeof ReviewItemCard>
       {...props}
       finalDecisionNotGranted={capabilities?.approve_candidate === false}
       finalApprovalReady={!requiresFindingReview || findingsReady}
+      perFindingDecisions={selectiveItem || perFinding}
       renderFindings={requiresFindingReview
         ? (item) => item.row_id
-          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} />
+          ? <ReviewFindingsPanel reviewRowId={item.row_id} onReadinessChange={setFindingsReady} onScopeChange={setPerFinding} selectiveItem={selectiveItem}
+              projectId={props.projectId} documentId={reviewDocumentId(item)} />
           : null
         : props.renderFindings}
     />
@@ -149,7 +176,7 @@ function receiptSubject(item: ReviewItemResponse): { documentLabel: string; vers
   };
 }
 
-export default function ReviewPage() {
+function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: boolean }>) {
   const params = useParams();
   const projectId = params.id as string;
   // #712: the Documents page links here with ?itemId=<review_item_id> when a
@@ -202,6 +229,7 @@ export default function ReviewPage() {
     targetItemId ? MAX_PAGE_LIMIT : PAGE_LIMIT_STEP,
   );
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionTechnical, setActionTechnical] = useState<string | null>(null);
   // C2PRO #649: one human decision -> one request. The ref closes the gap
   // before React re-renders the disabled state (rapid clicks land in the
   // same frame); `submitting` drives what the reviewer sees. The backend is
@@ -250,7 +278,11 @@ export default function ReviewPage() {
   const statsItems = useMemo(() => statsData?.items ?? [], [statsData]);
   const statsTruncated = (statsData?.total ?? 0) > statsItems.length;
 
-  const items = useMemo(() => queueData?.items ?? [], [queueData]);
+  // B1 runs decide per finding in the risk register above: their selective queue rows are not listed twice.
+  const items = useMemo(
+    () => (queueData?.items ?? []).filter((item) => !selectiveView || !isSelectiveItem(item)),
+    [queueData, selectiveView],
+  );
 
   const refreshQueue = async () => {
     setRefreshing(true);
@@ -397,6 +429,7 @@ export default function ReviewPage() {
         refreshProjectAfterDecision();
       }
       setActionError(message);
+      setActionTechnical(technicalDetailOf(error));
       showToast(message);
     } finally {
       endSubmit();
@@ -442,6 +475,7 @@ export default function ReviewPage() {
         refreshProjectAfterDecision();
       }
       setActionError(message);
+      setActionTechnical(technicalDetailOf(error));
       showToast(message);
     } finally {
       endSubmit();
@@ -458,7 +492,10 @@ export default function ReviewPage() {
     setPageLimit(PAGE_LIMIT_STEP);
   };
 
+  if (selectiveView && !isLoading && !error && items.length === 0) return null;
+
   if (isLoading) {
+    if (selectiveView) return null;
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground" data-testid="review-loading">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -469,8 +506,9 @@ export default function ReviewPage() {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive" data-testid="review-error">
-        {error instanceof Error ? error.message : 'No se pudo cargar la cola de revisión'}
+      <div className="flex flex-col items-center justify-center py-24 text-destructive" data-testid="review-error" role="alert">
+        {friendlyError(error, 'No se pudo cargar la cola de revisión')}
+        <TechnicalDetail error={error} />
       </div>
     );
   }
@@ -683,6 +721,7 @@ export default function ReviewPage() {
           {actionError ? (
             <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
               {actionError}
+              <TechnicalDetail error={actionTechnical} />
             </div>
           ) : null}
           <DialogFooter>
@@ -746,6 +785,7 @@ export default function ReviewPage() {
           {actionError ? (
             <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
               {actionError}
+              <TechnicalDetail error={actionTechnical} />
             </div>
           ) : null}
           <DialogFooter>
@@ -773,6 +813,28 @@ export default function ReviewPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * Revisión. A B1 run (ADR-034) is reviewed in the risk register; any other HITL item (and legacy runs) keeps the
+ * queue below / instead.
+ */
+export default function ReviewPage() {
+  const params = useParams();
+  const projectId = params.id as string;
+  const { selective, isLoading } = useSelectiveRun(projectId);
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const pilot = usePilotFindings(projectId, { documentId });
+  if (isLoading) return <LegacyReviewPage />;
+  if (!selective) return <LegacyReviewPage />;
+  return (
+    <div className="space-y-8" data-testid="review-selective">
+      <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+        required={pilot.needsDocumentChoice ?? false} />
+      {pilot.report ? <SelectiveReview key={pilot.report.documentId ?? 'doc'} projectId={projectId} report={pilot.report} /> : null}
+      <LegacyReviewPage selectiveView />
     </div>
   );
 }

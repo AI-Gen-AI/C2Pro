@@ -78,7 +78,7 @@ describe("TripletChecklist", () => {
 
     expect(screen.queryByTestId("triplet-awaiting-approval")).not.toBeInTheDocument();
     expect(screen.queryByText("Pendiente de aprobación")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Falta")).toHaveLength(3);
+    expect(screen.getAllByText("No subido")).toHaveLength(3);
   });
 
   it("explains the awaiting-approval state in the compact checklist too", () => {
@@ -103,7 +103,7 @@ describe("TripletChecklist", () => {
     expect(screen.getByText("Contrato")).toBeInTheDocument();
     expect(screen.getByText("Listo")).toBeInTheDocument();
     expect(screen.getByText("Cronograma")).toBeInTheDocument();
-    expect(screen.getAllByText("Falta")).toHaveLength(2);
+    expect(screen.getAllByText("No subido")).toHaveLength(2);
     expect(onUploadType).toHaveBeenCalledWith("budget");
   });
 
@@ -120,12 +120,34 @@ describe("TripletChecklist", () => {
     );
 
     expect(
-      screen.getByText(/tríada completa: ejecuta la auditoría de coherencia/i),
+      screen.getByText(/documentos disponibles para evaluar la coherencia/i),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /abrir coherencia/i })).toHaveAttribute(
       "href",
       "/projects/proj-1/coherence",
     );
-    expect(screen.queryByText("Falta")).not.toBeInTheDocument();
+    expect(screen.queryByText("No subido")).not.toBeInTheDocument();
+  });
+});
+
+describe("B1 selective run (contract analysed, not pending)", () => {
+  it("maps a contract awaiting approval to 'analyzed' only for a selective run", () => {
+    const docs = [doc("contract", "processing", "review_required")];
+    expect(deriveTripletChecklist(docs).slots[0].state).toBe("awaiting_approval");
+    const selective = deriveTripletChecklist(docs, { selective: true });
+    expect(selective.slots[0].state).toBe("analyzed");
+    expect(selective.complete).toBe(false);
+  });
+
+  it("is complete with an analysed contract plus budget and schedule, and shows no approval notice", () => {
+    const docs = [
+      doc("contract", "processing", "review_required"),
+      doc("budget", "parsed"),
+      doc("schedule", "parsed"),
+    ];
+    expect(deriveTripletChecklist(docs, { selective: true }).complete).toBe(true);
+    render(<TripletChecklist documents={docs.slice(0, 1)} selective compact />);
+    expect(screen.getByText(/contrato: análisis completado/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("triplet-awaiting-approval")).not.toBeInTheDocument();
   });
 });

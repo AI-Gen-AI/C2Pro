@@ -29,9 +29,9 @@ export function EvidenceTemplateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-3xl sm:rounded-2xl">
         <DialogHeader className="rounded-2xl border border-border/70 bg-muted/35 px-4 py-4">
-          <DialogTitle>Start from an evidence template</DialogTitle>
+          <DialogTitle>Empezar desde una plantilla de revisión</DialogTitle>
           <DialogDescription>
-            Use a guided review lens to focus the current evidence session.
+            Usa un enfoque de revisión guiado para centrar la sesión de evidencias.
           </DialogDescription>
         </DialogHeader>
 
@@ -57,7 +57,7 @@ export function EvidenceTemplateDialog({
             <div className="rounded-2xl border border-border/80 bg-muted/25 p-5 shadow-sm">
               <div className="space-y-2">
                 <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Template Summary
+                  Resumen de la plantilla
                 </div>
                 <h3 className="text-lg font-semibold text-foreground">
                   {selectedTemplate.summary}
@@ -67,7 +67,7 @@ export function EvidenceTemplateDialog({
               <div className="mt-5 grid gap-5 md:grid-cols-2">
                 <div>
                   <div className="text-sm font-medium text-foreground">
-                    Review focus
+                    Enfoque de la revisión
                   </div>
                   <ul className="mt-2 space-y-2 text-sm text-muted-foreground">
                     {selectedTemplate.reviewFocus.map((item) => (
@@ -76,7 +76,7 @@ export function EvidenceTemplateDialog({
                   </ul>
                 </div>
                 <div>
-                  <div className="text-sm font-medium text-foreground">Tags</div>
+                  <div className="text-sm font-medium text-foreground">Etiquetas</div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {selectedTemplate.tags.map((tag) => (
                       <span
@@ -98,7 +98,7 @@ export function EvidenceTemplateDialog({
             Close
           </Button>
           <Button className="rounded-xl shadow-sm" onClick={() => onOpenChange(false)}>
-            Use Template
+            Usar plantilla
           </Button>
         </DialogFooter>
       </DialogContent>

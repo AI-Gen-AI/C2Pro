@@ -65,6 +65,10 @@ class BulkReviewAlertsUseCase:
                 continue
             alerts.append(alert)
 
+        from src.analysis.domain.selective_review import marker
+
+        if any(marker(alert.alert_metadata or {}) is not None for alert in alerts):
+            raise BulkReviewPolicyError("Las alertas de revisión selectiva requieren una decisión individual.")
         if decision == "reject":
             coherence_alerts = [
                 alert

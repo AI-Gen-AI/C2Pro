@@ -1,4 +1,6 @@
 import { AlertTriangle } from "lucide-react";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -99,7 +101,7 @@ export function EvidenceInspectorPanel({
   return (
     <Card className="h-full rounded-2xl border-border/80 bg-card/85 shadow-sm">
       <CardHeader className="border-b border-border/70">
-        <CardTitle>Extracted Entities</CardTitle>
+        <CardTitle>Datos extraídos</CardTitle>
       </CardHeader>
       <CardContent className="p-5">
         <Tabs
@@ -108,9 +110,9 @@ export function EvidenceInspectorPanel({
           className="w-full"
         >
           <TabsList className="grid w-full grid-cols-3 rounded-2xl border border-border/80 bg-muted/35 p-1 shadow-sm">
-            <TabsTrigger value="entities" className="rounded-xl">Entities</TabsTrigger>
-            <TabsTrigger value="alerts" className="rounded-xl">Alerts</TabsTrigger>
-            <TabsTrigger value="search" className="rounded-xl">Search</TabsTrigger>
+            <TabsTrigger value="entities" className="rounded-xl">Datos</TabsTrigger>
+            <TabsTrigger value="alerts" className="rounded-xl">Alertas</TabsTrigger>
+            <TabsTrigger value="search" className="rounded-xl">Buscar</TabsTrigger>
           </TabsList>
 
           <TabsContent value="entities" className="space-y-4">
@@ -118,7 +120,8 @@ export function EvidenceInspectorPanel({
               <Alert>
                 <AlertTriangle className="h-4 w-4" />
                 <AlertDescription>
-                  Failed to load entities: {entitiesError.message}
+                  {friendlyError(entitiesError, "No se pudieron cargar los datos extraídos")}
+                  <TechnicalDetail error={entitiesError} />
                 </AlertDescription>
               </Alert>
             ) : (
@@ -148,19 +151,19 @@ export function EvidenceInspectorPanel({
 
           <TabsContent value="search" className="space-y-4">
             <Input
-              aria-label="Search highlights"
-              placeholder="Search highlights in this document..."
+              aria-label="Buscar en el documento"
+              placeholder="Buscar pasajes resaltados en este documento…"
               value={highlightSearchQuery}
               onChange={(event) => onSearchQueryChange(event.target.value)}
               className="rounded-xl border-border/80 bg-background/95 shadow-sm"
             />
             <p className="text-sm text-muted-foreground">
-              {filteredHighlightResults.length} matches
+              {filteredHighlightResults.length} coincidencias
             </p>
             {filteredHighlightResults.length === 0 ? (
               <Alert>
                 <AlertDescription>
-                  No highlights match the current search.
+                  Ningún pasaje coincide con la búsqueda.
                 </AlertDescription>
               </Alert>
             ) : (
@@ -179,7 +182,7 @@ export function EvidenceInspectorPanel({
                   >
                     <p className="font-medium">{highlight.text}</p>
                     <p className="text-xs text-muted-foreground">
-                      {highlight.clauseId} - page {highlight.page}
+                      {highlight.clauseId} - pág. {highlight.page}
                     </p>
                   </button>
                 ))}
@@ -226,7 +229,8 @@ function AlertList({
     return (
       <Alert>
         <AlertDescription>
-          Failed to load alerts: {alertsError.message}
+          {friendlyError(alertsError, "No se pudieron cargar las alertas")}
+          <TechnicalDetail error={alertsError} />
         </AlertDescription>
       </Alert>
     );
@@ -235,7 +239,7 @@ function AlertList({
   if (alertsLoading) {
     return (
       <Alert>
-        <AlertDescription>Loading alerts...</AlertDescription>
+        <AlertDescription>Cargando las alertas…</AlertDescription>
       </Alert>
     );
   }
@@ -243,7 +247,7 @@ function AlertList({
   if (alertsState.length === 0) {
     return (
       <Alert>
-        <AlertDescription>No alerts for this document.</AlertDescription>
+        <AlertDescription>Este documento no tiene alertas.</AlertDescription>
       </Alert>
     );
   }
@@ -264,7 +268,7 @@ function AlertList({
             type="button"
             className="w-full text-left"
             aria-pressed={activeEntityId === alert.id}
-            aria-label={`Focus alert ${alert.title}`}
+            aria-label={`Ir a la alerta ${alert.title}`}
             onClick={() => onSelectPanelItem(alert.id)}
           >
             <p className="font-medium">{alert.title}</p>
@@ -278,29 +282,29 @@ function AlertList({
               variant="outline"
               className="rounded-xl bg-background/95 shadow-sm"
               disabled={!reviewerIdentityReady}
-              title={!reviewerIdentityReady ? "Loading your identity…" : undefined}
+              title={!reviewerIdentityReady ? "Cargando tu identidad…" : undefined}
               onClick={() => onReviewAlert(alert.id, "approve")}
             >
-              Approve Alert
+              Aprobar alerta
             </Button>
             <Button
               size="sm"
               variant="outline"
               className="rounded-xl bg-background/95 shadow-sm"
               disabled={!reviewerIdentityReady}
-              title={!reviewerIdentityReady ? "Loading your identity…" : undefined}
+              title={!reviewerIdentityReady ? "Cargando tu identidad…" : undefined}
               onClick={() => onReviewAlert(alert.id, "reject")}
             >
-              Reject Alert
+              Rechazar alerta
             </Button>
             <Button
               size="sm"
               className="rounded-xl shadow-sm"
               disabled={!reviewerIdentityReady}
-              title={!reviewerIdentityReady ? "Loading your identity…" : undefined}
+              title={!reviewerIdentityReady ? "Cargando tu identidad…" : undefined}
               onClick={() => onResolveAlert(alert.id)}
             >
-              Resolve Alert
+              Resolver alerta
             </Button>
           </div>
         </div>
@@ -328,13 +332,13 @@ function RelationshipSection({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-foreground">
-            {relationshipViewMode === "3d" ? "3D Relationship Viewer" : "Relationship Graph"}
+            {relationshipViewMode === "3d" ? "Visor 3D de relaciones" : "Mapa de relaciones"}
           </h3>
           <p className="text-xs text-muted-foreground">
             {relationshipViewMode === "3d"
-              ? "Depth layers"
-              : `${relationshipGraph.linkedAlertCount} linked alert${
-                  relationshipGraph.linkedAlertCount === 1 ? "" : "s"
+              ? "Capas de profundidad"
+              : `${relationshipGraph.linkedAlertCount} ${
+                  relationshipGraph.linkedAlertCount === 1 ? "alerta vinculada" : "alertas vinculadas"
                 }`}
           </p>
         </div>
@@ -346,7 +350,7 @@ function RelationshipSection({
             className={cn("rounded-xl shadow-sm", relationshipViewMode === "graph" ? "" : "bg-background/95")}
             onClick={() => onRelationshipViewModeChange("graph")}
           >
-            Graph View
+            Vista de mapa
           </Button>
           <Button
             type="button"
@@ -355,11 +359,11 @@ function RelationshipSection({
             className={cn("rounded-xl shadow-sm", relationshipViewMode === "3d" ? "" : "bg-background/95")}
             onClick={() => onRelationshipViewModeChange("3d")}
           >
-            3D Relationship View
+            Vista 3D de relaciones
           </Button>
           <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-            {relationshipGraph.entityNodes.length} entities /{" "}
-            {relationshipGraph.alertNodes.length} alerts
+            {relationshipGraph.entityNodes.length} datos /{" "}
+            {relationshipGraph.alertNodes.length} alertas
           </Badge>
         </div>
       </div>
@@ -389,10 +393,10 @@ function Relationship3DGraph({
     <div className="mt-4 space-y-4">
       <div className="grid gap-4 lg:grid-cols-3" style={{ perspective: "1200px" }}>
         <GraphNodeColumn
-          title="Layer 1 · Entities"
+          title="Capa 1 · Datos"
           nodes={relationshipGraph.entityNodes.map((node) => ({
             ...node,
-            meta: node.page !== null ? `Entity · page ${node.page}` : "Entity · exact location unavailable",
+            meta: node.page !== null ? `Dato · pág. ${node.page}` : "Dato · ubicación exacta no disponible",
           }))}
           activeEntityId={activeEntityId}
           onSelectPanelItem={onSelectPanelItem}
@@ -403,18 +407,18 @@ function Relationship3DGraph({
           style={{ transform: "translateZ(48px)" }}
         >
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Layer 2 · Relationship Depth
+            Capa 2 · Profundidad de relaciones
           </p>
           <div className="space-y-2 text-sm text-muted-foreground">
-            <p>Contract entities project forward into active alerts.</p>
-            <p>Click any node to focus the linked highlight in the evidence viewer.</p>
+            <p>Los datos del contrato se proyectan hacia las alertas activas.</p>
+            <p>Pulsa un elemento para ir al pasaje enlazado en el visor.</p>
           </div>
         </div>
         <GraphNodeColumn
-          title="Layer 3 · Alerts"
+          title="Capa 3 · Alertas"
           nodes={relationshipGraph.alertNodes.map((node) => ({
             ...node,
-            meta: `Alert · ${String(node.severity).toLowerCase()}`,
+            meta: `Alerta · ${String(node.severity).toLowerCase()}`,
           }))}
           activeEntityId={activeEntityId}
           onSelectPanelItem={onSelectPanelItem}
@@ -435,7 +439,7 @@ function RelationshipGraphView({
       <GraphNodeList
         nodes={relationshipGraph.entityNodes.map((node) => ({
           ...node,
-          meta: node.page !== null ? `Entity · page ${node.page}` : "Entity · exact location unavailable",
+          meta: node.page !== null ? `Dato · pág. ${node.page}` : "Dato · ubicación exacta no disponible",
         }))}
         activeEntityId={activeEntityId}
         onSelectPanelItem={onSelectPanelItem}
@@ -446,7 +450,7 @@ function RelationshipGraphView({
       <GraphNodeList
         nodes={relationshipGraph.alertNodes.map((node) => ({
           ...node,
-          meta: `Alert · ${String(node.severity).toLowerCase()}`,
+          meta: `Alerta · ${String(node.severity).toLowerCase()}`,
         }))}
         activeEntityId={activeEntityId}
         onSelectPanelItem={onSelectPanelItem}
@@ -497,7 +501,7 @@ function GraphNodeList({
         <button
           key={node.id}
           type="button"
-          aria-label={`Graph node ${node.id}`}
+          aria-label={`Nodo del grafo ${node.id}`}
           className={cn(
             "w-full rounded-xl border bg-background px-3 py-2 text-left shadow-sm transition-colors",
             activeEntityId === node.id
@@ -524,7 +528,7 @@ function RelationshipExplanationPanel({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-foreground">
-            AI Relationship Explanation
+            Explicación de relaciones (IA)
           </h3>
           <p className="text-xs text-muted-foreground">
             Rule-based summary of currently visible evidence graph links
@@ -540,13 +544,13 @@ function RelationshipExplanationPanel({
           <>
             <p className="text-sm text-foreground">{relationshipExplanation.summary}</p>
             <div className="grid gap-3 md:grid-cols-3">
-              <ExplanationMetric label="Strongest Cluster" value={relationshipExplanation.strongestCluster} />
-              <ExplanationMetric label="Review Priority" value={relationshipExplanation.reviewPriority} />
-              <ExplanationMetric label="Latest Signal" value={relationshipExplanation.latestSignal} />
+              <ExplanationMetric label="Grupo más relevante" value={relationshipExplanation.strongestCluster} />
+              <ExplanationMetric label="Prioridad de revisión" value={relationshipExplanation.reviewPriority} />
+              <ExplanationMetric label="Última señal" value={relationshipExplanation.latestSignal} />
             </div>
             <div className="rounded-2xl border border-border/80 bg-background/95 p-3 shadow-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Evidence Citations
+                Citas de evidencia
               </p>
               <div className="mt-3 space-y-2">
                 {relationshipExplanation.citations.map((citation) => (
@@ -568,7 +572,7 @@ function RelationshipExplanationPanel({
         ) : (
           <Alert>
             <AlertDescription>
-              No relationship explanation is available until entities or alerts are present.
+              No hay explicación de relaciones hasta que existan datos o alertas.
             </AlertDescription>
           </Alert>
         )}
@@ -598,14 +602,14 @@ function EvidenceTimelinePanel({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-foreground">
-            Evidence Evolution Timeline
+            Cronología de la evidencia
           </h3>
           <p className="text-xs text-muted-foreground">
-            Persisted document lifecycle and alert history events
+            Eventos guardados del ciclo de vida del documento y del historial de alertas
           </p>
         </div>
         <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-          {evidenceTimeline.length} events
+          {evidenceTimeline.length} eventos
         </Badge>
       </div>
 
@@ -629,7 +633,7 @@ function EvidenceTimelinePanel({
         ) : (
           <Alert>
             <AlertDescription>
-              No evidence history is available for the current document.
+              No hay historial de evidencias para este documento.
             </AlertDescription>
           </Alert>
         )}

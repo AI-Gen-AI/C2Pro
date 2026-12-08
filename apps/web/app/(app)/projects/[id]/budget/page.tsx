@@ -422,7 +422,7 @@ export default function ProjectBudgetPage() {
       <BudgetItemDialog
         open={editModalOpen}
         onOpenChange={setEditModalOpen}
-        title="Edit Budget Item"
+        title="Editar partida del presupuesto"
         description="Update a manual budget item"
         formData={formData}
         setFormData={setFormData}
@@ -434,7 +434,7 @@ export default function ProjectBudgetPage() {
       <BudgetItemDialog
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
-        title="Add Budget Item"
+        title="Añadir partida del presupuesto"
         description="Create a manual budget item"
         formData={formData}
         setFormData={setFormData}

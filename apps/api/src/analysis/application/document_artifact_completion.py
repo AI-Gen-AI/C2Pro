@@ -40,6 +40,16 @@ async def _persist_artifact(final_state: Mapping[str, Any]) -> None:
     # produced no approvable artifact, regardless of a False HITL flag.
     if final_state.get("workflow_terminated") is True:
         return
+    from src.analysis.domain.selective_review import applies
+
+    if applies(final_state) or final_state.get("selective_review_completed") is True:
+        # N4's dedicated ADR-034 completion already persisted the exact
+        # proposal/alerts. Never fall through to automatic TRUSTED promotion.
+        if final_state.get("selective_review_completed") is not True:
+            from src.analysis.domain.trust import StaleCandidateError
+
+            raise StaleCandidateError("SELECTIVE_PROVISIONAL_COMPLETION_REQUIRED")
+        return
     project_id = UUID(str(final_state["project_id"]))
     tenant_id = require_tenant_id(str(final_state["tenant_id"]))
     artifact = build_document_artifact(final_state)

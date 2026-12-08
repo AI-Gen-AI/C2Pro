@@ -13,7 +13,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,6 +72,8 @@ class ReviewFindingResponse(BaseModel):
     risk: dict[str, Any]
     current: FindingDecisionEntry | None = None
     history: list[FindingDecisionEntry]
+    alert_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    finding_hash: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReviewCapabilitiesSummary(BaseModel):
@@ -110,8 +112,8 @@ class ReviewFindingsResponse(BaseModel):
     # S5-02: lets the screen stop offering what the server would refuse, WITHOUT an extra request.
     capabilities: ReviewCapabilitiesSummary | None = None
     # Said by the API so no screen can imply more: the ledger records intent, nothing else.
-    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT"] = "PROVISIONAL_REVIEWER_INTENT"
-    final_approval: Literal["SEPARATE_ACT"] = "SEPARATE_ACT"
+    decision_scope: Literal["PROVISIONAL_REVIEWER_INTENT", "PER_FINDING_TRUST_DECISION"] = "PROVISIONAL_REVIEWER_INTENT"
+    final_approval: Literal["SEPARATE_ACT", "PER_FINDING"] = "SEPARATE_ACT"
 
 
 class FindingDecisionReceipt(BaseModel):
@@ -223,6 +225,8 @@ async def list_review_findings(
         generation=view.generation,
         fencing_token=view.fencing_token,
         ledger_revision=view.ledger_revision,
+        decision_scope="PER_FINDING_TRUST_DECISION" if view.selective else "PROVISIONAL_REVIEWER_INTENT",
+        final_approval="PER_FINDING" if view.selective else "SEPARATE_ACT",
         findings=[
             ReviewFindingResponse(
                 ordinal=f.ordinal,
@@ -231,6 +235,8 @@ async def list_review_findings(
                 risk=f.risk,
                 current=_entry(f.current) if f.current else None,
                 history=[_entry(h) for h in f.history],
+                alert_id=f.alert_id,
+                finding_hash=f.finding_hash,
             )
             for f in view.findings
         ],
@@ -291,7 +297,7 @@ async def record_finding_decision(
             status.HTTP_409_CONFLICT,
         ) from exc
     return FindingDecisionReceipt(
-        event_id=receipt.event_id, ledger_revision=receipt.ledger_revision, replayed=receipt.replayed
+        event_id=receipt.event_id, ledger_revision=receipt.ledger_revision, replayed=receipt.replayed,
     )
 
 

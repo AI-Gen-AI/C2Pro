@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { Document, Page, pdfjs } from 'react-pdf';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -8,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { HighlightLayer } from './HighlightLayer';
+import { QUOTE_MARK_ATTRIBUTE, locateQuoteItems, renderTextItem } from './quote-locator';
 import type { Highlight } from '@/types/highlight';
 import { cn } from '@/lib/utils';
 import {
@@ -52,6 +55,11 @@ export interface PDFViewerProps {
   highlights?: Highlight[];
   /** Currently active/focused highlight ID */
   activeHighlightId?: string | null;
+  /**
+   * A quoted passage to highlight in the page text. When `page` is set the highlight only shows on that page.
+   * The quote is found in the PDF's own text layer, so it needs no coordinates.
+   */
+  quoteHighlight?: { page: number | null; text: string } | null;
   /** Callback when page changes */
   onPageChange?: (pageNumber: number) => void;
   /** Callback when scale changes */
@@ -81,6 +89,7 @@ export function PDFViewer({
   showZoomControls = true,
   highlights = [],
   activeHighlightId = null,
+  quoteHighlight = null,
   onPageChange,
   onScaleChange,
   onDocumentLoadSuccess,
@@ -102,6 +111,41 @@ export function PDFViewer({
     height: number;
   } | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  // Indices of the text items of the current page that belong to the requested quote.
+  const [quoteItems, setQuoteItems] = useState<ReadonlySet<number>>(() => new Set());
+  const quoteText = quoteHighlight?.text ?? null;
+  const quotePage = quoteHighlight?.page ?? null;
+  const quoteAppliesHere = quoteText !== null && (quotePage === null || quotePage === pageNumber);
+
+  const onGetTextSuccess = useCallback(
+    (content: { items: ReadonlyArray<object> }) => {
+      if (!quoteAppliesHere || quoteText === null) {
+        setQuoteItems((previous) => (previous.size === 0 ? previous : new Set()));
+        return;
+      }
+      const strings = content.items.map((item) =>
+        'str' in item && typeof item.str === 'string' ? item.str : null,
+      );
+      setQuoteItems(locateQuoteItems(strings, quoteText));
+    },
+    [quoteAppliesHere, quoteText],
+  );
+
+  const customTextRenderer = useCallback(
+    ({ str, itemIndex }: { str: string; itemIndex: number }) => renderTextItem(str, quoteItems.has(itemIndex)),
+    [quoteItems],
+  );
+
+  // Bring the highlighted passage into view once the text layer has drawn it.
+  useEffect(() => {
+    if (quoteItems.size === 0) return;
+    const timer = setTimeout(() => {
+      scrollContainerRef.current
+        ?.querySelector<HTMLElement>(`[${QUOTE_MARK_ATTRIBUTE}]`)
+        ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [quoteItems, pageNumber]);
 
   // When `file` is a URL and auth headers are supplied, hand pdf.js a source
   // object so the fetch carries them (fixes the 401 on authenticated backend
@@ -324,9 +368,12 @@ export function PDFViewer({
           {error ? (
             <Alert variant="destructive" className="max-w-md">
               <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Failed to load PDF</AlertTitle>
+              <AlertTitle>
+                {quoteHighlight ? 'Cita no disponible para esta versión del documento' : 'No se pudo cargar el PDF'}
+              </AlertTitle>
               <AlertDescription>
-                {error.message || 'An error occurred while loading the document.'}
+                {friendlyError(error, 'No se pudo cargar el documento')}
+                <TechnicalDetail error={error} />
                 <div className="mt-2">
                   <Button
                     variant="outline"
@@ -336,7 +383,7 @@ export function PDFViewer({
                       setLoading(true);
                     }}
                   >
-                    Retry
+                    Reintentar
                   </Button>
                 </div>
               </AlertDescription>
@@ -360,15 +407,15 @@ export function PDFViewer({
                     <Skeleton className="h-8 w-64" />
                     <Skeleton className="h-96 w-[600px]" />
                   </div>
-                  <p className="text-sm text-muted-foreground">Loading PDF document...</p>
+                  <p className="text-sm text-muted-foreground">Cargando el documento…</p>
                 </div>
               }
               error={
                 <Alert variant="destructive" className="max-w-md">
                   <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>Failed to load PDF</AlertTitle>
+                  <AlertTitle>No se pudo cargar el PDF</AlertTitle>
                   <AlertDescription>
-                    The document could not be loaded. Please check the file and try again.
+                    No se pudo cargar el documento. Comprueba el archivo e inténtalo de nuevo.
                   </AlertDescription>
                 </Alert>
               }
@@ -381,6 +428,7 @@ export function PDFViewer({
                   rotate={rotation}
                   renderTextLayer={true}
                   renderAnnotationLayer={true}
+                  {...(quoteText !== null ? { customTextRenderer, onGetTextSuccess } : {})}
                   onRenderSuccess={(page) => {
                     const viewport = page.getViewport({ scale: 1 });
                     setPageDimensions({
@@ -396,9 +444,9 @@ export function PDFViewer({
                   error={
                     <Alert variant="destructive" className="max-w-md">
                       <AlertCircle className="h-4 w-4" />
-                      <AlertTitle>Page Error</AlertTitle>
+                      <AlertTitle>Error de página</AlertTitle>
                       <AlertDescription>
-                        Failed to render page {pageNumber}.
+                        No se pudo mostrar la página {pageNumber}.
                       </AlertDescription>
                     </Alert>
                   }

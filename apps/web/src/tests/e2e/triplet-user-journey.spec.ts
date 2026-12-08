@@ -327,7 +327,7 @@ async function signOutThroughUi(page: Page): Promise<void> {
   const userButton = page.getByRole("button", { name: /user menu/i });
   await expect(userButton).toBeVisible({ timeout: 30_000 });
   await userButton.click();
-  const signOut = page.getByRole("menuitem", { name: /sign out/i });
+  const signOut = page.getByRole("menuitem", { name: /cerrar sesión/i });
   await expect(signOut).toBeVisible({ timeout: 15_000 });
   await signOut.click();
   await page.waitForURL(/\/sign-in/, { timeout: 30_000 });

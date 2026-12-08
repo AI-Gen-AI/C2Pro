@@ -15,10 +15,13 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
 
   await page.goto("/demo/coherence-v1");
 
+  // No computable index: ONE card says what Coherencia does and what is missing (no empty index tables).
+  await expect(page.getByTestId("coherence-not-ready")).toBeVisible();
   await expect(
-    page.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
+    page.getByText("Compara el contrato, el presupuesto y el cronograma para detectar posibles discrepancias de alcance, costes y plazos."),
   ).toBeVisible();
-  await expect(page.getByText(/cronograma, presupuesto/i)).toBeVisible();
+  await expect(page.getByTestId("coherence-next-step")).toContainText("sube el presupuesto y el cronograma");
+  await expect(page.getByTestId("exposure-panel")).toHaveCount(0);
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-audit-incomplete.png"),
@@ -35,8 +38,8 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
 
   await page.getByRole("button", { name: /show v0 historical row/i }).click();
   // ADR-009 Phase F canonicalizes score_version: legacy v0/v1 values both
-  // render the same "v1 coherence score" badge until the DB backfill lands.
-  await expect(page.getByLabel(/v1 coherence score/i)).toBeVisible();
+  // render the same "Índice de coherencia v1" badge until the DB backfill lands.
+  await expect(page.getByLabel(/índice de coherencia v1/i)).toBeVisible();
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-v0-historical.png"),
@@ -45,11 +48,9 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
   await page.getByRole("button", { name: /supply schedule and budget/i }).click();
 
   await expect(page.getByText(/coherence score v1 is active/i).first()).toBeVisible();
-  await expect(page.getByLabel(/v1 coherence score/i)).toBeVisible();
+  await expect(page.getByLabel(/índice de coherencia v1/i)).toBeVisible();
   await expect(page.getByText(/82/)).toBeVisible();
-  await expect(
-    page.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
-  ).toHaveCount(0);
+  await expect(page.getByTestId("coherence-not-ready")).toHaveCount(0);
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-v1-fresh.png"),

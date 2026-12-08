@@ -96,7 +96,7 @@ export async function approveSyntheticReviewThroughUi(
   await expect(confirmFinding).toBeDisabled();
   const evidence = findings.getByTestId("finding-evidence-badge-0");
   await expect(evidence).toContainText(
-    "Cita literal verificada en el texto analizado",
+    "Cita encontrada en el texto · página por confirmar",
   );
   await expect(evidence).toHaveAttribute(
     "title",

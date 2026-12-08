@@ -62,7 +62,7 @@ describe("AppHeader", () => {
     appModeState.demoEnvironmentEnabled = false;
     renderWithProviders(<AppHeader breadcrumb={["Projects", "Alpha"]} />);
 
-    const nav = screen.getByRole("navigation", { name: /breadcrumb/i });
+    const nav = screen.getByRole("navigation", { name: /ruta de navegación/i });
     expect(nav).toHaveTextContent("Projects");
     expect(nav).toHaveTextContent("Alpha");
   });
@@ -75,27 +75,27 @@ describe("AppHeader", () => {
     renderWithProviders(<AppHeader />);
 
     const notifications = screen.getByRole("button", {
-      name: /notifications/i,
+      name: /notificaciones/i,
     });
     expect(screen.queryByText(/^3$/)).not.toBeInTheDocument();
     await user.click(notifications);
     expect(screen.getByRole("menu")).toHaveClass("rounded-2xl");
     expect(screen.getByRole("menu")).toHaveClass("shadow-2xl");
     expect(
-      screen.getByRole("menuitem", { name: /view all notifications/i }),
+      screen.getByRole("menuitem", { name: /ver todas las notificaciones/i }),
     ).toHaveAttribute("href", "/alerts");
-    expect(screen.getByText(/no new notifications/i)).toBeInTheDocument();
-    expect(screen.getByText(/workspace alerts and events will appear here/i)).toBeInTheDocument();
+    expect(screen.getByText(/no hay notificaciones nuevas/i)).toBeInTheDocument();
+    expect(screen.getByText(/aquí aparecerán las alertas y los eventos/i)).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
 
-    const userMenu = screen.getByRole("button", { name: /user menu/i });
+    const userMenu = screen.getByRole("button", { name: /menú de usuario/i });
     await user.click(userMenu);
     expect(screen.getByRole("menu")).toHaveClass("rounded-2xl");
     expect(screen.getByRole("menu")).toHaveClass("shadow-2xl");
     expect(screen.queryByRole("menuitem", { name: /profile/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /^settings$/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /sign out/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /cerrar sesión/i })).toBeInTheDocument();
   });
 
   it("shows explicit demo badges on demo routes", () => {
@@ -104,8 +104,8 @@ describe("AppHeader", () => {
     appModeState.demoEnvironmentEnabled = true;
     renderWithProviders(<AppHeader title="Projects" />);
 
-    expect(screen.getByText(/demo workspace/i)).toBeInTheDocument();
-    expect(screen.getByText(/sample data/i)).toBeInTheDocument();
+    expect(screen.getByText(/espacio de demostración/i)).toBeInTheDocument();
+    expect(screen.getByText(/datos de ejemplo/i)).toBeInTheDocument();
   });
 
   it("keeps notifications honest on demo routes when no notification data exists", async () => {
@@ -116,12 +116,12 @@ describe("AppHeader", () => {
     renderWithProviders(<AppHeader title="Projects" />);
 
     expect(screen.queryByText(/^3$/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /notifications/i }));
+    await user.click(screen.getByRole("button", { name: /notificaciones/i }));
     expect(screen.queryByText(/new alert raised/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/score changed/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/no new notifications/i)).toBeInTheDocument();
+    expect(screen.getByText(/no hay notificaciones nuevas/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("menuitem", { name: /view all notifications/i }),
+      screen.getByRole("menuitem", { name: /ver todas las notificaciones/i }),
     ).toHaveAttribute("href", "/alerts");
   });
 });

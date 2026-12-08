@@ -25,6 +25,10 @@ vi.mock("@/components/coherence/CoherenceClient", () => ({
   ),
 }));
 
+vi.mock("@/components/coherence/CoherenceNotReadyCard", () => ({
+  CoherenceNotReadyCard: ({ projectId }: { projectId: string }) => <div>Coherencia sin datos para {projectId}</div>,
+}));
+
 vi.mock("./coherence-actions", () => ({
   CoherenceActions: ({ projectId }: { projectId: string }) => (
     <div>Coherence actions for {projectId}</div>
@@ -69,7 +73,8 @@ describe("ProjectCoherencePage", () => {
     renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
 
     expect(getCoherenceDashboardMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/no coherence data yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/coherencia sin datos para proj-1/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no coherence data yet/i)).not.toBeInTheDocument();
   });
 
   it("shows the backend error banner when coherence loading fails", async () => {
@@ -77,6 +82,8 @@ describe("ProjectCoherencePage", () => {
 
     renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
 
-    expect(screen.getByText(/coherence offline/i)).toBeInTheDocument();
+    // The raw (English) error text is never shown; the message is Spanish.
+    expect(screen.getByText(/no se han podido cargar los datos de coherencia/i)).toBeInTheDocument();
+    expect(screen.queryByText(/coherence offline/i)).not.toBeInTheDocument();
   });
 });

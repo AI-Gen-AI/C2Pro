@@ -15,6 +15,13 @@ import {
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from '@/lib/api/generated/coherence-dashboard/coherence-dashboard';
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/generated/alerts/alerts';
 import { useProject } from '@/hooks/useProject';
+import { useState } from 'react';
+import { DocumentSelector } from '@/components/features/pilot/DocumentSelector';
+import { ReviewReport } from '@/components/features/pilot/ReviewReport';
+import { TechnicalDetail } from '@/components/ui/technical-detail';
+import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
+import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { ExposurePanel } from '@/components/coherence/ExposurePanel';
@@ -45,15 +52,7 @@ function objectValue(value: unknown) {
 }
 
 function errorMessage(dashboardError: unknown, alertsError: unknown) {
-  if (dashboardError instanceof Error && dashboardError.message) {
-    return dashboardError.message;
-  }
-
-  if (alertsError instanceof Error && alertsError.message) {
-    return alertsError.message;
-  }
-
-  return 'No se pudo cargar el resumen del proyecto';
+  return friendlyError(dashboardError ?? alertsError, 'No se pudo cargar el resumen del proyecto');
 }
 
 function alertDotClass(severity: string | null | undefined) {
@@ -84,9 +83,7 @@ function alertBadgeVariant(severity: string | null | undefined) {
  * Test Suite ID: TASK-1347
  * Route Coverage: Project overview route uses generated backend queries.
  */
-export default function ProjectOverviewPage() {
-  const params = useParams<{ id: string }>();
-  const id = params.id;
+function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 
   const {
     data: dashboard,
@@ -100,6 +97,7 @@ export default function ProjectOverviewPage() {
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
   const { data: project } = useProject(id);
   const { documents } = useProjectDocuments(id);
+  const { selective, pendingDecisions } = useSelectiveRun(id);
 
   const isLoading = dashboardLoading || alertsLoading;
   const hasError = dashboardError || !dashboard;
@@ -114,8 +112,9 @@ export default function ProjectOverviewPage() {
 
   if (hasError) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive">
+      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
         {errorMessage(dashboardError, alertsError)}
+        <TechnicalDetail error={dashboardError ?? alertsError} />
       </div>
     );
   }
@@ -205,7 +204,7 @@ export default function ProjectOverviewPage() {
         })}
       </div>
 
-      <TripletChecklist documents={documents} compact />
+      <TripletChecklist documents={documents} selective={selective} pendingDecisions={pendingDecisions} compact />
 
       <ExposurePanel summary={dashboard} />
 
@@ -218,7 +217,7 @@ export default function ProjectOverviewPage() {
             {project?.status ? (
               <div className="flex justify-between">
                 <span>Estado</span>
-                <Badge variant="default">{project.status}</Badge>
+                <Badge variant="default">{statusLabelEs(project.status)}</Badge>
               </div>
             ) : null}
             <div className="flex justify-between">
@@ -296,3 +295,27 @@ export default function ProjectOverviewPage() {
   );
 }
 
+
+/**
+ * The Resumen is the review report of the contract analysis: severity counts, the most important findings, the
+ * 20 contract controls and the full list. The project indicators (coherence, documents, alerts) follow below.
+ */
+export default function ProjectOverviewPage() {
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const { report, isLoading, error, noAnalysis, documents = [], needsDocumentChoice = false } =
+    usePilotFindings(id, { documentId });
+  const { data: project } = useProject(id);
+
+  return (
+    <div className="space-y-8">
+      <DocumentSelector documents={documents} value={documentId} onChange={setDocumentId} required={needsDocumentChoice} />
+      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} phase={(project as { phase?: unknown } | undefined)?.phase} />
+      <section aria-labelledby="project-indicators" className="space-y-3">
+        <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
+        <ProjectIndicators id={id} />
+      </section>
+    </div>
+  );
+}

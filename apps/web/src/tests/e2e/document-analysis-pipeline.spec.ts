@@ -508,7 +508,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Hay que reintentar");
+    await expect(row).toContainText("Análisis no completado");
     await expect(
       page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeVisible();

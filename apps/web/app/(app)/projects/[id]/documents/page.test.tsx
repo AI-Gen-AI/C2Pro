@@ -23,6 +23,16 @@ vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
 
+let selectiveByDocument = new Map<string, { documentId: string; revisionId: string; pendingDecisions: number | null }>();
+vi.mock("@/lib/pilot-review/use-selective-run", () => ({
+  useSelectiveRun: () => ({
+    selective: selectiveByDocument.size > 0,
+    isLoading: false,
+    byDocument: selectiveByDocument,
+    pendingDecisions: [...selectiveByDocument.values()].reduce((sum, s) => sum + (s.pendingDecisions ?? 0), 0),
+  }),
+}));
+
 vi.mock("@/hooks/useProject", () => ({
   useProject: (...args: unknown[]) => useProjectMock(...args),
 }));
@@ -94,6 +104,7 @@ describe("ProjectDocumentsPage", () => {
     hasPermissionMock.mockReset();
     hasPermissionMock.mockReturnValue(true);
     pushMock.mockReset();
+    selectiveByDocument = new Map();
     useProjectDocumentsMock.mockReset();
     useProjectMock.mockReset();
     mutateAsyncMock.mockReset();
@@ -141,7 +152,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.getByText("No hay documentos en este proyecto"),
+      screen.getByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Contract Amendment v2.pdf"),
@@ -173,7 +184,7 @@ describe("ProjectDocumentsPage", () => {
     });
 
     expect(
-      screen.queryByText("No hay documentos en este proyecto"),
+      screen.queryByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Ningún documento coincide con los filtros actuales")).toBeInTheDocument();
     expect(screen.getByText("Mostrando 0 de 1 documentos")).toBeInTheDocument();
@@ -210,7 +221,7 @@ describe("ProjectDocumentsPage", () => {
     expect(screen.getByText("Schedule.xlsx")).toBeInTheDocument();
     expect(screen.getByText("Mostrando 2 de 2 documentos")).toBeInTheDocument();
     expect(
-      screen.queryByText("No hay documentos en este proyecto"),
+      screen.queryByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).not.toBeInTheDocument();
   });
 
@@ -414,8 +425,9 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(screen.getByTestId("document-row-doc_review")).toHaveTextContent("Requiere revisión");
+    expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/pendiente de aprobación/i);
     expect(
-      screen.getByText("Analysis completed and is waiting for a human review decision."),
+      screen.getByText("Análisis completado. Revisa los hallazgos que requieren tu decisión."),
     ).toBeInTheDocument();
     // Never "Analysis has not started" -- analysis ran and is paused on a human.
     expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/not started/i);
@@ -457,6 +469,36 @@ describe("ProjectDocumentsPage", () => {
     expect(reviewLink).toHaveTextContent("Revisar (2)");
   });
 
+  it("B1: a selective-review contract says 'Análisis completado · N decisiones pendientes', never 'Requiere revisión'", () => {
+    selectiveByDocument = new Map([["doc_b1", { documentId: "doc_b1", revisionId: "rev_1", pendingDecisions: 4 }]]);
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [
+        {
+          id: "doc_b1",
+          name: "Contract.pdf",
+          type: "contract",
+          fileSize: 2048,
+          uploadedAt: new Date("2026-03-18T09:00:00Z"),
+          status: "processing",
+          lifecycleStatus: "review_required",
+          statusDetail: "Analysis completed and is waiting for a human review decision.",
+          retryable: false,
+          reviewCount: 1,
+        },
+      ],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    const row = screen.getByTestId("document-row-doc_b1");
+    expect(row).toHaveTextContent("Análisis completado · 4 decisiones pendientes");
+    expect(row).not.toHaveTextContent(/requiere revisión|pendiente de aprobación/i);
+    expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
+  });
+
   it("shows an exhausted retryable analysis as a durable failure with a Retry action and stops polling (#712)", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [
@@ -479,7 +521,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Hay que reintentar");
+    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Análisis no completado");
     expect(
       screen.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeInTheDocument();
@@ -532,7 +574,7 @@ describe("ProjectDocumentsPage", () => {
     });
     render(<ProjectDocumentsPage />);
     expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar presupuesto de IA");
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("AI budget authorization required");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar el presupuesto de IA");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });
@@ -986,10 +1028,10 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.queryByRole("button", { name: /solicitar aprobación de confianza para contract\.pdf/i }),
+      screen.queryByRole("button", { name: /solicitar validación de la fuente para contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para budget\.xlsx/i }));
-    const dialog = await screen.findByRole("dialog", { name: /solicitar aprobación de confianza para budget\.xlsx/i });
+    fireEvent.click(screen.getByRole("button", { name: /solicitar validación de la fuente para budget\.xlsx/i }));
+    const dialog = await screen.findByRole("dialog", { name: /solicitar validación de la fuente para budget\.xlsx/i });
     expect(within(dialog).getByText(/no aprueba costes, fechas, una línea base del wbs/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId("document-request-trust-confirm"));
 
@@ -1064,7 +1106,7 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para plan\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /solicitar validación de la fuente para plan\.xlsx/i }));
     fireEvent.click(await screen.findByTestId("document-request-trust-confirm"));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());

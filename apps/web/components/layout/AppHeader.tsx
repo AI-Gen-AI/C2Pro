@@ -62,13 +62,13 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
           size="icon"
           className="md:hidden"
           onClick={toggle}
-          aria-label="Toggle Menu"
+          aria-label="Abrir o cerrar el menú"
         >
           <Menu className="h-5 w-5" />
         </Button>
 
         {breadcrumb && breadcrumb.length > 0 ? (
-          <nav className="flex items-center gap-2 text-sm" aria-label="Breadcrumb">
+          <nav className="flex items-center gap-2 text-sm" aria-label="Ruta de navegación">
             {breadcrumb.map((item, index) => (
               <span key={index} className="flex items-center gap-2">
                 {index > 0 && <span className="text-muted-foreground">/</span>}
@@ -93,13 +93,13 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
                   variant="outline"
                   className="border-warning/40 bg-warning-bg text-warning"
                 >
-                  Demo Workspace
+                  Espacio de demostración
                 </Badge>
                 <Badge
                   variant="outline"
                   className="hidden border-warning/30 text-warning md:inline-flex"
                 >
-                  Sample Data
+                  Datos de ejemplo
                 </Badge>
               </>
             ) : null}
@@ -118,7 +118,7 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
               variant="ghost"
               size="icon"
               className="relative"
-              aria-label="Notifications"
+              aria-label="Notificaciones"
             >
               <Bell className="h-5 w-5" />
               {notificationCount > 0 ? (
@@ -139,14 +139,14 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
             <DropdownMenuLabel className="rounded-xl border bg-muted/40 px-3 py-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex flex-col">
-                  <span className="font-semibold text-foreground">Notifications</span>
+                  <span className="font-semibold text-foreground">Notificaciones</span>
                   <span className="text-xs font-normal text-muted-foreground">
-                    Workspace alerts and events will appear here
+                    Aquí aparecerán las alertas y los eventos del espacio de trabajo
                   </span>
                 </div>
                 {notificationCount > 0 ? (
                   <Badge variant="destructive" className="rounded-full px-2 py-0.5 text-[11px]">
-                    {notificationCount} new
+                    {notificationCount} nuevas
                   </Badge>
                 ) : null}
               </div>
@@ -156,14 +156,14 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
               disabled
               className="flex flex-col items-start gap-1 rounded-xl border bg-muted/30 px-3 py-3 opacity-100"
             >
-              <span className="text-sm font-medium">No new notifications</span>
+              <span className="text-sm font-medium">No hay notificaciones nuevas</span>
               <span className="text-xs text-muted-foreground">
-                Live workspace notifications will appear here once alerts and events are generated.
+                Las notificaciones aparecerán aquí cuando se generen alertas y eventos.
               </span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild className="justify-center rounded-xl px-3 py-2.5 text-sm text-primary">
-              <Link href="/alerts">View all notifications</Link>
+              <Link href="/alerts">Ver todas las notificaciones</Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -175,7 +175,7 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
               variant="ghost"
               size="icon"
               className="rounded-full"
-              aria-label="User menu"
+              aria-label="Menú de usuario"
             >
               <Avatar className="h-8 w-8">
                 <AvatarImage src={user?.imageUrl} />
@@ -202,7 +202,7 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
               onClick={handleSignOut}
             >
               <LogOut className="mr-2 h-4 w-4" />
-              Sign out
+              Cerrar sesión
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

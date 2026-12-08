@@ -402,8 +402,8 @@ test("S7 one canonical WBS: genuine Clerk approvals, signout and clean-context r
       evaluatedAt: before.coherence.evaluatedAt,
     }),
   });
-  await page.getByRole("button", { name: "User menu" }).click();
-  await page.getByRole("menuitem", { name: /sign out/i }).click();
+  await page.getByRole("button", { name: "Menú de usuario" }).click();
+  await page.getByRole("menuitem", { name: /cerrar sesión/i }).click();
   await expect(page).toHaveURL(/\/sign-in/, { timeout: 30_000 });
   await page.waitForFunction(() => window.Clerk?.loaded === true, undefined, { timeout: 30_000 });
   expect(await page.evaluate(() => Boolean(window.Clerk?.session))).toBe(false);

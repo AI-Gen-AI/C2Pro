@@ -13,6 +13,8 @@ import {
   coherenceSubscoreIsIncorporated,
 } from "@/components/features/health/SingleDocumentHealth";
 import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
+import { selectiveStatusLabel } from "@/lib/pilot-review/selective-status";
+import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 import { dimensionList } from "@/lib/dimension-labels";
 import { alertSeverityPresentation } from "@/lib/alerts/alert-presentation";
 import { useProjectCoherenceActions } from "@/hooks/useProjectCoherenceActions";
@@ -167,7 +169,8 @@ export default function AnalysisPage() {
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
   const { documents } = useProjectDocuments(id);
   const { rerunAnalysis, isRerunningAnalysis } = useProjectCoherenceActions(id);
-  const triplet = deriveTripletChecklist(documents);
+  const { selective, pendingDecisions } = useSelectiveRun(id);
+  const triplet = deriveTripletChecklist(documents, { selective });
 
   if (dashboardLoading || alertsLoading) {
     return (
@@ -204,7 +207,9 @@ export default function AnalysisPage() {
   const budgetValue = budgetScore === null ? "—" : String(budgetScore);
   const budgetTitle =
     contractPendingApproval
-      ? "A la espera de la aprobación del contrato para evaluar la coherencia"
+      ? selective
+        ? "Añade el presupuesto y el cronograma para evaluar la coherencia"
+        : "A la espera de la aprobación del contrato para evaluar la coherencia"
       : budgetScore === null
         ? "Requiere un documento de presupuesto"
         : undefined;
@@ -337,7 +342,9 @@ export default function AnalysisPage() {
                 data-reason={coherenceSuppressionReason}
                 className="rounded-md border bg-muted/30 px-3 py-2 text-xs"
               >
-                {COHERENCE_SUPPRESSION_COPY[coherenceSuppressionReason]}
+                {selective && coherenceSuppressionReason === "contract_pending_approval"
+                  ? `${selectiveStatusLabel(pendingDecisions)}. No se ha evaluado la coherencia y no habrá índice hasta que se aporten el presupuesto y el cronograma.`
+                  : COHERENCE_SUPPRESSION_COPY[coherenceSuppressionReason]}
                 {coherenceSuppressionReason === "contract_rejected" ? (
                   <Link
                     className="ml-2 font-medium underline underline-offset-2"
