@@ -3,83 +3,46 @@
 /**
  * Resumen of a project = the review report of its contract analysis.
  *
- * A buyer should understand in two minutes which risks the contract carries and what to ask for in the
- * negotiation: counts by proposed severity, the five most important findings, the 20 EPC controls and the full list
- * grouped by control. Every finding is an AI proposal until a person confirms it, and says so.
+ * A buyer should understand in two minutes which risks the contract carries and what to ask for in the negotiation:
+ * the KPI strip, the five most important findings as a risk register, and a pointer to the full register (Alertas).
+ * Every finding is an AI proposal until a person confirms it, and says so.
  */
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { controlLabel, controlName } from "@/lib/pilot-review/epc-controls";
-import { evidenceHref } from "@/lib/pilot-review/evidence-link";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   AI_PROPOSED_LABEL,
-  CONTROL_STATUS_LABEL,
-  FINDING_TYPE_LABEL,
-  GRAVEDADES,
-  GRAVEDAD_LABEL,
   controlStatusTable,
   countBySeverity,
-  groupByControl,
   needsDecision,
   topFindings,
-  type ControlStatus,
-  type PilotFinding,
 } from "@/lib/pilot-review/findings";
+import { rowStatus } from "@/lib/pilot-review/risk-register";
+import { useFindingDecision } from "@/lib/pilot-review/use-finding-decision";
 import type { PilotReport } from "@/lib/pilot-review/use-pilot-findings";
-import { FindingQuote } from "./FindingSourceLine";
 import { ReportExport } from "./ReportExport";
+import { RiskRegister } from "./RiskRegister";
 import { formatDateEs, gravedadClass } from "./pilot-ui";
 
-const CONTROL_STATUS_VARIANT: Record<ControlStatus, "success" | "warning" | "destructive" | "outline"> = {
-  CUBIERTO: "success",
-  CON_RIESGO: "warning",
-  AUSENTE: "destructive",
-  NO_EVALUADO: "outline",
+const PHASE_LABEL: Record<string, string> = {
+  OFERTA: "Oferta",
+  NEGOCIACION: "Negociación pre-firma",
+  NEGOCIACION_PRE_FIRMA: "Negociación pre-firma",
+  FIRMADO: "Firmado",
+  EJECUCION: "Ejecución",
 };
 
-function ProposedBadge({ finding }: Readonly<{ finding: PilotFinding }>) {
-  return finding.decision === "CONFIRMED"
-    ? <Badge variant="success">Confirmado</Badge>
-    : <Badge variant="outline" data-testid={`report-ai-label-${finding.ordinal}`}>{AI_PROPOSED_LABEL}</Badge>;
+/** "Fase del proyecto": only a recognised value of the project's `phase` field; the API may not expose it yet. */
+export function phaseLabel(phase: unknown): string | null {
+  if (typeof phase !== "string") return null;
+  return PHASE_LABEL[phase.trim().toUpperCase()] ?? null;
 }
 
-function FindingLine({
-  projectId,
-  documentId,
-  finding,
-  expanded,
-}: Readonly<{ projectId: string; documentId: string | null; finding: PilotFinding; expanded?: boolean }>) {
-  const first = finding.quotes[0];
+function Kpi({ label, value, testId, className }: Readonly<{ label: string; value: number; testId: string; className?: string }>) {
   return (
-    <li className="space-y-2 rounded-md border bg-background p-3" data-testid={`report-finding-${finding.ordinal}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className={gravedadClass(finding.severity)}>
-          {finding.severity ? `Gravedad ${GRAVEDAD_LABEL[finding.severity].toLowerCase()}` : "Gravedad sin evaluar"}
-        </Badge>
-        {finding.type ? <Badge variant="secondary">{FINDING_TYPE_LABEL[finding.type]}</Badge> : null}
-        <span className="min-w-0 break-words font-medium">{finding.title}</span>
-      </div>
-      <p className="text-xs text-muted-foreground">{controlLabel(finding.controlId)}</p>
-      {finding.summary ? <p className="text-sm">{finding.summary}</p> : null}
-      {finding.ask ? (
-        <p className="text-sm" data-testid={`report-ask-${finding.ordinal}`}>
-          <span className="font-semibold">Qué pedir: </span>{finding.ask}
-        </p>
-      ) : null}
-      {expanded ? finding.quotes.map((quote, index) => (
-        <FindingQuote key={`${finding.id}-${index}`} projectId={projectId} documentId={documentId}
-          findingId={finding.id} quoteIndex={index} quote={quote} revisionId={finding.revisionId}
-          testId={`report-quote-${finding.ordinal}-${index}`} />
-      )) : first && documentId ? (
-        <Link
-          className="text-xs font-medium text-primary underline-offset-4 hover:underline"
-          href={evidenceHref({ projectId, documentId, page: first.page, findingId: finding.id, quoteIndex: 0, revisionId: finding.revisionId })}
-        >
-          Ver en el documento
-        </Link>
-      ) : null}
-      <ProposedBadge finding={finding} />
+    <li className={`rounded-md border px-3 py-2 ${className ?? ""}`} data-testid={testId}>
+      <p className="text-2xl font-bold tabular-nums">{value}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
     </li>
   );
 }
@@ -91,6 +54,7 @@ export function ReviewReport({
   error,
   noAnalysis,
   awaitingDocument = false,
+  phase = null,
 }: Readonly<{
   projectId: string;
   report: PilotReport | null;
@@ -99,7 +63,10 @@ export function ReviewReport({
   noAnalysis: boolean;
   /** Several documents and none chosen: the selector above explains; no report (and no empty state) yet. */
   awaitingDocument?: boolean;
+  /** The project's phase when the API exposes one; nothing is rendered otherwise. */
+  phase?: unknown;
 }>) {
+  const decide = useFindingDecision(projectId);
   if (awaitingDocument && !report) return null;
   if (isLoading) {
     return <p className="py-6 text-sm text-muted-foreground" data-testid="report-loading">Preparando el informe de revisión…</p>;
@@ -125,42 +92,38 @@ export function ReviewReport({
   const { findings, documentId } = report;
   const counts = countBySeverity(findings);
   const pendingDecision = findings.filter(needsDecision).length;
+  const confirmed = findings.filter((finding) => rowStatus(finding) === "CONFIRMED").length;
+  const dismissed = findings.filter((finding) => rowStatus(finding) === "DISMISSED").length;
   const top = topFindings(findings, 5);
   const controls = controlStatusTable(findings, report.coverage);
-  const groups = groupByControl(findings);
+  const byState = (state: string) => controls.filter((row) => row.status === state).length;
   const date = formatDateEs(report.createdAt);
+  const phaseText = phaseLabel(phase);
+  const alertsHref = `/projects/${projectId}/alerts`;
 
   return (
     <div className="space-y-5" data-testid="review-report">
       <header className="space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-xl font-bold tracking-tight">Revisión del contrato EPC</h1>
-          <p className="text-sm text-muted-foreground" data-testid="report-meta">
-            {report.documentName ? `Documento: ${report.documentName}` : "Documento analizado"}
-            {date ? ` · ${date}` : ""}
+          <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="report-meta">
+            <span>
+              {report.documentName ? `Contrato: ${report.documentName}` : "Contrato analizado"}
+              {date ? ` · ${date}` : ""}
+            </span>
+            {phaseText ? <Badge variant="secondary" data-testid="report-phase">Fase: {phaseText}</Badge> : null}
           </p>
         </div>
         {report.selective && report.documentId && report.revisionId ? (
           <ReportExport projectId={projectId} documentId={report.documentId} revisionId={report.revisionId} />
         ) : null}
-        <ul className="flex flex-wrap gap-2" aria-label="Hallazgos por gravedad" data-testid="report-counts">
-          {GRAVEDADES.map((gravedad) => (
-            <li key={gravedad}>
-              <Badge variant="outline" className={`${gravedadClass(gravedad)} px-3 py-1 text-sm`}
-                data-testid={`report-count-${gravedad}`}>
-                {GRAVEDAD_LABEL[gravedad]}: {counts[gravedad]}
-              </Badge>
-            </li>
-          ))}
-          {counts.SIN_EVALUAR > 0 ? (
-            <li><Badge variant="outline" className="px-3 py-1 text-sm">Sin evaluar: {counts.SIN_EVALUAR}</Badge></li>
-          ) : null}
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Resumen de hallazgos" data-testid="report-counts">
+          <Kpi label="Críticos" value={counts.CRITICA} testId="report-count-CRITICA" className={gravedadClass("CRITICA")} />
+          <Kpi label="Altos" value={counts.ALTA} testId="report-count-ALTA" className={gravedadClass("ALTA")} />
+          <Kpi label="Requieren tu decisión" value={pendingDecision} testId="report-decisions" />
+          <Kpi label="Confirmados" value={confirmed} testId="report-confirmed" />
+          <Kpi label="No proceden" value={dismissed} testId="report-dismissed" />
         </ul>
-        <p className="text-sm" data-testid="report-decisions">
-          <span className="font-semibold">{pendingDecision}</span>{" "}
-          {pendingDecision === 1 ? "hallazgo requiere tu decisión" : "hallazgos requieren tu decisión"}
-          {" · "}{findings.length} {findings.length === 1 ? "hallazgo en total" : "hallazgos en total"}
-        </p>
         {report.integrity === "mismatch" ? (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status"
             data-testid="report-integrity">
@@ -182,62 +145,20 @@ export function ReviewReport({
         {top.length === 0 ? (
           <p className="text-sm text-muted-foreground">No se han propuesto riesgos de gravedad crítica o alta en este análisis.</p>
         ) : (
-          <ol className="grid gap-3 lg:grid-cols-2" data-testid="report-top-list">
-            {top.map((finding) => (
-              <FindingLine key={finding.id} projectId={projectId} documentId={documentId} finding={finding} />
-            ))}
-          </ol>
+          <RiskRegister projectId={projectId} findings={top} documentId={documentId} variant="top"
+            onDecide={report.selective ? decide : undefined} testId="report-top-list" />
         )}
+        <Link className="inline-block text-sm font-medium text-primary underline-offset-4 hover:underline"
+          href={alertsHref} data-testid="report-all-link">
+          Ver todos los hallazgos ({findings.length})
+        </Link>
       </section>
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-lg">Cobertura de los 20 controles EPC</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="report-controls">
-            <caption className="sr-only">Estado de cada control del contrato</caption>
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th className="py-2 pr-3 font-medium">Control</th>
-                <th className="py-2 pr-3 font-medium">Estado</th>
-                <th className="py-2 text-right font-medium">Hallazgos</th>
-              </tr>
-            </thead>
-            <tbody>
-              {controls.map((row) => (
-                <tr key={row.controlId} className="border-b last:border-0" data-testid={`report-control-${row.controlId}`}>
-                  <td className="py-2 pr-3">{row.controlId} · {controlName(row.controlId)}</td>
-                  <td className="py-2 pr-3">
-                    <Badge variant={CONTROL_STATUS_VARIANT[row.status]}>{CONTROL_STATUS_LABEL[row.status]}</Badge>
-                  </td>
-                  <td className="py-2 text-right font-mono">{row.count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Con riesgo: riesgo señalado por la IA. Ausente: elemento esperado no encontrado por la IA. Cubierto: control declarado cubierto por el análisis. No evaluado: evaluación insuficiente. Ningún estado equivale a aprobar el contrato.
-          </p>
-        </CardContent>
-      </Card>
-
-      <section aria-labelledby="report-all" className="space-y-3">
-        <h2 id="report-all" className="text-lg font-semibold">Todos los hallazgos</h2>
-        {groups.map((group) => (
-          <div key={group.controlId ?? "none"} className="space-y-2" data-testid={`report-group-${group.controlId ?? "none"}`}>
-            <h3 className="text-sm font-semibold">
-              {controlLabel(group.controlId)} · {group.findings.length}{" "}
-              {group.findings.length === 1 ? "hallazgo" : "hallazgos"}
-            </h3>
-            <ul className="space-y-2">
-              {group.findings.map((finding) => (
-                <FindingLine key={finding.id} projectId={projectId} documentId={documentId} finding={finding} expanded />
-              ))}
-            </ul>
-          </div>
-        ))}
-      </section>
+      <p className="text-sm text-muted-foreground" data-testid="report-controls-summary">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`${alertsHref}#controles-epc`}>
+          20 controles: {byState("CON_RIESGO")} con riesgo · {byState("AUSENTE")} ausentes · {byState("CUBIERTO")} tratados · {byState("NO_EVALUADO")} sin conclusión
+        </Link>
+      </p>
     </div>
   );
 }

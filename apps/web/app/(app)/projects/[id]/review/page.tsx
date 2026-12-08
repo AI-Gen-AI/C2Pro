@@ -1,6 +1,10 @@
 'use client';
 
 import { isSelectiveItem } from '@/lib/pilot-review/selective';
+import { SelectiveReview } from '@/components/features/pilot/SelectiveReview';
+import { DocumentSelector } from '@/components/features/pilot/DocumentSelector';
+import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useOrganization, useUser } from '@clerk/nextjs';
@@ -172,7 +176,7 @@ function receiptSubject(item: ReviewItemResponse): { documentLabel: string; vers
   };
 }
 
-export default function ReviewPage() {
+function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: boolean }>) {
   const params = useParams();
   const projectId = params.id as string;
   // #712: the Documents page links here with ?itemId=<review_item_id> when a
@@ -274,7 +278,11 @@ export default function ReviewPage() {
   const statsItems = useMemo(() => statsData?.items ?? [], [statsData]);
   const statsTruncated = (statsData?.total ?? 0) > statsItems.length;
 
-  const items = useMemo(() => queueData?.items ?? [], [queueData]);
+  // B1 runs decide per finding in the risk register above: their selective queue rows are not listed twice.
+  const items = useMemo(
+    () => (queueData?.items ?? []).filter((item) => !selectiveView || !isSelectiveItem(item)),
+    [queueData, selectiveView],
+  );
 
   const refreshQueue = async () => {
     setRefreshing(true);
@@ -484,7 +492,10 @@ export default function ReviewPage() {
     setPageLimit(PAGE_LIMIT_STEP);
   };
 
+  if (selectiveView && !isLoading && !error && items.length === 0) return null;
+
   if (isLoading) {
+    if (selectiveView) return null;
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground" data-testid="review-loading">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
@@ -802,6 +813,28 @@ export default function ReviewPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/**
+ * Revisión. A B1 run (ADR-034) is reviewed in the risk register; any other HITL item (and legacy runs) keeps the
+ * queue below / instead.
+ */
+export default function ReviewPage() {
+  const params = useParams();
+  const projectId = params.id as string;
+  const { selective, isLoading } = useSelectiveRun(projectId);
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const pilot = usePilotFindings(projectId, { documentId });
+  if (isLoading) return <LegacyReviewPage />;
+  if (!selective) return <LegacyReviewPage />;
+  return (
+    <div className="space-y-8" data-testid="review-selective">
+      <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+        required={pilot.needsDocumentChoice ?? false} />
+      {pilot.report ? <SelectiveReview key={pilot.report.documentId ?? 'doc'} projectId={projectId} report={pilot.report} /> : null}
+      <LegacyReviewPage selectiveView />
     </div>
   );
 }

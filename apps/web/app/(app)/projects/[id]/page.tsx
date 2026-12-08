@@ -306,11 +306,12 @@ export default function ProjectOverviewPage() {
   const [documentId, setDocumentId] = useState<string | null>(null);
   const { report, isLoading, error, noAnalysis, documents = [], needsDocumentChoice = false } =
     usePilotFindings(id, { documentId });
+  const { data: project } = useProject(id);
 
   return (
     <div className="space-y-8">
       <DocumentSelector documents={documents} value={documentId} onChange={setDocumentId} required={needsDocumentChoice} />
-      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} />
+      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} phase={(project as { phase?: unknown } | undefined)?.phase} />
       <section aria-labelledby="project-indicators" className="space-y-3">
         <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
         <ProjectIndicators id={id} />

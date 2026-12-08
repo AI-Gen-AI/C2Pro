@@ -5,7 +5,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
 import { TechnicalDetail } from "@/components/ui/technical-detail";
 import { friendlyError } from "@/lib/ui/user-messages";
@@ -20,6 +20,9 @@ import {
 } from "@/lib/api/generated/alerts/alerts";
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useQueryClient } from "@tanstack/react-query";
+import { AlertsRegister } from "@/components/features/pilot/AlertsRegister";
+import { DocumentSelector } from "@/components/features/pilot/DocumentSelector";
+import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
 
 const SEVERITY_MAP: Record<string, ReviewAlert["severity"]> = {
   critical: "critical",
@@ -126,6 +129,8 @@ export default function AlertsPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const queryClient = useQueryClient();
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const pilot = usePilotFindings(id, { documentId });
   const { data, isLoading, error } =
     useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
 
@@ -191,6 +196,16 @@ export default function AlertsPage() {
       <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
         {friendlyError(error, "No se pudieron cargar las alertas")}
         <TechnicalDetail error={error} />
+      </div>
+    );
+  }
+
+  if (pilot.report?.selective || pilot.needsDocumentChoice) {
+    return (
+      <div className="space-y-4">
+        <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+          required={pilot.needsDocumentChoice ?? false} />
+        {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
       </div>
     );
   }

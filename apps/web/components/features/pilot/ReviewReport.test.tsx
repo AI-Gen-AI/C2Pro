@@ -61,14 +61,27 @@ function render(r: PilotReport | null = report(), extra: { noAnalysis?: boolean 
 afterEach(cleanup);
 
 describe("ReviewReport", () => {
-  it("shows counts by severity, decisions, document and a Spanish date", () => {
+  it("shows the KPI strip, the contract and a Spanish date", () => {
     render();
-    expect(screen.getByTestId("report-count-CRITICA")).toHaveTextContent("Crítica: 1");
-    expect(screen.getByTestId("report-count-ALTA")).toHaveTextContent("Alta: 5");
-    expect(screen.getByTestId("report-count-MEDIA")).toHaveTextContent("Media: 1");
-    expect(screen.getByTestId("report-count-BAJA")).toHaveTextContent("Baja: 1");
-    expect(screen.getByTestId("report-decisions")).toHaveTextContent("1 hallazgo requiere tu decisión");
-    expect(screen.getByTestId("report-meta")).toHaveTextContent("Documento: contrato.pdf · 8 de diciembre de 2026");
+    expect(screen.getByTestId("report-count-CRITICA")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-count-CRITICA")).toHaveTextContent("Críticos");
+    expect(screen.getByTestId("report-count-ALTA")).toHaveTextContent("5");
+    expect(screen.getByTestId("report-count-ALTA")).toHaveTextContent("Altos");
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("1");
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("Requieren tu decisión");
+    expect(screen.getByTestId("report-confirmed")).toHaveTextContent("Confirmados");
+    expect(screen.getByTestId("report-dismissed")).toHaveTextContent("No proceden");
+    expect(screen.getByTestId("report-meta")).toHaveTextContent("Contrato: contrato.pdf · 8 de diciembre de 2026");
+  });
+
+  it("shows a phase badge only when the project exposes a recognised phase", () => {
+    renderWithProviders(
+      <ReviewReport projectId="p1" report={report()} isLoading={false} error={null} noAnalysis={false} phase="NEGOCIACION" />,
+    );
+    expect(screen.getByTestId("report-phase")).toHaveTextContent("Fase: Negociación pre-firma");
+    cleanup();
+    render();
+    expect(screen.queryByTestId("report-phase")).toBeNull();
   });
 
   it("offers the PDF and Word downloads of the selected revision only for a selective (B1) report", () => {
@@ -80,35 +93,34 @@ describe("ReviewReport", () => {
     expect(screen.queryByTestId("report-export")).not.toBeInTheDocument();
   });
 
-  it("lists the first five CRITICA/ALTA with control, one line and what to ask", () => {
+  it("lists the first five CRITICA/ALTA as a risk register table, with a link to all findings", () => {
     render();
-    const top = screen.getByTestId("report-top-list");
-    const items = within(top).getAllByRole("listitem");
-    expect(items).toHaveLength(5);
-    expect(items[0]).toHaveTextContent("Título 0");
-    expect(items[0]).toHaveTextContent("Penalizaciones por demora (EPC-05)");
-    expect(items[0]).toHaveTextContent("Qué pedir: Pedir 0");
-    expect(items[0]).toHaveTextContent("Propuesto por IA · pendiente de confirmar");
-    expect(within(top).queryByText("Título 3")).not.toBeInTheDocument();
+    const table = within(screen.getByTestId("report-top-list")).getByRole("table");
+    const rows = within(table).getAllByTestId(/^risk-row-/);
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent("Título 0");
+    expect(rows[0]).toHaveTextContent("Crítica");
+    expect(rows[0]).toHaveTextContent("EPC-05");
+    expect(rows[0]).toHaveTextContent("Penalizaciones por demora");
+    expect(rows[0]).toHaveTextContent("Requiere tu decisión");
+    expect(within(table).queryByText("Título 3")).not.toBeInTheDocument();
+    expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (8)");
+    expect(screen.getByTestId("report-all-link").getAttribute("href")).toBe("/projects/p1/alerts");
   });
 
-  it("renders the 20 controls with state and count", () => {
+  it("replaces the 20-control table with a one-line summary that links to the facet", () => {
     render();
-    expect(screen.getByTestId("report-controls").querySelectorAll("tbody tr")).toHaveLength(20);
-    expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("Ausente");
-    expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("Con riesgo");
-    expect(screen.getByTestId("report-control-EPC-04")).toHaveTextContent("2");
-    expect(screen.getByTestId("report-control-EPC-01")).toHaveTextContent("No evaluado");
-    expect(screen.getByTestId("report-control-EPC-03")).toHaveTextContent("Cubierto");
+    expect(screen.queryByTestId("report-controls")).toBeNull();
+    const summary = screen.getByTestId("report-controls-summary");
+    expect(summary).toHaveTextContent("20 controles: 1 con riesgo · 1 ausentes · 1 tratados · 17 sin conclusión");
+    expect(within(summary).getByRole("link").getAttribute("href")).toBe("/projects/p1/alerts#controles-epc");
   });
 
-  it("with a completed analysis and zero findings it still shows the 20 controls and an explicit Sin hallazgos state", () => {
+  it("with a completed analysis and zero findings it still shows the explicit Sin hallazgos state and the summary", () => {
     render({ ...report([]), findingCount: 0 });
     expect(screen.getByTestId("report-no-findings")).toHaveTextContent("sin hallazgos propuestos");
     expect(screen.queryByTestId("report-empty")).toBeNull();
-    expect(screen.getByTestId("report-controls").querySelectorAll("tbody tr")).toHaveLength(20);
-    expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("Ausente");
-    expect(screen.getByTestId("report-control-EPC-02")).toHaveTextContent("0");
+    expect(screen.getByTestId("report-controls-summary")).toHaveTextContent("1 ausentes");
   });
 
   it("warns instead of trusting the totals when the list does not reconcile with the analysis", () => {
@@ -117,18 +129,6 @@ describe("ReviewReport", () => {
     cleanup();
     render({ ...report([]), integrity: "mismatch" });
     expect(screen.queryByTestId("report-no-findings")).toBeNull();
-  });
-
-  it("lists every finding grouped by control with quote, page and verification status", () => {
-    render();
-    const group = screen.getByTestId("report-group-EPC-02");
-    expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("«cita 1»");
-    expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("pág. 1");
-    expect(within(group).getByTestId("report-quote-1-0")).toHaveTextContent("Cita localizada en el documento");
-    expect(within(group).getByText("Ausencia")).toBeInTheDocument();
-    const link = within(group).getAllByRole("link", { name: "Ver en el documento" })[0];
-    expect(link.getAttribute("href")).toContain("/projects/p1/evidence?documentId=doc-1&page=1&finding=f1&q=0");
-    expect(link.getAttribute("href")).not.toContain("quote=");
   });
 
   it("explains the empty state", () => {
