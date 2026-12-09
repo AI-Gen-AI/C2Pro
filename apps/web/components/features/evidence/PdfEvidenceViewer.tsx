@@ -11,7 +11,6 @@ import { createWatermarkToken } from "@/components/features/evidence/watermark-t
 import { sanitizeWatermarkPayload } from "@/components/features/evidence/watermark-sanitize";
 import { EvidenceWatermarkOverlay } from "@/components/features/evidence/EvidenceWatermarkOverlay";
 import { PDFViewer } from "@/components/evidence/pdf/PDFViewer";
-import { useAuthStore } from "@/stores/auth";
 
 export interface PdfHighlight {
   id: string;
@@ -66,15 +65,11 @@ export function PdfEvidenceViewer({
   const [currentHighlights, setCurrentHighlights] =
     useState<PdfHighlight[]>(highlights);
 
-  // The document download endpoint is authenticated; pdf.js must send the bearer
-  // token or the fetch 401s ("Error loading PDF"). Same token the API client uses.
-  const authToken = useAuthStore((state) => state.token);
-  const pdfHttpHeaders = useMemo(
-    () => (authToken ? { Authorization: `Bearer ${authToken}` } : undefined),
-    [authToken],
-  );
-
+  // Keep the PDF source independent of the rotating bearer token. Real
+  // download endpoints use a viewer-scoped, authenticated local resource.
   const isDemo = env.APP_MODE === "demo";
+  const requiresAuthenticatedDownload =
+    /\/documents\/[^/]+\/download(?:\?|$)/.test(currentFileUrl);
 
   const [watermark] = useState(() => {
     const stored = isDemo ? readStoredDemoWatermark() : null;
@@ -230,11 +225,11 @@ export function PdfEvidenceViewer({
       <div className="relative overflow-hidden">
         <EvidenceWatermarkOverlay watermark={watermark} />
         {!isPdfReady ? <p>Cargando el visor del documento…</p> : null}
-        {isPdfReady ? (
+        {isPdfReady && (isDemo || currentFileUrl === fileUrl) ? (
           <PDFViewer
             key={currentFileUrl}
             file={currentFileUrl}
-            httpHeaders={pdfHttpHeaders}
+            requiresAuthenticatedDownload={requiresAuthenticatedDownload}
             initialPage={statePage}
             activeHighlightId={null}
             highlights={[]}
