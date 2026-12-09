@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from src.analysis.domain.selective_review import SelectiveCoverageRow
+from src.analysis.domain.selective_review import GlobalCoverageStatus, SelectiveCoverageRow
 
 
 class AlertRuleConfigPayload(BaseModel):
@@ -185,6 +185,10 @@ class SelectiveReviewSummary(BaseModel):
     document_revision_id: UUID
     finding_count: int
     control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
+    coverage_status: GlobalCoverageStatus = "UNKNOWN"
+    page_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    section_coverage: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda value: value is None)
+    unexamined_controls: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AlertListResponse(BaseModel):

@@ -90,6 +90,12 @@ export function ReviewReport({
   }
 
   const { findings, documentId } = report;
+  const missingSections = (report.sectionCoverage ?? []).filter((row) => row.status === "NOT_EXAMINED");
+  const missingControls = report.unexaminedControls ?? [];
+  const coverageStatus = report.coverageStatus ?? (report.selective ? "UNKNOWN" : "LEGACY");
+  const unknownCoverage = coverageStatus === "UNKNOWN";
+  const partialCoverage = unknownCoverage || coverageStatus === "COMPLETE_WITH_GAPS" || missingSections.length > 0 || missingControls.length > 0;
+  const legacyCoverage = coverageStatus === "LEGACY" && !partialCoverage;
   const counts = countBySeverity(findings);
   const pendingDecision = findings.filter(needsDecision).length;
   const confirmed = findings.filter((finding) => rowStatus(finding) === "CONFIRMED").length;
@@ -130,9 +136,30 @@ export function ReviewReport({
             Resultados incompletos: no uses estos totales para decidir. Recarga la página; si continúa, contacta con soporte.
           </p>
         ) : null}
+        {partialCoverage ? (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status" data-testid="report-partial-coverage">
+            <p className="font-semibold">{unknownCoverage ? "Cobertura no acreditada" : "Análisis completado con cobertura parcial"}</p>
+            {!report.sectionCoverage?.length ? <p>El inventario completo de páginas no está disponible o no es válido.</p> : null}
+            {missingSections.length > 0 ? (
+              <p>Páginas no examinadas: {missingSections.map((row) =>
+                row.pageStart === row.pageEnd ? String(row.pageStart) : `${row.pageStart}–${row.pageEnd}`).join(", ")}.</p>
+            ) : null}
+            {missingControls.length > 0 ? <p>Controles sin conclusión: {missingControls.join(", ")}.</p> : null}
+            <p>Revisión manual pendiente. Reconocer el aviso en Revisión no convierte estas páginas o controles en examinados.</p>
+          </div>
+        ) : null}
+        {legacyCoverage ? (
+          <p className="text-sm text-muted-foreground" role="status" data-testid="report-legacy-coverage">
+            Resultado histórico sin inventario acreditado de páginas; no permite confirmar cobertura total.
+          </p>
+        ) : null}
         {findings.length === 0 && report.integrity === "ok" ? (
           <p className="rounded-md border bg-muted/40 p-2 text-sm" role="status" data-testid="report-no-findings">
-            Análisis completado sin hallazgos propuestos. Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
+            {partialCoverage
+              ? (unknownCoverage || !report.sectionCoverage?.length
+                ? "No se muestran hallazgos propuestos; la cobertura no está acreditada."
+                : "Sin hallazgos propuestos en las partes examinadas.")
+              : legacyCoverage ? "Resultado sin hallazgos propuestos." : "Análisis completado sin hallazgos propuestos."} Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
@@ -143,7 +170,10 @@ export function ReviewReport({
       <section aria-labelledby="report-top" className="space-y-2">
         <h2 id="report-top" className="text-lg font-semibold">Riesgos prioritarios para negociar</h2>
         {top.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No se han propuesto riesgos de gravedad crítica o alta en este análisis.</p>
+          <p className="text-sm text-muted-foreground">{unknownCoverage || (partialCoverage && !report.sectionCoverage?.length)
+            ? "No se muestran riesgos críticos o altos; la cobertura no está acreditada."
+            : partialCoverage ? "No se han propuesto riesgos de gravedad crítica o alta en las partes examinadas."
+            : "No se han propuesto riesgos de gravedad crítica o alta en este análisis."}</p>
         ) : (
           <RiskRegister projectId={projectId} findings={top} documentId={documentId} variant="top"
             onDecide={report.selective ? decide : undefined} testId="report-top-list" />

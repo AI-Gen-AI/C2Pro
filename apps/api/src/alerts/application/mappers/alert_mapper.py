@@ -166,7 +166,7 @@ class AlertMapper:
         if selective is not None and selective.get("kind") == CANDIDATE:
             public_metadata: dict[str, object] = {key: metadata[key] for key in (
                 "epc_control_id", "finding_type", "negotiation_ask", "document_id",
-                "document_revision_id", "quotes",
+                "document_revision_id", "quotes", "coverage_notice", "description",
             ) if key in metadata}
             public_metadata["control_coverage"] = published_coverage_fields(metadata.get("control_coverage"))
             public_metadata["finding_hash"] = selective.get("finding_hash")

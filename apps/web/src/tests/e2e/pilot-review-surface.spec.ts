@@ -13,7 +13,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import {
-  B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
+  B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PAGE_COUNT, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
   B1_REVISION, B1_ROW, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
 } from "../fixtures/b1-contract";
 
@@ -35,7 +35,7 @@ const API = String.raw`/api(?:/v1)?`;
 const route = (path: string) => new RegExp(`${API}${path}(?:\\?.*)?$`);
 
 /** A real, minimal PDF: `pages` pages of text, with the contract quote on `QUOTE_PAGE` (WinAnsi, so á is \\341). */
-function buildPdf(pages = 8): Buffer {
+function buildPdf(pages = B1_PAGE_COUNT): Buffer {
   const winAnsi = (text: string) => text.replace(/á/g, "\\341").replace(/é/g, "\\351").replace(/í/g, "\\355")
     .replace(/ó/g, "\\363").replace(/ú/g, "\\372").replace(/ñ/g, "\\361");
   const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
@@ -158,9 +158,31 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: a completed analysis with zero findings still shows the controls summary and Sin hallazgos", async ({ page }) => {
     await mockApi(page, b1List(0, coverageRows({ "EPC-05": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByTestId("report-no-findings")).toContainText("sin hallazgos propuestos");
+    await expect(page.getByTestId("report-no-findings")).toContainText("Análisis completado sin hallazgos propuestos");
+    await expect(page.getByTestId("report-partial-coverage")).toHaveCount(0);
     await expect(page.getByTestId("report-controls-summary"))
       .toContainText("20 controles: 0 con riesgo · 1 ausentes · 0 tratados · 19 sin conclusión");
+    expect(queueReads).toBe(0);
+    await expectNoEnglish(page);
+  });
+
+  test("Resumen: zero findings with UNKNOWN coverage never implies a completed analysis", async ({ page }) => {
+    const list = b1List(0, coverageRows({ "EPC-05": "AUSENTE" }));
+    list.selective_reviews[0] = {
+      ...list.selective_reviews[0],
+      coverage_status: "UNKNOWN",
+      section_coverage: undefined,
+    };
+    await mockApi(page, list);
+    await page.goto(`/projects/${PROJECT}`);
+    const warning = page.getByTestId("report-partial-coverage");
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText("Cobertura no acreditada");
+    await expect(warning).toContainText("Revisión manual pendiente");
+    const noFindings = page.getByTestId("report-no-findings");
+    await expect(noFindings).toContainText("la cobertura no está acreditada");
+    await expect(noFindings).not.toContainText("Análisis completado sin hallazgos propuestos");
+    await expect(page.getByTestId("report-controls-summary")).toBeVisible();
     expect(queueReads).toBe(0);
     await expectNoEnglish(page);
   });

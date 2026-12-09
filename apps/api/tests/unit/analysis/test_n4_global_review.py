@@ -53,6 +53,7 @@ def _quote(text, page, clause="4"):
 def _output(findings, *, coverage=True, examined=True):
     return ReviewGlobalOutput.model_validate({
         "document_examined_completely": examined,
+        "examined_page_ranges": [{"page_start": 1, "page_end": 2}] if examined else [{"page_start": 1, "page_end": 1}],
         "findings": findings,
         "control_coverage": [
             {"epc_control_id": cid, "status": "NO_APLICA", "clause_refs": [], "note": "Synthetic"}
