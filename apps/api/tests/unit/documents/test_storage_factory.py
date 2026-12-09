@@ -1,6 +1,7 @@
 """Tests for the canonical document storage provider factory."""
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,7 +24,7 @@ class _SyncMemoryS3:
 
     def get_object(self, *, Bucket: str, Key: str, **_: Any) -> dict[str, Any]:
         data = self.objects[f"{Bucket}/{Key}"]
-        return {"Body": SimpleNamespace(read=lambda: data)}
+        return {"Body": BytesIO(data)}
 
     def delete_object(self, *, Bucket: str, Key: str, **_: Any) -> dict[str, Any]:
         self.objects.pop(f"{Bucket}/{Key}", None)

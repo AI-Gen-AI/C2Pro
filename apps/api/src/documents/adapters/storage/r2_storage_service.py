@@ -10,12 +10,14 @@ when R2/S3 storage is unavailable.
 from __future__ import annotations
 
 import inspect
+from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, BinaryIO, Protocol, cast
 from uuid import UUID
 
 import structlog
+from anyio import CancelScope, to_thread
 
 from src.config import settings
 from src.core.exceptions import StorageError
@@ -145,25 +147,52 @@ class R2StorageService(IStorageService):
 
     async def _download_key(self, key: str) -> Path:
         await self._check_circuit_breaker()
-
+        temporary_path: Path | None = None
+        complete = False
         try:
             response = await self._client.get_object(Bucket=self._bucket, Key=key)
             body = response.get("Body")
-            content = await self._read_body(body)
-            suffix = Path(key).suffix
-            with NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                tmp.write(content)
-                if self._circuit_breaker:
-                    await self._circuit_breaker.record_success()
-                logger.debug("r2_download_success", key=key)
-                return Path(tmp.name)
+            try:
+                if body is None:
+                    raise StorageError("R2 response has no body")
+                with NamedTemporaryFile(delete=False, suffix=Path(key).suffix) as tmp:
+                    temporary_path = Path(tmp.name)
+                    read = getattr(body, "read", None)
+                    if not callable(read):
+                        raise StorageError("R2 response body is not readable")
+                    while True:
+                        if inspect.iscoroutinefunction(read):
+                            chunk = await read(1024 * 1024)
+                        else:
+                            chunk = await to_thread.run_sync(read, 1024 * 1024)
+                        if not chunk:
+                            break
+                        tmp.write(chunk)
+            finally:
+                close = getattr(body, "close", None)
+                if callable(close):
+                    with CancelScope(shield=True):
+                        if inspect.iscoroutinefunction(close):
+                            await close()
+                        else:
+                            await to_thread.run_sync(close)
+            if self._circuit_breaker:
+                await self._circuit_breaker.record_success()
+            logger.debug("r2_download_success", key=key)
+            assert temporary_path is not None
+            complete = True
+            return temporary_path
         except CircuitBreakerOpenError:
             raise
-        except Exception as exc:  # pragma: no cover - defensive
+        except Exception as exc:
             if self._circuit_breaker:
                 await self._circuit_breaker.record_failure(exc)
             logger.warning("r2_download_failed", key=key, error=str(exc))
             raise StorageError(str(exc)) from exc
+        finally:
+            if not complete and temporary_path is not None:
+                with suppress(OSError):
+                    temporary_path.unlink(missing_ok=True)
 
     async def delete_file(self, file_name_in_storage: str) -> None:
         key = Path(file_name_in_storage).name
@@ -217,13 +246,3 @@ class R2StorageService(IStorageService):
         if inspect.iscoroutinefunction(read_method):
             return cast(bytes, await read_method())
         return read_method()
-
-    async def _read_body(self, body: Any) -> bytes:
-        if body is None:
-            return b""
-        read_method = getattr(body, "read", None)
-        if read_method is None:
-            return bytes(body)
-        if inspect.iscoroutinefunction(read_method):
-            return cast(bytes, await read_method())
-        return cast(bytes, read_method())
