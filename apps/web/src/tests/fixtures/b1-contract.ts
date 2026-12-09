@@ -16,6 +16,7 @@ export const B1_REVISION = "33333333-3333-4333-8333-333333333333";
 export const B1_OLD_REVISION = "44444444-4444-4444-8444-444444444444";
 export const B1_QUOTE = "El Contratista responderá de los daños indirectos sin límite alguno";
 export const B1_QUOTE_PAGE = 7;
+export const B1_PAGE_COUNT = 30;
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const TYPES = ["RIESGO", "INCOHERENCIA", "AUSENCIA"] as const;
@@ -51,6 +52,17 @@ export interface SelectiveReviewDto {
   document_revision_id: string;
   finding_count: number;
   control_coverage: { epc_control_id: string; status: CoverageStatus }[];
+  coverage_status: "COMPLETE" | "COMPLETE_WITH_GAPS" | "UNKNOWN" | "LEGACY";
+  page_count?: number;
+  section_coverage?: { page_start: number; page_end: number; status: "EXAMINED" | "NOT_EXAMINED" }[];
+}
+
+function completeCoverage(): Pick<SelectiveReviewDto, "coverage_status" | "page_count" | "section_coverage"> {
+  return {
+    coverage_status: "COMPLETE",
+    page_count: B1_PAGE_COUNT,
+    section_coverage: [{ page_start: 1, page_end: B1_PAGE_COUNT, status: "EXAMINED" }],
+  };
 }
 
 /** The alerts UUIDv5 stand-in: stable per finding index. */
@@ -100,6 +112,7 @@ export function b1List(count: number, coverage = coverageRows(), revision = B1_R
       document_revision_id: revision,
       finding_count: count,
       control_coverage: coverage,
+      ...completeCoverage(),
     }] as SelectiveReviewDto[],
   };
 }
@@ -113,8 +126,8 @@ export function b1ListTwoDocuments(countA: number, countB: number) {
     ],
     total: countA + countB,
     selective_reviews: [
-      { document_id: B1_DOC, document_revision_id: B1_REVISION, finding_count: countA, control_coverage: coverageRows({ "EPC-01": "CON_RIESGO" }) },
-      { document_id: B1_DOC_2, document_revision_id: B1_REVISION_2, finding_count: countB, control_coverage: coverageRows({ "EPC-02": "AUSENTE" }) },
+      { document_id: B1_DOC, document_revision_id: B1_REVISION, finding_count: countA, control_coverage: coverageRows({ "EPC-01": "CON_RIESGO" }), ...completeCoverage() },
+      { document_id: B1_DOC_2, document_revision_id: B1_REVISION_2, finding_count: countB, control_coverage: coverageRows({ "EPC-02": "AUSENTE" }), ...completeCoverage() },
     ] as SelectiveReviewDto[],
   };
 }
