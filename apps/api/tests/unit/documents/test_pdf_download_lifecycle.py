@@ -127,6 +127,8 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
     response = _OwnedDownloadResponse(path)
     sent = []
     async def receive():
+        # The client remains connected; the interrupted case is induced by send.
+        await asyncio.Event().wait()
         return {"type": "http.disconnect"}
     async def send(message):
         assert message["type"] != "http.response.pathsend"
@@ -135,6 +137,7 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
             raise asyncio.CancelledError
         sent.append(message)
     scope = {"type": "http", "method": "GET", "headers": [],
+             "asgi": {"version": "3.0", "spec_version": "2.4"},
              "extensions": {"http.response.pathsend": {}}}
     if interrupt:
         with pytest.raises(asyncio.CancelledError):
