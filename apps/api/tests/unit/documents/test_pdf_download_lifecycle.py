@@ -4,11 +4,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from functools import partial
-from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from anyio import NamedTemporaryFile
 
 from src.core.exceptions import StorageError
 from src.documents.adapters.http.router import _OwnedDownloadResponse

@@ -12,12 +12,11 @@ from __future__ import annotations
 import inspect
 from contextlib import suppress
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any, BinaryIO, Protocol, cast
 from uuid import UUID
 
 import structlog
-from anyio import CancelScope, to_thread
+from anyio import CancelScope, NamedTemporaryFile, to_thread
 
 from src.config import settings
 from src.core.exceptions import StorageError
@@ -145,6 +144,44 @@ class R2StorageService(IStorageService):
             logger.warning("r2_prefix_delete_failed", prefix=prefix, error=str(exc))
             raise StorageError(str(exc)) from exc
 
+    @staticmethod
+    async def _close_download_body(body: Any) -> None:
+        close = getattr(body, "close", None)
+        if callable(close):
+            with CancelScope(shield=True):
+                if inspect.iscoroutinefunction(close):
+                    await close()
+                else:
+                    await to_thread.run_sync(close)
+
+    @staticmethod
+    async def _copy_download_body(body: Any, suffix: str) -> Path:
+        read = getattr(body, "read", None)
+        if not callable(read):
+            raise StorageError("R2 response body is not readable")
+        temporary_path: Path | None = None
+        try:
+            async with NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                temporary_path = Path(tmp.name)
+                try:
+                    while True:
+                        if inspect.iscoroutinefunction(read):
+                            chunk = await read(1024 * 1024)
+                        else:
+                            chunk = await to_thread.run_sync(read, 1024 * 1024)
+                        if not chunk:
+                            break
+                        await tmp.write(chunk)
+                finally:
+                    with CancelScope(shield=True):
+                        await tmp.aclose()
+            return temporary_path
+        except BaseException:
+            if temporary_path is not None:
+                with suppress(OSError):
+                    temporary_path.unlink(missing_ok=True)
+            raise
+
     async def _download_key(self, key: str) -> Path:
         await self._check_circuit_breaker()
         temporary_path: Path | None = None
@@ -155,31 +192,12 @@ class R2StorageService(IStorageService):
             try:
                 if body is None:
                     raise StorageError("R2 response has no body")
-                with NamedTemporaryFile(delete=False, suffix=Path(key).suffix) as tmp:
-                    temporary_path = Path(tmp.name)
-                    read = getattr(body, "read", None)
-                    if not callable(read):
-                        raise StorageError("R2 response body is not readable")
-                    while True:
-                        if inspect.iscoroutinefunction(read):
-                            chunk = await read(1024 * 1024)
-                        else:
-                            chunk = await to_thread.run_sync(read, 1024 * 1024)
-                        if not chunk:
-                            break
-                        tmp.write(chunk)
+                temporary_path = await self._copy_download_body(body, Path(key).suffix)
             finally:
-                close = getattr(body, "close", None)
-                if callable(close):
-                    with CancelScope(shield=True):
-                        if inspect.iscoroutinefunction(close):
-                            await close()
-                        else:
-                            await to_thread.run_sync(close)
+                await self._close_download_body(body)
             if self._circuit_breaker:
                 await self._circuit_breaker.record_success()
             logger.debug("r2_download_success", key=key)
-            assert temporary_path is not None
             complete = True
             return temporary_path
         except CircuitBreakerOpenError:
