@@ -162,7 +162,8 @@ class R2StorageService(IStorageService):
         temporary_path: Path | None = None
         try:
             async with NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                temporary_path = Path(tmp.name)
+                # NamedTemporaryFile always creates a named path, not a file descriptor.
+                temporary_path = Path(cast(str, tmp.name))
                 try:
                     while True:
                         if inspect.iscoroutinefunction(read):
