@@ -736,7 +736,10 @@ async def test_global_coverage_wire_and_gate_fail_closed(offline, complete, inve
         assert notices[0]["coverage_notice"]["sections"] == []
         assert "Inventario de páginas no acreditado" in notices[0]["description"]
     assert o.store.active is None and not o.store.obligations
-    session = SimpleNamespace(scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [o.store.candidate])))
+    session = SimpleNamespace(scalars=AsyncMock(side_effect=[
+        SimpleNamespace(all=lambda: [o.store.candidate]),
+        SimpleNamespace(all=lambda: list(o.store.alerts.values())),
+    ]))
     [summary] = await adapters.list_selective_review_summaries(session, tenant=o.tenant, project=o.project)
     assert summary.finding_count == 0 and summary.coverage_status == expected
     assert summary.page_count == 74
