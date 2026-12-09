@@ -1603,7 +1603,7 @@ async def _verified_n4_pin_coverage(
     """Read the exact current ledger before pinning any document metadata."""
     rows = (await session.execute(text("""
         SELECT r.status AS run_status, r.total_windows, w.ordinal, w.status,
-               w.blocked_reason,
+               w.blocked_reason, w.findings_sha256, w.unresolved_refs,
                (w.committed_at IS NOT NULL AND w.findings_sha256 IS NOT NULL) AS has_result,
                (SELECT count(*) FROM public.n4_usage_reservations u
                  WHERE u.tenant_id=w.tenant_id AND u.run_id=w.run_id
@@ -1636,9 +1636,35 @@ async def _verified_n4_pin_coverage(
     if reviewable:
         expected_status = "COMPLETE_WITH_GAPS" if blocked else "COMPLETE"
         expected_ledger = "PARTIAL" if blocked else "COMPLETE"
+        global_partial = False
+        if coverage and coverage.get("global_partial_coverage") is True and len(rows) == len(blocked) == 1:
+            from src.analysis.adapters.persistence.n4_incremental_store import (
+                GLOBAL_COVERAGE_SNAPSHOT_KEY,
+            )
+            from src.analysis.application.n4_directed_coverage import (
+                CLOSED_RECOVERY_STOPS,
+                section_coverage,
+            )
+
+            window = rows[0]
+            checkpoints = [
+                ref[GLOBAL_COVERAGE_SNAPSHOT_KEY] for ref in (window["unresolved_refs"] or [])
+                if isinstance(ref, dict) and GLOBAL_COVERAGE_SNAPSHOT_KEY in ref
+            ]
+            if len(checkpoints) == 1 and isinstance(checkpoints[0], dict):
+                snap = checkpoints[0]
+                global_partial = bool(
+                    window["has_result"]
+                    and window["blocked_reason"] in CLOSED_RECOVERY_STOPS
+                    and snap.get("coverage_problem")
+                    and snap.get("findings_sha256") == window["findings_sha256"]
+                    and coverage.get("section_coverage") == section_coverage(
+                        snap["examined"], snap["not_examined"],
+                    )
+                )
         if (
             coverage is None or rows[0]["run_status"] != expected_ledger
-            or not examined or examined + len(blocked) != len(rows)
+            or (not examined and not global_partial) or examined + len(blocked) != len(rows)
             or any(w["inflight"] for w in rows)
             or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION
             or coverage.get("run_id") != str(run_id) or coverage.get("source_sha256") != digest

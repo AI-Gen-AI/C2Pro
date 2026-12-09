@@ -22,6 +22,7 @@ from src.analysis.domain.selective_review import (
     HUMAN,
     PROJECTION,
     acceptance_source,
+    candidate_items,
     marker,
     risk_hash,
 )
@@ -107,7 +108,8 @@ async def review_alert_if_selective(
     response = AlertMapper.to_response(SqlAlchemyAlertRepository(session)._to_domain(result), tenant)
     stored = (marker(result.alert_metadata or {}) or {}).get("decision") or {}
     await _dispatch_after_commit(session, tenant=tenant, project=row.project_id,
-                                 confirmed=bool(stored.get("projection_advanced")) and not replayed)
+                                 confirmed=bool(stored.get("projection_advanced")) and not replayed
+                                 and not result.alert_metadata.get("coverage_notice"))
     return response
 
 
@@ -133,8 +135,9 @@ async def read_gate(
         if revision is None:
             raise StaleCandidateError("SELECTIVE_REVISION_MISSING")
         findings = []
+        items = candidate_items(candidate.payload)
         for ordinal in meta["ordinals"]:
-            risk = candidate.payload["extracted_risks"][ordinal]
+            risk = items[ordinal]
             digest = risk_hash(risk)
             alert = await _load_alert(session, tenant, review["project_id"], revision, digest)
             alert_meta = marker(alert.alert_metadata or {}) if alert is not None else None
@@ -182,7 +185,15 @@ async def list_selective_review_summaries(
     The existing unique proposed-document index prevents multiple candidates
     for the same document. Never pick a project-wide latest alert or infer coverage.
     """
-    from src.analysis.domain.selective_review import KEY, SCHEMA, coverage_fields
+    from src.analysis.domain.selective_review import (
+        KEY,
+        SCHEMA,
+        coverage_fields,
+        coverage_page_count,
+        global_coverage_status,
+        section_coverage_fields,
+        unexamined_controls,
+    )
     from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
     rows = (await session.scalars(
@@ -211,6 +222,10 @@ async def list_selective_review_summaries(
             finding_count=len(row.payload["extracted_risks"]),
             counts=await _decision_counts(session, tenant=tenant, project=project, candidate=row),
             control_coverage=coverage_fields(row.payload.get("n4_review_diagnostics")),
+            coverage_status=global_coverage_status(row.payload.get("n4_review_diagnostics")),
+            page_count=coverage_page_count(row.payload.get("n4_review_diagnostics")),
+            section_coverage=section_coverage_fields(row.payload.get("n4_review_diagnostics")) or None,
+            unexamined_controls=unexamined_controls(row.payload.get("n4_review_diagnostics")) or None,
         ))
     return summaries
 
@@ -230,7 +245,7 @@ async def _decision_counts(
 ) -> SelectiveDecisionCounts:
     """Enmienda 1: confirmed_human / accepted_auto / dismissed / pending_decision."""
     revision = candidate.document_revision_id
-    risks = candidate.payload["extracted_risks"]
+    risks = candidate_items(candidate.payload)
     ids = [expected_alert_id(tenant, revision, risk_hash(risk)) for risk in risks] if revision else []
     by_id = {a.id: a for a in await _alerts_by_id(session, tenant=tenant, project=project, ids=ids)}
     counts = SelectiveDecisionCounts()

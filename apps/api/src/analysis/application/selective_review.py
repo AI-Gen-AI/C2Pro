@@ -37,12 +37,15 @@ from src.analysis.domain.selective_review import (
     alert_id,
     auto_accept_enabled,
     candidate_binding,
+    candidate_items,
     coverage_fields,
     enabled,
+    is_coverage_notice,
     marker,
     proposal_metadata,
     requires_review,
     risk_hash,
+    section_coverage_fields,
 )
 from src.analysis.domain.trust import (
     CandidateBinding,
@@ -137,6 +140,12 @@ async def _review_for_candidate(
     ))
 
 
+def _gate_reason(items: list[dict[str, Any]], ordinals: list[int]) -> str:
+    if any(is_coverage_notice(items[n]) for n in ordinals):
+        return f"Hay {len(ordinals)} elementos que requieren tu decisión, incluida cobertura no examinada."
+    return f"Hay {len(ordinals)} hallazgos que requieren tu decisión (críticos, discrepancias o citas no verificadas)"
+
+
 async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
     """One transaction, before the legacy N13/N17 whole-document boundary."""
     if not enabled():
@@ -185,7 +194,7 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
                 artifact, project_id=project, tenant_id=require_tenant_id(tenant),
             )
         binding = candidate_binding(candidate)
-        risks = candidate.payload["extracted_risks"]
+        risks = candidate_items(candidate.payload)
         hashes = [risk_hash(risk) for risk in risks]
         if len(set(hashes)) != len(hashes):
             raise StaleCandidateError("SELECTIVE_DUPLICATE_FINDING")
@@ -208,8 +217,9 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
             await session.flush()
         bound_risks = await _bind_risk_alert_sources(
             session=session, tenant_id=tenant, project_id=project, document_id=document,
-            revision_id=revision, risks=risks,
+            revision_id=revision, risks=[risk for risk in risks if not is_coverage_notice(risk)],
         )
+        bound_risks.extend(risk for risk in risks if is_coverage_notice(risk))
         dtos = AlertGenerator(project, analysis.id).generate_risk_alerts(bound_risks)
         gated = []
         alerts: list[Alert] = []
@@ -240,7 +250,7 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
         await session.flush()
         review = await _review_for_candidate(session, candidate)
         if gated and review is None:
-            reason = f"Hay {len(gated)} hallazgos que requieren tu decisión (críticos, discrepancias o citas no verificadas)"
+            reason = _gate_reason(risks, gated)
             review = ReviewItemORM(
                 id=uuid4(), item_id=document, item_type=str(state["doc_type"]),
                 current_status=ReviewStatus.PENDING_REVIEW_REQUIRED, confidence=0.0,
@@ -252,6 +262,8 @@ async def persist_provisional_run(state: Mapping[str, Any]) -> dict[str, Any]:
                     "reason": reason, "risk_count": len(gated), "gate_count": len(gated),
                     "review_mode": REVIEW_MODE,
                     "control_coverage": coverage_fields(candidate.payload.get("n4_review_diagnostics")),
+                    **({"section_coverage": section_coverage_fields(candidate.payload.get("n4_review_diagnostics"))}
+                       if any(is_coverage_notice(risk) for risk in risks) else {}),
                 },
                 review_metadata={
                     "tenant_id": str(tenant), "project_id": str(project), "document_id": str(document),
@@ -433,9 +445,11 @@ async def decide_finding(
         raise StaleCandidateError("SELECTIVE_DECISION_INVALID")
     await _lock_scope(session, tenant, project, binding.document_id)
     candidate = await _load_candidate(session, tenant, project, binding)
-    risks = candidate.payload["extracted_risks"]
+    risks = candidate_items(candidate.payload)
     if ordinal < 0 or ordinal >= len(risks) or risk_hash(risks[ordinal]) != finding_hash:
         raise StaleCandidateError("SELECTIVE_FINDING_MEMBERSHIP_MISMATCH")
+    if is_coverage_notice(risks[ordinal]) and action != "CONFIRMED":
+        raise StaleCandidateError("SELECTIVE_COVERAGE_NOTICE_REQUIRES_ACKNOWLEDGEMENT")
     revision = candidate.document_revision_id
     assert revision is not None
     if expected_revision is not None and revision != expected_revision:
@@ -499,13 +513,15 @@ async def decide_finding(
     if override and existing is not None:
         entry["supersedes_event_id"] = existing["event_id"]
         entry["supersedes_source"] = AUTO_C2PRO
+    coverage_notice = is_coverage_notice(risks[ordinal])
     projected = None
     repository = SqlAlchemyDocumentArtifactRepository(session)
     projection_entry = {k: v for k, v in entry.items() if k != "projection_advanced"}
-    if advances and action == "CONFIRMED":
-        projected = await repository.advance_selective_projection(candidate, projection_entry)
-    elif advances:
-        projected = await repository.rebuild_selective_projection_without(candidate, projection_entry)
+    if advances and not coverage_notice:
+        if action == "CONFIRMED":
+            projected = await repository.advance_selective_projection(candidate, projection_entry)
+        else:
+            projected = await repository.rebuild_selective_projection_without(candidate, projection_entry)
     # A dismissal of a still-pending finding never touches the projection.
     # The decision and its projection (if any) are committed or rolled back together.
     metadata = dict(alert.alert_metadata or {})
@@ -524,6 +540,7 @@ async def decide_finding(
     else:
         alert.status = AlertStatus.DISMISSED
         alert.resolved_at, alert.resolved_by, alert.resolution_notes = now, actor, reason
+        alert.resolved_at, alert.resolved_by, alert.resolution_notes = now, actor, reason
     await session.flush()
     reconciliation = None
     if projected is not None:
@@ -533,8 +550,9 @@ async def decide_finding(
         )
     session.add(ProjectEventORM(
         event_id=event_id, project_id=project, tenant_id=tenant,
-        event_type="selective_review.finding_decided",
+        event_type="selective_review.coverage_decided" if coverage_notice else "selective_review.finding_decided",
         payload={**entry, "override": override, "candidate": binding.as_json(),
+                 **({"coverage_notice": risks[ordinal]["coverage_notice"]} if coverage_notice else {}),
                  "projection": candidate_binding(projected).as_json() if projected is not None else None,
                  "alert_reconciliation": reconciliation},
         actor=str(actor), source_revision_id=revision, evidence_refs=[], occurred_at=now, created_at=now,
@@ -552,7 +570,7 @@ async def decide_finding(
             **review.review_metadata, KEY: {**gate, "ledger_revision": ledger_revision + 1},
         }
         review.item_data = {**review.item_data, "gate_count": len(pending), "risk_count": len(pending),
-            "reason": f"Hay {len(pending)} hallazgos que requieren tu decisión (críticos, discrepancias o citas no verificadas)"}
+            "reason": _gate_reason(risks, pending)}
         if not pending:
             # There is no whole-candidate approval or graph resume in B1.
             review.current_status = ReviewStatus.CLOSED
