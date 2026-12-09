@@ -212,4 +212,28 @@ describe("usePilotFindings", () => {
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
   });
+
+  it("publishes the server decision counts of the selected analysis (Enmienda 1) and ignores malformed ones", async () => {
+    const usePilotFindings = await loadHook();
+    const review = (counts: unknown) => ({
+      document_id: "d1", document_revision_id: "r1", finding_count: 1, control_coverage: [], counts,
+    });
+    const item = { ...b1Alert, alert_metadata: { ...b1Alert.alert_metadata, document_revision_id: "r1" } };
+    alertsMock.mockReturnValue({
+      data: {
+        items: [item], total: 1,
+        selective_reviews: [review({ confirmed_human: 1, accepted_auto: 30, dismissed: 2, pending_decision: 4 })],
+      },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const { result } = renderHook(() => usePilotFindings("p1"));
+    expect(result.current.report?.decisionCounts).toEqual(
+      { confirmedHuman: 1, acceptedAuto: 30, dismissed: 2, pendingDecision: 4 });
+    alertsMock.mockReturnValue({
+      data: { items: [item], total: 1, selective_reviews: [review({ confirmed_human: 1, accepted_auto: -2 })] },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const again = renderHook(() => usePilotFindings("p1"));
+    expect(again.result.current.report?.decisionCounts).toBeNull();
+  });
 });

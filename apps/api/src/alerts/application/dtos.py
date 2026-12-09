@@ -155,6 +155,8 @@ class AlertResponse(BaseModel):
     severity_proposed: Literal["critical", "high", "medium", "low"] | None = None
     # ADR-034 F1 contract, absent on legacy alerts.
     approval_status: Literal["PENDING", "APPROVED", "REJECTED"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ADR-034 Enmienda 1: provenance of an accepted finding; absent on legacy alerts.
+    acceptance_source: Literal["AUTO_C2PRO", "HUMAN"] | None = Field(default=None, exclude_if=lambda v: v is None)
     alert_metadata: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     finding_source: FindingSourceResponse | None = None
     message: str
@@ -180,10 +182,19 @@ class AlertResponse(BaseModel):
         from_attributes = True
 
 
+class SelectiveDecisionCounts(BaseModel):
+    """ADR-034 Enmienda 1: the four numbers every screen and the report must distinguish."""
+    confirmed_human: int = 0
+    accepted_auto: int = 0
+    dismissed: int = 0
+    pending_decision: int = 0
+
+
 class SelectiveReviewSummary(BaseModel):
     document_id: UUID
     document_revision_id: UUID
     finding_count: int
+    counts: SelectiveDecisionCounts = Field(default_factory=SelectiveDecisionCounts)
     control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
     coverage_status: GlobalCoverageStatus = "UNKNOWN"
     page_count: int | None = Field(default=None, exclude_if=lambda value: value is None)

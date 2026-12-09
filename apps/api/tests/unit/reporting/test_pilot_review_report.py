@@ -352,3 +352,42 @@ def test_g6_decisions_follow_published_b1_gate_membership_not_heuristics():
     model = report(snapshot([gated, ungated, reviewed]))
     assert [finding.requires_decision for finding in model.findings] == [True, False, False]
     assert "1 confirmadas, 0 no proceden, 1 requieren decisión y 1 restantes" in _summary(model)[3]
+
+
+def test_enmienda_1_report_distinguishes_human_auto_rejected_and_pending():
+    from src.reporting.application.build_pilot_review_report import AI_BANNER, _note, _summary
+
+    gated = alert(0)
+    gated["alert_metadata"]["hitl_review_row_id"] = str(UUID(int=9999))
+    human = alert(1, decision="APPROVED")
+    human["acceptance_source"] = "HUMAN"
+    auto = alert(2, decision="APPROVED")
+    auto["acceptance_source"] = "AUTO_C2PRO"
+    auto_two = alert(3, decision="APPROVED")
+    auto_two["acceptance_source"] = "AUTO_C2PRO"
+    rejected = alert(4, decision="REJECTED")
+    model = report(snapshot([gated, human, auto, auto_two, rejected]))
+    assert model.decision_counts == (1, 2, 1, 1)
+    assert model.has_auto_accepted and model.human_reviewed
+    # Auto-accepted findings count as active risks, but never as human confirmations.
+    assert [f.id for f in model.active] == [f.id for f in model.findings if f.decision != "REJECTED"]
+    summary = _summary(model)[3]
+    assert "1 confirmados por ti · 2 aceptados por C2Pro · 1 no proceden · 1 pendientes de tu decisión" in summary
+    note = _note(model)
+    assert note.startswith(AI_BANNER)
+    assert "Revisión humana: 1 confirmados · 2 aceptados por C2Pro sin revisión humana · 1 no proceden" in note
+    assert next(f for f in model.findings if f.id == auto["id"]).decision_label.startswith("Aceptado por C2Pro")
+    assert next(f for f in model.findings if f.id == human["id"]).decision_label == "Confirmada"
+    for render in (render_pdf, render_docx):
+        assert render(model)
+
+
+def test_enmienda_1_only_auto_accepted_is_not_human_review_and_banner_is_always_in_the_note():
+    from src.reporting.application.build_pilot_review_report import AI_BANNER, _note
+
+    auto = alert(0, decision="APPROVED")
+    auto["acceptance_source"] = "AUTO_C2PRO"
+    model = report(snapshot([auto]))
+    assert not model.human_reviewed and model.has_auto_accepted
+    assert "0 confirmados · 1 aceptados por C2Pro sin revisión humana · 0 no proceden" in _note(model)
+    assert _note(report(snapshot([alert(0)]))).startswith(AI_BANNER)

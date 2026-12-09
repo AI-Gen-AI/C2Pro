@@ -9,6 +9,15 @@
  * - `selective_reviews[]`: one entry per (document_id, document_revision_id), each current for its own document.
  * - Join HITL <-> Alertas only by `alert_id` / `finding_hash`, never by position or title.
  * - One decision path: POST /alerts/{alert_id}/review.
+ *
+ * ADR-034 Enmienda 1 (aceptación automática, `C2PRO_AUTO_ACCEPT_NON_GATED=1`):
+ * - Alerts carry `acceptance_source: "AUTO_C2PRO" | "HUMAN"` (key absent when there is none) next to `approval_status`.
+ *   A non-gated finding C2Pro accepted is `approval_status: "APPROVED"`, `status: "acknowledged"` and
+ *   `acceptance_source: "AUTO_C2PRO"`; a person's override via POST /alerts/{id}/review turns it into HUMAN
+ *   ("Confirmar") or REJECTED ("No procede", reason mandatory).
+ * - Each `selective_reviews[]` entry has `counts: { confirmed_human, accepted_auto, dismissed, pending_decision }`.
+ * - The coherence dashboard has `includes_auto_accepted` + `includes_auto_accepted_label` while the trusted projection
+ *   holds C2Pro-accepted findings no person confirmed.
  */
 export const B1_PROJECT = "proj_pilot_001";
 export const B1_DOC = "22222222-2222-4222-8222-222222222222";
@@ -47,10 +56,18 @@ export interface B1AlertMetadataDto {
   quotes: { text: string; page: number; status: string }[];
 }
 
+export interface SelectiveDecisionCountsDto {
+  confirmed_human: number;
+  accepted_auto: number;
+  dismissed: number;
+  pending_decision: number;
+}
+
 export interface SelectiveReviewDto {
   document_id: string;
   document_revision_id: string;
   finding_count: number;
+  counts?: SelectiveDecisionCountsDto;
   control_coverage: { epc_control_id: string; status: CoverageStatus }[];
   coverage_status: "COMPLETE" | "COMPLETE_WITH_GAPS" | "UNKNOWN" | "LEGACY";
   page_count?: number;
@@ -99,6 +116,22 @@ export function b1Alert(i: number, revision = B1_REVISION, doc = B1_DOC, prefix 
       description: `Descripción del hallazgo ${i}. Segunda frase.`,
       quotes: [{ text: i === 0 ? B1_QUOTE : `Cita ${i} del contrato`, page, status: "VERIFIED_EXACT" }],
     },
+  };
+}
+
+/**
+ * A non-gated finding C2Pro accepted without a person (Enmienda 1): decided, active, and open to a human override.
+ * Pass `source: "HUMAN"` for the same row after a person pressed "Confirmar".
+ */
+export function b1AutoAccepted(i: number, source: "AUTO_C2PRO" | "HUMAN" = "AUTO_C2PRO", revision = B1_REVISION, doc = B1_DOC, prefix = "alert") {
+  const alert = b1Alert(i, revision, doc, prefix);
+  return {
+    ...alert,
+    approval_status: "APPROVED",
+    acceptance_source: source,
+    status: "acknowledged",
+    severity_status: "ASSESSED",
+    alert_metadata: { ...alert.alert_metadata, hitl_review_row_id: null, severity_status: "ASSESSED" },
   };
 }
 

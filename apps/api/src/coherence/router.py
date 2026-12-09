@@ -2018,16 +2018,47 @@ async def get_coherence_dashboard(
         )
         summary = await attach_exposure(summary, db, project_id, tenant_id, stored=stored, approved=True)
         # A17 never calculates a score or projection inside this GET.
-        return await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False)
+        return await _with_auto_accept_label(
+            await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False),
+            project_id, tenant_id, db,
+        )
 
     summary = await attach_exposure(summary, db, project_id, tenant_id)
     # Existing projection for projects without an A17 approval.
     summary = await _attach_trusted_projection(summary, project_id, tenant_id, db)
 
     v2_enabled = await _v2_enabled_for(tenant_id, flags_service)
-    return await _maybe_add_v2_dashboard(
-        summary, project_id, last_updated, v2_enabled=v2_enabled, db=db
+    return await _with_auto_accept_label(
+        await _maybe_add_v2_dashboard(summary, project_id, last_updated, v2_enabled=v2_enabled, db=db),
+        project_id, tenant_id, db,
     )
+
+
+async def _with_auto_accept_label(
+    summary: DashboardSummary, project_id: UUID, tenant_id: UUID, db: AsyncSession,
+) -> DashboardSummary:
+    """ADR-034 Enmienda 1: Coherence/Health reading C2Pro-accepted findings must say so.
+
+    Additive and read-only; a failed read degrades to the unlabeled summary.
+    """
+    from src.analysis.domain.selective_review import AUTO_ACCEPT_LABEL, enabled
+
+    if not enabled():
+        return summary
+    try:
+        from src.analysis.application.selective_review_adapters import (
+            count_auto_accepted_in_trusted,
+        )
+
+        async with db.begin_nested():
+            count = await count_auto_accepted_in_trusted(db, tenant=tenant_id, project=project_id)
+    except Exception:
+        return summary
+    if count <= 0:
+        return summary
+    return summary.model_copy(update={
+        "includes_auto_accepted": True, "includes_auto_accepted_label": AUTO_ACCEPT_LABEL,
+    })
 
 
 _PROJECTABLE_SCORE_VERSIONS = {"coherence-v1", "coherence-v2"}

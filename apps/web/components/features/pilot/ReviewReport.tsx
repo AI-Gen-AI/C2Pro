@@ -17,9 +17,10 @@ import {
   needsDecision,
   topFindings,
 } from "@/lib/pilot-review/findings";
-import { rowStatus } from "@/lib/pilot-review/risk-register";
+import { countDecisions, decisionCountsLine } from "@/lib/pilot-review/risk-register";
 import { useFindingDecision } from "@/lib/pilot-review/use-finding-decision";
 import type { PilotReport } from "@/lib/pilot-review/use-pilot-findings";
+import { AiNotice } from "./AiNotice";
 import { ReportExport } from "./ReportExport";
 import { RiskRegister } from "./RiskRegister";
 import { formatDateEs, gravedadClass } from "./pilot-ui";
@@ -97,9 +98,12 @@ export function ReviewReport({
   const partialCoverage = unknownCoverage || coverageStatus === "COMPLETE_WITH_GAPS" || missingSections.length > 0 || missingControls.length > 0;
   const legacyCoverage = coverageStatus === "LEGACY" && !partialCoverage;
   const counts = countBySeverity(findings);
-  const pendingDecision = findings.filter(needsDecision).length;
-  const confirmed = findings.filter((finding) => rowStatus(finding) === "CONFIRMED").length;
-  const dismissed = findings.filter((finding) => rowStatus(finding) === "DISMISSED").length;
+  // The server's published counts win; otherwise they are derived from the rows (never guessed).
+  const decisions = report.decisionCounts ?? countDecisions(findings);
+  const pendingDecision = report.decisionCounts ? decisions.pendingDecision : findings.filter(needsDecision).length;
+  const confirmed = decisions.confirmedHuman;
+  const autoAccepted = decisions.acceptedAuto;
+  const dismissed = decisions.dismissed;
   const top = topFindings(findings, 5);
   const controls = controlStatusTable(findings, report.coverage);
   const byState = (state: string) => controls.filter((row) => row.status === state).length;
@@ -123,13 +127,18 @@ export function ReviewReport({
         {report.selective && report.documentId && report.revisionId ? (
           <ReportExport projectId={projectId} documentId={report.documentId} revisionId={report.revisionId} />
         ) : null}
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Resumen de hallazgos" data-testid="report-counts">
+        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-6" aria-label="Resumen de hallazgos" data-testid="report-counts">
           <Kpi label="Críticos" value={counts.CRITICA} testId="report-count-CRITICA" className={gravedadClass("CRITICA")} />
           <Kpi label="Altos" value={counts.ALTA} testId="report-count-ALTA" className={gravedadClass("ALTA")} />
-          <Kpi label="Requieren tu decisión" value={pendingDecision} testId="report-decisions" />
-          <Kpi label="Confirmados" value={confirmed} testId="report-confirmed" />
+          <Kpi label="Pendientes de tu decisión" value={pendingDecision} testId="report-decisions" />
+          <Kpi label="Confirmados por ti" value={confirmed} testId="report-confirmed" />
+          <Kpi label="Aceptados por C2Pro" value={autoAccepted} testId="report-auto-accepted" />
           <Kpi label="No proceden" value={dismissed} testId="report-dismissed" />
         </ul>
+        <p className="text-sm" data-testid="report-decision-line">
+          {decisionCountsLine({ confirmedHuman: confirmed, acceptedAuto: autoAccepted, dismissed, pendingDecision })}
+        </p>
+        <AiNotice />
         {report.integrity === "mismatch" ? (
           <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status"
             data-testid="report-integrity">
@@ -163,7 +172,7 @@ export function ReviewReport({
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">
-          {AI_PROPOSED_LABEL}. La IA propone los hallazgos y su gravedad. Los hallazgos confirmados llevan tu decisión; el resto no está validado por ti.
+          {AI_PROPOSED_LABEL}. La IA propone los hallazgos y su gravedad. Los confirmados llevan tu decisión; los «Aceptados por C2Pro» cuentan como riesgos vigentes pero ninguna persona los ha validado.
         </p>
       </header>
 

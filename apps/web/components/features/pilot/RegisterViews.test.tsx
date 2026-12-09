@@ -99,7 +99,9 @@ describe("Revisión: tabs", () => {
   it("opens on «Requieren tu decisión (N)» and switches to «Todos (M)»", () => {
     renderWithProviders(<SelectiveReview projectId="p1" report={report()} />);
     expect(screen.getByTestId("selective-review-help")).toHaveTextContent(
-      "Solo los críticos, las discrepancias y las citas sin verificar necesitan tu decisión; puedes revisar cualquier otro si quieres.");
+      "Solo los críticos, las discrepancias y las citas sin verificar necesitan tu decisión. El resto lo acepta C2Pro automáticamente");
+    expect(screen.getByTestId("ai-notice")).toHaveTextContent(
+      "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.");
     expect(screen.getByRole("tab", { name: "Requieren tu decisión (2)" })).toHaveAttribute("aria-selected", "true");
     expect(titles()).toEqual(["Título 0", "Título 3"]);
     fireEvent.click(screen.getByRole("tab", { name: "Todos (4)" }));
@@ -141,5 +143,24 @@ describe("Evidencia: Citas de este documento", () => {
   it("says so when the document has no quotes", () => {
     renderWithProviders(<DocumentQuotesList projectId="p1" documentId="doc-1" findings={[]} />);
     expect(screen.getByTestId("document-quotes")).toHaveTextContent("no tiene citas");
+  });
+});
+
+describe("ADR-034 Enmienda 1: notice and auto-accepted rows", () => {
+  it("shows the AI notice on Alertas", () => {
+    renderWithProviders(<AlertsRegister projectId="p1" report={report()} />);
+    expect(screen.getByTestId("ai-notice")).toHaveTextContent(
+      "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.");
+  });
+
+  it("keeps an auto-accepted finding out of «Requieren tu decisión» but in «Todos», still decidable", async () => {
+    const auto = { ...finding(1, "MEDIUM", "EPC-04"), decision: "CONFIRMED", acceptanceSource: "AUTO_C2PRO" as const };
+    renderWithProviders(<SelectiveReview projectId="p1" report={report([FINDINGS[0], auto, FINDINGS[3]])} />);
+    expect(screen.getByRole("tab", { name: "Requieren tu decisión (2)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Todos (3)" }));
+    const row = screen.getByTestId(`risk-row-${auto.id}`);
+    expect(within(row).getByTestId(`risk-status-${auto.id}`)).toHaveTextContent("Aceptado por C2Pro");
+    fireEvent.click(within(row).getByTestId(`risk-confirm-${auto.id}`));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(auto, "CONFIRMED", ""));
   });
 });

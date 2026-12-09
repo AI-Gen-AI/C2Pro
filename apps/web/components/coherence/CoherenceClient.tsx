@@ -176,6 +176,13 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
         </div>
       </div>
 
+      {summary.includes_auto_accepted === true && summary.includes_auto_accepted_label ? (
+        <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+          data-testid="coherence-auto-accepted-label">
+          Resultado: {summary.includes_auto_accepted_label}.
+        </p>
+      ) : null}
+
       <ProjectedCoherencePanel
         summary={
           summary.evaluation_is_stale === true || scoreWithheldByAlert

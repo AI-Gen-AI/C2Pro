@@ -157,6 +157,7 @@ class AlertMapper:
         severity_status, severity_proposed = AlertMapper._severity_assessment(metadata, finding)
         from src.analysis.domain.selective_review import (
             CANDIDATE,
+            acceptance_source,
             marker,
             published_coverage_fields,
         )
@@ -174,6 +175,7 @@ class AlertMapper:
             public_fields = {
                 "approval_status": str(alert.approval_status.value).upper(),
                 "alert_metadata": public_metadata,
+                "acceptance_source": acceptance_source(selective.get("decision")),
             }
         return AlertResponse.model_validate(
             {

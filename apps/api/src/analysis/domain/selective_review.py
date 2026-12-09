@@ -6,7 +6,7 @@ confirmation can contribute an item to a new trusted projection.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 from uuid import UUID, uuid5
 
@@ -56,6 +56,24 @@ _NAMESPACE = UUID("72e87336-7b6e-4d6d-93b0-f8175c312b0d")
 
 def enabled() -> bool:
     return os.getenv("C2PRO_SELECTIVE_REVIEW") == "1" and os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+
+
+AUTO_ACCEPT_ACTOR = "system:c2pro-auto-accept"
+AUTO_C2PRO = "AUTO_C2PRO"
+HUMAN = "HUMAN"
+AUTO_ACCEPT_LABEL = "incluye hallazgos aceptados por C2Pro"
+
+
+def auto_accept_enabled() -> bool:
+    """ADR-034 Enmienda 1: second explicit flag, default off."""
+    return enabled() and os.getenv("C2PRO_AUTO_ACCEPT_NON_GATED") == "1"
+
+
+def acceptance_source(decision: object) -> str | None:
+    """Provenance of a CONFIRMED decision; dismissals and no decision have none."""
+    if not isinstance(decision, Mapping) or decision.get("action") != "CONFIRMED":
+        return None
+    return AUTO_C2PRO if decision.get("actor") == AUTO_ACCEPT_ACTOR else HUMAN
 
 
 def applies(state: Mapping[str, Any]) -> bool:
@@ -312,11 +330,28 @@ def confirmed_projection(
     previous: Mapping[str, Any] | None, confirmation: Mapping[str, Any],
     previous_binding: Mapping[str, Any] | None,
 ) -> DocumentArtifact:
+    """Rebuild a cumulative projection adding exactly one confirmation."""
+    return projection_from_changes(
+        candidate=candidate, binding=binding, previous=previous,
+        previous_binding=previous_binding, add=[confirmation], remove=[],
+    )
+
+
+def projection_from_changes(
+    *, candidate: Mapping[str, Any], binding: CandidateBinding,
+    previous: Mapping[str, Any] | None, previous_binding: Mapping[str, Any] | None,
+    add: Sequence[Mapping[str, Any]], remove: Sequence[Mapping[str, Any]],
+) -> DocumentArtifact:
     """Rebuild a cumulative projection from the original immutable candidate.
 
     No pending/dismissed risk or candidate-level score, coverage, critique,
     decision package, WBS or other proposed observations enter this projection.
     The preceding version stays immutable; its exact binding is recorded.
+
+    ``add`` are CONFIRMED entries (human or ``system:c2pro-auto-accept``, one
+    projection advance for a whole batch). ``remove`` are human DISMISSED
+    overrides of an already projected finding: a new superseding version is
+    built without that hash and the removal stays auditable in ``removals``.
     """
     if artifact_digest(dict(candidate)) != binding.artifact_hash:
         raise StaleCandidateError("SELECTIVE_CANDIDATE_HASH_MISMATCH")
@@ -331,19 +366,36 @@ def confirmed_projection(
         raise StaleCandidateError("SELECTIVE_DUPLICATE_FINDING")
     prior = marker(previous) if previous is not None else None
     entries: list[dict[str, Any]] = []
+    removals: list[dict[str, Any]] = []
     if prior and prior.get("kind") == PROJECTION and prior.get("binding") == binding.as_json():
         entries = [dict(entry) for entry in prior.get("confirmations", [])]
-    entry = dict(confirmation)
-    finding_hash = entry.get("finding_hash")
-    if (
-        entry.get("action") != "CONFIRMED" or not isinstance(finding_hash, str) or finding_hash not in by_hash
-        or not entry.get("actor") or not entry.get("at") or not entry.get("event_id")
-        or entry.get("candidate_hash") != binding.artifact_hash
-    ):
-        raise StaleCandidateError("SELECTIVE_CONFIRMATION_INVALID")
-    if any(item.get("finding_hash") == finding_hash for item in entries):
-        raise StaleCandidateError("SELECTIVE_ALREADY_COMMITTED")
-    entries.append(entry)
+        removals = [dict(entry) for entry in prior.get("removals", [])]
+    for confirmation in add:
+        entry = dict(confirmation)
+        finding_hash = entry.get("finding_hash")
+        if (
+            entry.get("action") != "CONFIRMED" or not isinstance(finding_hash, str) or finding_hash not in by_hash
+            or not entry.get("actor") or not entry.get("at") or not entry.get("event_id")
+            or entry.get("candidate_hash") != binding.artifact_hash
+        ):
+            raise StaleCandidateError("SELECTIVE_CONFIRMATION_INVALID")
+        if any(item.get("finding_hash") == finding_hash for item in entries):
+            raise StaleCandidateError("SELECTIVE_ALREADY_COMMITTED")
+        entries.append(entry)
+    for dismissal in remove:
+        entry = dict(dismissal)
+        finding_hash = entry.get("finding_hash")
+        if (
+            entry.get("action") != "DISMISSED" or not isinstance(finding_hash, str)
+            or not entry.get("actor") or not entry.get("at") or not entry.get("event_id")
+            or not str(entry.get("reason") or "").strip()
+            or entry.get("candidate_hash") != binding.artifact_hash
+        ):
+            raise StaleCandidateError("SELECTIVE_REMOVAL_INVALID")
+        if not any(item.get("finding_hash") == finding_hash for item in entries):
+            raise StaleCandidateError("SELECTIVE_REMOVAL_NOT_PROJECTED")
+        entries = [item for item in entries if item.get("finding_hash") != finding_hash]
+        removals.append(entry)
     confirmed = []
     for item in entries:
         raw = by_hash.get(str(item.get("finding_hash")))
@@ -357,15 +409,18 @@ def confirmed_projection(
         confirmed.append(RiskItem.model_validate({
             **raw, "severity": severity, "severity_proposed": None, "severity_status": None,
         }))
+    projection: dict[str, Any] = {
+        "schema": SCHEMA, "kind": PROJECTION, "binding": binding.as_json(),
+        "previous_binding": dict(previous_binding) if previous_binding else None,
+        "confirmations": entries,
+    }
+    if removals:
+        projection["removals"] = removals
     return DocumentArtifact(
         document_id=str(binding.document_id),
         document_revision_id=str(candidate["document_revision_id"]),
         doc_type=str(candidate["doc_type"]),
         document_category=candidate.get("document_category"),
         extracted_risks=confirmed,
-        selective_review={
-            "schema": SCHEMA, "kind": PROJECTION, "binding": binding.as_json(),
-            "previous_binding": dict(previous_binding) if previous_binding else None,
-            "confirmations": entries,
-        },
+        selective_review=projection,
     )
