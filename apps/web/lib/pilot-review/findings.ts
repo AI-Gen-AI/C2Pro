@@ -11,7 +11,10 @@ import { EPC_CONTROLS, normalizeControlId } from "./epc-controls";
 
 export type Gravedad = "CRITICA" | "ALTA" | "MEDIA" | "BAJA";
 export type FindingType = "RIESGO" | "INCOHERENCIA" | "AUSENCIA";
-export type QuoteStatus = "VERIFIED_EXACT" | "VERIFIED_NORMALIZED" | "PAGE_CORRECTED" | "NOT_VERIFIED";
+export type QuoteStatus =
+  | "VERIFIED_EXACT" | "VERIFIED_NORMALIZED" | "PAGE_CORRECTED" | "NOT_VERIFIED"
+  /** Partial (N4) results only: found in the analysed text, never checked against the original PDF. */
+  | "TEXT_MATCH";
 export type ControlStatus = "CUBIERTO" | "CON_RIESGO" | "AUSENTE" | "NO_EVALUADO";
 
 export const GRAVEDADES: readonly Gravedad[] = ["CRITICA", "ALTA", "MEDIA", "BAJA"];
@@ -310,6 +313,7 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
   VERIFIED_NORMALIZED: "Cita localizada (formato normalizado)",
   PAGE_CORRECTED: "Cita localizada · página corregida",
   NOT_VERIFIED: "Cita no verificada",
+  TEXT_MATCH: "Cita encontrada en el texto · página por confirmar",
 };
 
 export function quoteStatusLabel(status: QuoteStatus | null): string {
