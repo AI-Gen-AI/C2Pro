@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import tempfile
+import threading
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -126,6 +128,8 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
     response = _OwnedDownloadResponse(path)
     sent = []
     async def receive():
+        # The client remains connected; the interrupted case is induced by send.
+        await asyncio.Event().wait()
         return {"type": "http.disconnect"}
     async def send(message):
         assert message["type"] != "http.response.pathsend"
@@ -134,6 +138,7 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
             raise asyncio.CancelledError
         sent.append(message)
     scope = {"type": "http", "method": "GET", "headers": [],
+             "asgi": {"version": "3.0", "spec_version": "2.4"},
              "extensions": {"http.response.pathsend": {}}}
     if interrupt:
         with pytest.raises(asyncio.CancelledError):
@@ -141,4 +146,131 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
     else:
         await response(scope, receive, send)
         assert any(m.get("body") == b"%PDF-1.4 synthetic" for m in sent)
+    assert not path.exists()
+
+@pytest.mark.asyncio
+async def test_cancelled_sync_get_closes_late_response_body():
+    started = threading.Event()
+    release = threading.Event()
+    body = _BoundedBody(CHUNK)
+
+    def get(**kwargs):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("synthetic blocked get")
+        return {"Body": body}
+
+    client = factory._AsyncBoto3S3Client(SimpleNamespace(get_object=get))
+    task = asyncio.create_task(client.get_object())
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+    assert body.closed
+
+
+@pytest.mark.asyncio
+async def test_cancel_during_temp_creation_removes_late_file(monkeypatch, tmp_path):
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    original = tempfile.NamedTemporaryFile
+
+    def blocked_create(*args, **kwargs):
+        kwargs["dir"] = tmp_path
+        tmp = original(*args, **kwargs)
+        started.set()
+        try:
+            if not release.wait(5):
+                tmp.close()
+                raise TimeoutError("synthetic blocked temporary creation")
+            return tmp
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", blocked_create)
+    body = SimpleNamespace(read=AsyncMock(return_value=b""))
+    task = asyncio.create_task(r2_storage_service.R2StorageService._copy_download_body(body, ".pdf"))
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+    assert await asyncio.to_thread(finished.wait, 2)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_cancelled_sync_read_finishes_before_body_close(service_and_body, tmp_path):
+    class Body:
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        closed_event = threading.Event()
+        closed = False
+        closed_before_read_finished = False
+
+        def read(self, size):
+            self.started.set()
+            if not self.release.wait(5):
+                raise TimeoutError("synthetic blocked read")
+            self.finished.set()
+            return b"x" * size
+
+        def close(self):
+            self.closed_before_read_finished = not self.finished.is_set()
+            self.closed = True
+            self.closed_event.set()
+
+    body = Body()
+    service = service_and_body(body)
+    task = asyncio.create_task(service.download_object("revision.pdf"))
+    try:
+        assert await asyncio.to_thread(body.started.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        # Give an incorrectly concurrent close a chance to enter its thread.
+        await asyncio.to_thread(body.closed_event.wait, 0.3)
+    finally:
+        body.release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+    assert body.closed
+    assert not body.closed_before_read_finished
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_response_cleanup_on_asgi_client_disconnect(tmp_path):
+    pytest.importorskip("starlette", minversion="1.9.0")
+    path = tmp_path / "disconnect.pdf"
+    path.write_bytes(b"%PDF-1.4 synthetic")
+    response = _OwnedDownloadResponse(path)
+    started = asyncio.Event()
+
+    async def receive():
+        await started.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        assert path.exists()
+        assert message["type"] != "http.response.pathsend"
+        started.set()
+        await asyncio.Event().wait()
+
+    scope = {"type": "http", "method": "GET", "headers": [],
+             "asgi": {"version": "3.0", "spec_version": "2.3"},
+             "extensions": {"http.response.pathsend": {}}}
+    await asyncio.wait_for(response(scope, receive, send), timeout=3)
+    assert started.is_set()
     assert not path.exists()
