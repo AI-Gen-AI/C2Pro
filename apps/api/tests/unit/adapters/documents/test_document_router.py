@@ -460,6 +460,22 @@ class TestDocumentDownload:
         assert response.status_code == status.HTTP_200_OK
         assert response.headers["content-type"] == "application/pdf"
         assert "contract.pdf" in response.headers["content-disposition"]
+        assert download_path.exists()  # Stored/local objects are not owned by the response.
+
+    def test_owned_download_is_removed_after_response(self, client, app, tmp_path, sample_document):
+        from src.documents.adapters.http.router import get_download_use_case
+
+        path = tmp_path / "owned.pdf"
+        path.write_bytes(b"%PDF-1.4 synthetic payload")
+        use_case = MagicMock()
+        use_case.owns_downloaded_file = True
+        use_case.execute = AsyncMock(return_value=(path, "application/pdf"))
+        app.dependency_overrides[get_download_use_case] = lambda: use_case
+        response = client.get(f"/documents/{sample_document.id}/download")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.content == b"%PDF-1.4 synthetic payload"
+        assert response.headers["cache-control"] == "private, no-store"
+        assert not path.exists()
 
     def test_revision_pinned_download_passes_exact_uuid_to_authorized_use_case(
         self, client, app, tmp_path, sample_document,
