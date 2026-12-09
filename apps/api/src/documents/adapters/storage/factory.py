@@ -6,11 +6,12 @@ Local filesystem storage remains available for local/test use only.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from anyio import to_thread
+from anyio import CancelScope, to_thread
 
 from src.config import settings
 from src.core.exceptions import StorageError
@@ -28,10 +29,30 @@ class _AsyncBoto3S3Client:
     async def put_object(self, **kwargs: Any) -> Any:
         return await asyncio.to_thread(self._client.put_object, **kwargs)
 
+    @staticmethod
+    async def _discard_cancelled_response(request: asyncio.Task[Any]) -> None:
+        # boto3 may finish opening a response after its async caller is gone.
+        # Own that late response here so a pooled connection is not leaked.
+        with suppress(Exception, asyncio.CancelledError):
+            response = await request
+            body = response.get("Body") if isinstance(response, dict) else None
+            close = getattr(body, "close", None)
+            if callable(close):
+                await to_thread.run_sync(close)
+
     async def get_object(self, **kwargs: Any) -> Any:
-        # Do not eagerly buffer the object. The download adapter owns the
-        # streaming body and closes it even on partial reads or cancellation.
-        return await to_thread.run_sync(partial(self._client.get_object, **kwargs))
+        # Preserve streaming. Shield the child so raw task cancellation cannot
+        # discard the response before either caller or cleanup owns its body.
+        request = asyncio.create_task(
+            to_thread.run_sync(partial(self._client.get_object, **kwargs))
+        )
+        try:
+            return await asyncio.shield(request)
+        except asyncio.CancelledError:
+            cleanup = asyncio.create_task(self._discard_cancelled_response(request))
+            with CancelScope(shield=True):
+                await asyncio.shield(cleanup)
+            raise
 
     async def delete_object(self, **kwargs: Any) -> Any:
         return await asyncio.to_thread(self._client.delete_object, **kwargs)

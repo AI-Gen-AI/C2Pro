@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import threading
 from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -142,3 +143,27 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
         await response(scope, receive, send)
         assert any(m.get("body") == b"%PDF-1.4 synthetic" for m in sent)
     assert not path.exists()
+
+@pytest.mark.asyncio
+async def test_cancelled_sync_get_closes_late_response_body():
+    started = threading.Event()
+    release = threading.Event()
+    body = _BoundedBody(CHUNK)
+
+    def get(**kwargs):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("synthetic blocked get")
+        return {"Body": body}
+
+    client = factory._AsyncBoto3S3Client(SimpleNamespace(get_object=get))
+    task = asyncio.create_task(client.get_object())
+    try:
+        assert await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+    assert body.closed
