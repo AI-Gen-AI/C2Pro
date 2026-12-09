@@ -133,12 +133,15 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
         assert message["type"] != "http.response.pathsend"
         assert path.exists()
         if interrupt and message["type"] == "http.response.body":
-            raise asyncio.CancelledError
+            # A client that goes away surfaces as an OSError from send(). A raw
+            # CancelledError is swallowed by anyio's task group on Python 3.12,
+            # which made this test depend on the interpreter, not on cleanup.
+            raise OSError("client disconnected")
         sent.append(message)
     scope = {"type": "http", "method": "GET", "headers": [],
              "extensions": {"http.response.pathsend": {}}}
     if interrupt:
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises((OSError, BaseExceptionGroup)):
             await response(scope, receive, send)
     else:
         await response(scope, receive, send)
