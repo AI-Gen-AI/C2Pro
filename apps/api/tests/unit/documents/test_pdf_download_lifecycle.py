@@ -126,7 +126,9 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
     response = _OwnedDownloadResponse(path)
     sent = []
     async def receive():
-        return {"type": "http.disconnect"}
+        # Never report a disconnect: Starlette races the body against a disconnect
+        # listener, and an instant disconnect wins on Python 3.12's scheduler.
+        await asyncio.Event().wait()
     async def send(message):
         assert message["type"] != "http.response.pathsend"
         assert path.exists()
