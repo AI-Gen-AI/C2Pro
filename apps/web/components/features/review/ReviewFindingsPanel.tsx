@@ -391,6 +391,12 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
     );
   }
   const view = query.data;
+  const coverageNotices = selective ? view.findings.filter((finding) =>
+    finding.risk.finding_type === "COBERTURA" &&
+    (finding.risk.coverage_notice as { status?: unknown } | undefined)?.status === "NOT_EXAMINED"
+  ) : [];
+  const noticeIds = new Set(coverageNotices.map((finding) => finding.finding_id));
+  const contractualFindings = view.findings.filter((finding) => !noticeIds.has(finding.finding_id));
   // A DISMISSED / CORRECTION_PROPOSED decision cannot be approved "as is": it calls for the derived candidate Vn+1.
   // B1 runs have no derived candidate: a dismissal simply decides that finding.
   const needsDerivation = !selective && view.findings.some(
@@ -399,11 +405,11 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
 
   // Global-review findings (control, type, "qué pedir") are ordered by severity, then EPC control, and only
   // those that need a decision are shown by default. Legacy findings keep the business-area grouping.
-  const pilotById = new Map(view.findings.map((finding) => [finding.finding_id, normalizeFinding(finding)]));
+  const pilotById = new Map(contractualFindings.map((finding) => [finding.finding_id, normalizeFinding(finding)]));
   const globalReview = [...pilotById.values()].some((finding) => finding.isGlobalReview);
   const orderedFindings = globalReview
-    ? [...view.findings].sort((a, b) => compareFindings(pilotById.get(a.finding_id)!, pilotById.get(b.finding_id)!))
-    : [...view.findings].sort((a, b) =>
+    ? [...contractualFindings].sort((a, b) => compareFindings(pilotById.get(a.finding_id)!, pilotById.get(b.finding_id)!))
+    : [...contractualFindings].sort((a, b) =>
       findingBusinessArea(a).localeCompare(findingBusinessArea(b)) || a.ordinal - b.ordinal,
     );
   // Decision-required findings come first. The rest are never hidden: while the server still counts every finding
@@ -420,10 +426,10 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
     const severity = pilotById.get(finding.finding_id)!.severity;
     return severity ? `Gravedad ${GRAVEDAD_LABEL[severity].toLowerCase()}` : "Gravedad sin evaluar";
   };
-  const recordedConfirmations = view.findings.filter(
+  const recordedConfirmations = contractualFindings.filter(
     (finding) => finding.current?.action === "CONFIRMED",
   ).length;
-  const sourceEligibleConfirmations = view.findings.filter(
+  const sourceEligibleConfirmations = contractualFindings.filter(
     (finding) => isSourceEligibleConfirmation(view, finding, { orgId, userId, reviewRowId }),
   ).length;
 
@@ -749,7 +755,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
       aria-label="Hallazgos de este análisis"
     >
       <p className="font-medium">
-        {view.findings.length} hallazgo{view.findings.length === 1 ? "" : "s"} en este análisis
+        {contractualFindings.length} hallazgo{contractualFindings.length === 1 ? "" : "s"} en este análisis
       </p>
       {globalReview ? (
         <div className="mt-1 text-xs" data-testid={`review-findings-focus-${reviewRowId}`}>
@@ -771,14 +777,14 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
           : "Revisa cada hallazgo por separado. Tus decisiones se registran aquí; la aprobación del análisis es una acción independiente al final de la revisión."}
       </p>
       <p className="mt-2 text-xs font-medium" role="status" data-testid={`review-findings-progress-${reviewRowId}`}>
-        {recordedConfirmations}/{view.findings.length} confirmados.
+        {recordedConfirmations}/{contractualFindings.length} confirmados.
         {" "}{selective
-          ? `${sourceEligibleConfirmations} de ${view.findings.length} hallazgos con evidencia que permite confirmar, según el sistema.`
-          : `${sourceEligibleConfirmations}/${view.findings.length} con evidencia válida para confirmar.`}
+          ? `${sourceEligibleConfirmations} de ${contractualFindings.length} hallazgos con evidencia que permite confirmar, según el sistema.`
+          : `${sourceEligibleConfirmations}/${contractualFindings.length} con evidencia válida para confirmar.`}
         {selective ? null : readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
       </p>
       <p role="note" className="mt-2 text-xs text-muted-foreground" data-testid="finding-interpretation-warning">{REVIEW_COPY.warning}</p>
-      {view.findings.length === 0 ? (
+      {contractualFindings.length === 0 && coverageNotices.length === 0 ? (
         <p className="mt-2 text-muted-foreground" data-testid={`review-findings-empty-${reviewRowId}`}>
           {selective
             ? "No hay decisiones obligatorias pendientes en esta versión. Los demás hallazgos siguen disponibles; no implica que todos estén validados."
@@ -795,6 +801,23 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
           {refusal}
         </p>
       ) : null}
+      {coverageNotices.map((finding) => {
+        const acknowledged = finding.current?.action === "CONFIRMED" || recorded[finding.finding_id] === "CONFIRMED";
+        return (
+          <div key={finding.finding_id} className="mt-3 rounded border border-warning/40 bg-warning/10 p-3" data-testid="coverage-review-notice">
+            <p className="font-semibold">Cobertura pendiente de revisión manual</p>
+            <p>{String(finding.risk.description ?? "")}</p>
+            <p className="mt-1 text-xs">Reconocer este aviso no confirma un hallazgo ni acredita que las páginas se hayan examinado.</p>
+            {acknowledged ? <p role="status" className="mt-2 font-medium">Aviso reconocido; cobertura sigue pendiente.</p> : (
+              <Button size="sm" variant="outline" className="mt-2"
+                disabled={!mayReview || view.capabilities?.approve_candidate === false || !alertIdOf(finding) || record.isPending || query.isFetching || !query.isSuccess}
+                onClick={() => record.mutate({ view, finding, draft: { action: "CONFIRMED", reason: "", proposedText: "", key: newKey() } })}>
+                Reconocer cobertura pendiente
+              </Button>
+            )}
+          </div>
+        );
+      })}
       {groupedFindings.length >= 20 ? (
         <CompactReviewFindings
           key={currentCandidateKey ?? reviewRowId}

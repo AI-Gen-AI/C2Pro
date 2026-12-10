@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { HighlightLayer } from './HighlightLayer';
+import { AuthenticatedPdfSource } from './AuthenticatedPdfSource';
 import { QUOTE_MARK_ATTRIBUTE, locateQuoteItems, renderTextItem } from './quote-locator';
 import type { Highlight } from '@/types/highlight';
 import { cn } from '@/lib/utils';
@@ -43,6 +44,8 @@ export interface PDFViewerProps {
    * Without this, pdf.js fetches the URL with no credentials and the request 401s.
    */
   httpHeaders?: Record<string, string>;
+  /** Load an authorized document once into viewer-local memory. */
+  requiresAuthenticatedDownload?: boolean;
   /** Initial page number (1-indexed) */
   initialPage?: number;
   /** Initial zoom scale (1.0 = 100%) */
@@ -80,7 +83,21 @@ export interface PDFViewerProps {
   zoomStep?: number;
 }
 
-export function PDFViewer({
+export function PDFViewer(props: PDFViewerProps) {
+  if (props.requiresAuthenticatedDownload) {
+    if (typeof props.file !== "string" || !props.file) {
+      return <p role="alert">Documento no disponible.</p>;
+    }
+    return (
+      <AuthenticatedPdfSource url={props.file}>
+        {(source) => <PDFViewerContent {...props} file={source} httpHeaders={undefined} />}
+      </AuthenticatedPdfSource>
+    );
+  }
+  return <PDFViewerContent {...props} />;
+}
+
+function PDFViewerContent({
   file,
   httpHeaders,
   initialPage = 1,
@@ -251,7 +268,7 @@ export function PDFViewer({
     if (typeof file === 'string') {
       const link = document.createElement('a');
       link.href = file;
-      link.download = file.split('/').pop() || 'document.pdf';
+      link.download = file.startsWith('blob:') ? 'document.pdf' : file.split('/').pop() || 'document.pdf';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

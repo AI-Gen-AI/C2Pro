@@ -753,13 +753,31 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
     async def advance_selective_projection(
         self, candidate: DocumentArtifactORM, confirmation: dict[str, Any],
     ) -> DocumentArtifactORM:
+        """One human confirmation; see ``_advance_projection``."""
+        return await self._advance_projection(candidate, add=[confirmation], remove=[])
+
+    async def advance_selective_projection_batch(
+        self, candidate: DocumentArtifactORM, confirmations: list[dict[str, Any]],
+    ) -> DocumentArtifactORM:
+        """ADR-034 Enmienda 1: many confirmations, ONE projection advance."""
+        return await self._advance_projection(candidate, add=confirmations, remove=[])
+
+    async def rebuild_selective_projection_without(
+        self, candidate: DocumentArtifactORM, dismissal: dict[str, Any],
+    ) -> DocumentArtifactORM:
+        """Human override 'No procede': new superseding version without that hash."""
+        return await self._advance_projection(candidate, add=[], remove=[dismissal])
+
+    async def _advance_projection(
+        self, candidate: DocumentArtifactORM, *, add: list[dict[str, Any]], remove: list[dict[str, Any]],
+    ) -> DocumentArtifactORM:
         """CAS against the previous version, never update its content.
 
         Caller owns the transaction, locks DOCUMENT then PROJECT and has
         checked current authority and human authorization. If a concurrent
         writer wins the CAS, rebuild the union from its new active version.
         """
-        from src.analysis.domain.selective_review import candidate_binding, confirmed_projection
+        from src.analysis.domain.selective_review import candidate_binding, projection_from_changes
         from src.core.tenants.types import require_tenant_id
 
         binding = candidate_binding(candidate)
@@ -777,10 +795,10 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
             if previous is not None and previous.artifact_hash is not None and artifact_digest(previous.payload) != previous.artifact_hash:
                 raise StaleCandidateError("SELECTIVE_PREVIOUS_PROJECTION_HASH_MISMATCH")
             previous_pin = candidate_binding(previous).as_json() if previous is not None else None
-            projected = confirmed_projection(
+            projected = projection_from_changes(
                 candidate=candidate.payload, binding=binding,
                 previous=previous.payload if previous is not None else None,
-                confirmation=confirmation, previous_binding=previous_pin,
+                add=add, remove=remove, previous_binding=previous_pin,
             )
             if previous is not None:
                 changed = await self._session.execute(

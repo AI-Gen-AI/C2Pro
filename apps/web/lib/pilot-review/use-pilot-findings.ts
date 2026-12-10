@@ -19,6 +19,7 @@ import type { ReviewItemResponse } from "@/lib/api/generated/models";
 import { reviewFindingsKey } from "@/components/features/review/useReviewCapabilities";
 import { alertToFinding, type B1AlertRow } from "./alert-contract";
 import { normalizeFinding, type CoverageInput, type PilotFinding } from "./findings";
+import type { DecisionCounts } from "./risk-register";
 
 export interface PilotReport {
   source: "alerts" | "legacy";
@@ -29,10 +30,15 @@ export interface PilotReport {
   createdAt: string | null;
   findings: PilotFinding[];
   coverage: CoverageInput[] | null;
+  coverageStatus?: GlobalCoverageStatus;
+  sectionCoverage?: SectionCoverage[];
+  unexaminedControls?: string[];
   /** Document revision of the analysis (B1); null for legacy runs. */
   revisionId: string | null;
   /** True when the report comes from a B1 `selective_reviews` entry (per-finding decisions). */
   selective: boolean;
+  /** Server decision counts of the selected analysis (B1 Enmienda 1); null when not published. */
+  decisionCounts?: DecisionCounts | null;
   /** Findings the backend says the analysis produced (B1 `finding_count`); null when not published. */
   findingCount: number | null;
   /**
@@ -54,6 +60,35 @@ export interface SelectiveReview {
   revisionId: string;
   findingCount: number | null;
   coverage: CoverageInput[];
+  /** Server-published decision counts (ADR-034 Enmienda 1); null when the list does not carry them. */
+  counts: DecisionCounts | null;
+  coverageStatus: GlobalCoverageStatus;
+  sectionCoverage?: SectionCoverage[];
+  unexaminedControls?: string[];
+}
+
+export type GlobalCoverageStatus = "COMPLETE" | "COMPLETE_WITH_GAPS" | "UNKNOWN" | "LEGACY";
+
+export interface SectionCoverage {
+  pageStart: number;
+  pageEnd: number;
+  status: "EXAMINED" | "NOT_EXAMINED";
+}
+
+function sectionCoverageFromList(raw: unknown, pageCount: unknown): SectionCoverage[] | undefined {
+  if (!Array.isArray(raw) || typeof pageCount !== "number" || !Number.isSafeInteger(pageCount) || pageCount < 1) return undefined;
+  const rows: SectionCoverage[] = [];
+  let previousEnd = 0;
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") return undefined;
+    const { page_start: start, page_end: end, status } = entry;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start !== previousEnd + 1 || end < start || end > pageCount ||
+        (status !== "EXAMINED" && status !== "NOT_EXAMINED")) return undefined;
+    rows.push({ pageStart: start, pageEnd: end, status });
+    previousEnd = end;
+  }
+  return previousEnd === pageCount ? rows : undefined;
 }
 
 export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | null {
@@ -66,13 +101,49 @@ export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | nul
     const revisionId = str(record.document_revision_id);
     if (!documentId || !revisionId) return [];
     const count = record.finding_count;
+    const sections = sectionCoverageFromList(record.section_coverage, record.page_count);
+    const rawControls = record.unexamined_controls;
+    const controls = Array.isArray(rawControls)
+      ? rawControls.filter((id): id is string => typeof id === "string" && /^EPC-(0[1-9]|1[0-9]|20)$/.test(id))
+      : undefined;
+    const invalidControls = rawControls != null && (!Array.isArray(rawControls) || controls?.length !== rawControls.length);
+    // The server outcome is authoritative; malformed details cannot upgrade it.
+    // Only the explicit legacy marker may bypass the inventory requirement.
+    let coverageStatus: GlobalCoverageStatus = "UNKNOWN";
+    if (record.coverage_status === "COMPLETE_WITH_GAPS") {
+      coverageStatus = "COMPLETE_WITH_GAPS";
+    } else if (record.coverage_status === "COMPLETE" && sections &&
+        sections.every((row) => row.status === "EXAMINED") && !invalidControls && !controls?.length) {
+      coverageStatus = "COMPLETE";
+    } else if (record.coverage_status === "LEGACY" && record.section_coverage == null &&
+        record.page_count == null && rawControls == null) {
+      coverageStatus = "LEGACY";
+    }
     return [{
       documentId,
       revisionId,
       findingCount: typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : null,
       coverage: coverageFromItemData({ control_coverage: record.control_coverage }) ?? [],
+      counts: decisionCountsFromWire(record.counts),
+      coverageStatus,
+      sectionCoverage: sections,
+      unexaminedControls: controls,
     }];
   });
+}
+
+function decisionCountsFromWire(raw: unknown): DecisionCounts | null {
+  if (!raw || typeof raw !== "object") return null;
+  const record = raw as Record<string, unknown>;
+  const read = (key: string) =>
+    typeof record[key] === "number" && Number.isSafeInteger(record[key]) && (record[key] as number) >= 0
+      ? (record[key] as number)
+      : null;
+  const [confirmedHuman, acceptedAuto, dismissed, pendingDecision] =
+    ["confirmed_human", "accepted_auto", "dismissed", "pending_decision"].map(read);
+  return confirmedHuman === null || acceptedAuto === null || dismissed === null || pendingDecision === null
+    ? null
+    : { confirmedHuman, acceptedAuto, dismissed, pendingDecision };
 }
 
 function str(value: unknown): string | null {
@@ -204,8 +275,12 @@ export function usePilotFindings(
         createdAt: created.length > 0 ? created[created.length - 1] : null,
         findings: alertFindings,
         coverage: selected ? selected.coverage : null,
+        coverageStatus: selected?.coverageStatus ?? "LEGACY",
+        sectionCoverage: selected?.sectionCoverage,
+        unexaminedControls: selected?.unexaminedControls,
         revisionId: selected?.revisionId ?? null,
         selective: selected !== null,
+        decisionCounts: selected?.counts ?? null,
         findingCount: selected?.findingCount ?? null,
         integrity: truncated || duplicated || countMismatch ? "mismatch" : "ok",
       };
@@ -221,8 +296,10 @@ export function usePilotFindings(
       createdAt: row.created_at ?? null,
       findings: findingsQuery.data.findings.map(normalizeFinding),
       coverage: coverageFromItemData(data),
+      coverageStatus: "LEGACY",
       revisionId: null,
       selective: false,
+      decisionCounts: null,
       findingCount: null,
       integrity: "ok",
     };

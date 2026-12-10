@@ -45,6 +45,7 @@ import {
 import { DocumentQuotesList } from "@/components/features/pilot/DocumentQuotesList";
 import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
 import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
+import { AiNotice } from "@/components/features/pilot/AiNotice";
 import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
@@ -852,6 +853,7 @@ export default function EvidencePage() {
           <p className="text-sm text-muted-foreground">
             Comprueba en el contrato original cada cita en la que se basa un riesgo.
           </p>
+          <AiNotice />
         </header>
       ) : (
       <EvidenceHeader

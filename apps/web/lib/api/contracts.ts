@@ -87,6 +87,9 @@ export interface DashboardSummary {
   last_updated: string | null;
   // ECOA v2 additive field (ADR-009 §7.2). Null when `coherence_v2_enabled` is off.
   categories_v2?: CoherenceV2Payload | null;
+  // ADR-034 Enmienda 1: the trusted projection includes findings accepted by C2Pro that no person confirmed.
+  includes_auto_accepted?: boolean;
+  includes_auto_accepted_label?: string | null;
   // #714 trusted vs projected (additive). `coherence_score` stays the
   // canonical TRUSTED score; exports use only that.
   trusted_score?: number | null;

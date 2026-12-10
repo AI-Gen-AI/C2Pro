@@ -30,6 +30,7 @@ class _FakeProject:
     created_at: datetime
     updated_at: datetime
     last_analysis_at: datetime | None = None
+    project_phase: str | None = None
 
 
 @dataclass

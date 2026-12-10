@@ -34,6 +34,10 @@ class DownloadDocumentUseCase:
         self.get_document_use_case = get_document_use_case
         self.revision_repository = revision_repository
 
+    @property
+    def owns_downloaded_file(self) -> bool:
+        return getattr(self.storage_service, "download_object_is_temporary", False) is True
+
     async def execute(
         self,
         document_id: UUID,
@@ -61,12 +65,12 @@ class DownloadDocumentUseCase:
                 if self.revision_repository is not None
                 else None
             )
-            file_path = await fetch_source_file(
-                storage=self.storage_service, document=document, revision=revision
-            )
             media_type, _ = guess_type(document.filename)
             if not media_type:
                 media_type = "application/octet-stream"
+            file_path = await fetch_source_file(
+                storage=self.storage_service, document=document, revision=revision
+            )
             return file_path, media_type
         except RevisionSourceError as exc:
             # Cross-tenant/missing revision and corrupted revision bytes

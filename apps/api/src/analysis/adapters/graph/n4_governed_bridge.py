@@ -338,6 +338,7 @@ def assess_n4_run(
     reservations: Sequence[Mapping[str, Any]],
     source_sha256: str,
     page_spans: Sequence[Any] | None = None,
+    global_review_snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return N4Coverage for a reviewable run or raise ``N4RunIncomplete``.
 
@@ -365,8 +366,30 @@ def assess_n4_run(
         and outcome.examined_windows == len(examined)
     )
     terminal = bool(windows) and len(examined) + len(blocked) == len(windows)
+    from src.analysis.application.n4_directed_coverage import CLOSED_RECOVERY_STOPS
+
+    diagnostic = global_review_snapshot.get("diagnostics") if global_review_snapshot else None
+    # The global engine has one physical window. A verified settled partial
+    # checkpoint may contain useful findings even though that window is not
+    # EXAMINED. Never pass this exception to legacy whole-artifact approval.
+    partial_global = bool(
+        global_review_snapshot and isinstance(diagnostic, dict)
+        and global_review_snapshot.get("engine") == "review_global_v1"
+        and global_review_snapshot.get("run_id") == str(outcome.run_id)
+        and global_review_snapshot.get("source_sha256") == source_sha256
+        and global_review_snapshot.get("complete") is False
+        and global_review_snapshot.get("open_reservations") == 0
+        and diagnostic.get("coverage_problem") in CLOSED_RECOVERY_STOPS
+        and diagnostic.get("section_coverage")
+        and outcome.status == "PARTIAL"
+        and outcome.coverage_status == N4CoverageStatus.COMPLETE_WITH_GAPS
+        and expected_total == 1 and len(blocked) == 1
+        and blocked[0].get("blocked_reason") in CLOSED_RECOVERY_STOPS
+        and outcome.settled_receipt_windows == 1 and outcome.persisted_result_windows == 1
+        and reservations and all(r.get("status") == "SETTLED" for r in reservations)
+    )
     if (
-        not ledger_consistent or not terminal or inflight or not examined
+        not ledger_consistent or not terminal or inflight or (not examined and not partial_global)
         or int(outcome.persisted_result_windows) < 1
     ):
         raise N4RunIncomplete(
@@ -401,6 +424,8 @@ def assess_n4_run(
         total_windows=expected_total, examined_windows=len(examined),
         gap_windows=gap_windows,
     )
+    if partial_global:
+        status = N4CoverageStatus.COMPLETE_WITH_GAPS
     if status is N4CoverageStatus.INCOMPLETE:  # defensive: unreachable if terminal
         raise N4RunIncomplete(
             run_id=outcome.run_id, status=outcome.status,
@@ -419,6 +444,8 @@ def assess_n4_run(
         "examined_windows": len(examined),
         "gap_windows": gap_windows,
         "gaps": gaps,
+        **({"global_partial_coverage": True, "section_coverage": diagnostic["section_coverage"]}
+           if partial_global and isinstance(diagnostic, dict) else {}),
     }
 
 
@@ -1012,9 +1039,14 @@ async def _run_governed_n4_in_graph(
     windows, reservations = await _load_run_ledger(
         authority.tenant_id, outcome.run_id,
     )
+    from src.analysis.domain.selective_review import enabled as selective_enabled
+
     coverage = assess_n4_run(
         outcome=outcome, windows=windows, reservations=reservations,
         source_sha256=source_sha256, page_spans=spans,
+        **({"global_review_snapshot": review_diagnostics}
+           if global_engine and selective_enabled() and state.get("doc_type") in {"contract", "other"}
+           else {}),
     )
     if outcome.status == "COMPLETE" and (
         coverage["status"] != N4CoverageStatus.COMPLETE.value

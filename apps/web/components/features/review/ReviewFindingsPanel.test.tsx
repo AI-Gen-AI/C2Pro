@@ -77,6 +77,25 @@ describe("ReviewFindingsPanel", () => {
     record.mockResolvedValue({ event_id: "e", ledger_revision: 1, replayed: false });
   });
 
+  it("acknowledges a coverage notice without claiming a contractual confirmation", async () => {
+    list.mockResolvedValue(view({
+      decision_scope: "PER_FINDING_TRUST_DECISION", final_approval: "NONE",
+      findings: [finding(0, { alert_id: "coverage-alert", risk: {
+        title: "Cobertura pendiente", description: "Páginas no examinadas: 40.",
+        finding_type: "COBERTURA", coverage_notice: { status: "NOT_EXAMINED" },
+      } })],
+    }));
+    reviewAlert.mockResolvedValue({});
+    renderPanel();
+    const notice = await screen.findByTestId("coverage-review-notice");
+    expect(notice).toHaveTextContent("Páginas no examinadas: 40");
+    expect(screen.queryByRole("button", { name: /Confirmar hallazgo/i })).toBeNull();
+    await userEvent.click(within(notice).getByRole("button", { name: "Reconocer cobertura pendiente" }));
+    await waitFor(() => expect(reviewAlert).toHaveBeenCalledWith("coverage-alert", { decision: "approve", comment: "" }));
+    expect(record).not.toHaveBeenCalled();
+    expect(await screen.findByText("Aviso reconocido; cobertura sigue pendiente.")).toBeInTheDocument();
+  });
+
   it("hides empty impact and action placeholders while preserving clause and literal quote", async () => {
     const original = finding(0);
     list.mockResolvedValue(view({ findings: [{ ...original, risk: {

@@ -71,8 +71,40 @@ describe("usePilotFindings", () => {
     });
     const review = (revision: string, count: number, cov = coverage(), document = "d1") => ({
       document_id: document, document_revision_id: revision, finding_count: count, control_coverage: cov,
+      coverage_status: "LEGACY",
     });
     const ok = (data: unknown) => ({ data, isLoading: false, isSuccess: true, isError: false, error: null });
+
+    it.each([
+      { label: "discontinuous", status: "COMPLETE_WITH_GAPS", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+        { page_start: 41, page_end: 74, status: "NOT_EXAMINED" },
+      ], controls: undefined, expected: "COMPLETE_WITH_GAPS", valid: false },
+      { label: "missing with invalid controls", status: "COMPLETE_WITH_GAPS", pages: undefined,
+        controls: ["INVALID"], expected: "COMPLETE_WITH_GAPS", valid: false },
+      { label: "truncated", status: "COMPLETE", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+      ], controls: undefined, expected: "UNKNOWN", valid: false },
+      { label: "complete", status: "COMPLETE", pages: [
+        { page_start: 1, page_end: 74, status: "EXAMINED" },
+      ], controls: undefined, expected: "COMPLETE", valid: true },
+      { label: "valid partial", status: "COMPLETE_WITH_GAPS", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+        { page_start: 40, page_end: 74, status: "NOT_EXAMINED" },
+      ], controls: ["EPC-02"], expected: "COMPLETE_WITH_GAPS", valid: true },
+      { label: "missing status", status: undefined, pages: undefined,
+        controls: ["INVALID"], expected: "UNKNOWN", valid: false },
+    ])("keeps global coverage honest for $label with zero findings", async ({ status, pages, controls, expected, valid }) => {
+      const usePilotFindings = await loadHook();
+      alertsMock.mockReturnValue(ok({ items: [], total: 0, selective_reviews: [{
+        ...review("r1", 0), coverage_status: status, page_count: 74,
+        section_coverage: pages, unexamined_controls: controls,
+      }] }));
+      const { result } = renderHook(() => usePilotFindings("p1"));
+      expect(result.current.report?.coverageStatus).toBe(expected);
+      expect(Boolean(result.current.report?.sectionCoverage)).toBe(valid);
+      expect(result.current.report?.findings).toHaveLength(0);
+    });
 
     it("0 alerts with a completed analysis: a report with the 20 controls, never the HITL queue", async () => {
       const usePilotFindings = await loadHook();
@@ -82,6 +114,7 @@ describe("usePilotFindings", () => {
       expect(result.current.report?.selective).toBe(true);
       expect(result.current.report?.integrity).toBe("ok");
       expect(result.current.report?.coverage).toHaveLength(20);
+      expect(result.current.report?.coverageStatus).toBe("LEGACY");
       expect(result.current.noAnalysis).toBe(false);
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
@@ -178,5 +211,29 @@ describe("usePilotFindings", () => {
       expect(result.current.report).toBeNull();
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
+  });
+
+  it("publishes the server decision counts of the selected analysis (Enmienda 1) and ignores malformed ones", async () => {
+    const usePilotFindings = await loadHook();
+    const review = (counts: unknown) => ({
+      document_id: "d1", document_revision_id: "r1", finding_count: 1, control_coverage: [], counts,
+    });
+    const item = { ...b1Alert, alert_metadata: { ...b1Alert.alert_metadata, document_revision_id: "r1" } };
+    alertsMock.mockReturnValue({
+      data: {
+        items: [item], total: 1,
+        selective_reviews: [review({ confirmed_human: 1, accepted_auto: 30, dismissed: 2, pending_decision: 4 })],
+      },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const { result } = renderHook(() => usePilotFindings("p1"));
+    expect(result.current.report?.decisionCounts).toEqual(
+      { confirmedHuman: 1, acceptedAuto: 30, dismissed: 2, pendingDecision: 4 });
+    alertsMock.mockReturnValue({
+      data: { items: [item], total: 1, selective_reviews: [review({ confirmed_human: 1, accepted_auto: -2 })] },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const again = renderHook(() => usePilotFindings("p1"));
+    expect(again.result.current.report?.decisionCounts).toBeNull();
   });
 });

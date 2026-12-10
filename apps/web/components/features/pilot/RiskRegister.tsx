@@ -45,6 +45,7 @@ const TYPES: readonly FindingType[] = ["RIESGO", "INCOHERENCIA", "AUSENCIA"];
 const STATUS_VARIANT: Record<RowStatus, "outline" | "warning" | "success" | "secondary"> = {
   NEEDS_DECISION: "warning",
   PROPOSED: "outline",
+  AUTO_ACCEPTED: "secondary",
   CONFIRMED: "success",
   DISMISSED: "secondary",
 };
@@ -74,6 +75,8 @@ export interface RiskRegisterProps {
   onControlFilterChange?: (controlId: string | null) => void;
   /** Present for B1 runs: Confirmar / No procede on every row. Absent: no decision buttons. */
   onDecide?: (finding: PilotFinding, action: FindingDecision, reason: string) => Promise<void>;
+  /** Partial (unsaved) results: no decisions, no "requires your decision" state, and no deep links to the PDF. */
+  readOnly?: boolean;
   emptyMessage?: string;
   testId?: string;
 }
@@ -83,11 +86,13 @@ function Row({
   finding,
   documentId,
   onDecide,
+  readOnly = false,
 }: Readonly<{
   projectId: string;
   finding: PilotFinding;
   documentId: string | null;
   onDecide?: RiskRegisterProps["onDecide"];
+  readOnly?: boolean;
 }>) {
   const [open, setOpen] = useState<Record<Panel, boolean>>({ ask: false, quotes: false, explain: false });
   const [dismissing, setDismissing] = useState(false);
@@ -95,10 +100,11 @@ function Row({
   const [busy, setBusy] = useState<FindingDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const status = rowStatus(finding);
+  const status: RowStatus = readOnly ? "PROPOSED" : rowStatus(finding);
   const page = firstPage(finding);
   const first = finding.quotes[0];
-  const docId = finding.documentId ?? documentId;
+  // Partial results are not persisted: there is no finding to resolve a quote against, so no PDF deep links.
+  const docId = readOnly ? null : (finding.documentId ?? documentId);
   const toggle = (panel: Panel) => setOpen((current) => ({ ...current, [panel]: !current[panel] }));
   const anyOpen = open.ask || open.quotes || open.explain;
 
@@ -173,6 +179,11 @@ function Row({
           <Badge variant={STATUS_VARIANT[status]} className="whitespace-normal" data-testid={`risk-status-${finding.id}`}>
             {ROW_STATUS_LABEL[status]}
           </Badge>
+          {status === "AUTO_ACCEPTED" ? (
+            <span className="mt-1 block text-xs text-muted-foreground" data-testid={`risk-auto-hint-${finding.id}`}>
+              Sin revisión humana. Confírmalo o márcalo «No procede».
+            </span>
+          ) : null}
         </td>
         <td className="px-2 py-2">
           <div className="flex flex-wrap gap-1">
@@ -226,7 +237,7 @@ function Row({
             {open.explain ? (
               <section aria-label="Análisis de la IA" data-testid={`risk-explain-${finding.id}`}>
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Análisis de la IA · no es una cita del contrato</h4>
-                <p>{finding.description || finding.summary || "La IA no ha aportado más explicación."}</p>
+                <p className="whitespace-pre-line">{finding.description || finding.summary || "La IA no ha aportado más explicación."}</p>
               </section>
             ) : null}
             {dismissing && onDecide ? (
@@ -261,6 +272,7 @@ export function RiskRegister({
   documentId,
   variant = "full",
   gatedFirst = false,
+  readOnly = false,
   controlFilter,
   onControlFilterChange,
   onDecide,
@@ -326,6 +338,7 @@ export function RiskRegister({
                 {EPC_CONTROLS.map((control) => <option key={control.id} value={control.id}>{control.id} · {control.name}</option>)}
               </select>
             </label>
+            {readOnly ? null : (<>
             <label className="text-xs">
               <span className="mb-1 block font-medium">Estado</span>
               <select className="rounded-md border bg-background px-2 py-1 text-sm" value={effective.status}
@@ -339,6 +352,7 @@ export function RiskRegister({
                 onChange={(event) => patch({ onlyDecision: event.target.checked })} />
               Solo lo que requiere decisión
             </label>
+            </>)}
             <label className="min-w-[12rem] flex-1 text-xs">
               <span className="mb-1 block font-medium">Buscar</span>
               <input type="search" className="w-full rounded-md border bg-background px-2 py-1 text-sm"
@@ -385,7 +399,8 @@ export function RiskRegister({
             </thead>
             <tbody>
               {visible.map((finding) => (
-                <Row key={finding.id} projectId={projectId} finding={finding} documentId={documentId} onDecide={onDecide} />
+                <Row key={finding.id} projectId={projectId} finding={finding} documentId={documentId} onDecide={onDecide}
+                  readOnly={readOnly} />
               ))}
             </tbody>
           </table>

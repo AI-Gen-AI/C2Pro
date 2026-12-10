@@ -5,6 +5,7 @@ result cache. A caller must hold the live ANALYSIS processing authority.
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from decimal import Decimal
@@ -17,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence.n4_incremental_store import (
     ESCROW_REVIEW_REQUIRED,
+    GLOBAL_COVERAGE_REASONS,
+    GLOBAL_COVERAGE_SNAPSHOT_KEY,
     N4BudgetError,
     N4LedgerError,
     account_call,
@@ -116,7 +119,7 @@ class N4SpendLedger:
             SELECT idempotency_key FROM public.n4_usage_reservations
              WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
         """), self._params(task))).scalars().all()
-        if any(key not in (task.key(1), task.key(2)) for key in existing):
+        if any(key not in tuple(task.key(n) for n in task.attempts) for key in existing):
             raise N4LedgerError("global N4 run is already bound to another task")
 
     async def _lookup(
@@ -143,21 +146,40 @@ class N4SpendLedger:
         result = None
         if row["status"] == "SETTLED" and row["findings_sha256"] is not None:
             # Only the last attempt may own a committed result.
-            later = await session.scalar(text("""
-                SELECT 1 FROM public.n4_usage_reservations
-                 WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
-                   AND idempotency_key = :retry_key
-            """), {**self._params(task), "retry_key": task.key(2)}) if attempt == 1 else None
-            if later is None:
+            later = False
+            for n in task.attempts:
+                if n > attempt and await session.scalar(text("""
+                    SELECT 1 FROM public.n4_usage_reservations
+                     WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+                       AND idempotency_key = :retry_key
+                """), {**self._params(task), "retry_key": task.key(n)}):
+                    later = True
+                    break
+            if not later:
                 rows = (await session.execute(text("""
                     SELECT finding_key, source_refs, claim
                       FROM public.n4_candidate_findings
                      WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
                        AND window_ordinal = 0 ORDER BY finding_key
                 """), self._params(task))).mappings().all()
+                candidates = tuple(dict(finding) for finding in rows)
+                raw_refs = row["unresolved_refs"] or ()
+                snapshot = None
+                if task.step == "n4-global-coverage":
+                    checkpoints = [r[GLOBAL_COVERAGE_SNAPSHOT_KEY] for r in raw_refs
+                                   if isinstance(r, dict) and GLOBAL_COVERAGE_SNAPSHOT_KEY in r]
+                    if len(checkpoints) != 1 or not isinstance(checkpoints[0], dict):
+                        raise N4LedgerError("missing global coverage checkpoint")
+                    snapshot = dict(checkpoints[0])
+                    digest = sha256(json.dumps(
+                        sorted(candidates, key=lambda item: str(item["finding_key"])),
+                        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                    ).encode("utf-8")).hexdigest()
+                    if snapshot.pop("findings_sha256", None) != digest or digest != row["findings_sha256"]:
+                        raise N4LedgerError("global coverage checkpoint digest mismatch")
                 result = N4Findings(
-                    tuple(dict(finding) for finding in rows),
-                    tuple(row["unresolved_refs"] or ()), row["blocked_reason"],
+                    candidates, tuple(r for r in raw_refs if isinstance(r, str)),
+                    row["blocked_reason"], snapshot,
                 )
         # A pessimistic settlement without any usage has a legacy synthetic
         # model/provider in the raw row. Do not expose it as an observation.
@@ -198,6 +220,25 @@ class N4SpendLedger:
                     or prior.findings is not None
                 ):
                     raise N4LedgerError("retry requires a settled truncated first attempt")
+                recovery_digest = None
+                if attempt in (3, 4):
+                    if task.step != "n4-global-coverage":
+                        raise N4LedgerError("unexpected recovery task")
+                    previous = await self._lookup(session, task, 3 if attempt == 4 else 2)
+                    if attempt == 3 and previous is None:
+                        previous = prior
+                    if (
+                        previous is None or previous.status != "SETTLED"
+                        or previous.blocked_reason not in GLOBAL_COVERAGE_REASONS
+                        or previous.findings is None or previous.findings.coverage_snapshot is None
+                        or previous.findings.coverage_snapshot.get("finalized")
+                        or not previous.findings.coverage_snapshot.get("not_examined")
+                    ):
+                        raise N4LedgerError("directed recovery requires settled partial page coverage")
+                    recovery_digest = sha256(json.dumps(
+                        sorted(previous.findings.findings, key=lambda item: str(item["finding_key"])),
+                        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+                    ).encode("utf-8")).hexdigest()
                 if self.per_call_cap_usd is not None and maximum_usd > self.per_call_cap_usd:
                     raise ReviewBudgetExceeded("global review exceeds configured call cap")
                 reservation = await reserve_call(
@@ -206,6 +247,7 @@ class N4SpendLedger:
                     provider_model=task.model, estimated_max_usd=maximum_usd,
                     period_key=self.period_key,
                     inherit_approved_scopes=self.inherit_approved_scopes,
+                    **({"global_recovery_digest": recovery_digest} if recovery_digest is not None else {}),
                 )
                 record = await self._lookup(session, task, attempt)
                 if record is None or record.reservation_id != reservation.reservation_id:
@@ -265,15 +307,71 @@ class N4SpendLedger:
                                    window_ordinal=0, reason=reason)
             else:
                 assert findings is not None
+                if (task.step == "n4-global-coverage") != (findings.coverage_snapshot is not None):
+                    raise N4LedgerError("global checkpoint contract mismatch")
                 await commit_window(
                     session, authority=self.authority, run_id=task.run_id, window_ordinal=0,
                     findings=list(findings.findings), unresolved_refs=findings.unresolved_refs,
                     incomplete_reason=findings.incomplete_reason,
+                    **({"coverage_snapshot": findings.coverage_snapshot}
+                       if findings.coverage_snapshot is not None else {}),
                 )
             settled = await self._lookup(session, task, attempt)
             if settled is None:
                 raise N4LedgerError("settled reservation missing")
             return settled
+
+    async def finalize_global_coverage(
+        self, task: ReviewTask, attempt: int, *, stop_reason: str | None,
+    ) -> None:
+        """Freeze the last settled checkpoint before the B1 candidate is built.
+
+        A denied reservation must not be retried after the user has seen the
+        partial result, even if budget later increases. No new charge or
+        source/result mutation occurs. The authority lock serializes reserve.
+        """
+        if task.step != "n4-global-coverage":
+            raise N4LedgerError("unexpected recovery task")
+        async with self.sessions() as session, session.begin():
+            await self._context(session)
+            await self._validate_run(session, task)
+            record = await self._lookup(session, task, attempt)
+            if (
+                record is None or record.status != "SETTLED" or record.findings is None
+                or record.findings.coverage_snapshot is None
+                or record.blocked_reason not in (
+                    None, *GLOBAL_COVERAGE_REASONS, "REVIEW_OUTPUT_TRUNCATED", "INVALID_PROVIDER_ENVELOPE",
+                )
+            ):
+                raise N4LedgerError("cannot finalize unsettled or superseded global coverage")
+            snapshot = record.findings.coverage_snapshot
+            if snapshot.get("finalized"):
+                return
+            digest = sha256(json.dumps(
+                sorted(record.findings.findings, key=lambda item: str(item["finding_key"])),
+                sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+            ).encode("utf-8")).hexdigest()
+            refs = [*record.findings.unresolved_refs, {
+                GLOBAL_COVERAGE_SNAPSHOT_KEY: {
+                    **snapshot, "findings_sha256": digest, "finalized": True,
+                    "recovery_stop": stop_reason,
+                },
+            }]
+            changed = await session.scalar(text("""
+                UPDATE public.n4_extraction_windows
+                   SET unresolved_refs = CAST(:refs AS jsonb)
+                 WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+                   AND ordinal = 0 AND findings_sha256 = :digest
+                   AND status IN ('EXAMINED', 'BLOCKED')
+                   AND NOT EXISTS (
+                     SELECT 1 FROM public.n4_usage_reservations
+                      WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+                        AND status IN ('RESERVED', 'UNKNOWN')
+                   )
+                 RETURNING ordinal
+            """), {**self._params(task), "refs": json.dumps(refs), "digest": digest})
+            if changed != 0:
+                raise N4LedgerError("global coverage finalization lost its checkpoint")
 
     async def reconcile_unknown(
         self, task: ReviewTask, attempt: int, *, actual_provider: str, reason: str,
