@@ -33,6 +33,19 @@ function phaseOf(value: unknown): ProjectPhase | "" {
   return PHASE_OPTIONS.some((option) => option.value === value) ? (value as ProjectPhase) : "";
 }
 
+function isConfirmedServerRejection(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const responseStatus = (error as { response?: { status?: number } }).response?.status;
+  if (typeof responseStatus === "number" && responseStatus >= 400 && responseStatus < 500) {
+    return true;
+  }
+  const directStatus = (error as { status?: number }).status;
+  if (typeof directStatus === "number" && directStatus >= 400 && directStatus < 500) {
+    return true;
+  }
+  return false;
+}
+
 type ProjectSettingsDraft = {
   name: string;
   code: string;
@@ -59,7 +72,7 @@ const EMPTY_DRAFT: ProjectSettingsDraft = {
 export default function ProjectSettingsPage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
-  const { data: project } = useProject(projectId);
+  const { data: project, refetch } = useProject(projectId);
   const { mutateAsync: updateProject, isPending, error } = useUpdateProject();
   const [draft, setDraft] = useState<ProjectSettingsDraft>(EMPTY_DRAFT);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -91,26 +104,53 @@ export default function ProjectSettingsPage() {
     setSaveMessage(null);
     setSaveError(null);
 
+    const targetPhase = draft.phase || null;
+
     try {
       await updateProject({
-      projectId,
-      data: {
-        name: draft.name.trim(),
-        code: draft.code.trim() || null,
-        description: draft.description.trim() || null,
-        project_type: draft.project_type || null,
-        status: draft.status || null,
-        estimated_budget: draft.estimated_budget.trim()
-          ? Number(draft.estimated_budget)
-          : null,
-        currency: draft.currency.trim() || null,
-        phase: draft.phase || null,
-        expected_version: project?.version ?? 1,
-      },
-    });
+        projectId,
+        data: {
+          name: draft.name.trim(),
+          code: draft.code.trim() || null,
+          description: draft.description.trim() || null,
+          project_type: draft.project_type || null,
+          status: draft.status || null,
+          estimated_budget: draft.estimated_budget.trim()
+            ? Number(draft.estimated_budget)
+            : null,
+          currency: draft.currency.trim() || null,
+          phase: targetPhase,
+          expected_version: project?.version ?? 1,
+        },
+      });
       setSaveMessage("Ajustes guardados.");
-    } catch {
-      setSaveError("No se pudo guardar el proyecto. No se ha cambiado nada; inténtalo de nuevo.");
+    } catch (saveErr) {
+      if (isConfirmedServerRejection(saveErr)) {
+        setSaveError(
+          "No se pudo guardar el proyecto: el servidor rechazó los cambios. Revisa los datos e inténtalo de nuevo."
+        );
+        return;
+      }
+
+      // Uncertain outcome: attempt authorized fresh refetch without treating stale data as evidence
+      try {
+        if (typeof refetch === "function") {
+          const refetched = await refetch();
+          if (refetched && refetched.isSuccess === true && !refetched.isError && refetched.data) {
+            setSaveError(
+              "No se pudo guardar el proyecto: no se pudo confirmar el guardado. Se ha actualizado la vista con el estado del servidor; revisa los ajustes antes de reintentar."
+            );
+            return;
+          }
+        }
+      } catch {
+        // Refetch failed or threw error
+      }
+
+      // If refetch fails or returns stale/error data, keep uncertainty message
+      setSaveError(
+        "No se pudo guardar el proyecto: no se pudo confirmar si los cambios se guardaron debido a un problema de conexión. Comprueba el estado antes de reintentar."
+      );
     }
   }
 
@@ -248,7 +288,7 @@ export default function ProjectSettingsPage() {
           {saveMessage ? (
             <p className="text-sm text-muted-foreground">{saveMessage}</p>
           ) : null}
-          {saveError || error ? (
+          {!saveMessage && (saveError || error) ? (
             <p className="text-sm text-destructive" role="alert" data-testid="project-save-error">
               {saveError ?? "No se pudo guardar el proyecto. Inténtalo de nuevo."}
             </p>
