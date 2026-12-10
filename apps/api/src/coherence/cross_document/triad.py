@@ -269,17 +269,14 @@ def _relative_advisory(
     conditional = not explicit_starts
     if conditional and len(starts) != 1:
         return None
+    start_date: date | None
     if explicit_starts:
-        start_date: date = next(iter(explicit_starts))
+        start_date = next(iter(explicit_starts))
         # A conflicting observed commencement cannot silently replace the contract date.
         if starts and any(value != start_date for _, value in starts):
             return None
     else:
-        start_date = starts[0][1]  # type: ignore[assignment]
-        # Guard: starts list was filtered for _date(...) is not None above;
-        # if None appears at runtime, return early.
-        if start_date is None:
-            return None
+        start_date = starts[0][1]
     if start_date is None:
         return None
     end = _date(finish.get("date"))
