@@ -138,7 +138,7 @@ export default function ProjectSettingsPage() {
           const refetched = await refetch();
           if (refetched && refetched.isSuccess === true && !refetched.isError && refetched.data) {
             setSaveError(
-              "No se pudo guardar el proyecto: no se pudo confirmar el guardado. Se ha actualizado la vista con el estado del servidor; revisa los ajustes antes de reintentar."
+              "No se pudo confirmar el guardado. Se ha consultado el estado del servidor; revisa los ajustes antes de reintentar."
             );
             return;
           }
@@ -149,7 +149,7 @@ export default function ProjectSettingsPage() {
 
       // If refetch fails or returns stale/error data, keep uncertainty message
       setSaveError(
-        "No se pudo guardar el proyecto: no se pudo confirmar si los cambios se guardaron debido a un problema de conexión. Comprueba el estado antes de reintentar."
+        "No se pudo confirmar si los cambios se guardaron debido a un problema de conexión. Comprueba el estado antes de reintentar."
       );
     }
   }

@@ -103,13 +103,13 @@ describe("ProjectSettingsPage", () => {
       expect.objectContaining({ data: expect.objectContaining({ phase: null }) })));
   });
 
-  it("shows a Spanish error when the save fails", async () => {
+  it("shows uncertainty in Spanish when the save fails without a confirmed server response", async () => {
     useParamsMock.mockReturnValue({ id: "p1" });
     useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: null } });
     updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("409"));
     renderWithProviders(<ProjectSettingsPage />);
     fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
-    expect(await screen.findByTestId("project-save-error")).toHaveTextContent("No se pudo guardar el proyecto");
+    expect(await screen.findByTestId("project-save-error")).toHaveTextContent("No se pudo confirmar si los cambios se guardaron");
     expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
 
@@ -136,7 +136,7 @@ describe("ProjectSettingsPage", () => {
     await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
     const errorEl = await screen.findByTestId("project-save-error");
     expect(errorEl).toHaveTextContent(
-      "No se pudo confirmar el guardado. Se ha actualizado la vista con el estado del servidor; revisa los ajustes antes de reintentar."
+      "No se pudo confirmar el guardado. Se ha consultado el estado del servidor; revisa los ajustes antes de reintentar."
     );
     expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
@@ -162,7 +162,7 @@ describe("ProjectSettingsPage", () => {
     expect(errorEl).toHaveTextContent(
       "No se pudo confirmar si los cambios se guardaron debido a un problema de conexión"
     );
-    expect(errorEl).not.toHaveTextContent("Se ha actualizado la vista");
+    expect(errorEl).not.toHaveTextContent("Se ha consultado el estado del servidor");
     expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
 
