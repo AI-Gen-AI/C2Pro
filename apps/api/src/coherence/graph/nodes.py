@@ -1470,9 +1470,10 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
     observed = dict(evidence.get("observed") or {})
     clause_id = str(item.source_clause_id or "")
     clause_text = next((c.text for c in clauses if str(c.id) == clause_id), "")
-    if item.rule_id != "DET-CRS-SCHDEAD":
+    rule_id = getattr(item, "rule_id", None) or PROVISIONAL_DEVIATION_RULE_ID
+    if rule_id != "DET-CRS-SCHDEAD":
         return Alert(
-            rule_id=item.rule_id,
+            rule_id=rule_id,
             severity="medium",
             category="scope" if item.category == "SCOPE" else "schedule",
             message=item.summary,
