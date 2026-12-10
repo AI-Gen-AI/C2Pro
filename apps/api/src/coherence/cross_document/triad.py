@@ -189,6 +189,8 @@ def triad_sources_complete(
 
 def _date(value: object) -> date | None:
     # Rows may contain native Excel midnight datetimes serialized by source_units.
+    if value is None:
+        return None
     if not isinstance(value, str):
         return None
     if re.fullmatch(r"\d{4}-\d{2}-\d{2} 00:00:00", value):
