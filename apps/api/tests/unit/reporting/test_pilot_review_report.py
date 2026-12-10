@@ -391,3 +391,22 @@ def test_enmienda_1_only_auto_accepted_is_not_human_review_and_banner_is_always_
     assert not model.human_reviewed and model.has_auto_accepted
     assert "0 confirmados · 1 aceptados por C2Pro sin revisión humana · 0 no proceden" in _note(model)
     assert _note(report(snapshot([alert(0)]))).startswith(AI_BANNER)
+
+
+@pytest.mark.parametrize("phase", [None, "OFERTA", "NEGOCIACION", "FIRMADO", "EJECUCION"])
+def test_project_phase_in_both_cover_pages(phase):
+    from src.projects.domain.models import ProjectPhase
+
+    value = ProjectPhase(phase) if phase else None
+    model = project_review(
+        snapshot([]),
+        project="Synthetic",
+        document_id=DOC,
+        revision_id=REV,
+        project_phase=value,
+    )
+    expected = f"Fase: {value.label_es if value else 'No indicada'}"
+    with fitz.open(stream=render_pdf(model), filetype="pdf") as pdf:
+        assert expected in pdf[0].get_text()
+    word = Document(io.BytesIO(render_docx(model)))
+    assert expected in [paragraph.text for paragraph in word.paragraphs]
