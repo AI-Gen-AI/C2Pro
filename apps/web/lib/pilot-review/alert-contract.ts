@@ -28,6 +28,7 @@ import { toGravedad, type FindingType, type PilotFinding, type PilotQuote, type 
 
 export interface ProvisionalAlertSource {
   approval_status?: string | null;
+  acceptance_source?: string | null;
   severity_status?: string | null;
   alert_metadata?: Record<string, unknown> | null;
   finding_source?: { review_document_id?: string | null } | null;
@@ -140,6 +141,9 @@ export function alertToFinding(alert: B1AlertRow, ordinal: number): PilotFinding
     ask: fields.negotiationAsk ?? null,
     quotes: fields.quotes ?? [],
     decision,
+    acceptanceSource: decision === "CONFIRMED" && (alert.acceptance_source === "AUTO_C2PRO" || alert.acceptance_source === "HUMAN")
+      ? alert.acceptance_source
+      : null,
     isGlobalReview: true,
     documentId: fields.quoteDocumentId ?? null,
     revisionId: fields.documentRevisionId ?? null,

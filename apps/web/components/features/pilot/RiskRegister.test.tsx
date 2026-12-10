@@ -196,4 +196,28 @@ describe("RiskRegister", () => {
     expect(screen.queryByTestId("risk-sort-page")).toBeNull();
     expect(screen.getAllByTestId(/^risk-row-/)).toHaveLength(5);
   });
+
+  it("labels an auto-accepted row «Aceptado por C2Pro», filters by it and still offers both decisions", async () => {
+    const auto = { ...finding(5, "MEDIUM", "EPC-06"), decision: "CONFIRMED", acceptanceSource: "AUTO_C2PRO" as const };
+    const human = { ...finding(6, "MEDIUM", "EPC-07"), decision: "CONFIRMED", acceptanceSource: "HUMAN" as const };
+    const onDecide = vi.fn().mockResolvedValue(undefined);
+    view({ findings: [...FINDINGS, auto, human], onDecide });
+    expect(screen.getByTestId(`risk-status-${auto.id}`)).toHaveTextContent("Aceptado por C2Pro");
+    expect(screen.getByTestId(`risk-auto-hint-${auto.id}`)).toHaveTextContent("Sin revisión humana");
+    expect(screen.getByTestId(`risk-row-${auto.id}`)).toHaveAttribute("data-status", "AUTO_ACCEPTED");
+    expect(screen.getByTestId(`risk-status-${human.id}`)).toHaveTextContent("Confirmado");
+    // A person-confirmed row is final; the auto-accepted one keeps Confirmar / No procede.
+    expect(screen.queryByTestId(`risk-confirm-${human.id}`)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Estado"), { target: { value: "AUTO_ACCEPTED" } });
+    expect(rowTitles()).toEqual(["Título 5"]);
+    fireEvent.click(screen.getByTestId(`risk-confirm-${auto.id}`));
+    await waitFor(() => expect(onDecide).toHaveBeenCalledWith(auto, "CONFIRMED", ""));
+    fireEvent.click(screen.getByTestId(`risk-dismiss-${auto.id}`));
+    fireEvent.click(screen.getByTestId(`risk-dismiss-submit-${auto.id}`));
+    expect(await screen.findByTestId(`risk-error-${auto.id}`)).toHaveTextContent("Escribe el motivo");
+    expect(onDecide).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "Cláusula no aplica" } });
+    fireEvent.click(screen.getByTestId(`risk-dismiss-submit-${auto.id}`));
+    await waitFor(() => expect(onDecide).toHaveBeenCalledWith(auto, "DISMISSED", "Cláusula no aplica"));
+  });
 });

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { controlStatusTable } from "@/lib/pilot-review/findings";
 import type { PilotReport } from "@/lib/pilot-review/use-pilot-findings";
 import { useFindingDecision } from "@/lib/pilot-review/use-finding-decision";
+import { AiNotice } from "./AiNotice";
 import { ControlsFacet } from "./ControlsFacet";
 import { RiskRegister } from "./RiskRegister";
 
@@ -15,6 +16,7 @@ export function AlertsRegister({ projectId, report }: Readonly<{ projectId: stri
   return (
     <div className="space-y-4" data-testid="alerts-register">
       <h1 className="text-xl font-bold tracking-tight">Hallazgos del contrato</h1>
+      <AiNotice />
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <ControlsFacet controls={controls} selected={control} onSelect={setControl} />
         <RiskRegister projectId={projectId} findings={report.findings} documentId={report.documentId}

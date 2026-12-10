@@ -31,6 +31,10 @@ from src.core.processing_authority import (
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 MODEL_REVIEW_REQUIRED = "UNVERIFIED_PROVIDER_IDENTITY"
+GLOBAL_COVERAGE_REASONS = frozenset({
+    "MODEL_DID_NOT_EXAMINE_WINDOW", "CONTROL_COVERAGE_INCOMPLETE_OR_DUPLICATED",
+})
+GLOBAL_COVERAGE_SNAPSHOT_KEY = "n4_global_coverage_checkpoint_v1"
 ESCROW_REVIEW_REQUIRED = "ATTEMPT_ESCROW_EXCEEDED"
 _ALLOWED_KINDS = frozenset({"TENANT", "PROJECT", "DOCUMENT", "RUN"})
 _SCALE = Decimal("0.000001")
@@ -558,6 +562,7 @@ async def reserve_call(
     run_id: UUID, window_ordinal: int, idempotency_key: str,
     provider_model: str, estimated_max_usd: Decimal | str | int,
     period_key: str, inherit_approved_scopes: bool = False,
+    global_recovery_digest: str | None = None,
 ) -> N4Reservation:
     """One atomic reservation across tenant, project, document and run caps.
 
@@ -597,9 +602,16 @@ async def reserve_call(
     window = None if window_row is None else str(window_row["status"])
     if window is None or window == "EXAMINED":
         raise N4LedgerError("source window unavailable or already examined")
-    if window == "BLOCKED" and window_row is not None and window_row["findings_sha256"]:
-        # A blocked window that already persisted a model result cannot be
-        # re-examined by paying again; only failed attempts are retryable.
+    if global_recovery_digest is not None and (
+        window_ordinal != 0 or window != "BLOCKED" or window_row is None
+        or window_row["blocked_reason"] not in GLOBAL_COVERAGE_REASONS
+        or window_row["findings_sha256"] != global_recovery_digest
+    ):
+        raise N4LedgerError("directed recovery requires the exact committed partial result")
+    # The existing invariant remains the default. Only the global adapter
+    # supplies the previous result digest after validating its bounded slot.
+    if (window == "BLOCKED" and window_row is not None and window_row["findings_sha256"]
+            and global_recovery_digest is None):
         raise N4LedgerError("blocked window has a committed result; not retryable")
     old = (await session.execute(text("""
         SELECT reservation_id, status, reserved_usd, window_ordinal, model_name
@@ -980,6 +992,7 @@ async def commit_window(
     window_ordinal: int, findings: list[dict[str, Any]],
     unresolved_refs: tuple[str, ...] = (),
     incomplete_reason: str | None = None,
+    coverage_snapshot: dict[str, Any] | None = None,
 ) -> str:
     """Atomically commit one successfully billed window and proposed findings.
 
@@ -1068,6 +1081,26 @@ async def commit_window(
             "run": str(run_id), "ordinal": window_ordinal,
             "key": key, "refs": json.dumps(refs), "claim": json.dumps(claim),
         })
+    if coverage_snapshot is not None:
+        # Keep the existing findings hash convention. Bind the checkpoint to
+        # the same exact union; other readers see only ordinary string refs.
+        if window_ordinal != 0 or (
+            incomplete_reason is not None and incomplete_reason not in GLOBAL_COVERAGE_REASONS
+        ):
+            raise N4LedgerError("invalid global coverage checkpoint")
+        persisted = (await session.execute(text("""
+            SELECT finding_key FROM public.n4_candidate_findings
+             WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+               AND window_ordinal = :ordinal
+        """), {"tenant": _uuid(authority.tenant_id), "run": str(run_id),
+                "ordinal": window_ordinal})).scalars().all()
+        if set(persisted) != {item["finding_key"] for item in findings}:
+            raise N4LedgerError("global recovery cannot drop persisted candidates")
+        stored_refs: list[Any] = [*unresolved_refs, {
+            GLOBAL_COVERAGE_SNAPSHOT_KEY: {**coverage_snapshot, "findings_sha256": digest},
+        }]
+    else:
+        stored_refs = list(unresolved_refs)
     # JV1-A2: unresolved references are stored for the reference register and
     # review, but no longer block the window: the supplied text was examined.
     blocked = bool(incomplete_reason)
@@ -1082,7 +1115,7 @@ async def commit_window(
     """), {
         "tenant": _uuid(authority.tenant_id), "run": str(run_id),
         "ordinal": window_ordinal, "digest": digest,
-        "status": next_window_status, "refs": json.dumps(unresolved_refs),
+        "status": next_window_status, "refs": json.dumps(stored_refs),
         "reason": incomplete_reason,
     })
     return await _refresh_run_status(

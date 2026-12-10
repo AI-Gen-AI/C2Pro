@@ -9,8 +9,8 @@ from uuid import UUID
 
 
 class IStorageService(ABC):
-    #: True when ``download_object`` returns a fresh temporary copy that the caller owns and
-    #: must delete; False when it returns the stored object itself (which must never be deleted).
+    #: True when both download methods return a fresh temporary copy that the
+    #: caller owns and must delete; False for stored objects (never delete).
     download_object_is_temporary: bool = False
 
     @abstractmethod

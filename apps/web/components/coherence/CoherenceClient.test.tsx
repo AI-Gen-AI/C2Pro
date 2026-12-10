@@ -111,6 +111,38 @@ describe("CoherenceClient v1 UX", () => {
     expect(screen.getByText(/gauge 82/i)).toBeInTheDocument();
   });
 
+  it("labels the result «incluye hallazgos aceptados por C2Pro» only when the summary says so", () => {
+    const summary = {
+      project_id: "proj-1",
+      tenant_id: "tenant-1",
+      coherence_score: 82,
+      global_score: 82,
+      sub_scores: { BUDGET: 80 },
+      weights_used: { BUDGET: 1 },
+      alert_count: 2,
+      document_count: 3,
+      methodology_version: "v1",
+      score_version: "coherence-v1",
+      score_reason: null,
+      score_missing_dimensions: [],
+      last_updated: "2026-05-01T00:00:00Z",
+    } as DashboardSummary;
+    const { rerender } = render(<CoherenceClient summary={summary} />);
+    expect(screen.queryByTestId("coherence-auto-accepted-label")).not.toBeInTheDocument();
+    rerender(
+      <CoherenceClient
+        summary={{
+          ...summary,
+          includes_auto_accepted: true,
+          includes_auto_accepted_label: "incluye hallazgos aceptados por C2Pro",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("coherence-auto-accepted-label")).toHaveTextContent(
+      "Resultado: incluye hallazgos aceptados por C2Pro.",
+    );
+  });
+
   it("uses real alert severities and categories for distribution and category counts", async () => {
     const user = userEvent.setup();
     listProjectAlertsMock.mockReturnValue({

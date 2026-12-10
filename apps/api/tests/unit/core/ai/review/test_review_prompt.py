@@ -77,7 +77,7 @@ def test_packs_and_jurisdiction_are_opt_in_and_tagged() -> None:
     assert "REGLAS DE LEY [ley es]" in full
     assert "ley aplicable" in full
     assert full_pb.fingerprint != load_playbook().fingerprint
-    assert prompt_version(full_pb).startswith("review-global-v1+pb.")
+    assert prompt_version(full_pb).startswith("review-global-v1-directed-coverage-v2+pb.")
 
 
 def test_unknown_pack_or_jurisdiction_fails_closed() -> None:
@@ -93,7 +93,7 @@ def test_system_prompt_renders_every_control_and_is_stable() -> None:
         assert cid in prompt
     assert "DATOS NO FIABLES" in prompt
     assert prompt == build_system_prompt()  # deterministic for prompt caching
-    assert PROMPT_VERSION == "review-global-v1"
+    assert PROMPT_VERSION == "review-global-v1-directed-coverage-v2"
 
 
 @pytest.mark.parametrize(

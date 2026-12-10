@@ -13,8 +13,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import {
-  B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
-  B1_REVISION, B1_ROW, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
+  B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PAGE_COUNT, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
+  B1_REVISION, B1_ROW, b1AutoAccepted, b1List, b1ListTwoDocuments, coverageRows, hitlFindingsView, hitlQueueItem,
 } from "../fixtures/b1-contract";
 
 // Visible English that must not appear on the four screens (the unit sweep in src/tests/english-sweep.ts is wider).
@@ -35,7 +35,7 @@ const API = String.raw`/api(?:/v1)?`;
 const route = (path: string) => new RegExp(`${API}${path}(?:\\?.*)?$`);
 
 /** A real, minimal PDF: `pages` pages of text, with the contract quote on `QUOTE_PAGE` (WinAnsi, so á is \\341). */
-function buildPdf(pages = 8): Buffer {
+function buildPdf(pages = B1_PAGE_COUNT): Buffer {
   const winAnsi = (text: string) => text.replace(/á/g, "\\341").replace(/é/g, "\\351").replace(/í/g, "\\355")
     .replace(/ó/g, "\\363").replace(/ú/g, "\\372").replace(/ñ/g, "\\361");
   const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
@@ -106,7 +106,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
-    await expect(page.getByTestId("report-decisions")).toContainText("Requieren tu decisión");
+    await expect(page.getByTestId("report-decisions")).toContainText("Pendientes de tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
     const rows = top.locator('tbody tr[data-testid^="risk-row-"]');
     await expect(rows).toHaveCount(5);
@@ -158,9 +158,31 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: a completed analysis with zero findings still shows the controls summary and Sin hallazgos", async ({ page }) => {
     await mockApi(page, b1List(0, coverageRows({ "EPC-05": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByTestId("report-no-findings")).toContainText("sin hallazgos propuestos");
+    await expect(page.getByTestId("report-no-findings")).toContainText("Análisis completado sin hallazgos propuestos");
+    await expect(page.getByTestId("report-partial-coverage")).toHaveCount(0);
     await expect(page.getByTestId("report-controls-summary"))
       .toContainText("20 controles: 0 con riesgo · 1 ausentes · 0 tratados · 19 sin conclusión");
+    expect(queueReads).toBe(0);
+    await expectNoEnglish(page);
+  });
+
+  test("Resumen: zero findings with UNKNOWN coverage never implies a completed analysis", async ({ page }) => {
+    const list = b1List(0, coverageRows({ "EPC-05": "AUSENTE" }));
+    list.selective_reviews[0] = {
+      ...list.selective_reviews[0],
+      coverage_status: "UNKNOWN",
+      section_coverage: undefined,
+    };
+    await mockApi(page, list);
+    await page.goto(`/projects/${PROJECT}`);
+    const warning = page.getByTestId("report-partial-coverage");
+    await expect(warning).toBeVisible();
+    await expect(warning).toContainText("Cobertura no acreditada");
+    await expect(warning).toContainText("Revisión manual pendiente");
+    const noFindings = page.getByTestId("report-no-findings");
+    await expect(noFindings).toContainText("la cobertura no está acreditada");
+    await expect(noFindings).not.toContainText("Análisis completado sin hallazgos propuestos");
+    await expect(page.getByTestId("report-controls-summary")).toBeVisible();
     expect(queueReads).toBe(0);
     await expectNoEnglish(page);
   });
@@ -254,6 +276,110 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(page.getByTestId("approve-item-1")).toHaveCount(0);
     await expect(page.getByTestId("reject-item-1")).toHaveCount(0);
     await expect(page.getByTestId("review-per-finding-item-1")).toHaveCount(0);
+    await expectNoEnglish(page);
+  });
+
+  test("Resultados parciales: banner, secciones sin revisar y registro de solo lectura", async ({ page }) => {
+    await mockApi(page, b1List(0));
+    const finding = (i: number, severity: string, exact: boolean) => ({
+      finding_key: `partial-${i}`, window_ordinal: 0, title: `Riesgo parcial ${i}`,
+      interpretation: `Análisis de la IA ${i}. Más contexto.`, clause_ref: "2.5",
+      source_quote: exact ? QUOTE : "Candidato", n2_quote_status: exact ? "N2_EXACT_MATCH" : "NOT_LOCATED",
+      severity: "UNASSESSED", severity_status: "PROPOSED_UNVALIDATED", severity_proposed: severity,
+      page_start: exact ? QUOTE_PAGE : null, page_end: exact ? QUOTE_PAGE : null,
+      page_status: exact ? "PAGE_LOCATED" : "PAGE_UNRESOLVED", original_pdf_quote_status: "UNVERIFIED",
+    });
+    await page.route(route(`/projects/${PROJECT}/documents/${B1_DOC}/n4-findings`), (r) => r.fulfill({
+      json: {
+        status: "PARTIAL_UNASSESSED", run_id: "00000000-0000-4000-8000-000000000001",
+        document_revision_id: "00000000-0000-4000-8000-000000000002", total_findings: 2,
+        coverage: {
+          total: 3, windows_with_result: 2, examined: 2, blocked: 1,
+          windows: [
+            { ordinal: 0, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+            { ordinal: 1, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+            { ordinal: 2, status: "BLOCKED", blocked_reason: "MODEL_DID_NOT_EXAMINE_WINDOW", unresolved_refs: [], has_result: false },
+          ],
+        },
+        findings: [finding(0, "CRITICAL", true), finding(1, "LOW", false)],
+      },
+    }));
+    await page.goto(`/projects/${PROJECT}/documents/${B1_DOC}/n4-findings`);
+    await expect(page.getByTestId("n4-banner")).toContainText("Análisis incompleto: la IA no revisó todas las secciones");
+    await expect(page.getByTestId("n4-banner")).toContainText("no se han guardado como alertas");
+    await expect(page.getByTestId("n4-unresolved")).toContainText("Sección 3 de 3");
+    const rows = page.locator('tbody tr[data-testid^="risk-row-"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText("Riesgo parcial 0");
+    await page.getByRole("button", { name: "Cita: Riesgo parcial 0" }).click();
+    await expect(page.getByTestId("risk-quotes-partial-0")).toContainText("Cita encontrada en el texto · página por confirmar");
+    await expect(page.getByRole("button", { name: /^Confirmar|^No procede/ })).toHaveCount(0);
+    await expectNoEnglish(page);
+  });
+
+  /** ADR-034 Enmienda 1: 6 findings, 0..1 gated, 2..4 accepted by C2Pro, 5 accepted by C2Pro and confirmed by the buyer. */
+  function autoAcceptedList() {
+    const data = b1List(6, coverageRows({ "EPC-01": "CON_RIESGO" }));
+    data.items = [
+      ...data.items.slice(0, 2), ...[2, 3, 4].map((i) => b1AutoAccepted(i)), b1AutoAccepted(5, "HUMAN"),
+    ] as typeof data.items;
+    data.selective_reviews[0].counts = { confirmed_human: 1, accepted_auto: 3, dismissed: 0, pending_decision: 2 };
+    return data;
+  }
+  const NOTICE = "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.";
+
+  test("Enmienda 1: every screen shows the AI notice and Resumen separates the four counts", async ({ page }) => {
+    await mockApi(page, autoAcceptedList(), { selectiveReview: true });
+    await page.goto(`/projects/${PROJECT}`);
+    await expect(page.getByTestId("ai-notice")).toHaveText(NOTICE);
+    await expect(page.getByTestId("report-decision-line"))
+      .toHaveText("1 confirmados por ti · 3 aceptados por C2Pro · 0 no proceden · 2 pendientes de tu decisión");
+    await expect(page.getByTestId("report-auto-accepted")).toContainText("Aceptados por C2Pro");
+    for (const path of ["alerts", "review", `evidence?documentId=${B1_DOC}`]) {
+      await page.goto(`/projects/${PROJECT}/${path}`);
+      await expect(page.getByTestId("ai-notice").first(), path).toHaveText(NOTICE);
+    }
+    await expectNoEnglish(page);
+  });
+
+  test("Enmienda 1: Alertas shows «Aceptado por C2Pro», filters by it and the buyer can override it", async ({ page }) => {
+    let state = autoAcceptedList();
+    await mockApi(page, state);
+    await page.route(route(`/alerts/projects/${PROJECT}`), (r) => r.fulfill({ json: state }));
+    const reviews: Array<{ id: string; body: { decision: string; comment: string } }> = [];
+    await page.route(route("/alerts/[^/]+/review"), (r) => {
+      const id = r.request().url().match(/alerts\/([^/]+)\/review/)?.[1] ?? "";
+      const body = r.request().postDataJSON();
+      reviews.push({ id, body });
+      state = {
+        ...state,
+        items: state.items.map((item) => item.id !== id ? item : body.decision === "approve"
+          ? { ...item, acceptance_source: "HUMAN" }
+          : { ...item, approval_status: "REJECTED", status: "dismissed", acceptance_source: undefined }),
+      } as typeof state;
+      return r.fulfill({ json: state.items.find((item) => item.id === id) });
+    });
+    await page.goto(`/projects/${PROJECT}/alerts`);
+    const status = (id: string) => page.getByTestId(`risk-status-${id}`);
+    await expect(status("alert-3")).toContainText("Aceptado por C2Pro");
+    await expect(status("alert-5")).toContainText("Confirmado");
+    await page.getByLabel("Estado").selectOption("AUTO_ACCEPTED");
+    await expect(page.locator('tbody tr[data-testid^="risk-row-"]')).toHaveCount(3);
+    await page.getByRole("button", { name: "Limpiar filtros" }).click();
+
+    await page.getByRole("button", { name: "Confirmar: Hallazgo número 2" }).click();
+    await expect.poll(() => reviews.length).toBe(1);
+    expect(reviews[0]).toEqual({ id: "alert-2", body: { decision: "approve", comment: "" } });
+    await expect(status("alert-2")).toContainText("Confirmado");
+
+    await page.getByRole("button", { name: "No procede: Hallazgo número 3" }).click();
+    await page.getByTestId("risk-dismiss-submit-alert-3").click();
+    await expect(page.getByTestId("risk-error-alert-3")).toContainText("Escribe el motivo");
+    await page.getByLabel(/Motivo/).fill("La cláusula no aplica a este alcance");
+    await page.getByTestId("risk-dismiss-submit-alert-3").click();
+    await expect.poll(() => reviews.length).toBe(2);
+    expect(reviews[1]).toEqual({ id: "alert-3", body: { decision: "reject", comment: "La cláusula no aplica a este alcance" } });
+    await expect(status("alert-3")).toContainText("No procede");
     await expectNoEnglish(page);
   });
 });

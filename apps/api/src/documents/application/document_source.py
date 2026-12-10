@@ -9,6 +9,7 @@ document with no revision lineage at all falls back to its legacy ``{id}{ext}`` 
 from __future__ import annotations
 
 import hashlib
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID
 
@@ -77,7 +78,14 @@ async def fetch_source_file(
     if revision is None:
         return await storage.download_file(legacy_document_object_key(document.id, document.filename))
     file_path = await storage.download_object(revision.blob_key)
-    verify_revision_file_hash(file_path, revision.blob_hash)
+    try:
+        verify_revision_file_hash(file_path, revision.blob_hash)
+    except BaseException:
+        # A failed verification must not leave an owned copy behind.
+        if getattr(storage, "download_object_is_temporary", False) is True:
+            with suppress(OSError):
+                file_path.unlink(missing_ok=True)
+        raise
     return file_path
 
 

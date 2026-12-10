@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@/src/tests/test-utils";
+import { fireEvent, render, screen, within } from "@/src/tests/test-utils";
+import { englishFindings } from "@/src/tests/english-sweep";
 
 const { apiGet, useParams } = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -11,285 +12,173 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { get: apiGet } }));
 
 import N4FindingsPage from "./page";
 
-const proposed = (index: number, exact = true) => ({
-  finding_key: "synthetic-risk-" + index,
+const proposed = (index: number, exact = true, extra: Record<string, unknown> = {}) => ({
+  finding_key: "partial-" + index,
   window_ordinal: index % 2,
-  title: "Risk " + index,
-  interpretation: "This is a synthetic contract analysis " + index + ". " + "More detailed context. ".repeat(12),
+  title: "Riesgo parcial " + index,
+  interpretation: "Análisis de la IA " + index + ". Más contexto del análisis.",
   clause_ref: "2.5",
-  source_quote: exact ? "Exact N2 evidence " + index : "Unverified candidate text",
+  source_quote: exact ? "Texto literal " + index : "Candidato sin verificar",
   n2_quote_status: exact ? "N2_EXACT_MATCH" : "NOT_LOCATED",
   severity: "UNASSESSED",
-  review_state: "PROPOSED",
-  dimension: index % 2 === 0 ? "SCHEDULE" : "BUDGET",
-  consequences: "Possible contractual consequences " + index,
-  // #1339 projection: a source-bound physical page only with PAGE_LOCATED; the PDF stays UNVERIFIED.
+  severity_status: "PROPOSED_UNVALIDATED",
+  severity_proposed: ["CRITICAL", "HIGH", "MEDIUM", "LOW"][index % 4],
+  dimension: "SCHEDULE",
+  consequences: "Penalización " + index,
   page_start: index === 0 ? 12 : null,
   page_end: index === 0 ? 12 : null,
   page_status: index === 0 ? "PAGE_LOCATED" : "PAGE_UNRESOLVED",
   original_pdf_quote_status: "UNVERIFIED",
+  ...extra,
 });
-const response = (status = "PARTIAL_UNASSESSED") => ({
-  status,
+
+const response = (windows?: unknown[]) => ({
+  status: "PARTIAL_UNASSESSED",
   run_id: "00000000-0000-4000-8000-000000000001",
   document_revision_id: "00000000-0000-4000-8000-000000000002",
   total_findings: 4,
   coverage: {
-    total: 2, windows_with_result: 2, examined: 1, blocked: 1,
-    windows: [
-      { ordinal: 0, status: "BLOCKED", blocked_reason: "REFERENCES_UNRESOLVED",
-        unresolved_refs: ["Synthetic Annex C"], has_result: true },
-      { ordinal: 1, status: "EXAMINED", blocked_reason: null,
-        unresolved_refs: [], has_result: true },
+    total: 3, windows_with_result: 2, examined: 2, blocked: 1,
+    windows: windows ?? [
+      { ordinal: 0, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+      { ordinal: 1, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+      { ordinal: 2, status: "BLOCKED", blocked_reason: "MODEL_DID_NOT_EXAMINE_WINDOW", blocked_detail: "N4RunIncomplete",
+        unresolved_refs: [], has_result: false },
     ],
   },
   findings: [proposed(0), proposed(1, false), proposed(2), proposed(3)],
 });
 
-describe("JV1-A21 business-facing provisional findings (synthetic; no HITL)", () => {
+const rows = () => screen.getAllByTestId(/^risk-row-/);
+
+describe("Resultados parciales (read-only register)", () => {
   beforeEach(() => {
     apiGet.mockReset();
     useParams.mockReturnValue({ id: "project-synthetic", documentId: "document-synthetic" });
   });
   afterEach(() => vi.clearAllMocks());
 
-  it("groups proposed findings by business area, without claiming severity or approvals", async () => {
+  it("shows the incomplete-analysis banner and lists the sections that were not reviewed", async () => {
     apiGet.mockResolvedValue({ data: response() });
     render(<N4FindingsPage />);
-    expect(await screen.findAllByTestId("n4-proposed-finding")).toHaveLength(4);
-    expect(screen.getByRole("heading", { name: /schedule/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /budget/i })).toBeInTheDocument();
-    expect(screen.getAllByTestId("n4-severity").map((badge) => badge.textContent)).toEqual(
-      ["Sin evaluar", "Sin evaluar", "Sin evaluar", "Sin evaluar"],
-    );
-    expect(screen.queryByText(/Severidad propuesta/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
+    expect(await screen.findByTestId("n4-banner")).toHaveTextContent(
+      "Análisis incompleto: la IA no revisó todas las secciones del contrato. Estos hallazgos son parciales y no se han guardado como alertas.");
+    expect(screen.getByTestId("n4-coverage-counts")).toHaveTextContent("2 de 3 secciones revisadas por la IA.");
+    const missing = screen.getByTestId("n4-unresolved");
+    expect(missing).toHaveTextContent("Secciones sin revisar:");
+    expect(missing).toHaveTextContent("Sección 3 de 3 (la IA no llegó a examinar esta sección)");
+    expect(missing).not.toHaveTextContent("MODEL_DID_NOT_EXAMINE_WINDOW");
     expect(apiGet).toHaveBeenCalledWith(
       "/projects/project-synthetic/documents/document-synthetic/n4-findings",
       { params: { offset: 0, limit: 100 } },
     );
   });
 
-  it("labels the AI-proposed severity as unvalidated and otherwise shows Sin evaluar", async () => {
-    const cases: Array<[unknown, unknown, string]> = [
-      ["CRITICAL", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): CRÍTICA"],
-      ["HIGH", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): ALTA"],
-      ["MEDIUM", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): MEDIA"],
-      ["LOW", "PROPOSED_UNVALIDATED", "Severidad propuesta (IA): BAJA"],
-      // A value the server did not mark as a proposal is never shown.
-      ["HIGH", "UNASSESSED", "Sin evaluar"],
-      ["HIGH", undefined, "Sin evaluar"],
-      [null, "UNASSESSED", "Sin evaluar"],
-      ["SEVERE", "PROPOSED_UNVALIDATED", "Sin evaluar"],
-    ];
-    const result = response();
-    result.total_findings = cases.length;
-    result.findings = cases.map(([value, status], index) => ({
-      ...proposed(index), severity_proposed: value, severity_status: status,
-    })) as typeof result.findings;
-    apiGet.mockResolvedValue({ data: result });
-    render(<N4FindingsPage />);
-    await screen.findAllByTestId("n4-proposed-finding");
-    const byTitle = (index: number) => screen.getByRole("heading", { name: "Risk " + index })
-      .closest("article") as HTMLElement;
-    cases.forEach(([, , label], index) => {
-      const badge = byTitle(index).querySelector("[data-testid='n4-severity']") as HTMLElement;
-      expect(badge.textContent).toBe(label);
-      if (label === "Sin evaluar") expect(badge).not.toHaveAttribute("title");
-      else expect(badge).toHaveAttribute("title", expect.stringMatching(/sin validar/i));
-    });
-    // The validated severity stays unassessed: no bare level is presented as confirmed.
-    expect(screen.queryByText(/^(Alta|Media|Baja|Crítica|ALTA|MEDIA|BAJA|CRÍTICA)$/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Proposed, not approved")).toHaveLength(cases.length);
-    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
-  });
-
-  it("exposes gaps clearly and never offers a fictitious retry or manual closure", async () => {
+  it("maps the findings to register rows with proposed severity, page and no decision buttons or PDF links", async () => {
     apiGet.mockResolvedValue({ data: response() });
     render(<N4FindingsPage />);
-    const banner = await screen.findByTestId("n4-coverage");
-    expect(banner).toHaveTextContent(/1 section.*blocked/i);
-    expect(screen.getByTestId("n4-unresolved-refs")).toHaveTextContent("Synthetic Annex C");
-    expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
-    expect(screen.getByText(/these actions require a verified server workflow/i)).toBeInTheDocument();
-    expect(apiGet).toHaveBeenCalledTimes(1);
+    expect(await screen.findAllByTestId(/^risk-row-/)).toHaveLength(4);
+    expect(screen.getByTestId("n4-total")).toHaveTextContent("4 hallazgos parciales");
+    const first = rows()[0];
+    expect(first).toHaveTextContent("Crítica");
+    expect(first).toHaveTextContent("Riesgo parcial 0");
+    expect(first).toHaveTextContent("12");
+    expect(first).toHaveTextContent("Propuesto por IA");
+    expect(first).not.toHaveTextContent("Requiere tu decisión");
+    expect(screen.queryByRole("button", { name: /^Confirmar|^No procede/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Ver en el PDF/ })).toBeNull();
+    expect(screen.queryByLabelText("Estado")).toBeNull();
   });
 
-  it("lists a BLOCKED section even without a reason or reference metadata", async () => {
-    const incomplete = response();
-    incomplete.coverage.windows[0] = {
-      ordinal: 0, status: "BLOCKED", blocked_reason: null,
-      unresolved_refs: [], has_result: true,
-    };
-    apiGet.mockResolvedValue({ data: incomplete });
-    render(<N4FindingsPage />);
-
-    const banner = await screen.findByTestId("n4-coverage");
-    expect(banner).toHaveTextContent(/1 section.*blocked/i);
-    const pending = screen.getAllByTestId("n4-unresolved");
-    expect(pending).toHaveLength(1);
-    expect(pending[0]).toHaveTextContent("Sección 1 de 2. Sección no analizada: Motivo no informado");
-    expect(pending[0]).toHaveTextContent(/Reintento pendiente del flujo autorizado/i);
-    expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
-  });
-
-  it("distinguishes a human-waived gap without inventing evidence or retrying", async () => {
-    const result = response();
-    result.coverage.windows[0] = {
-      ordinal: 0, status: "BLOCKED", blocked_reason: "HUMAN_WAIVED_GAP",
-      unresolved_refs: [], has_result: false,
-    };
-    result.coverage.windows_with_result = 1;
-    apiGet.mockResolvedValue({ data: result });
-    render(<N4FindingsPage />);
-    const waiver = await screen.findByTestId("n4-human-waiver-summary");
-    expect(waiver).toHaveTextContent(/Dispensada por una persona; no examinada por la IA/i);
-    expect(waiver).toHaveTextContent(/revisión autorizada/i);
-    expect(screen.getByTestId("n4-coverage")).toHaveTextContent(/1 section.*blocked/i);
-    expect(screen.getByTestId("n4-coverage-counts")).toHaveTextContent(/1 sections examined/i);
-    expect(screen.getByTestId("n4-coverage-counts")).toHaveTextContent(/1 sections not AI-examined/i);
-    expect(screen.queryByRole("button", { name: /retry section 1 of 2/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /retry failed sections/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /close gap manually/i })).toBeDisabled();
-    expect(apiGet).toHaveBeenCalledTimes(1);
-  });
-
-  it("puts source and full interpretation behind disclosure, and labels page as unverified", async () => {
+  it("keeps the literal quote apart from the AI explanation and never upgrades it to a verified PDF quote", async () => {
     apiGet.mockResolvedValue({ data: response() });
     render(<N4FindingsPage />);
-    const cards = await screen.findAllByTestId("n4-proposed-finding");
-    // Group order is alphabetical; locate by synthetic title rather than relying on response order.
-    const scheduled = cards.find((card) => card.textContent?.includes("Risk 0"))!;
-    const budget = cards.find((card) => card.textContent?.includes("Risk 1"))!;
-    expect(scheduled).toHaveTextContent("pág. 12");
-    expect(scheduled).toHaveTextContent(/por confirmar/i);
-    expect(budget).toHaveTextContent(/Cita no localizada/i);
-    expect(budget).toHaveTextContent(/Consecuencias/i);
-    const evidence = scheduled.querySelector("details")!;
-    expect(evidence).not.toHaveAttribute("open");
-    fireEvent.click(evidence.querySelector("summary")!);
-    expect(evidence).toHaveAttribute("open");
-    expect(screen.getByText("Exact N2 evidence 0")).toBeInTheDocument();
-    fireEvent.click(budget.querySelector("summary")!);
-    expect(screen.queryByText("Unverified candidate text")).not.toBeInTheDocument();
-    expect(budget).toHaveTextContent(/Cita no localizada/i);
+    await screen.findAllByTestId(/^risk-row-/);
+    fireEvent.click(screen.getByRole("button", { name: "Cita: Riesgo parcial 0" }));
+    const quotes = screen.getByTestId("risk-quotes-partial-0");
+    expect(quotes).toHaveTextContent("«Texto literal 0»");
+    expect(quotes).toHaveTextContent("Cita encontrada en el texto · página por confirmar");
+    expect(quotes).not.toHaveTextContent("Análisis de la IA");
+    expect(quotes.querySelector("a")).toBeNull();
+    fireEvent.click(screen.getByTestId("risk-title-partial-0"));
+    const explain = screen.getByTestId("risk-explain-partial-0");
+    expect(explain).toHaveTextContent("Análisis de la IA 0.");
+    expect(explain).toHaveTextContent("Consecuencias (estimación de la IA): Penalización 0");
+    expect(explain).toHaveTextContent("Referencia contractual: 2.5");
+    expect(explain).not.toHaveTextContent("Texto literal");
   });
 
-  it("shows reserved and observed models separately, including unknown usage", async () => {
-    apiGet.mockResolvedValue({ data: {
-      ...response(), model_attempts: [
-        { window_ordinal: 0, reserved_model: "claude-sonnet-4-6", observed_model: "gpt-4.1",
-          observed_provider: "openai", receipt_status: "SETTLED" },
-        { window_ordinal: 1, reserved_model: "gpt-4.1", observed_model: null,
-          observed_provider: null, receipt_status: "UNKNOWN" },
-      ],
-    } });
+  it("a finding without a located quote has no quote to open and says so", async () => {
+    apiGet.mockResolvedValue({ data: response() });
     render(<N4FindingsPage />);
-    const models = await screen.findByTestId("n4-model-attempts");
-    fireEvent.click(screen.getByText("Model usage by section"));
-    expect(models).toHaveTextContent("Reserved model: claude-sonnet-4-6");
-    expect(models).toHaveTextContent("Observed model: gpt-4.1");
-    expect(models).toHaveTextContent("Observed model: Not reported");
-    expect(models).toHaveTextContent("Receipt: UNKNOWN");
+    await screen.findAllByTestId(/^risk-row-/);
+    expect(screen.getByRole("button", { name: "Cita: Riesgo parcial 1" })).toBeDisabled();
+    fireEvent.click(screen.getByTestId("risk-title-partial-1"));
+    expect(screen.getByTestId("risk-explain-partial-1")).toHaveTextContent("No se localizó una cita literal");
   });
 
-  it("reports blocked and not AI-examined separately for a pinned, consistent run", async () => {
+  it("filters the partial register like any other", async () => {
+    apiGet.mockResolvedValue({ data: response() });
+    render(<N4FindingsPage />);
+    await screen.findAllByTestId(/^risk-row-/);
+    fireEvent.click(screen.getByTestId("risk-chip-ALTA"));
+    expect(rows()).toHaveLength(1);
+    expect(within(rows()[0]).getByTestId("risk-title-partial-1")).toBeInTheDocument();
+  });
+
+  it("with an inconsistent inventory it says coverage is unknown instead of counting", async () => {
     const data = response();
-    data.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
-    data.coverage.examined = 0;
-    data.coverage.windows_with_result = 1;
+    data.coverage.examined = 9;
     apiGet.mockResolvedValue({ data });
     render(<N4FindingsPage />);
-    const counts = await screen.findByTestId("n4-coverage-counts");
-    expect(counts).toHaveTextContent("1 sections blocked");
-    expect(counts).toHaveTextContent("2 sections not AI-examined");
+    expect(await screen.findByTestId("n4-coverage-unknown")).toHaveTextContent("No se puede determinar qué secciones se revisaron");
+    expect(screen.queryByTestId("n4-unresolved")).toBeNull();
+    expect(screen.getByTestId("n4-banner")).toBeInTheDocument();
   });
 
-  it.each(["identity", "duplicate", "count", "absent"])("withholds counts for invalid coverage: %s", async (defect) => {
-    const data = response();
-    if (defect === "identity") data.document_revision_id = "";
-    if (defect === "duplicate") data.coverage.windows[1].ordinal = 0;
-    if (defect === "count") data.coverage.examined = 2;
-    apiGet.mockResolvedValue({ data: defect === "absent" ? { ...data, coverage: null } : data });
+  it("explains a human-waived section and unresolved references in Spanish", async () => {
+    apiGet.mockResolvedValue({ data: response([
+      { ordinal: 0, status: "BLOCKED", blocked_reason: "HUMAN_WAIVED_GAP", unresolved_refs: [], has_result: false },
+      { ordinal: 1, status: "BLOCKED", blocked_reason: "REFERENCES_UNRESOLVED", unresolved_refs: ["Anexo C"], has_result: true },
+      { ordinal: 2, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+    ]) });
+    const data = response([
+      { ordinal: 0, status: "BLOCKED", blocked_reason: "HUMAN_WAIVED_GAP", unresolved_refs: [], has_result: false },
+      { ordinal: 1, status: "BLOCKED", blocked_reason: "REFERENCES_UNRESOLVED", unresolved_refs: ["Anexo C"], has_result: true },
+      { ordinal: 2, status: "EXAMINED", blocked_reason: null, unresolved_refs: [], has_result: true },
+    ]);
+    data.coverage.examined = 1; data.coverage.blocked = 2; data.coverage.windows_with_result = 2;
+    apiGet.mockResolvedValue({ data });
     render(<N4FindingsPage />);
-    expect(await screen.findByTestId("n4-coverage-unknown")).toHaveTextContent("Coverage UNKNOWN");
-    expect(screen.queryByTestId("n4-coverage-counts")).not.toBeInTheDocument();
+    const missing = await screen.findByTestId("n4-unresolved");
+    expect(missing).toHaveTextContent("dispensada por una persona; no examinada por la IA");
+    expect(missing).toHaveTextContent("referencias a otros documentos sin resolver: Anexo C");
   });
 
-  it("does not misrepresent absent results as zero contractual risks", async () => {
-    apiGet.mockResolvedValue({ data: { status: "RESULTS_NOT_AVAILABLE", findings: [],
-      total_findings: null, coverage: null } });
-    render(<N4FindingsPage />);
-    expect(await screen.findByTestId("n4-not-run")).toHaveTextContent(/does not mean zero risks/i);
-    expect(screen.queryByTestId("n4-proposed-finding")).not.toBeInTheDocument();
-  });
-
-  it("fails closed on a superseded revision or denied tenant access", async () => {
-    apiGet.mockRejectedValue(new Error("404"));
-    render(<N4FindingsPage />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/unavailable or document revision superseded/i);
-    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
-  });
-
-  it("reloads the read-only evidence on remount, preserving server authority", async () => {
-    apiGet.mockResolvedValue({ data: response() });
+  it("does not present absent results as zero risk, and fails closed on an error", async () => {
+    apiGet.mockResolvedValueOnce({ data: { status: "RESULTS_NOT_AVAILABLE", total_findings: null, findings: [], coverage: null } });
     const first = render(<N4FindingsPage />);
-    await screen.findByTestId("n4-coverage");
+    expect(await screen.findByTestId("n4-not-run")).toHaveTextContent("Esto no significa que no haya riesgos");
     first.unmount();
+    apiGet.mockRejectedValueOnce(new Error("403"));
     render(<N4FindingsPage />);
-    await screen.findByTestId("n4-coverage");
-    await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pueden mostrar los hallazgos");
   });
 
-  it("identifies each missing section and its unavailable retry by an accessible name", async () => {
-    const result = response();
-    result.coverage.windows[1] = { ordinal: 1, status: "PENDING", blocked_reason: null, unresolved_refs: [], has_result: false };
-    result.coverage.examined = 0;
-    result.coverage.windows_with_result = 1;
-    apiGet.mockResolvedValue({ data: result });
+  it("pages through the findings", async () => {
+    const data = { ...response(), total_findings: 150 };
+    apiGet.mockResolvedValue({ data });
     render(<N4FindingsPage />);
-    expect(await screen.findByRole("button", { name: /retry section 1 of 2/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /retry section 2 of 2/i })).toBeDisabled();
-    expect(apiGet).toHaveBeenCalledTimes(1);
+    await screen.findAllByTestId(/^risk-row-/);
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+    await screen.findAllByTestId(/^risk-row-/);
+    expect(apiGet).toHaveBeenLastCalledWith(expect.any(String), { params: { offset: 100, limit: 100 } });
   });
 
-  it("explicitly labels N2-only citations, never upgrading a proposed page to verified PDF", async () => {
+  it("has no English text", async () => {
     apiGet.mockResolvedValue({ data: response() });
-    render(<N4FindingsPage />);
-    const cards = await screen.findAllByTestId("n4-proposed-finding");
-    const card = cards.find(c => c.textContent?.includes("Risk 0"))!;
-    expect(card).toHaveTextContent("Cita encontrada en el texto");
-    expect(card).not.toHaveTextContent("Cita verificada en el PDF");
+    const view = render(<N4FindingsPage />);
+    await screen.findAllByTestId(/^risk-row-/);
+    expect(englishFindings(view.container)).toEqual([]);
   });
-
-  it("#1339 fields: shows a located physical page (or range) as suggested, never as PDF verification", async () => {
-    const result = response();
-    result.findings[0] = { ...proposed(0), page_start: 12, page_end: 13, page_status: "PAGE_LOCATED" };
-    apiGet.mockResolvedValue({ data: result });
-    render(<N4FindingsPage />);
-    const badges = await screen.findAllByTestId("n4-evidence-badge");
-    expect(badges.map((badge) => badge.textContent)).toContain("Cita encontrada en el texto · pág. 12–13 por confirmar");
-    expect(badges.some((badge) => badge.textContent?.includes("Cita verificada en el PDF"))).toBe(false);
-  });
-
-  it("#1339 fields: a page number without PAGE_LOCATED, or only legacy page fields, is never shown", async () => {
-    const result = response();
-    const withoutPageStatus = (index: number, extra: object) => {
-      const { page_status: _omitted, ...rest } = { ...proposed(index), ...extra };
-      return rest as unknown as ReturnType<typeof proposed>;
-    };
-    result.findings = [
-      { ...proposed(0), page_start: 12, page_end: 12, page_status: "PAGE_UNRESOLVED" },
-      withoutPageStatus(2, { page_start: 7, page_end: 7 }),
-      withoutPageStatus(3, { page_start: null, page_end: null, page_number: 9, page_verification_status: "PAGE_LOCATED" }),
-    ];
-    apiGet.mockResolvedValue({ data: result });
-    render(<N4FindingsPage />);
-    const badges = await screen.findAllByTestId("n4-evidence-badge");
-    expect(badges).toHaveLength(3);
-    for (const badge of badges) expect(badge.textContent).toBe("Cita encontrada en el texto · página por confirmar");
-  });
-
 });

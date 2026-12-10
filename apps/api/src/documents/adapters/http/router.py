@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import FileResponse
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from src.config import settings
 from src.core.database import get_session
@@ -1068,6 +1069,22 @@ async def get_document_entities_endpoint(
     return entities
 
 
+class _OwnedDownloadResponse(FileResponse):
+    """Serve an owned temporary file and unlink it even if sending fails."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Do not delegate opening the path to the server: cleanup must follow
+        # completed delivery, not merely dispatch of a filesystem path.
+        extensions = dict(scope.get("extensions", {}))
+        extensions.pop("http.response.pathsend", None)
+        safe_scope = {**scope, "extensions": extensions}
+        try:
+            await super().__call__(safe_scope, receive, send)
+        finally:
+            with suppress(OSError):
+                pathlib.Path(self.path).unlink(missing_ok=True)
+
+
 @router.get(
     "/documents/{document_id}/download",
     summary="Download document file by ID",
@@ -1088,7 +1105,20 @@ async def download_document_endpoint(
         file_path, media_type = await download_use_case.execute(
             document_id, user_id, tenant_id, revision_id=revision_id
         )
-    return FileResponse(path=file_path, filename=file_path.name, media_type=media_type)
+    owned = download_use_case.owns_downloaded_file is True
+    response_type = _OwnedDownloadResponse if owned else FileResponse
+    try:
+        return response_type(
+            path=file_path,
+            filename=file_path.name,
+            media_type=media_type,
+            headers={"Cache-Control": "private, no-store"},
+        )
+    except BaseException:
+        if owned:
+            with suppress(OSError):
+                file_path.unlink(missing_ok=True)
+        raise
 
 
 @router.delete(
@@ -1840,7 +1870,7 @@ async def read_n4_partial_findings(
                     "ordinal": int(w["ordinal"]), "status": str(w["status"]),
                     "blocked_reason": w["blocked_reason"],
                     "blocked_detail": w.get("blocked_detail"),
-                    "unresolved_refs": w["unresolved_refs"] or [],
+                    "unresolved_refs": [ref for ref in (w["unresolved_refs"] or []) if isinstance(ref, str)],
                     "has_result": bool(w["has_result"]),
                 }
                 for w in windows

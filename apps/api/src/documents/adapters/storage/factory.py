@@ -6,24 +6,17 @@ Local filesystem storage remains available for local/test use only.
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 from typing import Any
+
+from anyio import to_thread
 
 from src.config import settings
 from src.core.exceptions import StorageError
 from src.documents.adapters.storage.local_file_storage_service import LocalFileStorageService
 from src.documents.adapters.storage.r2_storage_service import R2StorageService
 from src.documents.ports.storage_service import IStorageService
-
-
-class _AsyncBytesBody:
-    """Async body facade so R2 downloads never block the event loop."""
-
-    def __init__(self, data: bytes) -> None:
-        self._data = data
-
-    async def read(self) -> bytes:
-        return self._data
 
 
 class _AsyncBoto3S3Client:
@@ -36,14 +29,9 @@ class _AsyncBoto3S3Client:
         return await asyncio.to_thread(self._client.put_object, **kwargs)
 
     async def get_object(self, **kwargs: Any) -> Any:
-        response = await asyncio.to_thread(self._client.get_object, **kwargs)
-        body = response.get("Body") if isinstance(response, dict) else None
-        read = getattr(body, "read", None)
-        if callable(read):
-            data = await asyncio.to_thread(read)
-            response = dict(response)
-            response["Body"] = _AsyncBytesBody(bytes(data))
-        return response
+        # Do not eagerly buffer the object. The download adapter owns the
+        # streaming body and closes it even on partial reads or cancellation.
+        return await to_thread.run_sync(partial(self._client.get_object, **kwargs))
 
     async def delete_object(self, **kwargs: Any) -> Any:
         return await asyncio.to_thread(self._client.delete_object, **kwargs)

@@ -9,10 +9,23 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.alerts.application.dtos import AlertResponse, SelectiveReviewSummary
+from src.alerts.application.dtos import (
+    AlertResponse,
+    SelectiveDecisionCounts,
+    SelectiveReviewSummary,
+)
 from src.analysis.adapters.persistence.models import Alert, DocumentArtifactORM
 from src.analysis.application.selective_review import _load_alert, _load_candidate, decide_finding
-from src.analysis.domain.selective_review import CANDIDATE, marker, risk_hash
+from src.analysis.domain.selective_review import (
+    AUTO_C2PRO,
+    CANDIDATE,
+    HUMAN,
+    PROJECTION,
+    acceptance_source,
+    candidate_items,
+    marker,
+    risk_hash,
+)
 from src.analysis.domain.selective_review import alert_id as expected_alert_id
 from src.analysis.domain.trust import (
     CandidateBinding,
@@ -93,8 +106,10 @@ async def review_alert_if_selective(
         actor=user_id, action=action, reason=comment.strip() or None,
     )
     response = AlertMapper.to_response(SqlAlchemyAlertRepository(session)._to_domain(result), tenant)
+    stored = (marker(result.alert_metadata or {}) or {}).get("decision") or {}
     await _dispatch_after_commit(session, tenant=tenant, project=row.project_id,
-                                 confirmed=action == "CONFIRMED" and not replayed)
+                                 confirmed=bool(stored.get("projection_advanced")) and not replayed
+                                 and not result.alert_metadata.get("coverage_notice"))
     return response
 
 
@@ -120,8 +135,9 @@ async def read_gate(
         if revision is None:
             raise StaleCandidateError("SELECTIVE_REVISION_MISSING")
         findings = []
+        items = candidate_items(candidate.payload)
         for ordinal in meta["ordinals"]:
-            risk = candidate.payload["extracted_risks"][ordinal]
+            risk = items[ordinal]
             digest = risk_hash(risk)
             alert = await _load_alert(session, tenant, review["project_id"], revision, digest)
             alert_meta = marker(alert.alert_metadata or {}) if alert is not None else None
@@ -169,7 +185,15 @@ async def list_selective_review_summaries(
     The existing unique proposed-document index prevents multiple candidates
     for the same document. Never pick a project-wide latest alert or infer coverage.
     """
-    from src.analysis.domain.selective_review import KEY, SCHEMA, coverage_fields
+    from src.analysis.domain.selective_review import (
+        KEY,
+        SCHEMA,
+        coverage_fields,
+        coverage_page_count,
+        global_coverage_status,
+        section_coverage_fields,
+        unexamined_controls,
+    )
     from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
     rows = (await session.scalars(
@@ -189,13 +213,82 @@ async def list_selective_review_summaries(
             DocumentRevisionORM.valid_to.is_(None),
         ).order_by(DocumentArtifactORM.document_id, DocumentArtifactORM.document_revision_id)
     )).all()
-    return [
-        SelectiveReviewSummary(
+    summaries = []
+    for row in rows:
+        if row.document_revision_id is None or artifact_digest(row.payload) != row.artifact_hash:
+            continue
+        summaries.append(SelectiveReviewSummary(
             document_id=row.document_id, document_revision_id=row.document_revision_id,
             finding_count=len(row.payload["extracted_risks"]),
+            counts=await _decision_counts(session, tenant=tenant, project=project, candidate=row),
             control_coverage=coverage_fields(row.payload.get("n4_review_diagnostics")),
+            coverage_status=global_coverage_status(row.payload.get("n4_review_diagnostics")),
+            page_count=coverage_page_count(row.payload.get("n4_review_diagnostics")),
+            section_coverage=section_coverage_fields(row.payload.get("n4_review_diagnostics")) or None,
+            unexamined_controls=unexamined_controls(row.payload.get("n4_review_diagnostics")) or None,
+        ))
+    return summaries
+
+
+async def _alerts_by_id(
+    session: AsyncSession, *, tenant: UUID, project: UUID, ids: list[UUID],
+) -> list[Alert]:
+    if not ids:
+        return []
+    return list((await session.scalars(
+        select(Alert).where(Alert.tenant_id == tenant, Alert.project_id == project, Alert.id.in_(ids))
+    )).all())
+
+
+async def _decision_counts(
+    session: AsyncSession, *, tenant: UUID, project: UUID, candidate: DocumentArtifactORM,
+) -> SelectiveDecisionCounts:
+    """Enmienda 1: confirmed_human / accepted_auto / dismissed / pending_decision."""
+    revision = candidate.document_revision_id
+    risks = candidate_items(candidate.payload)
+    ids = [expected_alert_id(tenant, revision, risk_hash(risk)) for risk in risks] if revision else []
+    by_id = {a.id: a for a in await _alerts_by_id(session, tenant=tenant, project=project, ids=ids)}
+    counts = SelectiveDecisionCounts()
+    for alert_id in ids:
+        alert = by_id.get(alert_id)
+        decision = (marker(alert.alert_metadata or {}) or {}).get("decision") if alert is not None else None
+        if not decision:
+            counts.pending_decision += 1
+        elif decision.get("action") == "DISMISSED":
+            counts.dismissed += 1
+        elif acceptance_source(decision) == AUTO_C2PRO:
+            counts.accepted_auto += 1
+        elif acceptance_source(decision) == HUMAN:
+            counts.confirmed_human += 1
+        else:
+            counts.pending_decision += 1
+    return counts
+
+
+async def count_auto_accepted_in_trusted(session: AsyncSession, *, tenant: UUID, project: UUID) -> int:
+    """Auto-accepted findings still in the trusted projection and not yet confirmed by a human.
+
+    Coherence/Health read that projection, so a non-zero count means their result
+    must say "incluye hallazgos aceptados por C2Pro".
+    """
+    from src.analysis.domain.selective_review import AUTO_ACCEPT_ACTOR, KEY
+
+    projections = (await session.scalars(
+        select(DocumentArtifactORM).where(
+            DocumentArtifactORM.tenant_id == tenant, DocumentArtifactORM.project_id == project,
+            DocumentArtifactORM.lifecycle_status == "active",
+            DocumentArtifactORM.trust_state == TrustState.TRUSTED.value,
+            DocumentArtifactORM.payload[KEY]["kind"].astext == PROJECTION,
         )
-        for row in rows
-        if row.document_revision_id is not None
-        and artifact_digest(row.payload) == row.artifact_hash
+    )).all()
+    ids = [
+        expected_alert_id(tenant, row.document_revision_id, str(entry["finding_hash"]))
+        for row in projections if row.document_revision_id is not None
+        for entry in (row.payload.get(KEY) or {}).get("confirmations", [])
+        if entry.get("actor") == AUTO_ACCEPT_ACTOR
     ]
+    alerts = await _alerts_by_id(session, tenant=tenant, project=project, ids=ids)
+    return sum(
+        1 for alert in alerts
+        if acceptance_source((marker(alert.alert_metadata or {}) or {}).get("decision")) == AUTO_C2PRO
+    )
