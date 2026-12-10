@@ -19,6 +19,8 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from src.projects.domain.models import ProjectPhase
+
 CONTROLS = tuple(f"EPC-{n:02}" for n in range(1, 21))
 CONTROL_NAMES = (
     "Precio, moneda y revisión de precios",
@@ -188,6 +190,7 @@ class ReviewReport:
     coverage: tuple[tuple[str, str, str], ...]
     expected: int | None
     warnings: tuple[str, ...]
+    project_phase: ProjectPhase | None = None
 
     @property
     def active(self) -> list[Finding]:
@@ -271,6 +274,7 @@ def project_review(
     revision_id: str,
     generated_at: datetime | None = None,
     document_name: str | None = None,
+    project_phase: ProjectPhase | None = None,
 ) -> ReviewReport:
     """Select exact B1 identity; never use HITL or infer coverage from findings."""
     reviews = _records(snapshot.get("selective_reviews"))
@@ -391,6 +395,7 @@ def project_review(
         tuple(matrix),
         expected,
         tuple(dict.fromkeys(warnings)),
+        project_phase,
     )
 
 
@@ -546,6 +551,7 @@ def _cover(report: ReviewReport) -> list[str]:
     lines = [
         "Documento de trabajo para decisión preadjudicación EPC",
         f"Proyecto: {report.project}",
+        f"Fase: {report.project_phase.label_es if report.project_phase else 'No indicada'}",
         f"Contrato: {report.document_name}",
         f"Identificador del documento: {report.document_id}",
         f"Versión analizada: {report.revision_id}",

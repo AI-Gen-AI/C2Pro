@@ -1419,6 +1419,9 @@
               "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}
             }
           },
+          "403": {
+            "description": "READ_REVIEW on this project is required"
+          },
           "404": {
             "description": "Project or selected selective review not found"
           },
@@ -17233,6 +17236,16 @@
             "title": "Project Type",
             "default": "construction"
           },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "location": {
             "anyOf": [
               {
@@ -17361,6 +17374,12 @@
         "title": "ProjectListResponse",
         "description": "Project list response."
       },
+      "ProjectPhase": {
+        "type": "string",
+        "enum": ["OFERTA", "NEGOCIACION", "FIRMADO", "EJECUCION"],
+        "title": "ProjectPhase",
+        "description": "Contractual/commercial phase, independent of the application lifecycle."
+      },
       "ProjectQuickViewAlertResponse": {
         "properties": {
           "id": {
@@ -17436,6 +17455,16 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "coherence_score": {
             "anyOf": [
@@ -17541,6 +17570,16 @@
             "type": "string",
             "title": "Status",
             "default": "draft"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "coherence_score": {
             "anyOf": [
@@ -17669,6 +17708,16 @@
               }
             ],
             "title": "Status"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "location": {
             "anyOf": [

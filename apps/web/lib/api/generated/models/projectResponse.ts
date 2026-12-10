@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectPhase } from "./projectPhase";
 
 /**
  * Project response schema (compat for legacy and e2e suites).
@@ -49,6 +50,7 @@ export interface ProjectResponse {
   description?: string | null;
   project_type?: string;
   status?: string;
+  phase?: ProjectPhase | null;
   coherence_score?: number | null;
   location?: string | null;
   client_name?: string | null;

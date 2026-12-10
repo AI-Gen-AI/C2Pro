@@ -35,7 +35,7 @@ from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
 from src.projects.adapters.persistence.models import ProjectORM
 from src.projects.application.project_wbs_view import build_project_wbs_view
-from src.projects.domain.models import ProjectType
+from src.projects.domain.models import ProjectPhase, ProjectType
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -56,6 +56,7 @@ class ProjectPayload(TypedDict):
     description: str | None
     project_type: str
     status: str
+    phase: ProjectPhase | None
     coherence_score: float | None
     location: str | None
     client_name: str | None
@@ -75,6 +76,7 @@ class ProjectResponse(BaseModel):
     description: str | None = None
     project_type: str = "construction"
     status: str = "draft"
+    phase: ProjectPhase | None = None
     coherence_score: float | None = None
     location: str | None = None
     client_name: str | None = None
@@ -114,6 +116,7 @@ class ProjectQuickViewSummaryResponse(BaseModel):
     description: str | None = None
     project_type: str
     status: str
+    phase: ProjectPhase | None = None
     coherence_score: float | None = None
     client_name: str | None = None
     open_alert_count: int = 0
@@ -133,6 +136,7 @@ class ProjectCreateRequest(BaseModel):
     code: str | None = None
     description: str | None = None
     project_type: str = "construction"
+    phase: ProjectPhase | None = None
     location: str | None = None
     client_name: str | None = None
     budget_planned: float | None = None
@@ -157,6 +161,7 @@ class ProjectUpdateRequest(BaseModel):
     description: str | None = None
     project_type: str | None = None
     status: str | None = None
+    phase: ProjectPhase | None = None
     location: str | None = None
     client_name: str | None = None
     budget_planned: float | None = None
@@ -184,6 +189,7 @@ def _project_to_response(project_data: ProjectPayload) -> ProjectResponse:
         description=project_data.get("description"),
         project_type=project_data.get("project_type", "construction"),
         status=project_data.get("status", "draft"),
+        phase=project_data.get("phase"),
         coherence_score=project_data.get("coherence_score"),
         location=project_data.get("location"),
         client_name=project_data.get("client_name"),
@@ -210,6 +216,7 @@ def _project_orm_to_dict(project: ProjectORM) -> ProjectPayload:
         "description": project.description,
         "project_type": project.project_type,
         "status": project.status,
+        "phase": ProjectPhase(project.project_phase) if project.project_phase is not None else None,
         "coherence_score": project.coherence_score,
         "location": metadata.get(PROJECT_METADATA_LOCATION_KEY),
         "client_name": metadata.get(PROJECT_METADATA_CLIENT_NAME_KEY),
@@ -273,6 +280,7 @@ def _build_project_quick_view_summary(
         description=project.description,
         project_type=project.project_type,
         status=project.status,
+        phase=project_data["phase"],
         coherence_score=coherence_score,
         client_name=project_data.get("client_name"),
         open_alert_count=len(open_alerts),
@@ -323,6 +331,12 @@ def _apply_project_update(project: ProjectORM, updates: JsonDict) -> None:
     ):
         if field in updates:
             setattr(project, field, updates[field])
+
+    if "phase" in updates:
+        phase = updates["phase"]
+        if phase is not None and not isinstance(phase, str):
+            raise ValueError("Invalid project phase")
+        project.project_phase = ProjectPhase(phase).value if phase is not None else None
 
     if PROJECT_METADATA_LOCATION_KEY in updates:
         metadata[PROJECT_METADATA_LOCATION_KEY] = updates[PROJECT_METADATA_LOCATION_KEY]
@@ -443,6 +457,7 @@ async def create_project(
             description=request.description,
             project_type=request.project_type,  # Pass as string, ORM handles conversion
             status="draft",
+            project_phase=request.phase,
             estimated_budget=request.estimated_budget,
             currency=request.currency,
             metadata_json={

@@ -10,14 +10,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, Float, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Enum, Float, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.core.database import Base
 from src.core.json_types import JsonDict
-from src.projects.domain.models import ProjectType
+from src.projects.domain.models import ProjectPhase, ProjectType
 
 
 def _utcnow_naive() -> datetime:
@@ -28,7 +28,15 @@ def _utcnow_naive() -> datetime:
 class ProjectORM(Base):
     __tablename__ = "projects"
     # Target of the composite (tenant_id, project_id) FKs of WBS governance (PC-2a.1).
-    __table_args__ = (UniqueConstraint("tenant_id", "id", name="uq_projects_tenant_id"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_projects_tenant_id"),
+        CheckConstraint(
+            "project_phase IS NULL OR project_phase IN ("
+            + ", ".join(f"'{phase.value}'" for phase in ProjectPhase)
+            + ")",
+            name="ck_projects_project_phase",
+        ),
+    )
 
     # Primary identifiers
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -59,6 +67,9 @@ class ProjectORM(Base):
         default="draft",
         index=True,
     )
+
+    # Contractual phase is not inferred from status; legacy projects remain unknown.
+    project_phase: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # Financial
     estimated_budget: Mapped[float | None] = mapped_column(Float, nullable=True)
