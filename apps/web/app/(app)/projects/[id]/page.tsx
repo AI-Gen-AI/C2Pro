@@ -301,12 +301,14 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 function DocumentsLine({ id }: Readonly<{ id: string }>) {
   const { documents } = useProjectDocuments(id);
   const checklist = deriveTripletChecklist(documents, { selective: true });
-  const text = (state: string) =>
-    state === 'ready' || state === 'analyzed' ? 'listo'
+  // A B1 run exists, so the contract was analysed whatever the legacy polling status of its document says.
+  const text = (state: string, type: string) =>
+    type === 'contract' && state !== 'missing' ? 'listo'
+      : state === 'ready' || state === 'analyzed' ? 'listo'
       : state === 'processing' || state === 'awaiting_approval' ? 'en proceso' : 'no subido';
   return (
     <p className="text-sm text-muted-foreground" data-testid="overview-documents-line">
-      Documentos: {checklist.slots.map((slot) => `${slot.label.toLowerCase()} ${text(slot.state)}`).join(' · ')}
+      Documentos: {checklist.slots.map((slot) => `${slot.label.toLowerCase()} ${text(slot.state, slot.type)}`).join(' · ')}
       {' · '}
       <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/projects/${id}/coherence`}>
         Ver coherencia
