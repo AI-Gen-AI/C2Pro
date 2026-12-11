@@ -196,6 +196,14 @@ class ExcelFileParser:
                             f"{sheet.title}!{header_row_index} column {column_index}"
                         )
 
+            if include_evidence:
+                consumed = {
+                    "task", "start date", "end date", "duration", "wbs",
+                    "predecessors", "activity id", "milestone id", "wbs node id",
+                }
+                duplicates = {h for h in headers if h in consumed and headers.count(h) > 1}
+                if duplicates:
+                    raise ExcelParsingError("Duplicate canonical schedule evidence columns: " + ", ".join(sorted(duplicates)))
             schedule_data = []
             for row_index, row in enumerate(
                 sheet.iter_rows(min_row=header_row_index + 1, values_only=True),
@@ -261,11 +269,11 @@ class ExcelFileParser:
     @staticmethod
     def _schedule_header_aliases(*, include_evidence: bool = False) -> dict[str, set[str]]:
         aliases = {
-            "task": {"task", "actividad", "tarea", "activity"},
+            "task": {"task", "actividad", "tarea", "activity", "name"},
             "start date": {"start date", "inicio", "comienzo", "fecha inicio"},
-            "end date": {"end date", "fin", "termino", "fecha fin"},
-            "duration": {"duration", "duracion"},
-            "wbs": {"wbs"},
+            "end date": {"end date", "finish date", "fin", "termino", "fecha fin"},
+            "duration": {"duration", "duration days", "duracion"},
+            "wbs": {"wbs", "wbs code"},
             "predecessors": {"predecessors", "predecesoras"},
         }
         if include_evidence:
@@ -405,7 +413,16 @@ class ExcelFileParser:
                         + ", ".join(sorted(duplicate_headers))
                     )
 
+            raw_headers = [
+                sheet.cell(row=header_row_index, column=i).value
+                for i in range(1, len(headers) + 1)
+            ]
+            header_currencies = self._budget_header_currencies(headers, raw_headers)
+            if len(header_currencies) > 1:
+                raise ExcelParsingError("Conflicting currency in monetary headers")
+            header_currency = next(iter(header_currencies), None)
             budget_data: BudgetRows = BudgetRows()
+            budget_data.currencies.update(header_currencies)
             for row_index, row in enumerate(
                 sheet.iter_rows(min_row=header_row_index + 1, values_only=True),
                 start=header_row_index + 1,
@@ -432,10 +449,25 @@ class ExcelFileParser:
                 if not any(row_data.values()):
                     continue
                 row_currency_label = row_data.get("currency")
+                if (
+                    header_currency and row_currency_label
+                    and str(row_currency_label).strip().upper() != header_currency
+                ):
+                    raise ExcelParsingError("Budget row currency conflicts with monetary header")
+                if header_currency and not row_currency_label:
+                    row_data["currency"] = header_currency
+                    row_currency_label = header_currency
                 if isinstance(row_currency_label, str) and row_currency_label.strip():
                     budget_data.currencies.add(row_currency_label.strip().upper())
                 stated_total = self._extract_declared_total(row_data)
                 if stated_total is not None:
+                    if include_evidence:
+                        total_col = headers.index("total") + 1
+                        self._require_budget_currency_consistency(
+                            row_data.get("total"), row_data.get("currency"),
+                            locator=f"{sheet.title}!{row_index} (total)",
+                            number_format=evidence_formula_sheet.cell(row=row_index, column=total_col).number_format,
+                        )
                     budget_data.stated_total = stated_total
                     declared_locator = f"{sheet.title}!{row_index}"
                     budget_data.stated_total_locator = declared_locator
@@ -538,10 +570,30 @@ class ExcelFileParser:
                 formula_to_close.close()
 
     @staticmethod
+    def _budget_header_currencies(headers: list[str], originals: list[Any]) -> set[str]:
+        """Only literal monetary-column denominations, never the project default."""
+        currencies: set[str] = set()
+        for header, original in zip(headers, originals, strict=True):
+            if header in {"unit price", "total"} and isinstance(original, str):
+                # Do not strip the parenthetical qualifier before extracting currency.
+                currencies.update(
+                    match.upper() for match in re.findall(
+                        r"(?<![A-Za-z])(?:EUR|USD|GBP|INR|JPY|CHF|CAD|AUD)(?![A-Za-z])",
+                        original, re.I,
+                    )
+                )
+                if "€" in original:
+                    currencies.add("EUR")
+                if "£" in original:
+                    currencies.add("GBP")
+        return currencies
+
+    @staticmethod
     def _budget_header_aliases() -> dict[str, set[str]]:
         return {
             "item": {
                 "item",
+                "description",
                 "partida",
                 "descripción",
                 "descripcion",
@@ -553,6 +605,7 @@ class ExcelFileParser:
             },
             "quantity": {
                 "quantity",
+                "qty",
                 "cantidad",
                 "medición",
                 "medicion",
@@ -668,6 +721,8 @@ class ExcelFileParser:
         """
         if not header_norm:
             return None
+        if header_norm == "id" and "activity id" in aliases:
+            return "activity id"
         header_tokens = set(header_norm.split())
         best_score: tuple[int, int] = (0, 0)
         best_canonical: str | None = None

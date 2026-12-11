@@ -767,6 +767,9 @@ def _coherence_alert_to_create(
         alert_metadata={
             "source": "coherence_evaluate",
             "detection_evidence": detection_evidence,
+            **({"assessment_state": "PROVISIONAL", "scoring_eligible": False}
+               if str(getattr(alert, "rule_id", "")).startswith("ADV-")
+               and str(getattr(alert, "rule_id", "")).endswith("-PROVISIONAL") else {}),
             **({"economic_discrepancy_key": evidence.economic_discrepancy_key,
                 "severity_qualification": "NUMERIC_MATERIALITY_NOT_VERIFIED_CONTRACTUAL_LOSS"}
                if evidence is not None and evidence.economic_discrepancy_key else {}),
@@ -876,13 +879,17 @@ _CONTRACTS_AWAITING_APPROVAL_SQL = text(f"""
     WHERE d.project_id = CAST(:project_id AS uuid)
       AND d.tenant_id = CAST(:tenant_id AS uuid)
       AND d.document_type::text = 'contract'
-      AND NOT cur.canonical
+      AND NOT (CASE WHEN :selective THEN cur.trusted ELSE cur.canonical END)
 """)
 
 
 async def _contracts_awaiting_approval(db: AsyncSession, project_id: UUID, tenant_id: UUID) -> bool:
+    from src.analysis.domain.selective_review import enabled
+
+    # No legacy single-revision fallback before a B1 candidate exists.
     count = await db.scalar(
-        _CONTRACTS_AWAITING_APPROVAL_SQL, {"project_id": str(project_id), "tenant_id": str(tenant_id)}
+        _CONTRACTS_AWAITING_APPROVAL_SQL,
+        {"project_id": str(project_id), "tenant_id": str(tenant_id), "selective": enabled()},
     )
     return bool(count)
 
@@ -1224,6 +1231,14 @@ async def _evaluate_project_coherence(
     approval_metadata: dict[str, Any] | None = None,
 ) -> CoherenceResult | EnrichedCoherenceResult:
     """Same evaluator; the A17 worker owns the transaction and disables shadow/LLM."""
+    from src.analysis.domain.selective_review import enabled as selective_enabled
+
+    # A caller-supplied clause list must never bypass B1 source authority in a project.
+    if selective_enabled() and payload.project_id and payload.clauses:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Project coherence requires canonical project sources in selective review mode.",
+        )
     # Determine clauses source
     if payload.clauses:
         clauses = payload.clauses
@@ -1303,6 +1318,13 @@ async def _evaluate_project_coherence(
         if isinstance(schedule_planned_finish, dict) and "reason" in schedule_planned_finish:
             schedule_assessable = False
 
+    triad_source_rows: dict[str, list[dict[str, Any]]] = {}
+    triad_assessable = True
+    if selective_enabled() and payload.project_id and not payload.clauses:
+        from src.coherence.cross_document.triad import load_triad_sources, triad_sources_complete
+
+        triad_source_rows = await load_triad_sources(db, payload.project_id, current_user.tenant_id)
+        triad_assessable = triad_sources_complete(clauses, triad_source_rows)
     # Create evaluation config
     config = EvaluationConfig(
         low_budget_mode=payload.low_budget_mode,
@@ -1312,6 +1334,7 @@ async def _evaluate_project_coherence(
         project_id=str(payload.project_id) if payload.project_id else None,
         project_name=project_name,
         schedule_planned_finish=schedule_planned_finish,
+        triad_source_rows=triad_source_rows,
     )
 
     # Evaluate using LangGraph subgraph
@@ -1345,7 +1368,7 @@ async def _evaluate_project_coherence(
             alerts=enriched_result.alerts,
             clauses=clauses,
             auto_resolve=enriched_result.overall_score is not None,
-            evaluation_complete=schedule_assessable,
+            evaluation_complete=schedule_assessable and triad_assessable,
         )
         if enriched_result.overall_score is not None and isinstance(
             reconciliation, _CoherenceAlertReconciliation
