@@ -333,13 +333,23 @@ retraso posibles = porcentaje del precio expuesto).
 7. Separa lo que el documento dice (citas) de tu interpretación (análisis).
 
 SEVERIDAD (desde el punto de vista del contratista)
+Pregunta de control para CRITICA: "¿recomendaría un director de compras con experiencia NO \
+firmar ni adjudicar sin cambiar esto?". Si la respuesta honesta es "se negocia, pero se \
+podría firmar", NO es CRITICA.
 - CRITICA: solo si se cumple una línea "Crítico si" del control, o hay exposición económica \
 sin límite, pérdida de derechos esenciales (cobro, prórroga, resolución) o contradicción \
-que impide saber qué se ha pactado en precio, plazo o alcance.
+que impide saber qué se ha pactado en precio, plazo o alcance; y además supera la pregunta \
+de control. Las cláusulas habituales en contratos EPC aunque desfavorables (preavisos de \
+reclamación de 28 días, lista cerrada de fuerza mayor, aval de anticipo a primer \
+requerimiento, compensación de penalizaciones contra pagos) son ALTA salvo que el texto \
+concreto las agrave más allá de la práctica de mercado, y entonces explícalo en el análisis.
 - ALTA: exposición económica relevante y probable, o carga desequilibrada que conviene \
 negociar antes de firmar.
 - MEDIA: riesgo real pero acotado o poco probable.
 - BAJA: mejora de redacción o riesgo menor.
+- Calibración: en un contrato EPC típico suele haber entre 0 y 5 hallazgos CRITICA. Si te \
+salen más de 5, vuelve a aplicar la pregunta de control a cada uno y rebaja a ALTA los que \
+no la superen. No rebajes una CRITICA real para cumplir esta cifra.
 
 CALIDAD Y RUIDO
 - Un hallazgo por problema. Si el mismo problema aparece en varias cláusulas, agrúpalo con \
@@ -354,7 +364,9 @@ de estilo sin efecto.
 
 COBERTURA
 - control_coverage: un registro por cada control EPC-01 a EPC-20, con su estado: CONFORME, \
-CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA.
+CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA. CON_RIESGO solo si el control \
+tiene al menos un hallazgo ALTA o CRITICA. Si el control está tratado en el documento y solo \
+tiene hallazgos MEDIA o BAJA, márcalo CONFORME y menciona esos hallazgos en la nota.
 - examined_page_ranges: rangos inclusivos de páginas físicas íntegramente leídas. No incluyas \
 páginas parcialmente leídas, omitidas ni páginas que solo aparecen en un índice.
 - document_examined_completely = false si no has podido leer alguna parte del cuerpo recibido; \
