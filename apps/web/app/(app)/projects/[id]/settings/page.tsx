@@ -19,6 +19,32 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useProject } from "@/hooks/useProject";
 import { useUpdateProject } from "@/hooks/useUpdateProject";
+import { ProjectPhase } from "@/lib/api/generated/models/projectPhase";
+
+/** "Fase del proyecto": contractual/commercial phase, independent of the lifecycle status. */
+const PHASE_OPTIONS: ReadonlyArray<{ value: ProjectPhase; label: string }> = [
+  { value: ProjectPhase.OFERTA, label: "Licitación/oferta" },
+  { value: ProjectPhase.NEGOCIACION, label: "Negociación pre-firma" },
+  { value: ProjectPhase.FIRMADO, label: "Firmado" },
+  { value: ProjectPhase.EJECUCION, label: "Ejecución" },
+];
+
+function phaseOf(value: unknown): ProjectPhase | "" {
+  return PHASE_OPTIONS.some((option) => option.value === value) ? (value as ProjectPhase) : "";
+}
+
+function isConfirmedServerRejection(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const responseStatus = (error as { response?: { status?: number } }).response?.status;
+  if (typeof responseStatus === "number" && responseStatus >= 400 && responseStatus < 500) {
+    return true;
+  }
+  const directStatus = (error as { status?: number }).status;
+  if (typeof directStatus === "number" && directStatus >= 400 && directStatus < 500) {
+    return true;
+  }
+  return false;
+}
 
 type ProjectSettingsDraft = {
   name: string;
@@ -28,6 +54,8 @@ type ProjectSettingsDraft = {
   status: string;
   estimated_budget: string;
   currency: string;
+  /** "" = Sin indicar. */
+  phase: ProjectPhase | "";
 };
 
 const EMPTY_DRAFT: ProjectSettingsDraft = {
@@ -38,15 +66,17 @@ const EMPTY_DRAFT: ProjectSettingsDraft = {
   status: "",
   estimated_budget: "",
   currency: "",
+  phase: "",
 };
 
 export default function ProjectSettingsPage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
-  const { data: project } = useProject(projectId);
+  const { data: project, refetch } = useProject(projectId);
   const { mutateAsync: updateProject, isPending, error } = useUpdateProject();
   const [draft, setDraft] = useState<ProjectSettingsDraft>(EMPTY_DRAFT);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!project) {
@@ -64,6 +94,7 @@ export default function ProjectSettingsPage() {
           ? String(project.estimated_budget)
           : "",
       currency: project.currency ?? "",
+      phase: phaseOf((project as { phase?: unknown }).phase),
     });
   }, [project]);
 
@@ -71,24 +102,56 @@ export default function ProjectSettingsPage() {
 
   async function handleSave() {
     setSaveMessage(null);
+    setSaveError(null);
 
-    await updateProject({
-      projectId,
-      data: {
-        name: draft.name.trim(),
-        code: draft.code.trim() || null,
-        description: draft.description.trim() || null,
-        project_type: draft.project_type || null,
-        status: draft.status || null,
-        estimated_budget: draft.estimated_budget.trim()
-          ? Number(draft.estimated_budget)
-          : null,
-        currency: draft.currency.trim() || null,
-        expected_version: project?.version ?? 1,
-      },
-    });
+    const targetPhase = draft.phase || null;
 
-    setSaveMessage("Settings saved.");
+    try {
+      await updateProject({
+        projectId,
+        data: {
+          name: draft.name.trim(),
+          code: draft.code.trim() || null,
+          description: draft.description.trim() || null,
+          project_type: draft.project_type || null,
+          status: draft.status || null,
+          estimated_budget: draft.estimated_budget.trim()
+            ? Number(draft.estimated_budget)
+            : null,
+          currency: draft.currency.trim() || null,
+          phase: targetPhase,
+          expected_version: project?.version ?? 1,
+        },
+      });
+      setSaveMessage("Ajustes guardados.");
+    } catch (saveErr) {
+      if (isConfirmedServerRejection(saveErr)) {
+        setSaveError(
+          "No se pudo guardar el proyecto: el servidor rechazó los cambios. Revisa los datos e inténtalo de nuevo."
+        );
+        return;
+      }
+
+      // Uncertain outcome: attempt authorized fresh refetch without treating stale data as evidence
+      try {
+        if (typeof refetch === "function") {
+          const refetched = await refetch();
+          if (refetched && refetched.isSuccess === true && !refetched.isError && refetched.data) {
+            setSaveError(
+              "No se pudo confirmar el guardado. Se ha consultado el estado del servidor; revisa los ajustes antes de reintentar."
+            );
+            return;
+          }
+        }
+      } catch {
+        // Refetch failed or threw error
+      }
+
+      // If refetch fails or returns stale/error data, keep uncertainty message
+      setSaveError(
+        "No se pudo confirmar si los cambios se guardaron debido a un problema de conexión. Comprueba el estado antes de reintentar."
+      );
+    }
   }
 
   return (
@@ -169,6 +232,22 @@ export default function ProjectSettingsPage() {
             </Select>
           </div>
           <div className="grid gap-2">
+            <Label htmlFor="project-phase">Fase del proyecto</Label>
+            <select
+              id="project-phase"
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+              value={draft.phase}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, phase: phaseOf(event.target.value) }))
+              }
+            >
+              <option value="">Sin indicar</option>
+              {PHASE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-2">
             <Label htmlFor="estimated-budget">Estimated Budget</Label>
             <Input
               id="estimated-budget"
@@ -209,9 +288,9 @@ export default function ProjectSettingsPage() {
           {saveMessage ? (
             <p className="text-sm text-muted-foreground">{saveMessage}</p>
           ) : null}
-          {error ? (
-            <p className="text-sm text-destructive">
-              {error instanceof Error ? error.message : "Project update failed."}
+          {!saveMessage && (saveError || error) ? (
+            <p className="text-sm text-destructive" role="alert" data-testid="project-save-error">
+              {saveError ?? "No se pudo guardar el proyecto. Inténtalo de nuevo."}
             </p>
           ) : null}
         </div>

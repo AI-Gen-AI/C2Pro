@@ -382,4 +382,26 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(status("alert-3")).toContainText("No procede");
     await expectNoEnglish(page);
   });
+
+  test("Ajustes: «Fase del proyecto» se guarda por PATCH y el badge de Resumen la refleja", async ({ page }) => {
+    await mockApi(page, b1List(5));
+    let project: Record<string, unknown> = {
+      id: PROJECT, name: "Planta solar", status: "active", phase: null, version: 1, currency: "EUR",
+    };
+    let patched: Record<string, unknown> | null = null;
+    await page.route(route(`/projects/${PROJECT}`), async (r) => {
+      if (r.request().method() === "PATCH") {
+        patched = r.request().postDataJSON() as Record<string, unknown>;
+        project = { ...project, phase: patched.phase, version: 2 };
+      }
+      await r.fulfill({ json: project });
+    });
+    await page.goto(`/projects/${PROJECT}/settings`);
+    await page.getByLabel("Fase del proyecto").selectOption("NEGOCIACION");
+    await page.getByRole("button", { name: /save project settings/i }).click();
+    await expect(page.getByText("Ajustes guardados.")).toBeVisible();
+    expect(patched).toMatchObject({ phase: "NEGOCIACION" });
+    await page.goto(`/projects/${PROJECT}`);
+    await expect(page.getByTestId("report-phase")).toContainText("Fase: Negociación pre-firma");
+  });
 });

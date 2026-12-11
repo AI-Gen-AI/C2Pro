@@ -74,11 +74,140 @@ describe("ProjectSettingsPage", () => {
           status: "active",
           estimated_budget: 1500000,
           currency: "EUR",
+          phase: null,
           expected_version: 1,
         },
       });
     });
 
-    expect(screen.getByText(/settings saved/i)).toBeInTheDocument();
+    expect(screen.getByText("Ajustes guardados.")).toBeInTheDocument();
+  });
+
+  it("shows the saved phase, saves a changed one and lets it be cleared with «Sin indicar»", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 3 } });
+    updateProjectMutateAsyncMock.mockClear().mockResolvedValue({});
+    renderWithProviders(<ProjectSettingsPage />);
+    const select = screen.getByLabelText("Fase del proyecto") as HTMLSelectElement;
+    expect(select.value).toBe("OFERTA");
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Sin indicar", "Licitación/oferta", "Negociación pre-firma", "Firmado", "Ejecución",
+    ]);
+    fireEvent.change(select, { target: { value: "NEGOCIACION" } });
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ phase: "NEGOCIACION", expected_version: 3 }) })));
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ phase: null }) })));
+  });
+
+  it("shows uncertainty in Spanish when the save fails without a confirmed server response", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: null } });
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("409"));
+    renderWithProviders(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    expect(await screen.findByTestId("project-save-error")).toHaveTextContent("No se pudo confirmar si los cambios se guardaron");
+    expect(screen.queryByText("Ajustes guardados.")).toBeNull();
+  });
+
+  it("on uncertain outcome with fresh refetch, displays cautious message and does not claim all settings saved even if phase matches", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    const refetchMock = vi.fn().mockResolvedValue({
+      isSuccess: true,
+      isError: false,
+      data: { id: "p1", name: "Atlas", status: "active", phase: "NEGOCIACION", version: 3 },
+    });
+    useProjectMock.mockReturnValue({
+      data: { id: "p1", name: "Atlas", status: "active", phase: "NEGOCIACION", version: 3 },
+      refetch: refetchMock,
+    });
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("Network Error"));
+
+    renderWithProviders(<ProjectSettingsPage />);
+    // Edit name, leave phase unchanged as NEGOCIACION
+    fireEvent.change(screen.getByLabelText(/project name/i), {
+      target: { value: "Atlas Edited Name" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+
+    await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
+    const errorEl = await screen.findByTestId("project-save-error");
+    expect(errorEl).toHaveTextContent(
+      "No se pudo confirmar el guardado. Se ha consultado el estado del servidor; revisa los ajustes antes de reintentar."
+    );
+    expect(screen.queryByText("Ajustes guardados.")).toBeNull();
+  });
+
+  it("on transport failure where refetch resolves with isError and stale data, ignores stale data and displays uncertainty message", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    const refetchMock = vi.fn().mockResolvedValue({
+      isSuccess: false,
+      isError: true,
+      data: { id: "p1", name: "Atlas", status: "active", phase: "NEGOCIACION", version: 3 },
+    });
+    useProjectMock.mockReturnValue({
+      data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
+      refetch: refetchMock,
+    });
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("Network Error"));
+
+    renderWithProviders(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+
+    await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
+    const errorEl = await screen.findByTestId("project-save-error");
+    expect(errorEl).toHaveTextContent(
+      "No se pudo confirmar si los cambios se guardaron debido a un problema de conexión"
+    );
+    expect(errorEl).not.toHaveTextContent("Se ha consultado el estado del servidor");
+    expect(screen.queryByText("Ajustes guardados.")).toBeNull();
+  });
+
+  it("treats misleading numeric error string as uncertain rather than confirmed server rejection and attempts refetch", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    const refetchMock = vi.fn().mockResolvedValue({
+      isSuccess: true,
+      isError: false,
+      data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
+    });
+    useProjectMock.mockReturnValue({
+      data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
+      refetch: refetchMock,
+    });
+    // Error message contains "409" but is not an AxiosError with response.status
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("Request timed out after 409ms"));
+
+    renderWithProviders(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+
+    await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
+    const errorEl = await screen.findByTestId("project-save-error");
+    expect(errorEl).toHaveTextContent("No se pudo confirmar el guardado");
+    expect(errorEl).not.toHaveTextContent("el servidor rechazó los cambios");
+    expect(errorEl).not.toHaveTextContent("No se ha cambiado nada");
+  });
+
+  it("communicates confirmed server rejection (AxiosError 4xx) without refetching and without absolute no-change claim", async () => {
+    useParamsMock.mockReturnValue({ id: "p1" });
+    const refetchMock = vi.fn();
+    useProjectMock.mockReturnValue({
+      data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
+      refetch: refetchMock,
+    });
+    updateProjectMutateAsyncMock.mockClear().mockRejectedValue({
+      response: { status: 409, data: { detail: "Version conflict" } },
+    });
+
+    renderWithProviders(<ProjectSettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+
+    const errorEl = await screen.findByTestId("project-save-error");
+    expect(errorEl).toHaveTextContent("el servidor rechazó los cambios");
+    expect(errorEl).not.toHaveTextContent("No se ha cambiado nada");
+    expect(refetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
 });
