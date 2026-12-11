@@ -139,32 +139,31 @@ function PDFViewerContent({
   const [openTimedOut, setOpenTimedOut] = useState(false);
   const [openAttempt, setOpenAttempt] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  // Indices of the text items of the current page that belong to the requested quote.
-  const [quoteItems, setQuoteItems] = useState<ReadonlySet<number>>(() => new Set());
   const quoteText = quoteHighlight?.text ?? null;
   const quotePage = quoteHighlight?.page ?? null;
   const quoteAppliesHere = quoteText !== null && (quotePage === null || quotePage === pageNumber);
-
-  // Whether the page that was just drawn has a text layer at all: a scanned (OCR'd) contract has none.
-  const [pageText, setPageText] = useState<{ page: number; hasText: boolean } | null>(null);
+  // The text of the page that was just drawn. Kept whatever the quote is: the viewer is no longer remounted when
+  // another citation is clicked, so a page already drawn must still be searchable for the new quote. A scanned
+  // (OCR'd) contract has no text layer at all (hasText false).
+  const [pageText, setPageText] = useState<{ page: number; strings: Array<string | null>; hasText: boolean } | null>(null);
   const quoteBoxes = (quoteHighlight?.boxes ?? []).filter((box) => box.page === pageNumber);
 
   const onGetTextSuccess = useCallback(
     (content: { items: ReadonlyArray<object> }) => {
-      setPageText({
-        page: pageNumber,
-        hasText: content.items.some((item) => 'str' in item && typeof item.str === 'string' && item.str.trim() !== ''),
-      });
-      if (!quoteAppliesHere || quoteText === null) {
-        setQuoteItems((previous) => (previous.size === 0 ? previous : new Set()));
-        return;
-      }
       const strings = content.items.map((item) =>
         'str' in item && typeof item.str === 'string' ? item.str : null,
       );
-      setQuoteItems(locateQuoteItems(strings, quoteText));
+      setPageText({ page: pageNumber, strings, hasText: strings.some((str) => str !== null && str.trim() !== '') });
     },
-    [quoteAppliesHere, quoteText, pageNumber],
+    [pageNumber],
+  );
+
+  // Indices of the text items of the current page that belong to the requested quote.
+  const quoteItems = useMemo<ReadonlySet<number>>(
+    () => (quoteAppliesHere && quoteText !== null && pageText?.page === pageNumber
+      ? locateQuoteItems(pageText.strings, quoteText)
+      : new Set<number>()),
+    [quoteAppliesHere, quoteText, pageText, pageNumber],
   );
 
   const customTextRenderer = useCallback(
@@ -514,7 +513,8 @@ function PDFViewerContent({
                   rotate={rotation}
                   renderTextLayer={true}
                   renderAnnotationLayer={true}
-                  {...(quoteText !== null ? { customTextRenderer, onGetTextSuccess } : {})}
+                  onGetTextSuccess={onGetTextSuccess}
+                  {...(quoteText !== null ? { customTextRenderer } : {})}
                   onRenderSuccess={(page) => {
                     const viewport = page.getViewport({ scale: 1 });
                     setPageDimensions({
