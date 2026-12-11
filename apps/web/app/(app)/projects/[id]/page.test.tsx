@@ -363,6 +363,45 @@ describe("ProjectOverviewPage", () => {
     expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
   });
 
+  it("B1: contract-only Resumen shows the exposure index (validated and projected) and no Coherence score", () => {
+    const rows = [
+      ["SCOPE", null, null, "INSUFFICIENT_EVIDENCE"], ["BUDGET", 71.4, 60.2, null], ["TIME", 88.7, 88.7, null],
+      ["TECHNICAL", null, null, "INSUFFICIENT_EVIDENCE"], ["LEGAL", 55.1, 41.3, null], ["QUALITY", null, 90.5, "PENDING_APPROVAL"],
+    ] as const;
+    getDashboardMock.mockReturnValue({
+      data: {
+        project_id: "proj_real_001", coherence_score: null, sub_scores: {}, alert_count: 0, document_count: 1,
+        evaluation_is_stale: false,
+        exposure: {
+          validated: 62.4, projected: 48.1, pending_reason: null,
+          sub_scores: rows.map(([dimension, validated, projected, pending_reason]) => ({ dimension, validated, projected, pending_reason })),
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    useSelectiveRunMock.mockReturnValue({ selective: true, isLoading: false, byDocument: new Map(), pendingDecisions: 20 });
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-contract", name: "Contract.pdf", type: "contract", fileSize: 1, status: "processing", lifecycleStatus: "review_required" }],
+      loading: false, error: null, refetch: vi.fn(),
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByTestId("exposure-explainer")).toHaveTextContent(
+      "Exposición: cuánto riesgo contractual se ha identificado con la información disponible. Validada = confirmados + aceptados por C2Pro; Proyectada = si se aprueba lo pendiente.",
+    );
+    expect(screen.getByRole("region", { name: "Índice de exposición del proyecto" })).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-validated")).toHaveTextContent("62.4");
+    expect(screen.getByTestId("exposure-projected")).toHaveTextContent("48.1");
+    expect(screen.getByTestId("exposure-dimension-BUDGET")).toHaveTextContent("Presupuesto71.460.2");
+    expect(screen.getByTestId("exposure-dimension-SCOPE")).toHaveTextContent("DESCONOCIDO");
+    expect(screen.queryByTestId("overview-coherence-score")).not.toBeInTheDocument();
+    expect(screen.queryByText(/indicadores del proyecto/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("overview-documents-line")).toBeInTheDocument();
+  });
+
   it("links to the alerts route from the recent alerts panel", () => {
     getDashboardMock.mockReturnValue({
       data: {

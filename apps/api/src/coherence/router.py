@@ -1983,6 +1983,14 @@ async def get_coherence_dashboard(
                 "score_missing_dimensions": sorted(_CATEGORY_KEYWORDS),
             }
         )
+    elif await _b1_triad_incomplete(db, project_id):
+        # JV1 B1: Coherence relates contract, budget and schedule. Without the triad it is
+        # unavailable (null), never a number and never 0; Exposure is a separate signal.
+        summary = summary.model_copy(update={
+            "global_score": None, "coherence_score": None, "sub_scores": _empty_sub_scores(),
+            "score_version": None, "score_reason": "triad_incomplete",
+            "score_missing_dimensions": sorted(_CATEGORY_KEYWORDS),
+        })
     elif summary.global_score is None and not summary.score_reason:
         # Nothing was ever evaluated (no snapshot, no withheld evaluation): say so instead of staying silent,
         # and never let that silence read as "evaluated, and zero".
@@ -2032,6 +2040,22 @@ async def get_coherence_dashboard(
         await _maybe_add_v2_dashboard(summary, project_id, last_updated, v2_enabled=v2_enabled, db=db),
         project_id, tenant_id, db,
     )
+
+
+
+async def _b1_triad_incomplete(db: AsyncSession, project_id: UUID) -> bool:
+    """True for a B1 (selective review) project that lacks contract, budget or schedule."""
+    from src.analysis.domain.selective_review import enabled
+
+    if not enabled():
+        return False
+    present = {
+        getattr(kind, "value", kind)
+        for kind in (await db.execute(
+            select(DocumentORM.document_type).where(DocumentORM.project_id == project_id).distinct()
+        )).scalars().all()
+    }
+    return not {"contract", "budget", "schedule"} <= present
 
 
 async def _with_auto_accept_label(

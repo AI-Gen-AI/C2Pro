@@ -214,10 +214,32 @@ async def prepare_exposure(db: AsyncSession, project: UUID, tenant: UUID) -> dic
     return {"basis": basis, "summary": result.model_dump(mode="json")}
 
 
+async def _b1_exposure(db: AsyncSession, project: UUID, tenant: UUID) -> ExposureSummary | None:
+    """ADR-034 B1 selective run: exposure from the TRUSTED projection plus pending findings."""
+    from src.analysis.domain.selective_review import enabled
+    from src.coherence.application.b1_exposure import b1_bands, load_b1_facts
+
+    if not enabled():
+        return None
+    try:
+        async with db.begin_nested():
+            facts = await load_b1_facts(db, project, tenant)
+    except Exception:  # noqa: BLE001 - never block the trusted dashboard
+        return None
+    if not facts:
+        return None
+    scored = calculate_exposure_score(facts, b1_bands())
+    return withheld_exposure([f.dimension for f in facts], coverage_gaps=False,
+                             approval_pending=False, stale=False, scored=scored)
+
+
 async def attach_exposure(
     summary: DashboardSummary, db: AsyncSession, project: UUID, tenant: UUID,
     *, stored: object = None, approved: bool = False,
 ) -> DashboardSummary:
+    b1 = await _b1_exposure(db, project, tenant)
+    if b1 is not None:
+        return summary.model_copy(update={"exposure": b1})
     if os.getenv("C2PRO_SCORE_EXPOSURE") != "1":
         return summary
     facts, gaps, pending, basis, bands = await _inputs(db, project, tenant)
