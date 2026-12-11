@@ -73,7 +73,6 @@ async def test_real_scanned_pdf_ingestion_and_ocr_only_backfill(tmp_path, monkey
     if "eng" not in pytesseract.get_languages():
         pytest.skip("Tesseract English data unavailable")
     from scripts.backfill_ocr_quote_boxes import recalculate
-
     from src.core.ai.review.verification import QuoteInput, verify_finding
     from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
     from src.documents.application.page_span_lineage import (
