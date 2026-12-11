@@ -4,6 +4,7 @@
  */
 "use client";
 
+import type { RequestedQuote } from "@/lib/pilot-review/evidence-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { env } from "@/config/env";
 import { resolveHighlightStyle } from "@/components/features/evidence/highlight-style";
@@ -26,7 +27,7 @@ interface PdfEvidenceViewerProps {
   activeHighlightId: string | null;
   onHighlightClick: (id: string) => void;
   /** A finding's or alert's quote: the viewer opens on its page and highlights it in the page text. */
-  quote?: { page: number | null; text: string } | null;
+  quote?: RequestedQuote | null;
   /** Pilot mode: do not list the raw clause chunks ("Texto citado del documento") with their ids under the PDF. */
   hideCitedText?: boolean;
 }
@@ -103,6 +104,13 @@ export function PdfEvidenceViewer({
       setCurrentHighlights(highlights);
     }
   }, [fileUrl, highlights]);
+
+  // Another citation of the SAME document (the PDF stays loaded and is not refetched): open its page.
+  const quotePage = quote?.page ?? null;
+  const quoteKey = quote ? `${quote.page ?? ""}|${quote.text}` : null;
+  useEffect(() => {
+    if (quoteKey !== null && quotePage !== null) setStatePage(quotePage);
+  }, [quoteKey, quotePage]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

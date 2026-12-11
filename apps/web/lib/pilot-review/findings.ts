@@ -73,7 +73,12 @@ export interface QuoteSpan {
   end: number;
 }
 
+/** A highlight rectangle on a page, normalised 0-1 from the top-left corner (optional `quotes[].boxes` API field). */
+export interface QuoteBox { page: number; x0: number; y0: number; x1: number; y1: number }
+
 export interface PilotQuote {
+  /** OCR word boxes (backend work pending): drawn over the page when present. */
+  boxes?: QuoteBox[];
   text: string;
   /** Verified (physical) page, or the unverified claim when the server could not confirm it; null when unknown. */
   page: number | null;

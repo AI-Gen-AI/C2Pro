@@ -984,7 +984,7 @@ export default function EvidencePage() {
         selectedDocumentId={requestedRevisionUnavailable ? null : selectedDocumentId}
         highlights={requestedRevisionUnavailable ? [] : highlights}
         // A finding link opens the exact revision the finding was raised on (download URL carries revision_id).
-        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? null)}
+        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? (pilotEvidence ? pilotFindings.report?.revisionId ?? null : null))}
         activeHighlightId={activeHighlightId}
         activePanelTab={activePanelTab}
         entities={revisionReadOnly ? [] : entities}

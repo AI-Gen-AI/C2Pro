@@ -32,7 +32,10 @@ export function resolveRequestedQuote(report: PilotReport | null, target: Eviden
   }
   const quote = finding.quotes[target.quoteIndex];
   if (!quote) return unavailable;
-  return { quote: { page: quote.page, text: quote.text }, unavailable: false };
+  return {
+    quote: { page: quote.page, text: quote.text, status: quote.status, ...(quote.boxes?.length ? { boxes: quote.boxes } : {}) },
+    unavailable: false,
+  };
 }
 
 /** Resolves the quote a link points to (finding id + quote index + revision) from the API data; the URL never carries the text. */

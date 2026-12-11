@@ -73,3 +73,21 @@ describe("alertToFinding (Resumen source, B1 alerts)", () => {
     expect(alertToFinding({ id: "a-2", message: "x", severity_status: "ASSESSED" }, 0)).toBeNull();
   });
 });
+
+describe("F6 quotes[].boxes (optional OCR word boxes)", () => {
+  it("keeps valid normalised boxes and drops malformed ones", async () => {
+    const { alertToFinding } = await import("./alert-contract");
+    const finding = alertToFinding({
+      id: "a1", message: "x", approval_status: "PENDING",
+      alert_metadata: {
+        epc_control_id: "EPC-01", finding_type: "RIESGO",
+        quotes: [{ text: "q", page: 3, status: "VERIFIED_EXACT", boxes: [
+          { page: 3, x0: 0.1, y0: 0.2, x1: 0.6, y1: 0.3 },
+          { page: 3, x0: 0.6, y0: 0.2, x1: 0.1, y1: 0.3 },
+          { page: 3, x0: -1, y0: 0, x1: 0.5, y1: 0.5 },
+        ] }],
+      },
+    }, 0);
+    expect(finding?.quotes[0].boxes).toEqual([{ page: 3, x0: 0.1, y0: 0.2, x1: 0.6, y1: 0.3 }]);
+  });
+});

@@ -73,9 +73,124 @@ function OpenInNewTab({ url }: Readonly<{ url: string }>) {
   );
 }
 
+class PdfTimeout extends Error {}
+
+type CacheEntry = {
+  scope: string;
+  url: string;
+  objectUrl: string | null;
+  promise: Promise<string>;
+  controller: AbortController;
+  bytes: number;
+  listeners: Set<(bytes: number) => void>;
+};
+
+/**
+ * One download per document (and revision) per viewer session: clicking another citation, switching tabs or a
+ * remount reuses the object URL instead of fetching the PDF again. Keyed by the document's download path; the entry
+ * remembers the exact URL (revision) and the viewer scope, so a new revision, user, session or tenant drops it.
+ * Viewer-scoped in memory only (never storage); at most two documents are kept.
+ */
+const MAX_CACHED_DOCUMENTS = 2;
+const pdfCache = new Map<string, CacheEntry>();
+
+function evict(key: string) {
+  const entry = pdfCache.get(key);
+  if (!entry) return;
+  pdfCache.delete(key);
+  entry.controller.abort();
+  if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
+}
+
+/** Revokes every cached PDF (logout, project change). */
+export function clearPdfCache() {
+  for (const key of [...pdfCache.keys()]) evict(key);
+}
+
+function startDownload(
+  key: string, target: string, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
+): CacheEntry {
+  const controller = new AbortController();
+  const entry: CacheEntry = {
+    scope, url: target, objectUrl: null, controller, bytes: 0, listeners: new Set(),
+    promise: Promise.resolve(""),
+  };
+  let stall: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+  const fail = () => { timedOut = true; controller.abort(); };
+  const touch = () => {
+    if (stall) clearTimeout(stall);
+    stall = setTimeout(fail, PDF_STALL_TIMEOUT_MS);
+  };
+  const total = setTimeout(fail, PDF_TOTAL_TIMEOUT_MS);
+  touch();
+  entry.promise = (async () => {
+    try {
+      const tokenFn = getToken();
+      const token = orgId
+        ? await tokenFn({ organizationId: orgId, skipCache: true })
+        : await tokenFn({ skipCache: true });
+      if (controller.signal.aborted) throw timedOut ? new PdfTimeout() : new Error("aborted");
+      if (!token) throw new Error("Missing session");
+      touch();
+      const response = await fetch(target, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      if (response.status !== 200) throw new Error("PDF download refused");
+      touch();
+      const blob = await readBody(response, controller.signal, (bytes) => {
+        entry.bytes = bytes;
+        entry.listeners.forEach((listener) => listener(bytes));
+      }, touch);
+      if (controller.signal.aborted) throw timedOut ? new PdfTimeout() : new Error("aborted");
+      if (!blob.size || !/^(application\/pdf|application\/octet-stream)(;|$)/i.test(blob.type)) {
+        throw new Error("Invalid PDF response");
+      }
+      if (pdfCache.get(key) !== entry) throw new Error("aborted");
+      entry.objectUrl = URL.createObjectURL(blob);
+      return entry.objectUrl;
+    } catch (error) {
+      if (pdfCache.get(key) === entry) pdfCache.delete(key);
+      throw timedOut && !(error instanceof PdfTimeout) ? new PdfTimeout() : error;
+    } finally {
+      if (stall) clearTimeout(stall);
+      clearTimeout(total);
+    }
+  })();
+  // A download nobody awaits any more must not raise an unhandled rejection.
+  entry.promise.catch(() => undefined);
+  return entry;
+}
+
+function getPdf(
+  target: string, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
+): CacheEntry {
+  const key = new URL(target).origin + new URL(target).pathname;
+  const existing = pdfCache.get(key);
+  if (existing && existing.scope !== scope) clearPdfCache();
+  const current = pdfCache.get(key);
+  if (current && current.url !== target) evict(key);
+  const hit = pdfCache.get(key);
+  if (hit) {
+    pdfCache.delete(key);
+    pdfCache.set(key, hit);
+    return hit;
+  }
+  // A different scope may still hold other documents.
+  for (const [otherKey, entry] of [...pdfCache]) if (entry.scope !== scope) evict(otherKey);
+  const entry = startDownload(key, target, scope, orgId, getToken);
+  pdfCache.set(key, entry);
+  while (pdfCache.size > MAX_CACHED_DOCUMENTS) evict(pdfCache.keys().next().value as string);
+  return entry;
+}
+
 function ScopedPdfSource({
-  url, orgId, getToken, children,
-}: Props & { orgId: string | null | undefined; getToken: GetToken }) {
+  url, orgId, scope, getToken, children,
+}: Props & { orgId: string | null | undefined; scope: string; getToken: GetToken }) {
   const [source, setSource] = useState<string | null>(null);
   const [failure, setFailure] = useState<"error" | "timeout" | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -88,65 +203,32 @@ function ScopedPdfSource({
   }, [getToken]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let localUrl: string | null = null;
-    let stall: ReturnType<typeof setTimeout> | null = null;
-    const fail = (kind: "timeout") => {
-      setFailure(kind);
-      controller.abort();
-    };
-    const touch = () => {
-      if (stall) clearTimeout(stall);
-      stall = setTimeout(() => fail("timeout"), PDF_STALL_TIMEOUT_MS);
-    };
-    const total = setTimeout(() => fail("timeout"), PDF_TOTAL_TIMEOUT_MS);
+    let active = true;
     const slowTimer = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
     setSource(null);
     setFailure(null);
     setBytes(0);
     setSlow(false);
-    touch();
-    void (async () => {
-      try {
-        const target = downloadUrl(url);
-        const token = orgId
-          ? await latestGetToken.current({ organizationId: orgId, skipCache: true })
-          : await latestGetToken.current({ skipCache: true });
-        if (controller.signal.aborted) return;
-        if (!token) throw new Error("Missing session");
-        touch();
-        const response = await fetch(target, {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-          credentials: "same-origin",
-          redirect: "error",
-          signal: controller.signal,
-        });
-        if (response.status !== 200) throw new Error("PDF download refused");
-        touch();
-        const blob = await readBody(response, controller.signal, setBytes, touch);
-        if (controller.signal.aborted) return;
-        if (!blob.size || !/^(application\/pdf|application\/octet-stream)(;|$)/i.test(blob.type)) {
-          throw new Error("Invalid PDF response");
-        }
-        localUrl = URL.createObjectURL(blob);
-        setSource(localUrl);
-      } catch {
-        if (!controller.signal.aborted) setFailure("error");
-      } finally {
-        if (stall) clearTimeout(stall);
-        clearTimeout(total);
-        clearTimeout(slowTimer);
-      }
-    })();
+    let entry: CacheEntry | null = null;
+    const onProgress = (received: number) => { if (active) setBytes(received); };
+    try {
+      entry = getPdf(downloadUrl(url), scope, orgId, () => latestGetToken.current);
+    } catch {
+      setFailure("error");
+      return () => { active = false; clearTimeout(slowTimer); };
+    }
+    entry.listeners.add(onProgress);
+    if (entry.bytes) setBytes(entry.bytes);
+    entry.promise.then(
+      (objectUrl) => { if (active) setSource(objectUrl); },
+      (error) => { if (active) setFailure(error instanceof PdfTimeout ? "timeout" : "error"); },
+    ).finally(() => clearTimeout(slowTimer));
     return () => {
-      controller.abort();
-      if (stall) clearTimeout(stall);
-      clearTimeout(total);
+      active = false;
+      entry?.listeners.delete(onProgress);
       clearTimeout(slowTimer);
-      if (localUrl) URL.revokeObjectURL(localUrl);
     };
-  }, [url, orgId, attempt]);
+  }, [url, orgId, scope, attempt]);
 
   if (failure) {
     return (
@@ -190,13 +272,19 @@ export function AuthenticatedPdfSource({ url, children }: Props) {
   const hasToken = useAuthStore((state) => Boolean(state.token));
   const tenantId = useAuthStore((state) => state.tenantId);
 
-  if (!isLoaded || !isSignedIn || !userId || !sessionId || !hasToken) {
+  const authorised = isLoaded && isSignedIn && Boolean(userId) && Boolean(sessionId) && hasToken;
+  useEffect(() => {
+    if (!authorised) clearPdfCache();
+  }, [authorised]);
+
+  if (!authorised) {
     return <p role="status">Documento no disponible sin una sesión autorizada.</p>;
   }
 
   return (
     <ScopedPdfSource
       key={JSON.stringify([userId, sessionId, orgId, orgRole, tenantId, url])}
+      scope={JSON.stringify([userId, sessionId, orgId, orgRole, tenantId])}
       url={url}
       orgId={orgId}
       getToken={getToken}

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AuthenticatedPdfSource, PDF_STALL_TIMEOUT_MS } from "./AuthenticatedPdfSource";
+import { AuthenticatedPdfSource, PDF_STALL_TIMEOUT_MS, clearPdfCache } from "./AuthenticatedPdfSource";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.stubGlobal("URL", Object.assign(class extends URL {}, {createObjectURL:createUrl, revokeObjectURL:revokeUrl}));
   useAuthStore.getState().setAuth({token:"initial",tenantId:"tenant-a"});
 });
-afterEach(() => {cleanup();useAuthStore.getState().clear();vi.unstubAllGlobals();});
+afterEach(() => {cleanup();clearPdfCache();useAuthStore.getState().clear();vi.unstubAllGlobals();});
 describe("viewer-scoped authenticated PDF", () => {
   it("downloads once for three token rotations, using a fresh credential", async () => {
     render(viewer());
@@ -147,5 +147,26 @@ describe("viewer-scoped authenticated PDF", () => {
     render(viewer());
     await screen.findByRole("alert");
     expect(screen.getByTestId("pdf-open-new-tab")).toBeInTheDocument();
+  });
+  it("F6: remounts and tab switches reuse the cached document (one download, one object URL)", async () => {
+    const first = render(viewer());
+    await screen.findByTestId("source");
+    first.unmount();
+    render(viewer());
+    await screen.findByTestId("source");
+    render(viewer());
+    expect(fetchPdf).toHaveBeenCalledTimes(1);
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(revokeUrl).not.toHaveBeenCalled();
+  });
+  it("F6: clearPdfCache (project change) revokes the object URL and the next view downloads again", async () => {
+    const view = render(viewer());
+    await screen.findByTestId("source");
+    view.unmount();
+    clearPdfCache();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:local-1");
+    render(viewer());
+    await screen.findByTestId("source");
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
   });
 });

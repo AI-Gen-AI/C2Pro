@@ -455,17 +455,30 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(page.getByTestId("report-phase")).toContainText("Fase: Negociación pre-firma");
   });
 
-  test("Evidencia: a large scanned PDF (74 pages, ~37 MB) renders its page and the quotes list", async ({ page }) => {
+  test("Evidencia: a large scanned PDF (74 pages, ~37 MB) renders once, citations never refetch it and the scan notice shows", async ({ page }) => {
     test.setTimeout(180_000);
     await mockApi(page, b1List(5));
     const pdf = buildScannedPdf();
     expect(pdf.length, "fixture is a C1-sized scan").toBeGreaterThan(30 * 1024 * 1024);
-    await page.route(new RegExp(`${API}/documents/[^/]+/download`), (r) =>
-      r.fulfill({ status: 200, contentType: "application/pdf", body: pdf }));
+    let downloads = 0;
+    await page.route(new RegExp(`${API}/documents/[^/]+/download`), (r) => {
+      downloads += 1;
+      return r.fulfill({ status: 200, contentType: "application/pdf", body: pdf });
+    });
     await page.goto(`/projects/${PROJECT}/evidence?documentId=${B1_DOC}`);
     await expect(page.locator(".react-pdf__Page canvas").first()).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText("74", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Cargando el documento…")).toHaveCount(0);
-    await expect(page.getByTestId("document-quotes")).toContainText("Citas de este documento (5)");
+    const quotes = page.getByTestId("document-quotes");
+    await expect(quotes).toContainText("Citas de este documento (5)");
+    // F6: three citation clicks only move page + highlight; the PDF is downloaded exactly once.
+    for (const index of [0, 1, 2]) {
+      await quotes.locator(`[data-testid^="document-quote-"]`).nth(index).click();
+      await expect(page.locator(".react-pdf__Page canvas").first()).toBeVisible({ timeout: 90_000 });
+    }
+    // The scan has no text layer: the literal quote and the scanned-contract notice are shown instead.
+    await expect(page.getByTestId("scanned-quote-panel")).toContainText("Contrato escaneado: la cita está en esta página");
+    await expect(page.getByTestId("scanned-quote-text")).not.toBeEmpty();
+    expect(downloads, "requests to /documents/{id}/download").toBe(1);
   });
 });
