@@ -105,6 +105,13 @@ export function PdfEvidenceViewer({
     }
   }, [fileUrl, highlights]);
 
+  // Another citation of the SAME document (the PDF stays loaded and is not refetched): open its page.
+  const quotePage = quote?.page ?? null;
+  const quoteKey = quote ? `${quote.page ?? ""}|${quote.text}` : null;
+  useEffect(() => {
+    if (quoteKey !== null && quotePage !== null) setStatePage(quotePage);
+  }, [quoteKey, quotePage]);
+
   useEffect(() => {
     if (typeof window !== "undefined") {
       if (isDemo && watermark.pseudonymId) {
