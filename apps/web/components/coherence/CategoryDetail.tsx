@@ -5,12 +5,12 @@ import { X, FileText } from 'lucide-react';
 import Link from 'next/link';
 
 const CATEGORY_META: Record<string, { label: string; color: string }> = {
-  SCOPE: { label: 'Scope', color: '#00ACC1' },
-  BUDGET: { label: 'Budget', color: '#6929C4' },
-  QUALITY: { label: 'Quality', color: '#1192E8' },
-  TECHNICAL: { label: 'Technical', color: '#005D5D' },
+  SCOPE: { label: 'Alcance', color: '#00ACC1' },
+  BUDGET: { label: 'Presupuesto', color: '#6929C4' },
+  QUALITY: { label: 'Calidad', color: '#1192E8' },
+  TECHNICAL: { label: 'Técnico', color: '#005D5D' },
   LEGAL: { label: 'Legal', color: '#9F1853' },
-  TIME: { label: 'Time', color: '#FA4D56' },
+  TIME: { label: 'Plazo', color: '#FA4D56' },
 };
 
 interface CategoryDetailProps {
@@ -43,17 +43,17 @@ export function CategoryDetail({
     >
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h3 className="text-base font-semibold">{meta.label} Analysis</h3>
+          <h3 className="text-base font-semibold">Análisis de {meta.label.toLowerCase()}</h3>
           <span className="text-xs text-muted-foreground">
-            Score: {score === null ? '— (pending evidence)' : `${score}/100`} &middot; Weight: {Math.round(weight * 100)}%
+            Índice: {score === null ? 'sin datos' : `${score}/100`} &middot; Peso: {Math.round(weight * 100)}%
             {alertCount !== null && (
-              <>{" \u00b7 "}{alertCount} alert{alertCount !== 1 ? 's' : ''}</>
+              <>{" \u00b7 "}{alertCount} {alertCount === 1 ? 'alerta' : 'alertas'}</>
             )}
           </span>
         </div>
         <Button variant="outline" size="sm" onClick={onClose}>
           <X className="mr-1 h-3 w-3" />
-          Close
+          Cerrar
         </Button>
       </div>
 

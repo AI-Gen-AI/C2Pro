@@ -23,12 +23,13 @@ import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
 import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
 import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
-import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { TripletChecklist, deriveTripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { ExposurePanel } from '@/components/coherence/ExposurePanel';
 import type { AlertResponse } from '@/lib/api/generated/models';
 import {
   alertSeverityPresentation,
   hasActiveScoreWithheldAlert,
+  isSystemGatingAlert,
   SCORE_UNAVAILABLE_LABEL,
 } from '@/lib/alerts/alert-presentation';
 import {
@@ -144,7 +145,7 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
     ? Number(dashboard.alert_count ?? 0)
     : openAlerts.length;
 
-  const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => {
+  const recentAlerts = openAlerts.filter((alert: AlertResponse) => !isSystemGatingAlert(alert)).slice(0, 3).map((alert: AlertResponse) => {
     const severity = alertSeverityPresentation({
       severity: alert.severity,
       severityStatus: alert.severity_status,
@@ -296,9 +297,27 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 }
 
 
+/** Compact B1 line: which of the three documents is in. Coherence needs all three; the link explains why. */
+function DocumentsLine({ id }: Readonly<{ id: string }>) {
+  const { documents } = useProjectDocuments(id);
+  const checklist = deriveTripletChecklist(documents, { selective: true });
+  const text = (state: string) =>
+    state === 'ready' || state === 'analyzed' ? 'listo'
+      : state === 'processing' || state === 'awaiting_approval' ? 'en proceso' : 'no subido';
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="overview-documents-line">
+      Documentos: {checklist.slots.map((slot) => `${slot.label.toLowerCase()} ${text(slot.state)}`).join(' · ')}
+      {' · '}
+      <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/projects/${id}/coherence`}>
+        Ver coherencia
+      </Link>
+    </p>
+  );
+}
+
 /**
- * The Resumen is the review report of the contract analysis: severity counts, the most important findings, the
- * 20 contract controls and the full list. The project indicators (coherence, documents, alerts) follow below.
+ * The Resumen is the review report of the contract analysis. For a B1 run that is all: the report, the control
+ * summary and one line with the documents. The legacy project indicators only show for non-B1 projects.
  */
 export default function ProjectOverviewPage() {
   const params = useParams<{ id: string }>();
@@ -307,15 +326,19 @@ export default function ProjectOverviewPage() {
   const { report, isLoading, error, noAnalysis, documents = [], needsDocumentChoice = false } =
     usePilotFindings(id, { documentId });
   const { data: project } = useProject(id);
+  const run = useSelectiveRun(id);
+  const b1 = run.selective || Boolean(report?.selective) || needsDocumentChoice;
 
   return (
     <div className="space-y-8">
       <DocumentSelector documents={documents} value={documentId} onChange={setDocumentId} required={needsDocumentChoice} />
       <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} phase={(project as { phase?: unknown } | undefined)?.phase} />
-      <section aria-labelledby="project-indicators" className="space-y-3">
-        <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
-        <ProjectIndicators id={id} />
-      </section>
+      {b1 ? <DocumentsLine id={id} /> : run.isLoading ? null : (
+        <section aria-labelledby="project-indicators" className="space-y-3">
+          <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
+          <ProjectIndicators id={id} />
+        </section>
+      )}
     </div>
   );
 }

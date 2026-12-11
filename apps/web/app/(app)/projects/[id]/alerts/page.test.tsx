@@ -312,7 +312,7 @@ describe("Project alerts route", () => {
     });
 
     renderWithProviders(<AlertsPage />);
-    const [finding, proposed, rule] = alertReviewCenterMock.mock.calls[0][0].alerts;
+    const [finding, proposed, ...rest] = alertReviewCenterMock.mock.calls[0][0].alerts;
 
     expect(finding).toEqual(
       expect.objectContaining({
@@ -336,8 +336,11 @@ describe("Project alerts route", () => {
       }),
     );
     expect(proposed).not.toHaveProperty("findingReview");
-    // Unknown severity is not an assessment; a sentinel locator is not a clause label.
-    expect(rule).toEqual(expect.objectContaining({ severityStatus: "UNASSESSED", ruleCode: "AUDIT_INCOMPLETE" }));
-    expect(rule).not.toHaveProperty("clauseLabel");
+    // F5: the coherence-gating system alert (rule_code AUDIT_INCOMPLETE) is not a contract finding: it is
+    // dropped from the list and replaced by a Spanish note.
+    expect(rest).toHaveLength(0);
+    expect(screen.getByTestId("coherence-unavailable-note")).toHaveTextContent(
+      "Índice de coherencia no disponible: faltan presupuesto y cronograma",
+    );
   });
 });

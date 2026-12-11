@@ -14,7 +14,7 @@ import { CategoryV2Panel } from "@/components/coherence/CategoryV2Panel";
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
-import { ExposurePanel, exposureHasValues } from "@/components/coherence/ExposurePanel";
+import { ExposurePanel } from "@/components/coherence/ExposurePanel";
 import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { dimensionList } from "@/lib/dimension-labels";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
@@ -109,15 +109,10 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     },
   );
 
-  // Nothing to show yet: no score, no exposure value, no projection, nothing withheld or stale. One card says what
-  // Coherencia does, which documents are in and what to do next; the empty index tables stay hidden.
-  const indexUnavailable =
-    !hasScore &&
-    !scoreWithheldByAlert &&
-    summary.evaluation_is_stale !== true &&
-    typeof summary.projected_score !== "number" &&
-    !exposureHasValues(summary.exposure);
-  if (indexUnavailable) {
+  // No score = the contract triad is incomplete (or the index is withheld): ONE card says what Coherencia does, which
+  // documents are in and what to do next. Never score tiles, radar, exposure tables or a projection on top of it:
+  // for a buyer that reads as "your contract scores 0/100 everywhere". A stale evaluation keeps its own screen.
+  if (!hasScore && summary.evaluation_is_stale !== true) {
     return <CoherenceNotReadyCard projectId={summary.project_id} missingDimensions={missingDimensions} />;
   }
 

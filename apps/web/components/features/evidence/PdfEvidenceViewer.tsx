@@ -27,6 +27,8 @@ interface PdfEvidenceViewerProps {
   onHighlightClick: (id: string) => void;
   /** A finding's or alert's quote: the viewer opens on its page and highlights it in the page text. */
   quote?: { page: number | null; text: string } | null;
+  /** Pilot mode: do not list the raw clause chunks ("Texto citado del documento") with their ids under the PDF. */
+  hideCitedText?: boolean;
 }
 
 const WATERMARK_STORAGE_KEY = "s3-03-watermark-state";
@@ -56,6 +58,7 @@ export function PdfEvidenceViewer({
   activeHighlightId,
   onHighlightClick,
   quote = null,
+  hideCitedText = false,
 }: PdfEvidenceViewerProps) {
   const [isPdfReady, setIsPdfReady] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(activeHighlightId);
@@ -255,7 +258,7 @@ export function PdfEvidenceViewer({
       <div data-testid="pdf-page-state" className="sr-only">
         Page: {statePage}
       </div>
-      {activeHighlights.length > 0 ? (
+      {activeHighlights.length > 0 && !hideCitedText ? (
         <div className="border-t p-4">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Texto citado del documento

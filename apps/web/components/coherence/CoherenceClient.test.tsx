@@ -324,7 +324,7 @@ describe("CoherenceClient v1 incomplete score UX", () => {
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
   });
 
-  it("shows the exposure index again as soon as it has a value", () => {
+  it("never shows the exposure index without a score: only the not-ready card", () => {
     render(
       <CoherenceClient
         summary={{
@@ -353,8 +353,30 @@ describe("CoherenceClient v1 incomplete score UX", () => {
         } as never}
       />,
     );
-    expect(screen.queryByTestId("coherence-not-ready")).not.toBeInTheDocument();
-    expect(screen.getByTestId("exposure-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
+    expect(screen.queryByTestId("exposure-panel")).not.toBeInTheDocument();
+  });
+
+  it("with an incomplete triad shows no score tiles, radar or 0/100 even if the backend sent zeros", () => {
+    listProjectAlertsMock.mockReturnValue({
+      data: { items: [{ id: "w1", rule_code: "AUDIT_INCOMPLETE", severity: "medium", category: "SCOPE", status: "open", message: "x" }] },
+      isLoading: false, error: null,
+    });
+    const { container } = render(
+      <CoherenceClient
+        summary={{
+          project_id: "proj-1", tenant_id: "t", coherence_score: 0, global_score: 0,
+          sub_scores: { SCOPE: 0, BUDGET: 0, QUALITY: 0, TECHNICAL: 0, LEGAL: 0, TIME: 0 },
+          weights_used: { SCOPE: 0.2, BUDGET: 0.2 }, alert_count: 6, document_count: 1,
+          methodology_version: "v1", score_version: "coherence-v1", score_reason: "insufficient_evidence",
+          score_missing_dimensions: ["BUDGET", "TIME"], last_updated: null, evaluation_is_stale: false,
+        } as never}
+      />,
+    );
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
+    expect(screen.queryByText("Desglose por categorías")).toBeNull();
+    expect(container.textContent).not.toMatch(/0\/100|Critical|Crítico/);
+    expect(screen.queryByRole("button", { name: "Radar" })).toBeNull();
   });
 
   it("view buttons and tooltip are in Spanish", async () => {
@@ -443,7 +465,8 @@ describe("JV1-A30d score withheld by an active alert", () => {
 
     render(<CoherenceClient summary={scored} />);
 
-    expect(screen.getByTestId("coherence-score-unavailable")).toHaveTextContent("No disponible");
+    // A withheld index is the not-ready card, never the gauge or tiles.
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
     expect(screen.queryByText("90")).not.toBeInTheDocument();
   });

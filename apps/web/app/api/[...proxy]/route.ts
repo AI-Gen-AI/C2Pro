@@ -15,6 +15,11 @@ function isProcessingStreamPath(path: string): boolean {
   return path.endsWith("/process/stream");
 }
 
+/** A document PDF: opened in a new tab by the browser, which cannot attach an Authorization header. */
+function isDocumentDownloadPath(path: string): boolean {
+  return /(^|\/)documents\/[^/]+\/download$/.test(path);
+}
+
 async function buildHeaders(request: NextRequest, path: string): Promise<HeadersInit> {
   const headers: Record<string, string> = {};
 
@@ -24,9 +29,9 @@ async function buildHeaders(request: NextRequest, path: string): Promise<Headers
 
   if (authorization) {
     headers.Authorization = authorization;
-  } else if (isProcessingStreamPath(path)) {
-    // Native EventSource cannot set an Authorization header. For the same-origin
-    // SSE proxy, resolve the Clerk session server-side from its secure cookie and
+  } else if (isProcessingStreamPath(path) || isDocumentDownloadPath(path)) {
+    // Native EventSource (and a browser tab opening a PDF) cannot set an Authorization header. For the
+    // same-origin SSE / PDF-download proxy, resolve the Clerk session server-side from its secure cookie and
     // forward the short-lived bearer only on the backend hop. Never put it in a URL.
     const { getToken } = await auth();
     const token = await getToken();
@@ -65,7 +70,6 @@ async function proxyRequest(
     }
 
     const response = await fetch(url, init);
-    const responseBody = await response.arrayBuffer();
 
     // fetch() may already have decompressed the upstream body. Forwarding its
     // original Content-Encoding/Length would make the browser decode it again.
@@ -78,7 +82,10 @@ async function proxyRequest(
       return new NextResponse(null, { status: 204 });
     }
 
-    return new NextResponse(responseBody, {
+    // Stream the upstream body through. Buffering it (`await response.arrayBuffer()`) held a whole 37 MB scanned
+    // contract in the function's memory and answered only after the last byte had arrived: on Vercel a buffered
+    // response over ~4.5 MB is refused and a slow one hits the function timeout, so the PDF never reached the browser.
+    return new NextResponse(response.body, {
       status: response.status,
       headers: responseHeaders,
     });

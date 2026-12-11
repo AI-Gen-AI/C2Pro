@@ -150,7 +150,11 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: KPI strip, top 5 as a risk register and the controls as one summary line", async ({ page }) => {
     await mockApi(page, b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
+    await expect(page.getByTestId("ai-notice").first()).toContainText("C2Pro usa IA y puede cometer errores");
+    // F5: no legacy dashboard on a B1 Resumen, one compact documents line instead.
+    await expect(page.getByTestId("overview-documents-line")).toContainText("Documentos: contrato listo");
+    await expect(page.getByText("Indicadores del proyecto")).toHaveCount(0);
+    await expect(page.getByText("Alertas recientes")).toHaveCount(0);
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
     await expect(page.getByTestId("report-decisions")).toContainText("Pendientes de tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });

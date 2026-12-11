@@ -352,7 +352,14 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByText(/contrato: análisis completado · 3 decisiones pendientes/i)).toBeInTheDocument();
+    // F5: a B1 Resumen is the report plus one compact documents line; no legacy dashboard.
+    expect(screen.getByTestId("overview-documents-line")).toHaveTextContent(
+      "Documentos: contrato listo · presupuesto no subido · cronograma no subido",
+    );
+    expect(screen.getByRole("link", { name: /ver coherencia/i })).toHaveAttribute("href", "/projects/proj_real_001/coherence");
+    expect(screen.queryByText(/indicadores del proyecto/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/documentos para evaluar la coherencia/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/alertas recientes/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
   });
 

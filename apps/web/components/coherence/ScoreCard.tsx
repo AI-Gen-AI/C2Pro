@@ -18,12 +18,12 @@ const CATEGORY_CONFIG: Record<
   string,
   { icon: LucideIcon; color: string; label: string }
 > = {
-  SCOPE: { icon: Target, color: '#00ACC1', label: 'Scope' },
-  BUDGET: { icon: DollarSign, color: '#6929C4', label: 'Budget' },
-  QUALITY: { icon: CheckCircle, color: '#1192E8', label: 'Quality' },
-  TECHNICAL: { icon: Settings, color: '#005D5D', label: 'Technical' },
+  SCOPE: { icon: Target, color: '#00ACC1', label: 'Alcance' },
+  BUDGET: { icon: DollarSign, color: '#6929C4', label: 'Presupuesto' },
+  QUALITY: { icon: CheckCircle, color: '#1192E8', label: 'Calidad' },
+  TECHNICAL: { icon: Settings, color: '#005D5D', label: 'Técnico' },
   LEGAL: { icon: Scale, color: '#9F1853', label: 'Legal' },
-  TIME: { icon: Clock, color: '#FA4D56', label: 'Time' },
+  TIME: { icon: Clock, color: '#FA4D56', label: 'Plazo' },
 };
 
 function getSeverity(score: number | null) {
@@ -31,11 +31,11 @@ function getSeverity(score: number | null) {
   // chip with a non-destructive variant. Red is reserved for validated
   // incoherence only.
   if (score === null) {
-    return { label: 'Pending', variant: 'outline' as const, shape: '\u25CB' };
+    return { label: 'Sin datos', variant: 'outline' as const, shape: '\u25CB' };
   }
-  if (score >= 80) return { label: 'Good', variant: 'success' as const, shape: '\u25CF' };
-  if (score >= 60) return { label: 'Warning', variant: 'warning' as const, shape: '\u25C6' };
-  return { label: 'Critical', variant: 'destructive' as const, shape: '\u25B2' };
+  if (score >= 80) return { label: 'Bien', variant: 'success' as const, shape: '\u25CF' };
+  if (score >= 60) return { label: 'Atención', variant: 'warning' as const, shape: '\u25C6' };
+  return { label: 'Crítico', variant: 'destructive' as const, shape: '\u25B2' };
 }
 
 interface ScoreCardProps {
@@ -78,7 +78,7 @@ export function ScoreCard({
       onClick={onClick}
       tabIndex={0}
       role="button"
-      aria-label={`${config.label} score ${score === null ? 'pending' : `${score}/100`}, ${alertCount === null ? 'alert count unknown' : `${alertCount} alerts`}, ${severity.label}`}
+      aria-label={`${config.label}: ${score === null ? 'sin datos' : `${score}/100`}, ${alertCount === null ? 'número de alertas desconocido' : `${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'}`}, ${severity.label}`}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -105,7 +105,7 @@ export function ScoreCard({
               {displayScore}
             </span>
             <span className="text-[11px] text-muted-foreground">
-              {score === null ? 'pending' : '/100'}
+              {score === null ? 'sin datos' : '/100'}
             </span>
           </div>
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -125,7 +125,7 @@ export function ScoreCard({
         {alertCount !== null && alertCount > 0 && (
           <span
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-destructive/10 font-mono text-[11px] font-semibold text-destructive"
-            aria-label={`${alertCount} alerts`}
+            aria-label={`${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'}`}
           >
             {alertCount}
           </span>

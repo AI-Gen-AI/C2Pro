@@ -36,12 +36,25 @@ describe("ScoreCard", () => {
     );
 
     // components/ version renders Card with role="button" and aria-label containing category label
-    // CATEGORY_CONFIG["SCOPE"] → label: "Scope", score 80 → severity "Good"
+    // CATEGORY_CONFIG["SCOPE"] → label: "Alcance", score 80 → severity "Bien"
     expect(
-      screen.getByRole("button", { name: /scope/i }),
+      screen.getByRole("button", { name: /alcance/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("80")).toBeInTheDocument();
-    expect(screen.getByText("Scope")).toBeInTheDocument();
+    expect(screen.getByText("Alcance")).toBeInTheDocument();
     expect(screen.getByText("20%")).toBeInTheDocument();
+  });
+
+  it("never shows 0/100 or English for an unknown score: «Sin datos»", () => {
+    const { container } = renderWithProviders(<ScoreCard category="BUDGET" score={null} weight={0.2} alertCount={null} />);
+    expect(screen.getByText("Presupuesto")).toBeInTheDocument();
+    expect(screen.getAllByText(/sin datos/i).length).toBeGreaterThan(0);
+    expect(container.textContent).not.toMatch(/0\/100|Pending|Critical|Budget/);
+  });
+
+  it("translates the severity chip", () => {
+    renderWithProviders(<ScoreCard category="TIME" score={30} weight={0.2} alertCount={1} />);
+    expect(screen.getByText("Crítico")).toBeInTheDocument();
+    expect(screen.getByText("Plazo")).toBeInTheDocument();
   });
 });

@@ -44,6 +44,8 @@ export interface PDFViewerProps {
    * Without this, pdf.js fetches the URL with no credentials and the request 401s.
    */
   httpHeaders?: Record<string, string>;
+  /** Where the same PDF can be opened in a new tab (browser viewer), offered when loading is slow or fails. */
+  fallbackUrl?: string;
   /** Load an authorized document once into viewer-local memory. */
   requiresAuthenticatedDownload?: boolean;
   /** Initial page number (1-indexed) */
@@ -90,15 +92,19 @@ export function PDFViewer(props: PDFViewerProps) {
     }
     return (
       <AuthenticatedPdfSource url={props.file}>
-        {(source) => <PDFViewerContent {...props} file={source} httpHeaders={undefined} />}
+        {(source) => <PDFViewerContent {...props} file={source} httpHeaders={undefined} fallbackUrl={props.file as string} />}
       </AuthenticatedPdfSource>
     );
   }
   return <PDFViewerContent {...props} />;
 }
 
+/** pdf.js opening the document (xref + first page) takes seconds even for a 37 MB scan; past this it is stuck. */
+const DOCUMENT_OPEN_TIMEOUT_MS = 60_000;
+
 function PDFViewerContent({
   file,
+  fallbackUrl,
   httpHeaders,
   initialPage = 1,
   initialScale = 1.0,
@@ -127,6 +133,9 @@ function PDFViewerContent({
     width: number;
     height: number;
   } | null>(null);
+  const [openProgress, setOpenProgress] = useState<{ loaded: number; total: number | null } | null>(null);
+  const [openTimedOut, setOpenTimedOut] = useState(false);
+  const [openAttempt, setOpenAttempt] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   // Indices of the text items of the current page that belong to the requested quote.
   const [quoteItems, setQuoteItems] = useState<ReadonlySet<number>>(() => new Set());
@@ -215,7 +224,16 @@ function PDFViewerContent({
     container.scrollTo({ top: offsetTop, behavior: 'smooth' });
   }, [activeHighlightId, highlights, pageNumber, scale, onPageChange]);
 
+  // A document that never opens must not leave the screen on "Cargando" for ever.
+  useEffect(() => {
+    if (!file || !loading) return;
+    setOpenTimedOut(false);
+    const timer = setTimeout(() => setOpenTimedOut(true), DOCUMENT_OPEN_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [file, loading, openAttempt]);
+
   function onDocumentLoad({ numPages }: { numPages: number }) {
+    setOpenTimedOut(false);
     setNumPages(numPages);
     setLoading(false);
     setError(null);
@@ -402,6 +420,31 @@ function PDFViewerContent({
                   >
                     Reintentar
                   </Button>
+                  {fallbackUrl ? (
+                    <a href={fallbackUrl} target="_blank" rel="noopener noreferrer" className="ml-3 underline text-sm"
+                      data-testid="pdf-open-new-tab">
+                      Abrir el PDF en una pestaña nueva
+                    </a>
+                  ) : null}
+                </div>
+              </AlertDescription>
+            </Alert>
+          ) : openTimedOut && loading ? (
+            <Alert variant="destructive" className="max-w-md" data-testid="pdf-open-timeout">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>El documento no termina de abrirse</AlertTitle>
+              <AlertDescription>
+                Es un archivo muy grande o el visor no puede procesarlo.
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <Button variant="outline" size="sm" onClick={() => { setOpenTimedOut(false); setOpenAttempt((n) => n + 1); }}>
+                    Reintentar
+                  </Button>
+                  {fallbackUrl ? (
+                    <a href={fallbackUrl} target="_blank" rel="noopener noreferrer" className="underline text-sm"
+                      data-testid="pdf-open-new-tab">
+                      Abrir el PDF en una pestaña nueva
+                    </a>
+                  ) : null}
                 </div>
               </AlertDescription>
             </Alert>
@@ -414,7 +457,9 @@ function PDFViewerContent({
             </div>
           ) : (
             <Document
+              key={openAttempt}
               file={documentFile}
+              onLoadProgress={({ loaded, total }) => setOpenProgress({ loaded, total: Number.isFinite(total) && total > 0 ? total : null })}
               onLoadSuccess={onDocumentLoad}
               onLoadError={onDocumentError}
               loading={
@@ -424,7 +469,12 @@ function PDFViewerContent({
                     <Skeleton className="h-8 w-64" />
                     <Skeleton className="h-96 w-[600px]" />
                   </div>
-                  <p className="text-sm text-muted-foreground">Cargando el documento…</p>
+                  <p className="text-sm text-muted-foreground" data-testid="pdf-opening">
+                    Cargando el documento…
+                    {openProgress && openProgress.loaded > 0
+                      ? ` ${Math.round(openProgress.loaded / (1024 * 1024))}${openProgress.total ? ` de ${Math.round(openProgress.total / (1024 * 1024))}` : ""} MB leídos`
+                      : ""}
+                  </p>
                 </div>
               }
               error={
@@ -454,8 +504,9 @@ function PDFViewerContent({
                     });
                   }}
                   loading={
-                    <div className="flex items-center justify-center p-8">
+                    <div className="flex flex-col items-center justify-center gap-2 p-8" data-testid="pdf-page-loading">
                       <Skeleton className="h-[842px] w-[595px]" />
+                      <p className="text-sm text-muted-foreground">Cargando página {pageNumber}…</p>
                     </div>
                   }
                   error={
