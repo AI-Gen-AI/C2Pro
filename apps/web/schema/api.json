@@ -15482,6 +15482,18 @@
             "maxItems": 6,
             "minItems": 6,
             "title": "Sub Scores"
+          },
+          "unscored_pending_count": {
+            "anyOf": [{ "type": "integer", "minimum": 0.0 }, { "type": "null" }],
+            "title": "Unscored Pending Count"
+          },
+          "coverage_incomplete": {
+            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "title": "Coverage Incomplete"
+          },
+          "unexamined_pages": {
+            "anyOf": [{ "type": "integer", "minimum": 0.0 }, { "type": "null" }],
+            "title": "Unexamined Pages"
           }
         },
         "additionalProperties": false,

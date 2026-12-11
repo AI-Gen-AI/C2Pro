@@ -58,7 +58,7 @@ def test_validated_from_projection_pending_from_candidate_dismissed_never_counts
     score = calculate_exposure_score(facts, b1.b1_bands())
     assert score.validated_fact_count == 2 and score.pending_fact_count == 1
     assert score.global_score.validated is not None
-    assert score.global_score.projected < score.global_score.validated  # pending only lowers the projection
+    assert score.global_score.projected >= score.global_score.validated  # pending only raises the exposure
     legal = score.dimensions["LEGAL"]
     assert legal.validated is None and legal.projected is not None
     assert score.dimensions["SCOPE"].validated is None and score.dimensions["SCOPE"].projected is None
@@ -72,7 +72,7 @@ def test_severity_weights_and_unknown_dimension():
                        candidates=[], decisions={})
     cfg = b1.b1_bands()
     assert (calculate_exposure_score(crit, cfg).dimensions["BUDGET"].validated
-            < calculate_exposure_score(low, cfg).dimensions["BUDGET"].validated)
+            > calculate_exposure_score(low, cfg).dimensions["BUDGET"].validated)
     summary = exposure.withheld_exposure(["BUDGET"], coverage_gaps=False, approval_pending=False, stale=False,
                                          scored=calculate_exposure_score(low, cfg))
     reasons = {s.dimension.value: s.pending_reason for s in summary.sub_scores}
@@ -105,3 +105,89 @@ async def test_triad_gate_returns_null_coherence(monkeypatch):
     assert await coherence_router._b1_triad_incomplete(db(["contract", "budget", "schedule"]), uuid4()) is False
     monkeypatch.delenv("C2PRO_SELECTIVE_REVIEW")
     assert await coherence_router._b1_triad_incomplete(db(["contract"]), uuid4()) is False
+
+
+def test_four_critical_in_one_dimension_is_at_least_60():
+    revision = uuid4()
+    risks = [_risk(i, "EPC-02", "CRITICAL", title=f"t{i}") for i in range(4)]
+    facts = b1.b1_facts(tenant=uuid4(), projections=[_projection(revision, risks)], candidates=[], decisions={})
+    assert calculate_exposure_score(facts, b1.b1_bands()).dimensions["BUDGET"].validated >= 60
+
+
+def test_unscored_pending_is_counted_not_dropped():
+    tenant, revision = uuid4(), uuid4()
+    no_severity = _risk(1, "EPC-07", None)
+    scored = _risk(2, "EPC-07", "HIGH")
+    dismissed = _risk(3, "EPC-07", None)
+    decisions = {alert_id(tenant, revision, risk_hash(dismissed)): {"action": "DISMISSED"}}
+    out = b1.b1_inputs(tenant=tenant, projections=[], decisions=decisions,
+                       candidates=[(uuid4(), revision, {"extracted_risks": [no_severity, scored, dismissed]})])
+    assert out.unscored_pending == 1 and [f.state for f in out.facts] == ["PENDING"]
+
+
+
+def test_coverage_incomplete_and_unexamined_pages(monkeypatch):
+    monkeypatch.setattr(b1, "global_coverage_status", lambda d: d["status"])
+    monkeypatch.setattr(b1, "section_coverage_fields", lambda d: d["rows"])
+    gap = {"status": "COMPLETE_WITH_GAPS", "rows": [
+        {"status": "NOT_EXAMINED", "page_start": 3, "page_end": 5}, {"status": "EXAMINED", "page_start": 1, "page_end": 2},
+        {"status": "NOT_EXAMINED", "page_start": 9, "page_end": 9}]}
+    ok = {"status": "COMPLETE", "rows": []}
+    unknown = {"status": "UNKNOWN", "rows": []}
+    one = lambda d: [(uuid4(), uuid4(), {"n4_review_diagnostics": d})]  # noqa: E731
+    assert b1.coverage_of(one(gap)) == (True, 4)
+    assert b1.coverage_of(one(unknown)) == (True, None)
+    assert b1.coverage_of(one(ok)) == (False, None)
+    assert b1.coverage_of([]) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_exposure_summary_carries_new_fields(monkeypatch):
+    monkeypatch.setenv("C2PRO_SELECTIVE_REVIEW", "1")
+    monkeypatch.setenv("C2PRO_N4_ENGINE", "review_global_v1")
+    revision = uuid4()
+    inputs = b1.B1Inputs(
+        facts=b1.b1_facts(tenant=uuid4(), projections=[_projection(revision, [_risk(1, "EPC-02")])],
+                          candidates=[], decisions={}),
+        unscored_pending=3, coverage_incomplete=True, unexamined_pages=7)
+    monkeypatch.setattr(b1, "load_b1_inputs", AsyncMock(return_value=inputs))
+
+    class Nested:
+        async def __aenter__(self): return None
+        async def __aexit__(self, *a): return False
+
+    summary = await exposure._b1_exposure(SimpleNamespace(begin_nested=lambda: Nested()), uuid4(), uuid4())
+    dumped = summary.model_dump(mode="json")
+    assert (dumped["unscored_pending_count"], dumped["coverage_incomplete"], dumped["unexamined_pages"]) == (3, True, 7)
+    assert summary.validated is not None
+    only_unscored = b1.B1Inputs(unscored_pending=2)
+    monkeypatch.setattr(b1, "load_b1_inputs", AsyncMock(return_value=only_unscored))
+    out = await exposure._b1_exposure(SimpleNamespace(begin_nested=lambda: Nested()), uuid4(), uuid4())
+    assert out.validated is None and out.unscored_pending_count == 2
+    assert "unscored_pending_count" not in exposure.withheld_exposure([], coverage_gaps=False, approval_pending=False, stale=False).model_dump()
+
+
+@pytest.mark.asyncio
+async def test_loader_reads_projection_candidate_and_decisions():
+    from src.analysis.domain.trust import TrustState, artifact_digest
+
+    tenant, revision = uuid4(), uuid4()
+    confirmed, pending, dismissed = _risk(1, "EPC-02"), _risk(2, "EPC-07"), _risk(3, "EPC-12")
+    _, _, projection = _projection(revision, [confirmed])
+    candidate = {"extracted_risks": [confirmed, pending, dismissed], KEY: {"kind": "candidate", "schema": "adr034/v1"}}
+    projection[KEY].update(kind="trusted_projection")
+    rows = [
+        SimpleNamespace(trust_state=TrustState.TRUSTED.value, payload=projection, artifact_hash=artifact_digest(projection),
+                        document_revision_id=revision, artifact_id=uuid4()),
+        SimpleNamespace(trust_state=TrustState.PROPOSED.value, payload=candidate, artifact_hash=artifact_digest(candidate),
+                        document_revision_id=revision, artifact_id=uuid4()),
+        SimpleNamespace(trust_state=TrustState.PROPOSED.value, payload=candidate, artifact_hash="tampered",
+                        document_revision_id=revision, artifact_id=uuid4()),
+    ]
+    alert = SimpleNamespace(id=alert_id(tenant, revision, risk_hash(dismissed)),
+                            alert_metadata={KEY: {"schema": "adr034/v1", "decision": {"action": "DISMISSED"}}})
+    answers = iter([SimpleNamespace(all=lambda: rows), SimpleNamespace(all=lambda: [alert])])
+    db = SimpleNamespace(scalars=AsyncMock(side_effect=lambda *_: next(answers)))
+    out = await b1.load_b1_inputs(db, uuid4(), tenant)
+    assert sorted((f.state, f.dimension) for f in out.facts) == [("CONFIRMED", "BUDGET"), ("PENDING", "LEGAL")]
+    assert out.unscored_pending == 0

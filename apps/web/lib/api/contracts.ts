@@ -66,6 +66,11 @@ export interface ExposurePair {
 
 export interface ExposureSummary extends ExposurePair {
   sub_scores: Array<ExposurePair & { dimension: ExposureDimension }>;
+  /** B1: pending findings without a proposed severity cannot be weighed and are not in the projection. */
+  unscored_pending_count?: number | null;
+  /** B1: the latest analysis declares unexamined pages, so the exposure may be understated. */
+  coverage_incomplete?: boolean | null;
+  unexamined_pages?: number | null;
 }
 
 export interface DashboardSummary {

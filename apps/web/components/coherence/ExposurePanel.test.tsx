@@ -41,11 +41,11 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
   });
 
   it("shows a supported provisional projection despite coverage gaps; preserves independent unknown dimensions", () => {
-    const exposure = fixture({ validated: null, projected: 54.25, pending_reason: "COVERAGE_GAPS" });
-    exposure.sub_scores[2] = { dimension: "TIME", validated: 75, projected: 54.25, pending_reason: null };
+    const exposure = fixture({ validated: null, projected: 80.5, pending_reason: "COVERAGE_GAPS" });
+    exposure.sub_scores[2] = { dimension: "TIME", validated: 75, projected: 80.5, pending_reason: null };
     renderExposure(exposure);
     expect(screen.getByTestId("exposure-validated")).toHaveTextContent("PENDIENTE");
-    expect(screen.getByTestId("exposure-projected")).toHaveTextContent("54.25");
+    expect(screen.getByTestId("exposure-projected")).toHaveTextContent("80.5");
     expect(screen.getByTestId("exposure-coverage")).toHaveTextContent("faltan secciones obligatorias por cubrir");
     expect(screen.getByRole("link", { name: /ver cobertura de documentos/i })).toHaveAttribute("href", "/projects/synthetic-project/documents");
     expect(screen.getByTestId("exposure-dimension-TIME")).toHaveTextContent("75");
@@ -89,12 +89,32 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
     expect(screen.getByText(/confirmar un riesgo no es mitigarlo/i)).toBeInTheDocument();
   });
 
+  it("reads a higher value as worse, and surfaces unscored pending findings and coverage gaps", () => {
+    const exposure = {
+      ...fixture({ validated: 35, projected: 72, pending_reason: null }),
+      unscored_pending_count: 3, coverage_incomplete: true, unexamined_pages: 7,
+    };
+    renderExposure(exposure);
+    expect(screen.getByTestId("exposure-validated")).toHaveClass("text-amber-600");
+    expect(screen.getByTestId("exposure-projected")).toHaveClass("text-destructive");
+    expect(screen.getByText(/más exposición identificada \(0 = ninguna, 100 = máxima\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-unscored")).toHaveTextContent("3 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
+    expect(screen.getByTestId("exposure-coverage-incomplete"))
+      .toHaveTextContent("Análisis con páginas no examinadas (7): la exposición puede estar infravalorada.");
+  });
+
+  it("shows no coverage or unscored notes when the read model does not carry them", () => {
+    renderExposure(fixture({ validated: 10, projected: 12, pending_reason: null }));
+    expect(screen.queryByTestId("exposure-unscored")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("exposure-coverage-incomplete")).not.toBeInTheDocument();
+  });
+
   it.each(["duplicate", "missing", "out-of-range", "inverted", "null"])("withholds malformed wire responses (%s)", defect => {
-    const exposure = fixture({ validated: 88, projected: 71, pending_reason: null });
+    const exposure = fixture({ validated: 71, projected: 88, pending_reason: null });
     if (defect === "duplicate") exposure.sub_scores[1].dimension = "SCOPE";
     if (defect === "missing") exposure.sub_scores.pop();
     if (defect === "out-of-range") exposure.projected = -1;
-    if (defect === "inverted") exposure.projected = 89;
+    if (defect === "inverted") exposure.projected = 60;
     renderExposure(defect === "null" ? null : exposure);
     expect(screen.getByTestId("exposure-validated")).toHaveTextContent("DESCONOCIDO");
     expect(screen.getByTestId("exposure-projected")).toHaveTextContent("DESCONOCIDO");

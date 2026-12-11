@@ -49,4 +49,7 @@ export interface ExposureSummary {
    * @maxItems 6
    */
   sub_scores: ExposureDimension[];
+  unscored_pending_count?: number | null;
+  coverage_incomplete?: boolean | null;
+  unexamined_pages?: number | null;
 }

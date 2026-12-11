@@ -126,14 +126,15 @@ async function mockApi(page: Page, list: unknown, options: { selectiveReview?: b
     weights_used: {}, alert_count: 0, document_count: 2, evaluation_is_stale: false,
     score_reason: "triad_incomplete", last_updated: "2026-12-08T10:00:00Z",
     exposure: {
-      validated: 64.2, projected: 49.9, pending_reason: null,
+      validated: 35.8, projected: 50.1, pending_reason: null,
+      unscored_pending_count: 2, coverage_incomplete: true, unexamined_pages: 4,
       sub_scores: [
         { dimension: "SCOPE", validated: null, projected: null, pending_reason: "INSUFFICIENT_EVIDENCE" },
-        { dimension: "BUDGET", validated: 72.5, projected: 61.3, pending_reason: null },
-        { dimension: "TIME", validated: 88.7, projected: 88.7, pending_reason: null },
+        { dimension: "BUDGET", validated: 27.5, projected: 38.7, pending_reason: null },
+        { dimension: "TIME", validated: 11.3, projected: 11.3, pending_reason: null },
         { dimension: "TECHNICAL", validated: null, projected: null, pending_reason: "INSUFFICIENT_EVIDENCE" },
-        { dimension: "LEGAL", validated: 50.1, projected: 33.4, pending_reason: null },
-        { dimension: "QUALITY", validated: null, projected: 90.5, pending_reason: "PENDING_APPROVAL" },
+        { dimension: "LEGAL", validated: 49.9, projected: 66.6, pending_reason: null },
+        { dimension: "QUALITY", validated: null, projected: 9.5, pending_reason: "PENDING_APPROVAL" },
       ],
     },
   } }));
@@ -176,10 +177,12 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     // Exposure comes back for B1 (contract only); Coherence stays a separate, unavailable signal.
     await expect(page.getByTestId("exposure-explainer")).toContainText("Validada = confirmados + aceptados por C2Pro; Proyectada = si se aprueba lo pendiente.");
     await expect(page.getByRole("region", { name: "Índice de exposición del proyecto" })).toBeVisible();
-    await expect(page.getByTestId("exposure-validated")).toHaveText("64.2");
-    await expect(page.getByTestId("exposure-projected")).toHaveText("49.9");
+    await expect(page.getByTestId("exposure-validated")).toHaveText("35.8");
+    await expect(page.getByTestId("exposure-projected")).toHaveText("50.1");
     await expect(page.getByTestId("exposure-dimension-BUDGET")).toContainText("Presupuesto");
     await expect(page.getByTestId("exposure-dimension-SCOPE")).toContainText("DESCONOCIDO");
+    await expect(page.getByTestId("exposure-unscored")).toContainText("2 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
+    await expect(page.getByTestId("exposure-coverage-incomplete")).toContainText("la exposición puede estar infravalorada.");
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
     await expect(page.getByTestId("report-decisions")).toContainText("Pendientes de tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });

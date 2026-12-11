@@ -217,20 +217,26 @@ async def prepare_exposure(db: AsyncSession, project: UUID, tenant: UUID) -> dic
 async def _b1_exposure(db: AsyncSession, project: UUID, tenant: UUID) -> ExposureSummary | None:
     """ADR-034 B1 selective run: exposure from the TRUSTED projection plus pending findings."""
     from src.analysis.domain.selective_review import enabled
-    from src.coherence.application.b1_exposure import b1_bands, load_b1_facts
+    from src.coherence.application.b1_exposure import b1_bands, load_b1_inputs
 
     if not enabled():
         return None
     try:
         async with db.begin_nested():
-            facts = await load_b1_facts(db, project, tenant)
+            inputs = await load_b1_inputs(db, project, tenant)
     except Exception:  # noqa: BLE001 - never block the trusted dashboard
         return None
-    if not facts:
+    facts = inputs.facts
+    if not facts and not inputs.unscored_pending:
         return None
-    scored = calculate_exposure_score(facts, b1_bands())
-    return withheld_exposure([f.dimension for f in facts], coverage_gaps=False,
-                             approval_pending=False, stale=False, scored=scored)
+    scored = calculate_exposure_score(facts, b1_bands()) if facts else None
+    summary = withheld_exposure([f.dimension for f in facts], coverage_gaps=False,
+                                approval_pending=False, stale=False, scored=scored)
+    return summary.model_copy(update={
+        "unscored_pending_count": inputs.unscored_pending,
+        "coverage_incomplete": inputs.coverage_incomplete,
+        "unexamined_pages": inputs.unexamined_pages,
+    })
 
 
 async def attach_exposure(

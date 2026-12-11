@@ -8,6 +8,7 @@ A dimension with no evaluated (mapped) finding stays unknown (null).
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -24,9 +25,11 @@ from src.analysis.domain.selective_review import (
     PROJECTION,
     SCHEMA,
     alert_id,
+    global_coverage_status,
     marker,
     proposed_severity,
     risk_hash,
+    section_coverage_fields,
 )
 from src.analysis.domain.trust import TrustState, artifact_digest
 from src.coherence.application.validated_findings_evidence import (
@@ -72,14 +75,38 @@ def _fact(artifact: UUID, revision: UUID, finding: str, risk: Mapping[str, Any],
     )
 
 
-def b1_facts(
+@dataclass(frozen=True)
+class B1Inputs:
+    facts: list[ExposureFact] = field(default_factory=list)
+    unscored_pending: int = 0
+    coverage_incomplete: bool | None = None
+    unexamined_pages: int | None = None
+
+
+def coverage_of(candidates: Sequence[tuple[UUID, UUID, Mapping[str, Any]]]) -> tuple[bool | None, int | None]:
+    """(incomplete?, NOT_EXAMINED page count) over the current selective candidates; None = unknown."""
+    if not candidates:
+        return None, None
+    incomplete, pages = False, 0
+    for _, _, payload in candidates:
+        diagnostic = payload.get("n4_review_diagnostics")
+        if global_coverage_status(diagnostic) in ("COMPLETE_WITH_GAPS", "UNKNOWN"):
+            incomplete = True
+        for row in section_coverage_fields(diagnostic):
+            if row.get("status") == "NOT_EXAMINED":
+                pages += int(row["page_end"]) - int(row["page_start"]) + 1
+    return incomplete, (pages if incomplete and pages else None)
+
+
+def b1_inputs(
     *, tenant: UUID,
     projections: Sequence[tuple[UUID, UUID, Mapping[str, Any]]],
     candidates: Sequence[tuple[UUID, UUID, Mapping[str, Any]]],
     decisions: Mapping[UUID, Mapping[str, Any] | None],
-) -> list[ExposureFact]:
-    """Pure: (artifact_id, revision_id, payload) triples plus per-alert decisions -> facts."""
+) -> B1Inputs:
+    """Pure: (artifact_id, revision_id, payload) triples plus per-alert decisions -> exposure inputs."""
     facts: list[ExposureFact] = []
+    unscored = 0
     projected: dict[UUID, set[str]] = {}
     for artifact, revision, payload in projections:
         entries = (marker(payload) or {}).get("confirmations", [])
@@ -97,12 +124,24 @@ def b1_facts(
             decision = decisions.get(alert_id(tenant, revision, finding)) or {}
             if finding in projected.get(revision, set()) or decision.get("action") == "DISMISSED":
                 continue
-            if (fact := _fact(artifact, revision, finding, risk, "PENDING")) is not None:
+            if severity_of(risk) is None and risk.get("finding_type") != "COBERTURA":
+                unscored += 1  # pending, but cannot be weighed: surfaced, never silently dropped
+            elif (fact := _fact(artifact, revision, finding, risk, "PENDING")) is not None:
                 facts.append(fact)
-    return facts
+    incomplete, pages = coverage_of(candidates)
+    return B1Inputs(facts, unscored, incomplete, pages)
 
 
-async def load_b1_facts(db: AsyncSession, project: UUID, tenant: UUID) -> list[ExposureFact]:
+def b1_facts(
+    *, tenant: UUID,
+    projections: Sequence[tuple[UUID, UUID, Mapping[str, Any]]],
+    candidates: Sequence[tuple[UUID, UUID, Mapping[str, Any]]],
+    decisions: Mapping[UUID, Mapping[str, Any] | None],
+) -> list[ExposureFact]:
+    return b1_inputs(tenant=tenant, projections=projections, candidates=candidates, decisions=decisions).facts
+
+
+async def load_b1_inputs(db: AsyncSession, project: UUID, tenant: UUID) -> B1Inputs:
     from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
     rows = (await db.scalars(
@@ -138,4 +177,4 @@ async def load_b1_facts(db: AsyncSession, project: UUID, tenant: UUID) -> list[E
             Alert.tenant_id == tenant, Alert.project_id == project, Alert.id.in_(ids),
         ))).all():
             decisions[alert.id] = (marker(alert.alert_metadata or {}) or {}).get("decision")
-    return b1_facts(tenant=tenant, projections=projections, candidates=candidates, decisions=decisions)
+    return b1_inputs(tenant=tenant, projections=projections, candidates=candidates, decisions=decisions)
