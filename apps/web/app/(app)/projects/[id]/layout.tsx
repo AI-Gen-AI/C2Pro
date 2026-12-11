@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PdfCacheReset } from "@/components/evidence/pdf/PdfCacheReset";
 import { ProjectHeaderCard } from "@/components/layout/ProjectHeaderCard";
 
 export default async function ProjectLayout({
@@ -13,6 +14,7 @@ export default async function ProjectLayout({
   return (
     <section className="space-y-5">
       <ProjectHeaderCard projectId={id} />
+      <PdfCacheReset projectId={id} />
       {children}
     </section>
   );

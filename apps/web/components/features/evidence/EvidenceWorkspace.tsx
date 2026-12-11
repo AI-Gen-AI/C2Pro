@@ -1,3 +1,4 @@
+import type { RequestedQuote } from "@/lib/pilot-review/evidence-link";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -70,7 +71,7 @@ interface EvidenceWorkspaceProps {
   onReviewAlert: (alertId: string, decision: "approve" | "reject") => void;
   onResolveAlert: (alertId: string) => void;
   /** Quote to open the PDF on and highlight (from a finding or an alert). */
-  quote?: { page: number | null; text: string } | null;
+  quote?: RequestedQuote | null;
   /**
    * Pilot mode: only the document and its highlighted quote. The extracted-data panel and the relationship
    * graph / 3D view are hidden, not removed. Defaults to NEXT_PUBLIC_C2PRO_PILOT_EVIDENCE_MINIMAL=1.

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { HighlightLayer } from './HighlightLayer';
+import type { RequestedQuote } from "@/lib/pilot-review/evidence-link";
+import { quoteStatusLabel } from "@/lib/pilot-review/findings";
 import { AuthenticatedPdfSource } from './AuthenticatedPdfSource';
 import { QUOTE_MARK_ATTRIBUTE, locateQuoteItems, renderTextItem } from './quote-locator';
 import type { Highlight } from '@/types/highlight';
@@ -64,7 +66,7 @@ export interface PDFViewerProps {
    * A quoted passage to highlight in the page text. When `page` is set the highlight only shows on that page.
    * The quote is found in the PDF's own text layer, so it needs no coordinates.
    */
-  quoteHighlight?: { page: number | null; text: string } | null;
+  quoteHighlight?: RequestedQuote | null;
   /** Callback when page changes */
   onPageChange?: (pageNumber: number) => void;
   /** Callback when scale changes */
@@ -143,8 +145,16 @@ function PDFViewerContent({
   const quotePage = quoteHighlight?.page ?? null;
   const quoteAppliesHere = quoteText !== null && (quotePage === null || quotePage === pageNumber);
 
+  // Whether the page that was just drawn has a text layer at all: a scanned (OCR'd) contract has none.
+  const [pageText, setPageText] = useState<{ page: number; hasText: boolean } | null>(null);
+  const quoteBoxes = (quoteHighlight?.boxes ?? []).filter((box) => box.page === pageNumber);
+
   const onGetTextSuccess = useCallback(
     (content: { items: ReadonlyArray<object> }) => {
+      setPageText({
+        page: pageNumber,
+        hasText: content.items.some((item) => 'str' in item && typeof item.str === 'string' && item.str.trim() !== ''),
+      });
       if (!quoteAppliesHere || quoteText === null) {
         setQuoteItems((previous) => (previous.size === 0 ? previous : new Set()));
         return;
@@ -154,7 +164,7 @@ function PDFViewerContent({
       );
       setQuoteItems(locateQuoteItems(strings, quoteText));
     },
-    [quoteAppliesHere, quoteText],
+    [quoteAppliesHere, quoteText, pageNumber],
   );
 
   const customTextRenderer = useCallback(
@@ -489,6 +499,15 @@ function PDFViewerContent({
               className="pdf-document"
             >
               <div className="relative">
+                {quoteAppliesHere && quoteText !== null && pageText?.page === pageNumber && !pageText.hasText ? (
+                  <div role="note" data-testid="scanned-quote-panel"
+                    className="mb-3 space-y-1 rounded-md border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">
+                    <p className="font-semibold">Contrato escaneado: la cita está en esta página; el resaltado exacto aún no está disponible para documentos escaneados.</p>
+                    <blockquote className="border-l-4 border-amber-500 pl-3 italic" data-testid="scanned-quote-text">{quoteText}</blockquote>
+                    <p className="text-xs" data-testid="scanned-quote-status">{quoteStatusLabel(quoteHighlight?.status ?? null)}</p>
+                  </div>
+                ) : null}
+                <div className="relative inline-block">
                 <Page
                   pageNumber={pageNumber}
                   scale={scale}
@@ -520,6 +539,17 @@ function PDFViewerContent({
                   }
                   className="shadow-lg"
                 />
+                {quoteBoxes.length > 0 ? (
+                  <div className="pointer-events-none absolute inset-0" data-testid="quote-boxes">
+                    {quoteBoxes.map((box, index) => (
+                      <div key={index} data-testid="quote-box"
+                        className="absolute rounded-sm bg-yellow-300/40 outline outline-2 outline-yellow-500"
+                        style={{ left: `${box.x0 * 100}%`, top: `${box.y0 * 100}%`,
+                          width: `${(box.x1 - box.x0) * 100}%`, height: `${(box.y1 - box.y0) * 100}%` }} />
+                    ))}
+                  </div>
+                ) : null}
+                </div>
                 {/* Render highlights on top of the PDF */}
                 {highlights.length > 0 && (
                   <HighlightLayer

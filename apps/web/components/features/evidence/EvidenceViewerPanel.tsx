@@ -1,3 +1,4 @@
+import type { RequestedQuote } from "@/lib/pilot-review/evidence-link";
 import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +19,7 @@ interface EvidenceViewerPanelProps {
   activeHighlightId: string | null;
   onHighlightClick: (id: string) => void;
   /** Quote to open on and highlight (from a finding or an alert). */
-  quote?: { page: number | null; text: string } | null;
+  quote?: RequestedQuote | null;
   /** Pilot mode: no list of raw clause chunks under the PDF (the side list of quotes replaces it). */
   hideCitedText?: boolean;
 }

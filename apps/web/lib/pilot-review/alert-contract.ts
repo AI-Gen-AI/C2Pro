@@ -24,7 +24,7 @@
  * `control_coverage` is the only authority for the control table.
  */
 import { normalizeControlId } from "./epc-controls";
-import { toGravedad, type FindingType, type PilotFinding, type PilotQuote, type QuoteStatus } from "./findings";
+import { toGravedad, type FindingType, type PilotFinding, type PilotQuote, type QuoteBox, type QuoteStatus } from "./findings";
 
 export interface ProvisionalAlertSource {
   approval_status?: string | null;
@@ -51,6 +51,19 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function boxesOf(raw: unknown): QuoteBox[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry): QuoteBox[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const box = entry as Record<string, unknown>;
+    const { page, x0, y0, x1, y1 } = box;
+    const unit = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+    if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) return [];
+    if (!unit(x0) || !unit(y0) || !unit(x1) || !unit(y1) || x1 <= x0 || y1 <= y0) return [];
+    return [{ page, x0, y0, x1, y1 }];
+  });
+}
+
 function quotesOf(metadata: Record<string, unknown>): PilotQuote[] {
   const raw = Array.isArray(metadata.quotes) ? metadata.quotes : [];
   return raw.flatMap((entry): PilotQuote[] => {
@@ -65,6 +78,7 @@ function quotesOf(metadata: Record<string, unknown>): PilotQuote[] {
     const start = typeof record.start === "number" ? record.start : null;
     const end = typeof record.end === "number" ? record.end : null;
     return [{
+      boxes: boxesOf(record.boxes),
       text: quote,
       page,
       pageConfirmed: status !== null && status !== "NOT_VERIFIED" && page !== null,
