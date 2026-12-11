@@ -343,11 +343,11 @@ describe("CoherenceClient v1 incomplete score UX", () => {
           last_updated: "2026-05-01T00:00:00Z",
           evaluation_is_stale: false,
           exposure: {
-            validated: 70,
-            projected: 60,
+            validated: 60,
+            projected: 70,
             pending_reason: null,
             sub_scores: ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"].map((dimension) => ({
-              dimension, validated: 70, projected: 60, pending_reason: null,
+              dimension, validated: 60, projected: 70, pending_reason: null,
             })),
           },
         } as never}

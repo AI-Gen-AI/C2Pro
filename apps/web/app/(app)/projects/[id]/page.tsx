@@ -297,6 +297,25 @@ function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 }
 
 
+const EXPOSURE_EXPLANATION =
+  'Exposición: cuánto riesgo contractual se ha identificado con la información disponible. ' +
+  'Validada = confirmados + aceptados por C2Pro; Proyectada = si se aprueba lo pendiente.';
+
+/**
+ * B1 Resumen: the Project Exposure Index needs only the contract. Coherence (contract vs budget vs schedule)
+ * is a separate signal and stays on its own not-ready card; nothing here reads or implies a Coherence score.
+ */
+function ExposureBlock({ id }: Readonly<{ id: string }>) {
+  const { data: dashboard } = useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet(id);
+  if (!dashboard) return null;
+  return (
+    <section aria-label="Exposición del proyecto" className="space-y-2" data-testid="overview-exposure">
+      <p className="text-sm text-muted-foreground" data-testid="exposure-explainer">{EXPOSURE_EXPLANATION}</p>
+      <ExposurePanel summary={dashboard} />
+    </section>
+  );
+}
+
 /** Compact B1 line: which of the three documents is in. Coherence needs all three; the link explains why. */
 function DocumentsLine({ id }: Readonly<{ id: string }>) {
   const { documents } = useProjectDocuments(id);
@@ -335,7 +354,7 @@ export default function ProjectOverviewPage() {
     <div className="space-y-8">
       <DocumentSelector documents={documents} value={documentId} onChange={setDocumentId} required={needsDocumentChoice} />
       <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} phase={(project as { phase?: unknown } | undefined)?.phase} />
-      {b1 ? <DocumentsLine id={id} /> : run.isLoading ? null : (
+      {b1 ? <><ExposureBlock id={id} /><DocumentsLine id={id} /></> : run.isLoading ? null : (
         <section aria-labelledby="project-indicators" className="space-y-3">
           <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
           <ProjectIndicators id={id} />

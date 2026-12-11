@@ -83,3 +83,31 @@ A pilot run on Gate 0 is accepted when all of the following hold:
 6. Esta enmienda sustituye, para los hallazgos sin gate, la alternativa rechazada "Auto-trust every finding" solo en la medida descrita. Los hallazgos con gate nunca se aceptan sin una persona, de modo que la garantía de integridad de las citas y la severidad CRÍTICA no cambian.
 
 **Riesgos aceptados.** Un hallazgo no gated puede ser incorrecto y contar como riesgo vigente hasta que alguien lo anule. Se mitiga con el estado visible, el aviso permanente de IA, el recuento separado y la anulación en un clic.
+
+## Enmienda 2 (11/12/2026): índice de exposición del proyecto solo con el contrato
+
+**Estado:** Decisión del propietario de producto (11/12/2026). Activo cuando `C2PRO_SELECTIVE_REVIEW` está activo y existe una proyección TRUSTED o un candidato B1; no necesita `C2PRO_SCORE_EXPOSURE`.
+
+**Regla.** Con solo el contrato cargado, el proyecto muestra el **Índice de exposición del proyecto**, separado de Coherence (contrato frente a presupuesto y cronograma), que sigue `null` ("no disponible") hasta que existan los tres documentos; `coherence/dashboard` devuelve `null`, nunca 0, para `coherence_score` y `sub_scores` sin la tríada.
+
+- **Validada:** hallazgos de la proyección **TRUSTED** (confirmados por una persona más aceptados por C2Pro).
+- **Proyectada:** validada más los hallazgos aún pendientes de decisión, como si se aprobaran.
+- Los hallazgos **descartados** ("No procede") y los avisos de cobertura nunca cuentan.
+- Una dimensión sin ningún control evaluado queda **Desconocida** (`null`, "Evidencia insuficiente"); no se rellena con 0 ni con 100.
+- Cada hallazgo pesa según su severidad (BAJA 0,02; MEDIA 0,06; ALTA 0,12; CRÍTICA 0,25, `exposure_bands_b1.yaml`, revisión `JV1-B1-POLICY-V1`). Son coeficientes de política versionados, no una calibración estadística. Por dimensión: `round(100 * (1 - exp(-suma de pesos)))`; **un valor más alto es peor**: 0 = sin exposición identificada, 100 = saturada (cuatro hallazgos CRÍTICOS en una dimensión dan al menos 60). El valor global es la media ponderada de las dimensiones evaluadas y la proyectada nunca es menor que la validada.
+- Los hallazgos pendientes sin gravedad propuesta no se pueden pesar: no entran en la proyección y se informan en `unscored_pending_count`. Si la cobertura del último análisis es `COMPLETE_WITH_GAPS` o `UNKNOWN`, se informa `coverage_incomplete` (con `unexamined_pages` cuando se conoce el total de páginas NOT_EXAMINED): la exposición puede estar infravalorada.
+
+**Tabla control EPC a dimensión** (`EPC_DIMENSION`, la taxonomía B1 §6.2 que ya valida N4; una prueba fija las 20 entradas):
+
+| Dimensión | Controles |
+|---|---|
+| Presupuesto (BUDGET) | EPC-01 precio/moneda, EPC-02 pagos, EPC-03 garantías, EPC-19 impuestos/permisos |
+| Plazo (TIME) | EPC-04 fechas, EPC-05 penalidades por retraso |
+| Técnico (TECHNICAL) | EPC-06 rendimiento |
+| Calidad (QUALITY) | EPC-14 pruebas de aceptación, EPC-15 defectos/garantía |
+| Legal (LEGAL) | EPC-07 responsabilidad, EPC-08 indemnizaciones, EPC-09 terminación, EPC-10 suspensión, EPC-11 fuerza mayor, EPC-16 seguros, EPC-17 confidencialidad/PI, EPC-18 disputas |
+| Alcance (SCOPE) | EPC-12 modificaciones, EPC-13 alcance/interfaces, EPC-20 anexos/precedencia |
+
+Sin control conocido, se usa la categoría del propio hallazgo; si tampoco encaja en una de las seis dimensiones, el hallazgo no puntúa. EPC-10 y EPC-11 (suspensión y fuerza mayor) afectan también al plazo; se mantienen en Legal por coherencia con la taxonomía B1 y la validación N4, y se pueden reasignar cambiando una sola entrada de la tabla.
+
+**Riesgo aceptado.** La cobertura incompleta del análisis puede subestimar la exposición; el bloque lo advierte cuando el último análisis declara páginas no examinadas.

@@ -28,7 +28,15 @@ function validPair(pair: ExposurePair | null | undefined): pair is ExposurePair 
     (pair.validated === null || numeric(pair.validated) !== null) &&
     (pair.projected === null || numeric(pair.projected) !== null) &&
     (pair.pending_reason == null || typeof pair.pending_reason === "string") &&
-    (pair.validated === null || pair.projected === null || pair.projected <= pair.validated);
+    (pair.validated === null || pair.projected === null || pair.projected >= pair.validated);
+}
+
+/** Higher exposure is worse: amber from 30, red from 60. Presentation only; no score is computed here. */
+function tone(value: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n) || value.trim() === "") return "";
+  if (n >= 60) return "text-destructive";
+  return n >= 30 ? "text-amber-600" : "";
 }
 
 function withheld(reason: string | null): string {
@@ -57,6 +65,8 @@ function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: 
   return {
     validated: shownValidated === null ? withheld(vReason) : String(shownValidated),
     projected: projected === null ? withheld(reason) : String(projected),
+    validatedTone: shownValidated === null ? "" : tone(String(shownValidated)),
+    projectedTone: projected === null ? "" : tone(String(projected)),
     reason: [...notes].join("; "),
   };
 }
@@ -83,12 +93,17 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
   const uncalibrated = complete && [exposure, ...rows].some(pair => pair.pending_reason === "CALIBRATION_PENDING");
   const headline = pairView(complete ? exposure : EMPTY, fresh, stale, true);
   const coverageGaps = complete && exposure?.pending_reason === "COVERAGE_GAPS";
+  const unscored = complete && typeof exposure?.unscored_pending_count === "number" && exposure.unscored_pending_count > 0
+    ? exposure.unscored_pending_count : 0;
+  const incomplete = complete && exposure?.coverage_incomplete === true;
+  const unexamined = incomplete && typeof exposure?.unexamined_pages === "number" && exposure.unexamined_pages > 0
+    ? exposure.unexamined_pages : null;
 
   return (
     <section aria-label="Índice de exposición del proyecto" className="space-y-4 rounded-md border bg-card p-4 shadow-sm" data-testid="exposure-panel">
       <div>
         <h3 className="text-lg font-semibold">Índice de exposición del proyecto</h3>
-        <p className="text-sm text-muted-foreground">Es independiente de la coherencia entre documentos. Un valor más alto indica menos exposición evaluada; confirmar un riesgo no es mitigarlo.</p>
+        <p className="text-sm text-muted-foreground">Es independiente de la coherencia entre documentos. Un valor más alto indica más exposición identificada (0 = ninguna, 100 = máxima); confirmar un riesgo no es mitigarlo.</p>
         {uncalibrated && <p className="mt-1 text-sm font-medium">Sin calibrar</p>}
         {!complete && <p role="status" className="text-sm text-muted-foreground">No disponible: sin datos de exposición; no se muestran valores numéricos.</p>}
         {!fresh && <p className="text-sm text-muted-foreground">{stale ? "La evaluación está desactualizada." : "No se ha podido confirmar que la evaluación esté al día."} Se ocultan los valores validados actuales.</p>}
@@ -96,15 +111,25 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded border p-3">
           <p className="text-xs text-muted-foreground">Exposición validada</p>
-          <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-validated">{headline.validated}</p>
+          <p className={`text-2xl font-semibold tabular-nums ${headline.validatedTone}`} data-testid="exposure-validated">{headline.validated}</p>
           <p className="text-xs">Decisiones cerradas sobre evidencia aprobada</p>
         </div>
         <div className="rounded border border-dashed p-3">
           <p className="text-xs text-muted-foreground">Exposición proyectada · provisional</p>
-          <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-projected">{headline.projected}</p>
+          <p className={`text-2xl font-semibold tabular-nums ${headline.projectedTone}`} data-testid="exposure-projected">{headline.projected}</p>
           <p className="text-xs">Incluye los hallazgos pendientes que cumplen los requisitos</p>
         </div>
       </div>
+      {incomplete && (
+        <p role="note" className="text-sm font-medium text-amber-600" data-testid="exposure-coverage-incomplete">
+          Análisis con páginas no examinadas{unexamined !== null ? ` (${unexamined})` : ""}: la exposición puede estar infravalorada.
+        </p>
+      )}
+      {unscored > 0 && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="exposure-unscored">
+          {unscored === 1 ? "1 hallazgo pendiente sin gravedad" : `${unscored} hallazgos pendientes sin gravedad`}: no incluidos en la proyección.
+        </p>
+      )}
       {headline.reason && <p className="text-sm text-muted-foreground" data-testid="exposure-reason">{headline.reason}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -113,7 +138,7 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
             const view = pairView(complete ? rows[i] : EMPTY, fresh, stale, false);
             return <tr key={dimension} data-testid={`exposure-dimension-${dimension}`} className="border-b last:border-b-0">
               <th scope="row" className="p-2 font-medium">{LABELS[dimension]}</th>
-              <td className="p-2 tabular-nums">{view.validated}</td><td className="p-2 tabular-nums">{view.projected}</td>
+              <td className={`p-2 tabular-nums ${view.validatedTone}`}>{view.validated}</td><td className={`p-2 tabular-nums ${view.projectedTone}`}>{view.projected}</td>
               <td className="p-2 text-xs text-muted-foreground">{view.reason || "—"}</td>
             </tr>;
           })}</tbody>

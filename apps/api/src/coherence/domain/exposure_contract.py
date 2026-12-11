@@ -25,3 +25,8 @@ class ExposureDimension(ExposurePair):
 
 class ExposureSummary(ExposurePair):
     sub_scores: list[ExposureDimension] = Field(min_length=6, max_length=6)
+    # B1 only (additive): findings pending a decision that have no proposed severity cannot be
+    # weighed and are not in the projection; coverage gaps can understate the exposure.
+    unscored_pending_count: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    coverage_incomplete: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    unexamined_pages: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
