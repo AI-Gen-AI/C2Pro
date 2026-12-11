@@ -72,12 +72,14 @@ async def test_real_scanned_pdf_ingestion_and_ocr_only_backfill(tmp_path, monkey
         pytest.skip("Tesseract system binary unavailable")
     if "eng" not in pytesseract.get_languages():
         pytest.skip("Tesseract English data unavailable")
+    from scripts.backfill_ocr_quote_boxes import recalculate
+
+    from src.core.ai.review.verification import QuoteInput, verify_finding
     from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
     from src.documents.application.page_span_lineage import (
         read_a9_physical_page_map,
         record_revision_page_spans,
     )
-    from scripts.backfill_ocr_quote_boxes import recalculate
 
     monkeypatch.delenv("C2PRO_N4_ENGINE", raising=False)
     # Rasterize a native PDF page and embed only its bitmap in a new PDF.
@@ -117,8 +119,15 @@ async def test_real_scanned_pdf_ingestion_and_ocr_only_backfill(tmp_path, monkey
     )
     assert physical is not None
     literal = "PAYMENT DUE IN 30 DAYS"
-    start = source.index(literal)
-    quote = _quote(source, start, start + len(literal))
+    result = verify_finding([QuoteInput(literal, 1)], {1: source}, []).quotes[0]
+    assert result.status == "VERIFIED_EXACT"
+    assert result.spans and not result.ambiguous
+    quote = {
+        "text": literal, "status": result.status, "ambiguous": result.ambiguous,
+        "actual_page": result.actual_page, "claimed_page": result.claimed_page,
+        "original_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "original_spans": [{"page": s.page, "start": s.start, "end": s.end} for s in result.spans],
+    }
     boxes = quote_boxes(quote, parsed_text=source, geometry=geometry, ranges=page_ranges(source, physical))
     assert len(boxes) == 5
     assert 0.08 < boxes[0]["x0"] < 0.15 and 0.20 < boxes[0]["y0"] < 0.26
@@ -131,3 +140,69 @@ async def test_real_scanned_pdf_ingestion_and_ocr_only_backfill(tmp_path, monkey
     assert updated[OCR_BOXES_KEY][str(revision)] == geometry
     with pytest.raises(ValueError, match="bytes do not match"):
         recalculate(pdf_bytes + b"x", old, str(revision), blob_hash, "eng")
+
+
+
+def test_cross_page_verified_normalization_uses_only_wp4_spans():
+    from src.core.ai.review.verification import QuoteInput, verify_finding
+
+    first = "The warranty lasts"
+    second = "thirty days."
+    source = first + "\n\n" + second
+    lineage = _lineage(source, first)
+    lineage["spans"].append({
+        "block_index": 1, "page": 2, "start_offset": len(first) + 2,
+        "end_offset": len(source), "method": "OCR", "page_verified": True,
+    })
+    def word_rows(text):
+        tokens = text.split()
+        n = len(tokens)
+        return words_from_tesseract(text, {
+            "text": tokens, "left": [10 + i * 20 for i in range(n)], "top": [20] * n,
+            "width": [15] * n, "height": [10] * n,
+        }, 100, 100)
+
+    geometry = build_geometry(lineage, source, {0: word_rows(first), 1: word_rows(second)})
+    assert geometry is not None
+    literal = first + " " + second
+    result = verify_finding([QuoteInput(literal, 1)], {1: first + "\n\n", 2: second}, []).quotes[0]
+    assert result.status == "VERIFIED_NORMALIZED"
+    quote = {
+        "text": literal, "status": result.status, "ambiguous": result.ambiguous,
+        "original_sha256": lineage["parsed_text_sha256"],
+        "original_spans": [{"page": s.page, "start": s.start, "end": s.end} for s in result.spans],
+    }
+    ranges = {1: (0, len(first) + 2), 2: (len(first) + 2, len(source))}
+    boxes = quote_boxes(quote, parsed_text=source, geometry=geometry, ranges=ranges)
+    assert [box["page"] for box in boxes] == [1, 1, 1, 2, 2]
+    geometry["pages"].pop("2")
+    assert quote_boxes(quote, parsed_text=source, geometry=geometry, ranges=ranges) == []
+
+
+def test_alert_projection_checks_original_candidate_and_never_mutates_it():
+    from copy import deepcopy
+
+    from src.alerts.application.ocr_quote_projection import _attach
+    from src.analysis.domain.selective_review import CANDIDATE, KEY, SCHEMA, quote_fields, risk_hash
+
+    source = "PAYMENT DUE"
+    rows = words_from_tesseract(source, {
+        "text": ["PAYMENT", "DUE"], "left": [10, 40], "top": [20, 20],
+        "width": [20, 15], "height": [10, 10],
+    }, 100, 100)
+    geometry = build_geometry(_lineage(source, source), source, {0: rows})
+    assert geometry is not None
+    citation = {**_quote(source, 0, len(source)), "actual_page": 1, "claimed_page": 1}
+    risk = {"title": "Payment", "verification_citations": [citation]}
+    candidate = SimpleNamespace(payload={"extracted_risks": [risk]})
+    before = deepcopy(candidate.payload)
+    stored = {KEY: {"schema": SCHEMA, "kind": CANDIDATE, "ordinal": 0, "finding_hash": risk_hash(risk)}}
+    public = {"quotes": quote_fields(risk)}
+    _attach(public, stored, candidate, source, geometry, {1: (0, len(source))})
+    assert len(public["quotes"][0]["boxes"]) == 2
+    assert candidate.payload == before
+    stale = {"quotes": quote_fields(risk)}
+    _attach(stale, {KEY: {**stored[KEY], "finding_hash": "wrong"}}, candidate,
+            source, geometry, {1: (0, len(source))})
+    assert "boxes" not in stale["quotes"][0]
+    assert candidate.payload == before

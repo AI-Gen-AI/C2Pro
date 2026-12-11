@@ -15,10 +15,12 @@ from src.alerts.application.dtos import AlertResponse
 from src.analysis.adapters.persistence.models import Alert, DocumentArtifactORM
 from src.analysis.domain.selective_review import (
     CANDIDATE,
-    alert_id as expected_alert_id,
     marker,
     quote_fields,
     risk_hash,
+)
+from src.analysis.domain.selective_review import (
+    alert_id as expected_alert_id,
 )
 from src.analysis.domain.trust import CandidateBinding, StaleCandidateError, artifact_digest
 from src.documents.adapters.persistence.models import DocumentORM

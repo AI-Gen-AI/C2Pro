@@ -23,7 +23,6 @@ from src.documents.adapters.parsers.table_extractor import (
     extract_page_tables,
     summarize_table_timeouts,
 )
-
 from src.documents.domain.ocr_geometry import words_from_tesseract
 
 logger = structlog.get_logger()

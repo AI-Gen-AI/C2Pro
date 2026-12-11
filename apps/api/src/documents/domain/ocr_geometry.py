@@ -146,10 +146,7 @@ def page_ranges(
         page, start, end = (row.get(k) for k in ("page", "start_offset", "end_offset"))
         if type(page) is not int or type(start) is not int or type(end) is not int:
             return {}
-        if index == 0:
-            begin = 0
-        else:
-            begin = start
+        begin = 0 if index == 0 else start
         following = rows[index + 1] if index + 1 < len(rows) else None
         stop = following.get("start_offset") if isinstance(following, dict) else len(parsed_text)
         if type(stop) is not int or not 0 <= begin <= start < end <= stop <= len(parsed_text):
@@ -180,7 +177,7 @@ def quote_boxes(
     pages = geometry.get("pages")
     if not isinstance(spans, list) or not spans or not isinstance(pages, dict):
         return []
-    boxes = []
+    boxes: list[dict[str, Any]] = []
     previous_page = 0
     for span in spans:
         if not isinstance(span, dict):
