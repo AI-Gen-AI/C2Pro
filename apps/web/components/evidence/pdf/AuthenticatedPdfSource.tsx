@@ -29,12 +29,58 @@ function downloadUrl(url: string): string {
 
 type GetToken = ReturnType<typeof useAuth>["getToken"];
 
+/** No byte for this long = the transfer is stuck: stop waiting and say so (a 37 MB scan takes seconds, not a minute). */
+export const PDF_STALL_TIMEOUT_MS = 45_000;
+/** Absolute cap for one download. */
+export const PDF_TOTAL_TIMEOUT_MS = 300_000;
+/** After this long a still-running download also offers the new-tab fallback. */
+const SLOW_NOTICE_MS = 15_000;
+
+/** Reads the body in chunks so the screen can show progress; a response without a stream falls back to blob(). */
+async function readBody(
+  response: Response, signal: AbortSignal, onProgress: (bytes: number) => void, touch: () => void,
+): Promise<Blob> {
+  const type = response.headers?.get?.("content-type") ?? "";
+  const reader = response.body?.getReader?.();
+  if (!reader) return response.blob();
+  const parts: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (signal.aborted) {
+      void reader.cancel().catch(() => undefined);
+      throw new DOMException("Aborted", "AbortError");
+    }
+    if (done) break;
+    parts.push(value);
+    received += value.byteLength;
+    touch();
+    onProgress(received);
+  }
+  return new Blob(parts as BlobPart[], { type });
+}
+
+function megabytes(bytes: number): string {
+  return (bytes / (1024 * 1024)).toLocaleString("es-ES", { maximumFractionDigits: 1 });
+}
+
+function OpenInNewTab({ url }: Readonly<{ url: string }>) {
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" data-testid="pdf-open-new-tab"
+      className="underline">
+      Abrir el PDF en una pestaña nueva
+    </a>
+  );
+}
+
 function ScopedPdfSource({
   url, orgId, getToken, children,
 }: Props & { orgId: string | null | undefined; getToken: GetToken }) {
   const [source, setSource] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<"error" | "timeout" | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [bytes, setBytes] = useState(0);
+  const [slow, setSlow] = useState(false);
   const latestGetToken = useRef(getToken);
 
   useEffect(() => {
@@ -44,8 +90,22 @@ function ScopedPdfSource({
   useEffect(() => {
     const controller = new AbortController();
     let localUrl: string | null = null;
+    let stall: ReturnType<typeof setTimeout> | null = null;
+    const fail = (kind: "timeout") => {
+      setFailure(kind);
+      controller.abort();
+    };
+    const touch = () => {
+      if (stall) clearTimeout(stall);
+      stall = setTimeout(() => fail("timeout"), PDF_STALL_TIMEOUT_MS);
+    };
+    const total = setTimeout(() => fail("timeout"), PDF_TOTAL_TIMEOUT_MS);
+    const slowTimer = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
     setSource(null);
-    setFailed(false);
+    setFailure(null);
+    setBytes(0);
+    setSlow(false);
+    touch();
     void (async () => {
       try {
         const target = downloadUrl(url);
@@ -54,6 +114,7 @@ function ScopedPdfSource({
           : await latestGetToken.current({ skipCache: true });
         if (controller.signal.aborted) return;
         if (!token) throw new Error("Missing session");
+        touch();
         const response = await fetch(target, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
@@ -62,7 +123,8 @@ function ScopedPdfSource({
           signal: controller.signal,
         });
         if (response.status !== 200) throw new Error("PDF download refused");
-        const blob = await response.blob();
+        touch();
+        const blob = await readBody(response, controller.signal, setBytes, touch);
         if (controller.signal.aborted) return;
         if (!blob.size || !/^(application\/pdf|application\/octet-stream)(;|$)/i.test(blob.type)) {
           throw new Error("Invalid PDF response");
@@ -70,26 +132,52 @@ function ScopedPdfSource({
         localUrl = URL.createObjectURL(blob);
         setSource(localUrl);
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setFailure("error");
+      } finally {
+        if (stall) clearTimeout(stall);
+        clearTimeout(total);
+        clearTimeout(slowTimer);
       }
     })();
     return () => {
       controller.abort();
+      if (stall) clearTimeout(stall);
+      clearTimeout(total);
+      clearTimeout(slowTimer);
       if (localUrl) URL.revokeObjectURL(localUrl);
     };
   }, [url, orgId, attempt]);
 
-  if (failed) {
+  if (failure) {
     return (
-      <div role="alert" className="p-6 text-sm text-destructive">
-        No se pudo cargar el documento o no tienes permiso para verlo.
-        <button type="button" className="ml-2 underline" onClick={() => setAttempt((n) => n + 1)}>
-          Reintentar
-        </button>
+      <div role="alert" className="space-y-2 p-6 text-sm text-destructive" data-testid="pdf-download-failed">
+        <p>
+          {failure === "timeout"
+            ? "El documento tarda demasiado en descargarse (es un archivo grande o la conexión está lenta)."
+            : "No se pudo cargar el documento o no tienes permiso para verlo."}
+        </p>
+        <p className="flex flex-wrap items-center gap-4">
+          <button type="button" className="underline" onClick={() => setAttempt((n) => n + 1)}>
+            Reintentar
+          </button>
+          <OpenInNewTab url={url} />
+        </p>
       </div>
     );
   }
-  return source ? children(source) : <p role="status">Cargando el documento…</p>;
+  if (source) return children(source);
+  return (
+    <div role="status" className="space-y-2 p-6 text-sm" data-testid="pdf-downloading">
+      <p>
+        Cargando el documento…{bytes > 0 ? ` ${megabytes(bytes)} MB descargados` : ""}
+      </p>
+      {slow ? (
+        <p className="text-muted-foreground">
+          Es un archivo grande y puede tardar. <OpenInNewTab url={url} />
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /**

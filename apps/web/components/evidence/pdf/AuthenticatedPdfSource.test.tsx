@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AuthenticatedPdfSource } from "./AuthenticatedPdfSource";
+import { AuthenticatedPdfSource, PDF_STALL_TIMEOUT_MS } from "./AuthenticatedPdfSource";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = vi.hoisted(() => ({
@@ -87,5 +87,65 @@ describe("viewer-scoped authenticated PDF", () => {
     expect(screen.queryByTestId("source")).toBeNull();
     expect(createUrl).not.toHaveBeenCalled();
     expect(fetchPdf.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+  it("reads a streamed body in chunks and shows the downloaded size while it runs", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const chunk = new Uint8Array(3 * 1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent === 0) { sent = 1; controller.enqueue(chunk); return; }
+        await gate;
+        controller.enqueue(new Uint8Array([37, 80, 68, 70]));
+        controller.close();
+      },
+    });
+    fetchPdf.mockResolvedValueOnce(new Response(body, { status: 200, headers: { "content-type": "application/pdf" } }));
+    render(viewer());
+    expect(await screen.findByTestId("pdf-downloading")).toHaveTextContent("Cargando el documento…");
+    await waitFor(() => expect(screen.getByTestId("pdf-downloading")).toHaveTextContent("3 MB descargados"));
+    release();
+    await screen.findByTestId("source");
+    expect(createUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up with a clear Spanish error when nothing arrives, and offers to open the PDF in a new tab", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchPdf.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }));
+      render(viewer());
+      await act(async () => { await vi.advanceTimersByTimeAsync(PDF_STALL_TIMEOUT_MS + 100); });
+      expect(screen.getByTestId("pdf-download-failed")).toHaveTextContent("tarda demasiado en descargarse");
+      const link = screen.getByTestId("pdf-open-new-tab");
+      expect(link).toHaveTextContent("Abrir el PDF en una pestaña nueva");
+      expect(link).toHaveAttribute("href", url);
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(screen.queryByTestId("source")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers the new-tab fallback while a slow download is still running", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchPdf.mockImplementationOnce(() => new Promise(() => undefined));
+      render(viewer());
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(screen.getByTestId("pdf-downloading")).toHaveTextContent("Es un archivo grande");
+      expect(screen.getByTestId("pdf-open-new-tab")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the failure alert also offers the new-tab fallback", async () => {
+    fetchPdf.mockResolvedValueOnce({ status: 500 });
+    render(viewer());
+    await screen.findByRole("alert");
+    expect(screen.getByTestId("pdf-open-new-tab")).toBeInTheDocument();
   });
 });

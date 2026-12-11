@@ -11,7 +11,6 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
-  AI_PROPOSED_LABEL,
   controlStatusTable,
   countBySeverity,
   needsDecision,
@@ -171,9 +170,6 @@ export function ReviewReport({
               : legacyCoverage ? "Resultado sin hallazgos propuestos." : "Análisis completado sin hallazgos propuestos."} Comprueba los 20 controles: sin hallazgos no significa sin riesgo.
           </p>
         ) : null}
-        <p className="text-xs text-muted-foreground">
-          {AI_PROPOSED_LABEL}. La IA propone los hallazgos y su gravedad. Los confirmados llevan tu decisión; los «Aceptados por C2Pro» cuentan como riesgos vigentes pero ninguna persona los ha validado.
-        </p>
       </header>
 
       <section aria-labelledby="report-top" className="space-y-2">

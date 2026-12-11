@@ -19,6 +19,8 @@ interface EvidenceViewerPanelProps {
   onHighlightClick: (id: string) => void;
   /** Quote to open on and highlight (from a finding or an alert). */
   quote?: { page: number | null; text: string } | null;
+  /** Pilot mode: no list of raw clause chunks under the PDF (the side list of quotes replaces it). */
+  hideCitedText?: boolean;
 }
 
 export function EvidenceViewerPanel({
@@ -29,6 +31,7 @@ export function EvidenceViewerPanel({
   activeHighlightId,
   onHighlightClick,
   quote = null,
+  hideCitedText = false,
 }: EvidenceViewerPanelProps) {
   const uploadDate = formatUploadDateEsES(selectedDocument?.uploadedAt);
   return (
@@ -72,6 +75,7 @@ export function EvidenceViewerPanel({
             activeHighlightId={activeHighlightId}
             onHighlightClick={onHighlightClick}
             quote={quote}
+            hideCitedText={hideCitedText}
           />
         ) : (
           <div className="m-6 flex h-full flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border/80 bg-background/80 p-10 shadow-inner">

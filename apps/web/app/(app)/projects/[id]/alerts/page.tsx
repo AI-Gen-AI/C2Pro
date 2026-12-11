@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/generated/alerts/alerts";
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useQueryClient } from "@tanstack/react-query";
+import { COHERENCE_UNAVAILABLE_NOTE, isSystemGatingAlert } from "@/lib/alerts/alert-presentation";
 import { AlertsRegister } from "@/components/features/pilot/AlertsRegister";
 import { DocumentSelector } from "@/components/features/pilot/DocumentSelector";
 import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
@@ -134,8 +135,9 @@ export default function AlertsPage() {
   const { data, isLoading, error } =
     useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
 
-  const alerts = useMemo(() => 
-    (data?.items ?? []).map(mapAlertToReviewAlert),
+  const gatingAlert = (data?.items ?? []).some((item) => isSystemGatingAlert(item));
+  const alerts = useMemo(() =>
+    (data?.items ?? []).filter((item) => !isSystemGatingAlert(item)).map(mapAlertToReviewAlert),
     [data?.items]
   );
 
@@ -212,6 +214,11 @@ export default function AlertsPage() {
 
   return (
     <div className="space-y-6">
+      {gatingAlert ? (
+        <p role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="coherence-unavailable-note">
+          {COHERENCE_UNAVAILABLE_NOTE}
+        </p>
+      ) : null}
       <AlertReviewCenter
         projectId={id}
         alerts={alerts}

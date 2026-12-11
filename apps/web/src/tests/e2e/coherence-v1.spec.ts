@@ -22,6 +22,10 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
   ).toBeVisible();
   await expect(page.getByTestId("coherence-next-step")).toContainText("sube el presupuesto y el cronograma");
   await expect(page.getByTestId("exposure-panel")).toHaveCount(0);
+  // F5: contract only means ONLY the not-ready card: no tiles, no 0/100, no English labels.
+  await expect(page.getByText("Sin datos")).toHaveCount(0);
+  await expect(page.getByText(/\b0\/100\b/)).toHaveCount(0);
+  await expect(page.getByText(/Critical|Scope|Budget/)).toHaveCount(0);
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-audit-incomplete.png"),

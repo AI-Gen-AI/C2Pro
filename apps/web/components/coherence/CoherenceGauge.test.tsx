@@ -43,16 +43,16 @@ describe("CoherenceGauge", () => {
 
     // components/ version auto-generates label via getScoreLabel(82) = "Good"
     expect(
-      screen.getByRole("img", { name: /coherence score: 82\/100/i }),
+      screen.getByRole("img", { name: /índice de coherencia: 82\/100/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("82")).toBeInTheDocument();
     expect(
       screen.getByText((content, element) => {
         if (!element) return false;
         return (
-          content.includes("Based on") &&
+          content.includes("Calculado sobre") &&
           (element.textContent?.includes("8") ?? false) &&
-          (element.textContent?.includes("documents") ?? false)
+          (element.textContent?.includes("documentos") ?? false)
         );
       }),
     ).toBeInTheDocument();

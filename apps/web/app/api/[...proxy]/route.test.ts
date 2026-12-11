@@ -164,4 +164,46 @@ describe("API proxy coherence routing", () => {
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ detail: "Unauthorized" });
   });
+
+  it("streams a large document body through instead of buffering it", async () => {
+    // 40 MB upstream that only yields its second half when pulled: a buffering proxy would have to read it all first.
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const upstream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 40) controller.close();
+        else controller.enqueue(chunk);
+      },
+    }, { highWaterMark: 0 });
+    fetchMock.mockResolvedValue(new Response(upstream, {
+      status: 200, headers: { "content-type": "application/pdf", "content-length": String(40 * 1024 * 1024) },
+    }));
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/documents/doc-1/download", { headers: { authorization: "Bearer t" } }),
+      { params: Promise.resolve({ proxy: ["documents", "doc-1", "download"] }) },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-length")).toBeNull();
+    expect(pulled, "the proxy must not have read the body before the client asked for it").toBeLessThan(5);
+    expect(response.body).toBeInstanceOf(ReadableStream);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect((await reader.read()).value?.length).toBe(1024 * 1024);
+    await reader.cancel();
+  });
+
+  it("resolves the Clerk session server-side for a PDF opened in a new tab (no Authorization header)", async () => {
+    getTokenMock.mockResolvedValue("cookie-session-token");
+    fetchMock.mockResolvedValue(new Response("%PDF-1.4", { status: 200, headers: { "content-type": "application/pdf" } }));
+    await GET(new NextRequest("http://localhost:3000/api/v1/documents/doc-1/download"),
+      { params: Promise.resolve({ proxy: ["v1", "documents", "doc-1", "download"] }) });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8000/api/v1/documents/doc-1/download");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer cookie-session-token");
+    fetchMock.mockClear();
+    await GET(new NextRequest("http://localhost:3000/api/v1/projects/p1/documents"),
+      { params: Promise.resolve({ proxy: ["v1", "projects", "p1", "documents"] }) }).catch(() => undefined);
+    expect(new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).get("authorization")).toBeNull();
+  });
 });

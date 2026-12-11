@@ -129,6 +129,7 @@ export function EvidenceWorkspace({
       activeHighlightId={activeHighlightId}
       onHighlightClick={onHighlightClick}
       quote={quote}
+      hideCitedText={minimal}
     />
   );
 

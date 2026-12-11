@@ -11,6 +11,7 @@
  * CI: this file is run by the `frontend-e2e-smoke` job only when that job lists it (see the PR comment). The DTO
  * cases run unconditionally in `src/tests/pilot-review-chain.test.tsx`.
  */
+import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import {
   B1_DOC, B1_DOC_2, B1_OLD_REVISION, B1_PAGE_COUNT, B1_PROJECT as PROJECT, B1_QUOTE as QUOTE, B1_QUOTE_PAGE as QUOTE_PAGE,
@@ -64,6 +65,51 @@ function buildPdf(pages = B1_PAGE_COUNT): Buffer {
   return Buffer.from(body, "latin1");
 }
 
+/**
+ * A scanned-contract stand-in generated in memory (never committed): `pages` image-only pages, each one a raw
+ * `side`x`side` 8-bit grey bitmap of random bytes (incompressible, like a scan), ~37 MB for the C1 shape (74 pages).
+ */
+function buildScannedPdf(pages = 74, side = 700): Buffer {
+  const chunks: Buffer[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+  const push = (data: string | Buffer) => {
+    const buffer = typeof data === "string" ? Buffer.from(data, "latin1") : data;
+    chunks.push(buffer);
+    length += buffer.length;
+  };
+  const object = (id: number, body: string | Buffer[]) => {
+    offsets[id] = length;
+    push(`${id} 0 obj\n`);
+    if (typeof body === "string") push(body);
+    else body.forEach((part) => push(part));
+    push("\nendobj\n");
+  };
+  push("%PDF-1.4\n");
+  const kids = Array.from({ length: pages }, (_, i) => 3 + i * 3);
+  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  object(2, `<< /Type /Pages /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages} >>`);
+  for (let i = 0; i < pages; i += 1) {
+    const pageId = 3 + i * 3;
+    const imageId = pageId + 1;
+    const contentId = pageId + 2;
+    const content = `q 612 0 0 792 0 0 cm /Im0 Do Q`;
+    object(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    object(imageId, [
+      Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${side * side} >>\nstream\n`, "latin1"),
+      randomBytes(side * side),
+      Buffer.from("\nendstream", "latin1"),
+    ]);
+    object(contentId, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+  const count = 3 + pages * 3;
+  const xref = length;
+  push(`xref\n0 ${count}\n0000000000 65535 f \n`);
+  for (let id = 1; id < count; id += 1) push(`${String(offsets[id]).padStart(10, "0")} 00000 n \n`);
+  push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return Buffer.concat(chunks);
+}
+
 async function mockApi(page: Page, list: unknown, options: { selectiveReview?: boolean } = {}) {
   queueReads = 0;
   await page.route(route(`/alerts/projects/${PROJECT}`), (r) => r.fulfill({ json: list }));
@@ -104,7 +150,11 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
   test("Resumen: KPI strip, top 5 as a risk register and the controls as one summary line", async ({ page }) => {
     await mockApi(page, b1List(38, coverageRows({ "EPC-01": "CON_RIESGO", "EPC-02": "CUBIERTO", "EPC-03": "AUSENTE" })));
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByText(/Propuesto por IA · pendiente de confirmar\. La IA propone/)).toBeVisible();
+    await expect(page.getByTestId("ai-notice").first()).toContainText("C2Pro usa IA y puede cometer errores");
+    // F5: no legacy dashboard on a B1 Resumen, one compact documents line instead.
+    await expect(page.getByTestId("overview-documents-line")).toContainText("Documentos: contrato listo");
+    await expect(page.getByText("Indicadores del proyecto")).toHaveCount(0);
+    await expect(page.getByText("Alertas recientes")).toHaveCount(0);
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
     await expect(page.getByTestId("report-decisions")).toContainText("Pendientes de tu decisión");
     const top = page.getByRole("region", { name: /Riesgos prioritarios para negociar/i });
@@ -403,5 +453,19 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     expect(patched).toMatchObject({ phase: "NEGOCIACION" });
     await page.goto(`/projects/${PROJECT}`);
     await expect(page.getByTestId("report-phase")).toContainText("Fase: Negociación pre-firma");
+  });
+
+  test("Evidencia: a large scanned PDF (74 pages, ~37 MB) renders its page and the quotes list", async ({ page }) => {
+    test.setTimeout(180_000);
+    await mockApi(page, b1List(5));
+    const pdf = buildScannedPdf();
+    expect(pdf.length, "fixture is a C1-sized scan").toBeGreaterThan(30 * 1024 * 1024);
+    await page.route(new RegExp(`${API}/documents/[^/]+/download`), (r) =>
+      r.fulfill({ status: 200, contentType: "application/pdf", body: pdf }));
+    await page.goto(`/projects/${PROJECT}/evidence?documentId=${B1_DOC}`);
+    await expect(page.locator(".react-pdf__Page canvas").first()).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("74", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Cargando el documento…")).toHaveCount(0);
+    await expect(page.getByTestId("document-quotes")).toContainText("Citas de este documento (5)");
   });
 });
