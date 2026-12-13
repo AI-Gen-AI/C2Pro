@@ -545,3 +545,52 @@ async def test_document_invariants_block_before_creating_run_or_counting_tokens(
     provider.count_tokens.assert_not_awaited()
     provider.review.assert_not_awaited()
     assert ledger.holds == ledger.charges == 0
+
+
+def _coverage_output(findings, statuses):
+    base = _output(findings)
+    return ReviewGlobalOutput.model_validate({
+        **base.model_dump(),
+        "control_coverage": [
+            {"epc_control_id": cid, "status": statuses.get(cid, "NO_APLICA"),
+             "clause_refs": [], "note": "Synthetic"}
+            for cid in EPC_CONTROL_DIMENSIONS
+        ],
+    })
+
+
+@pytest.mark.parametrize("kind", ["RIESGO", "INCOHERENCIA"])
+@pytest.mark.parametrize("severity", ["CRITICA", "ALTA", "MEDIA", "BAJA"])
+def test_control_with_risk_or_incoherence_finding_is_never_conforme(kind, severity):
+    quotes = [_quote(_P1, 1), _quote(_P2, 2)]
+    out = _coverage_output(
+        [_finding(kind, quotes=quotes, control="EPC-02", severity=severity)],
+        {"EPC-02": "CONFORME", "EPC-03": "CONFORME", "EPC-04": "AUSENTE"},
+    )
+    rows = dict(_process(out).diagnostics.control_coverage)
+    assert rows["EPC-02"] == "CON_RIESGO"
+    assert rows["EPC-03"] == "CONFORME"  # no finding: untouched
+    assert rows["EPC-04"] == "AUSENTE" and rows["EPC-05"] == "NO_APLICA"
+
+
+def test_rejected_finding_does_not_force_con_riesgo():
+    out = _coverage_output(
+        [_finding("RIESGO", quotes=[], control="EPC-02", severity="MEDIA")],
+        {"EPC-02": "CONFORME"},
+    )
+    processed = _process(out)
+    assert processed.diagnostics.accepted == 0
+    assert dict(processed.diagnostics.control_coverage)["EPC-02"] == "CONFORME"
+
+
+def test_enforce_risk_states_covers_directed_checkpoint_rows():
+    from src.analysis.application.n4_directed_coverage import enforce_risk_states
+
+    items = [
+        {"claim": {"finding_type": "RIESGO", "epc_control_id": "EPC-02"}},
+        {"claim": {"finding_type": "AUSENCIA", "epc_control_id": "EPC-03"}},
+    ]
+    rows = [["EPC-02", "CONFORME"], ["EPC-03", "CONFORME"], ["EPC-04", "NOT_EXAMINED"]]
+    assert enforce_risk_states(rows, items) == [
+        ("EPC-02", "CON_RIESGO"), ("EPC-03", "CONFORME"), ("EPC-04", "NOT_EXAMINED"),
+    ]

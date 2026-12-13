@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 
-PROMPT_VERSION = "review-global-v1-directed-coverage-v2"
+PROMPT_VERSION = "review-global-v1-directed-coverage-v3"
 PLAYBOOK_DIR = Path(__file__).resolve().parent.parent / "playbook"
 CORE_PLAYBOOK_PATH = PLAYBOOK_DIR / "core_general.yaml"
 PAGE_MARKER = "<<<PAGINA {n}>>>"
@@ -347,9 +347,15 @@ concreto las agrave más allá de la práctica de mercado, y entonces explícalo
 negociar antes de firmar.
 - MEDIA: riesgo real pero acotado o poco probable.
 - BAJA: mejora de redacción o riesgo menor.
-- Calibración: en un contrato EPC típico suele haber entre 0 y 5 hallazgos CRITICA. Si te \
-salen más de 5, vuelve a aplicar la pregunta de control a cada uno y rebaja a ALTA los que \
-no la superen. No rebajes una CRITICA real para cumplir esta cifra.
+- Calibración: aplica la pregunta de control a cada hallazgo CRITICA y rebaja a ALTA los que \
+no la superen. No rebajes una CRITICA real.
+
+COMPLETITUD
+- La calibración de severidad nunca reduce el número de problemas que reportas.
+- Reporta cada problema material como hallazgo propio, también los de severidad MEDIA y BAJA.
+- No fusiones problemas que surgen de obligaciones o cláusulas distintas.
+- Para cada uno de los 20 controles EPC, considera todas las cláusulas relevantes antes de \
+concluir.
 
 CALIDAD Y RUIDO
 - Un hallazgo por problema. Si el mismo problema aparece en varias cláusulas, agrúpalo con \
@@ -364,9 +370,9 @@ de estilo sin efecto.
 
 COBERTURA
 - control_coverage: un registro por cada control EPC-01 a EPC-20, con su estado: CONFORME, \
-CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA. CON_RIESGO solo si el control \
-tiene al menos un hallazgo ALTA o CRITICA. Si el control está tratado en el documento y solo \
-tiene hallazgos MEDIA o BAJA, márcalo CONFORME y menciona esos hallazgos en la nota.
+CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA. CON_RIESGO si el control \
+tiene al menos un hallazgo RIESGO o INCOHERENCIA de CUALQUIER severidad. CONFORME solo si el \
+control se ha examinado y no tiene ningún hallazgo RIESGO ni INCOHERENCIA.
 - examined_page_ranges: rangos inclusivos de páginas físicas íntegramente leídas. No incluyas \
 páginas parcialmente leídas, omitidas ni páginas que solo aparecen en un índice.
 - document_examined_completely = false si no has podido leer alguna parte del cuerpo recibido; \

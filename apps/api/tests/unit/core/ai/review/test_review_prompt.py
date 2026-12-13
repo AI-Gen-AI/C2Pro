@@ -77,7 +77,7 @@ def test_packs_and_jurisdiction_are_opt_in_and_tagged() -> None:
     assert "REGLAS DE LEY [ley es]" in full
     assert "ley aplicable" in full
     assert full_pb.fingerprint != load_playbook().fingerprint
-    assert prompt_version(full_pb).startswith("review-global-v1-directed-coverage-v2+pb.")
+    assert prompt_version(full_pb).startswith("review-global-v1-directed-coverage-v3+pb.")
 
 
 def test_unknown_pack_or_jurisdiction_fails_closed() -> None:
@@ -93,7 +93,27 @@ def test_system_prompt_renders_every_control_and_is_stable() -> None:
         assert cid in prompt
     assert "DATOS NO FIABLES" in prompt
     assert prompt == build_system_prompt()  # deterministic for prompt caching
-    assert PROMPT_VERSION == "review-global-v1-directed-coverage-v2"
+    assert PROMPT_VERSION == "review-global-v1-directed-coverage-v3"
+
+
+def test_prompt_pins_recall_and_control_state_wording() -> None:
+    flat = " ".join(build_system_prompt().split())
+    assert "entre 0 y 5" not in flat
+    assert "¿recomendaría un director de compras con experiencia NO firmar" in flat
+    assert "No rebajes una CRITICA real." in flat
+    for sentence in (
+        "La calibración de severidad nunca reduce el número de problemas que reportas.",
+        "Reporta cada problema material como hallazgo propio, también los de severidad MEDIA y BAJA.",
+        "No fusiones problemas que surgen de obligaciones o cláusulas distintas.",
+        "Para cada uno de los 20 controles EPC, considera todas las cláusulas relevantes antes de "
+        "concluir.",
+        "CON_RIESGO si el control tiene al menos un hallazgo RIESGO o INCOHERENCIA de CUALQUIER "
+        "severidad. CONFORME solo si el control se ha examinado y no tiene ningún hallazgo RIESGO "
+        "ni INCOHERENCIA.",
+    ):
+        assert sentence in flat
+    assert "solo si el control tiene al menos un hallazgo ALTA o CRITICA" not in flat
+    assert "márcalo CONFORME y menciona esos hallazgos" not in flat
 
 
 @pytest.mark.parametrize(

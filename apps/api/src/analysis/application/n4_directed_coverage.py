@@ -30,6 +30,28 @@ _HEADING = re.compile(
 )
 
 
+RISK_FINDING_TYPES = frozenset({"RIESGO", "INCOHERENCIA"})
+
+
+def enforce_risk_states(
+    rows: Iterable[Sequence[str]], findings: Iterable[dict[str, Any]],
+) -> list[tuple[str, str]]:
+    """A control with any accepted RIESGO/INCOHERENCIA finding is never CONFORME.
+
+    Severity-agnostic and deterministic; every other state (AUSENTE,
+    EN_DOCUMENTO_NO_APORTADO, NO_APLICA, NOT_EXAMINED) is left untouched.
+    """
+    risky = {
+        claim.get("epc_control_id")
+        for claim in (item["claim"] for item in findings)
+        if claim.get("finding_type") in RISK_FINDING_TYPES
+    }
+    return [
+        (row[0], "CON_RIESGO" if row[1] == "CONFORME" and row[0] in risky else row[1])
+        for row in rows
+    ]
+
+
 def ranges(numbers: Iterable[int]) -> list[list[int]]:
     result: list[list[int]] = []
     for page in sorted(set(numbers)):
@@ -138,6 +160,7 @@ def checkpoint(
         rejects["DUPLICATE_FINDING"] += repeated
     refs = tuple(dict.fromkeys([*(prior.unresolved_refs if prior else ()), *output.outstanding_references]))
     values = tuple(union.values())
+    controls = [list(row) for row in enforce_risk_states(controls, values)]
     problem = MODEL_GAP if missing else CONTROL_GAP if any(row[1] == NOT_EXAMINED for row in controls) else None
     snap = {
         "page_count": page_count, "examined": sorted(covered), "not_examined": missing,
