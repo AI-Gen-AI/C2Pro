@@ -205,7 +205,7 @@ export default function AlertsPage() {
   if (pilot.report?.selective || pilot.needsDocumentChoice) {
     return (
       <div className="space-y-4">
-        <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+        <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
           required={pilot.needsDocumentChoice ?? false} />
         {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
       </div>

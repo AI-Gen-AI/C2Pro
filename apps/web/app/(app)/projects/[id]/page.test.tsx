@@ -391,13 +391,15 @@ describe("ProjectOverviewPage", () => {
     renderWithProviders(<ProjectOverviewPage />);
 
     expect(screen.getByTestId("exposure-explainer")).toHaveTextContent(
-      "Exposición: cuánto riesgo contractual se ha identificado con la información disponible. Validada = confirmados + aceptados por C2Pro; Proyectada = si se aprueba lo pendiente.",
+      "¿Qué mide? Índice de 0 a 100 que indica el nivel de riesgo identificado en cada área del proyecto; no representa un importe económico ni una probabilidad.",
     );
-    expect(screen.getByRole("region", { name: "Índice de exposición del proyecto" })).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-validated-help")).toHaveTextContent("Validada: exposición correspondiente a los riesgos ya aceptados o confirmados.");
+    expect(screen.getByTestId("exposure-projected-help")).toHaveTextContent("Proyectada: exposición que incluye también los riesgos identificados pendientes de revisión.");
+    expect(screen.getByRole("region", { name: "Exposición del proyecto" })).toBeInTheDocument();
     expect(screen.getByTestId("exposure-validated")).toHaveTextContent("37.6");
     expect(screen.getByTestId("exposure-projected")).toHaveTextContent("51.9");
     expect(screen.getByTestId("exposure-dimension-BUDGET")).toHaveTextContent("Presupuesto28.639.8");
-    expect(screen.getByTestId("exposure-dimension-SCOPE")).toHaveTextContent("DESCONOCIDO");
+    expect(screen.getByTestId("exposure-dimension-SCOPE")).toHaveTextContent("Sin hallazgos en esta área");
     expect(screen.getByTestId("exposure-unscored")).toHaveTextContent("2 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
     expect(screen.getByTestId("exposure-coverage-incomplete")).toHaveTextContent("Análisis con páginas no examinadas (4): la exposición puede estar infravalorada.");
     expect(screen.queryByTestId("overview-coherence-score")).not.toBeInTheDocument();

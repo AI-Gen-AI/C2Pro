@@ -132,6 +132,35 @@ export function selectiveReviewsFromList(data: unknown): SelectiveReview[] | nul
   });
 }
 
+/**
+ * The analysis of the latest selective run: the entry whose revision owns the most recently created alert. Entries
+ * without alerts (a run with zero findings) rank behind those with alerts; on a tie the later entry of the list wins.
+ */
+export function latestSelectiveReview(
+  reviews: readonly SelectiveReview[],
+  alerts: readonly B1AlertRow[],
+): SelectiveReview | null {
+  if (reviews.length === 0) return null;
+  if (reviews.length === 1) return reviews[0];
+  const latestByRevision = new Map<string, number>();
+  for (const alert of alerts) {
+    const revision = str(alert.alert_metadata?.document_revision_id);
+    const at = typeof alert.created_at === "string" ? Date.parse(alert.created_at) : Number.NaN;
+    if (!revision || Number.isNaN(at)) continue;
+    latestByRevision.set(revision, Math.max(latestByRevision.get(revision) ?? Number.NEGATIVE_INFINITY, at));
+  }
+  let best = reviews[reviews.length - 1];
+  let bestAt = latestByRevision.get(best.revisionId) ?? Number.NEGATIVE_INFINITY;
+  for (let index = reviews.length - 2; index >= 0; index -= 1) {
+    const at = latestByRevision.get(reviews[index].revisionId) ?? Number.NEGATIVE_INFINITY;
+    if (at > bestAt) {
+      best = reviews[index];
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
 function decisionCountsFromWire(raw: unknown): DecisionCounts | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
@@ -213,14 +242,16 @@ export function usePilotFindings(
     [reviews, alertRows],
   );
   const requestedDocumentId = options.documentId ?? null;
-  const needsDocumentChoice = (reviews?.length ?? 0) > 1 && requestedDocumentId === null;
+  // Nothing to choose any more: with several analyses the report opens on the latest selective run (the one whose
+  // findings were created last) and the selector only switches to another document.
+  const needsDocumentChoice = false;
   const selected = useMemo<SelectiveReview | null>(() => {
     if (!reviews || reviews.length === 0) return null;
     if (requestedDocumentId !== null) {
       return reviews.filter((review) => review.documentId === requestedDocumentId).at(-1) ?? null;
     }
-    return reviews.length === 1 ? reviews[0] : null;
-  }, [reviews, requestedDocumentId]);
+    return latestSelectiveReview(reviews, alertRows);
+  }, [reviews, requestedDocumentId, alertRows]);
   // A document the list does not know (stale link): the B1 data exists but nothing can be shown for it.
   const documentUnknown = (reviews?.length ?? 0) > 0 && requestedDocumentId !== null && selected === null;
 
@@ -275,7 +306,9 @@ export function usePilotFindings(
         createdAt: created.length > 0 ? created[created.length - 1] : null,
         findings: alertFindings,
         coverage: selected ? selected.coverage : null,
-        coverageStatus: selected?.coverageStatus ?? "LEGACY",
+        // "LEGACY" is a server outcome of a pre-inventory run. B1 alerts with no matching `selective_reviews` entry
+        // are an incomplete read, never a historical result: the card then says coverage is not accredited.
+        coverageStatus: selected?.coverageStatus ?? "UNKNOWN",
         sectionCoverage: selected?.sectionCoverage,
         unexaminedControls: selected?.unexaminedControls,
         revisionId: selected?.revisionId ?? null,
@@ -317,7 +350,9 @@ export function usePilotFindings(
     error,
     /** Analyses available (B1 `selective_reviews`), for the document selector. */
     documents,
-    /** Several documents and none chosen yet: the screen asks which one. */
+    /** Document of the report on screen (the requested one, or the latest selective run). */
+    selectedDocumentId: report?.documentId ?? selected?.documentId ?? null,
+    /** Always false: with several analyses the latest selective run is shown until another is picked. */
     needsDocumentChoice,
     /** The requested document has no analysis in the list. */
     documentUnknown,

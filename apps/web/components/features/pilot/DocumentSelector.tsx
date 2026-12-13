@@ -1,8 +1,8 @@
 import type { PilotDocumentOption } from "@/lib/pilot-review/use-pilot-findings";
 
 /**
- * Several documents have an analysis (B1 `selective_reviews`, one entry per document): the buyer chooses which one the
- * report is about. Nothing is picked on their behalf.
+ * Several documents have an analysis (B1 `selective_reviews`, one entry per document): the report opens on the latest
+ * selective run and the buyer can switch to another document here.
  */
 export function DocumentSelector({
   documents,

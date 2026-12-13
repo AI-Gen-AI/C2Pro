@@ -167,7 +167,7 @@ describe("usePilotFindings", () => {
       expect(renderHook(() => usePilotFindings("p1")).result.current.report?.integrity).toBe("mismatch");
     });
 
-    it("several documents: nothing is picked until one is chosen, then only that document's analysis is shown", async () => {
+    it("several documents: the latest selective run is shown until another document is requested", async () => {
       const usePilotFindings = await loadHook();
       const data = {
         items: [alertIn("a-old", "r1", "EPC-01", "2026-12-01T10:00:00Z"), alertIn("b-new", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
@@ -175,17 +175,36 @@ describe("usePilotFindings", () => {
         selective_reviews: [review("r1", 1, coverage({ "EPC-01": "CUBIERTO" })), review("r2", 1, coverage({ "EPC-02": "CON_RIESGO" }), "d2")],
       };
       alertsMock.mockReturnValue(ok(data));
-      const unchosen = renderHook(() => usePilotFindings("p1")).result.current;
-      expect(unchosen.needsDocumentChoice).toBe(true);
-      expect(unchosen.report).toBeNull();
-      expect(unchosen.noAnalysis).toBe(false);
-      expect(unchosen.documents.map((d) => d.documentId)).toEqual(["d1", "d2"]);
+      const latest = renderHook(() => usePilotFindings("p1")).result.current;
+      expect(latest.needsDocumentChoice).toBe(false);
+      expect(latest.report?.revisionId).toBe("r2");
+      expect(latest.selectedDocumentId).toBe("d2");
+      expect(latest.report?.findings.map((f) => f.id)).toEqual(["b-new"]);
+      expect(latest.documents.map((d) => d.documentId)).toEqual(["d1", "d2"]);
+      // The latest run is the one whose alerts were created last, not the last entry of the list.
+      alertsMock.mockReturnValue(ok({ ...data, selective_reviews: [...data.selective_reviews].reverse() }));
+      expect(renderHook(() => usePilotFindings("p1")).result.current.report?.revisionId).toBe("r2");
+      alertsMock.mockReturnValue(ok({
+        ...data,
+        items: [alertIn("a-new", "r1", "EPC-01", "2026-12-12T10:00:00Z"), alertIn("b-old", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
+      }));
+      expect(renderHook(() => usePilotFindings("p1")).result.current.report?.revisionId).toBe("r1");
+      alertsMock.mockReturnValue(ok(data));
       const first = renderHook(() => usePilotFindings("p1", { documentId: "d1" })).result.current;
       expect(first.report?.revisionId).toBe("r1");
       expect(first.report?.findings.map((f) => f.id)).toEqual(["a-old"]);
       expect(first.report?.coverage?.find((c) => c.controlId === "EPC-02")?.status).toBe("NO_EVALUADO");
       const second = renderHook(() => usePilotFindings("p1", { documentId: "d2" })).result.current;
       expect(second.report?.findings.map((f) => f.id)).toEqual(["b-new"]);
+    });
+
+    it("B1 alerts without a matching selective_reviews entry are an unaccredited read, never a legacy result", async () => {
+      const usePilotFindings = await loadHook();
+      alertsMock.mockReturnValue(ok({ items: [alertIn("a1", "r1")], total: 1 }));
+      const { result } = renderHook(() => usePilotFindings("p1"));
+      expect(result.current.report?.source).toBe("alerts");
+      expect(result.current.report?.selective).toBe(false);
+      expect(result.current.report?.coverageStatus).toBe("UNKNOWN");
     });
 
     it("a document the list does not know shows nothing (stale link) instead of another document", async () => {

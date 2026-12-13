@@ -779,7 +779,7 @@ export function ReviewFindingsPanel({ reviewRowId, onReadinessChange, onScopeCha
       <p className="mt-2 text-xs font-medium" role="status" data-testid={`review-findings-progress-${reviewRowId}`}>
         {recordedConfirmations}/{contractualFindings.length} confirmados.
         {" "}{selective
-          ? `${sourceEligibleConfirmations} de ${contractualFindings.length} hallazgos con evidencia que permite confirmar, según el sistema.`
+          ? `${sourceEligibleConfirmations} de ${contractualFindings.length} hallazgos confirmados con cita verificada.`
           : `${sourceEligibleConfirmations}/${contractualFindings.length} con evidencia válida para confirmar.`}
         {selective ? null : readyForFinalApproval ? " Listo para las comprobaciones de aprobación final." : " Aprobación final bloqueada: faltan decisiones válidas o evidencia, o debes generar una versión corregida."}
       </p>

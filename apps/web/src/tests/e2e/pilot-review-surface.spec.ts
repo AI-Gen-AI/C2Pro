@@ -175,12 +175,13 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(page.getByText("Indicadores del proyecto")).toHaveCount(0);
     await expect(page.getByText("Alertas recientes")).toHaveCount(0);
     // Exposure comes back for B1 (contract only); Coherence stays a separate, unavailable signal.
-    await expect(page.getByTestId("exposure-explainer")).toContainText("Validada = confirmados + aceptados por C2Pro; Proyectada = si se aprueba lo pendiente.");
-    await expect(page.getByRole("region", { name: "Índice de exposición del proyecto" })).toBeVisible();
+    await expect(page.getByTestId("exposure-explainer")).toContainText("no representa un importe económico ni una probabilidad");
+    await expect(page.getByTestId("exposure-validated-help")).toContainText("riesgos ya aceptados o confirmados");
+    await expect(page.getByRole("region", { name: "Exposición del proyecto" })).toBeVisible();
     await expect(page.getByTestId("exposure-validated")).toHaveText("35.8");
     await expect(page.getByTestId("exposure-projected")).toHaveText("50.1");
     await expect(page.getByTestId("exposure-dimension-BUDGET")).toContainText("Presupuesto");
-    await expect(page.getByTestId("exposure-dimension-SCOPE")).toContainText("DESCONOCIDO");
+    await expect(page.getByTestId("exposure-dimension-SCOPE")).toContainText("Sin hallazgos en esta área");
     await expect(page.getByTestId("exposure-unscored")).toContainText("2 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
     await expect(page.getByTestId("exposure-coverage-incomplete")).toContainText("la exposición puede estar infravalorada.");
     await expect(page.getByTestId("report-count-CRITICA")).toContainText("Críticos");
@@ -265,14 +266,20 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expectNoEnglish(page);
   });
 
-  test("Resumen: two documents show a selector and pick nothing on their own", async ({ page }) => {
-    await mockApi(page, b1ListTwoDocuments(3, 2));
+  test("Resumen: two documents open on the latest selective run and the selector switches document", async ({ page }) => {
+    const data = b1ListTwoDocuments(3, 2);
+    data.items.forEach((item) => {
+      if (item.alert_metadata.document_id === B1_DOC_2) item.created_at = "2026-12-12T10:00:00Z";
+    });
+    await mockApi(page, data);
     await page.goto(`/projects/${PROJECT}`);
-    await expect(page.getByTestId("document-choice-required")).toBeVisible();
-    await expect(page.getByTestId("review-report")).toHaveCount(0);
-    await page.getByLabel("Documento de la revisión").selectOption(B1_DOC_2);
+    await expect(page.getByTestId("document-choice-required")).toHaveCount(0);
+    await expect(page.getByLabel("Documento de la revisión")).toHaveValue(B1_DOC_2);
     await expect(page.getByTestId("report-all-link")).toContainText("Ver todos los hallazgos (2)");
     await expect(page.getByTestId("report-controls-summary")).toContainText("1 ausentes");
+    await page.getByLabel("Documento de la revisión").selectOption(B1_DOC);
+    await expect(page.getByTestId("report-all-link")).toContainText("Ver todos los hallazgos (3)");
+    await expect(page.getByTestId("report-controls-summary")).toContainText("1 con riesgo");
     await expectNoEnglish(page);
   });
 
@@ -297,7 +304,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     for (const hidden of ["Datos extraídos", "Mapa de relaciones", "Vista 3D", "Explicación de relaciones (IA)"]) {
       await expect(page.getByText(hidden)).toHaveCount(0);
     }
-    await page.getByTestId("document-quote-alert-0-0").click();
+    await page.getByTestId("document-finding-alert-0").click();
     await expect(page).toHaveURL(new RegExp(`page=${QUOTE_PAGE}`));
     expect(page.url()).toContain("finding=alert-0");
     await expect(page.locator("mark[data-quote-highlight]").first()).toBeVisible({ timeout: 30_000 });
@@ -420,6 +427,25 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expectNoEnglish(page);
   });
 
+  test("Enmienda 1: a 33-finding run (17 accepted by C2Pro, 16 gated) shows the server counts and complete coverage", async ({ page }) => {
+    const data = b1List(33, coverageRows({ "EPC-01": "CON_RIESGO" }));
+    data.items = [
+      ...data.items.slice(0, 16), ...Array.from({ length: 17 }, (_, n) => b1AutoAccepted(16 + n)),
+    ] as typeof data.items;
+    data.selective_reviews[0].counts = { confirmed_human: 0, accepted_auto: 17, dismissed: 0, pending_decision: 16 };
+    await mockApi(page, data, { selectiveReview: true });
+    await page.goto(`/projects/${PROJECT}`);
+    await expect(page.getByTestId("report-auto-accepted")).toContainText("17");
+    await expect(page.getByTestId("report-auto-accepted")).toContainText("Aceptados por C2Pro");
+    await expect(page.getByTestId("report-decisions")).toContainText("16");
+    await expect(page.getByTestId("report-decision-line"))
+      .toHaveText("0 confirmados por ti · 17 aceptados por C2Pro · 0 no proceden · 16 pendientes de tu decisión");
+    await expect(page.getByTestId("report-legacy-coverage")).toHaveCount(0);
+    await expect(page.getByTestId("report-partial-coverage")).toHaveCount(0);
+    await expect(page.getByTestId("report-integrity")).toHaveCount(0);
+    await expectNoEnglish(page);
+  });
+
   test("Enmienda 1: Alertas shows «Aceptado por C2Pro», filters by it and the buyer can override it", async ({ page }) => {
     let state = autoAcceptedList();
     await mockApi(page, state);
@@ -501,7 +527,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     await expect(quotes).toContainText("Citas de este documento (5)");
     // F6: three citation clicks only move page + highlight; the PDF is downloaded exactly once.
     for (const index of [0, 1, 2]) {
-      await quotes.locator(`[data-testid^="document-quote-"]`).nth(index).click();
+      await quotes.locator(`[data-testid^="document-finding-"]`).nth(index).click();
       await expect(page.locator(".react-pdf__Page canvas").first()).toBeVisible({ timeout: 90_000 });
     }
     // The scan has no text layer: the literal quote and the scanned-contract notice are shown instead.
