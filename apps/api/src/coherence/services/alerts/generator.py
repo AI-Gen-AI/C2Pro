@@ -21,8 +21,31 @@ FINGERPRINT_VERSION = 4
 _TRIAD_PROVISIONAL_RULES_WITHOUT_COVERAGE = frozenset({
     "ADV-SCOPE-EXCLUSION-PROVISIONAL",
     "ADV-MILESTONE-MISSING-PROVISIONAL",
-    "ADV-SCHDEAD-PROVISIONAL",
 })
+
+# The legacy fixed-date comparator shares the schedule advisory ID with P1's
+# relative deadline. Only its known deterministic detector evidence identifies
+# the pre-existing fixed-date case. Unknown provenance stays protected.
+_FIXED_DEADLINE_CLAIM_PREFIX = (
+    "Provisional schedule risk (not a confirmed breach): the submitted schedule's latest "
+    "planned finish "
+)
+
+
+def _requires_contract_coverage(alert: AlertRecord) -> bool:
+    if alert.rule_id in _TRIAD_PROVISIONAL_RULES_WITHOUT_COVERAGE:
+        return True
+    if alert.rule_id != "ADV-SCHDEAD-PROVISIONAL":
+        return False
+    metadata = alert.alert_metadata or {}
+    detector = metadata.get("detection_evidence")
+    claim = detector.get("claim") if isinstance(detector, dict) else None
+    return not (
+        metadata.get("source") == "coherence_evaluate"
+        and isinstance(claim, str)
+        and claim.startswith(_FIXED_DEADLINE_CLAIM_PREFIX)
+    )
+
 
 _POSITIONAL_RAG_LOCATOR = re.compile(r"^chunk_\d+_([0-9a-fA-F]{8})$")
 _PARSED_TEXT_LOCATOR = re.compile(r"^parsed_([0-9a-fA-F]{8})$")
@@ -121,7 +144,7 @@ class AlertGeneratorService:
                 if (
                     existing_alert.status == AlertStatus.OPEN
                     and prior_fingerprint not in fingerprints
-                    and existing_alert.rule_id not in _TRIAD_PROVISIONAL_RULES_WITHOUT_COVERAGE
+                    and not _requires_contract_coverage(existing_alert)
                 ):
                     existing_alert.status = AlertStatus.RESOLVED
                     # the column is TIMESTAMP WITHOUT TIME ZONE: an aware value fails the UPDATE

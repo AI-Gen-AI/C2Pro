@@ -210,8 +210,10 @@ def test_partial_or_mixed_sources_cannot_resolve_prior_advisories():
     )
     assert not triad_sources_complete([c], {"budget": budget})
 
+
 @pytest.mark.asyncio
 async def test_unemitted_triad_advisories_remain_open_after_contract_selection_shrinks():
+    from dataclasses import replace
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from uuid import uuid4
@@ -243,30 +245,46 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     # The same contract revision and the same complete spreadsheets are observed
     # twice. Only the bounded selection of contract clauses changes.
     first = assess_triad_advisories(full, sources, FINISH)
-    emitted = {_provisional_deviation_alert(item, full).rule_id for item in first}
-    assert emitted == {SCOPE_RULE, MILESTONE_RULE, "ADV-SCHDEAD-PROVISIONAL"}
+    emitted = [_provisional_deviation_alert(item, full) for item in first]
+    assert {a.rule_id for a in emitted} == {SCOPE_RULE, MILESTONE_RULE, "ADV-SCHDEAD-PROVISIONAL"}
     assert assess_triad_advisories([retained], sources, FINISH) == []
 
-    def open_record(rule_id):
+    def open_record(rule_id, fingerprint=None, claim=None):
+        key = fingerprint or rule_id
         return SimpleNamespace(
             rule_id=rule_id,
             status=AlertStatus.OPEN,
             resolved_at=None,
             resolution_notes=None,
             alert_metadata={
-                "fingerprint": rule_id,
+                "fingerprint": key,
                 "fingerprint_version": FINGERPRINT_VERSION,
-                "finding_key": rule_id,
+                "finding_key": key,
                 "identity_schema_version": FINGERPRINT_VERSION,
                 "identity_quality": "strong",
+                "source": "coherence_evaluate",
+                "detection_evidence": {"claim": claim},
             },
         )
 
-    prior = [open_record(rule_id) for rule_id in sorted(emitted)]
+    prior = [open_record(a.rule_id, claim=a.evidence.claim) for a in emitted]
+    # The shared schedule ID must fail closed if its provenance is ambiguous.
+    prior.append(open_record("ADV-SCHDEAD-PROVISIONAL", fingerprint="unknown-schedule"))
+    # The existing fixed-date comparator uses the same ID but has different
+    # deterministic evidence. Its established resolution lifecycle must survive.
+    relative = next(item for item in first if "relative_duration" in item.evidence)
+    fixed = _provisional_deviation_alert(
+        replace(
+            relative,
+            evidence={k: v for k, v in relative.evidence.items() if k != "relative_duration"},
+        ),
+        full,
+    )
+    fixed_prior = open_record(fixed.rule_id, fingerprint="fixed-schedule", claim=fixed.evidence.claim)
     unrelated = open_record("DET-SCP-DELIVERABLES")
     repository = SimpleNamespace(
         list_for_project=AsyncMock(
-            return_value=SimpleNamespace(items=[*prior, unrelated], has_more=False)
+            return_value=SimpleNamespace(items=[*prior, fixed_prior, unrelated], has_more=False)
         ),
         update=AsyncMock(),
         commit=AsyncMock(),
@@ -280,4 +298,7 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     assert all(record.status == AlertStatus.OPEN for record in prior)
     assert all(record.resolved_at is None and record.resolution_notes is None for record in prior)
     assert unrelated.status == AlertStatus.RESOLVED
-    repository.update.assert_awaited_once_with(unrelated)
+    assert fixed_prior.status == AlertStatus.RESOLVED
+    assert repository.update.await_count == 2
+    repository.update.assert_any_await(fixed_prior)
+    repository.update.assert_any_await(unrelated)
