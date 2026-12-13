@@ -23,6 +23,7 @@ from src.documents.adapters.parsers.table_extractor import (
     extract_page_tables,
     summarize_table_timeouts,
 )
+from src.documents.domain.ocr_geometry import words_from_tesseract
 
 logger = structlog.get_logger()
 
@@ -205,6 +206,7 @@ class PDFFileParser:
                         ocr_text = self._ocr_page(
                             page, page_num, diagnostic=observation,
                         )
+                        word_boxes = observation.pop("_word_boxes", [])
                         if ocr_text:
                             ocr_chars = len(ocr_text)
                             # Full-page bitmap is a render extent, NOT a
@@ -215,6 +217,7 @@ class PDFFileParser:
                                 "bbox": (0, 0, page.rect.width, page.rect.height),
                                 "page": page_num + 1,
                                 "ocr": True,
+                                **({"ocr_word_boxes": word_boxes} if word_boxes else {}),
                             }
                             if reason == "sparse_native_text":
                                 if ocr_text.casefold() in page_text.casefold():
@@ -348,6 +351,17 @@ class PDFFileParser:
             if ocr_text:
                 if diagnostic is not None:
                     diagnostic["outcome"] = "succeeded"
+                    # Geometry is optional: never change the established text
+                    # or report OCR failure merely because TSV alignment failed.
+                    try:
+                        data = pytesseract.image_to_data(
+                            image, lang=self.ocr_language, output_type=pytesseract.Output.DICT,
+                        )
+                        words = words_from_tesseract(ocr_text, data, image.width, image.height)
+                        if words:
+                            diagnostic["_word_boxes"] = words
+                    except Exception:
+                        logger.debug("ocr_word_geometry_unavailable", page=page_num + 1)
                 logger.debug("ocr_page_success", page=page_num + 1, chars=len(ocr_text))
                 return ocr_text
             if diagnostic is not None:

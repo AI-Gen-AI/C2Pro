@@ -30,6 +30,7 @@ from src.alerts.application.dtos import (
     ReviewAlertRequest,
 )
 from src.alerts.application.mappers import AlertMapper
+from src.alerts.application.ocr_quote_projection import attach_ocr_quote_boxes
 from src.alerts.application.ports.alert_repository import IAlertRepository
 from src.alerts.application.ports.tenant_repository import ITenantRepository
 from src.alerts.application.use_cases.attach_alert_evidence_use_case import (
@@ -296,6 +297,7 @@ async def list_project_alerts(
         project_id=project_id,
         alerts=response.items,
     )
+    await attach_ocr_quote_boxes(session, tenant_id=tenant_id, project_id=project_id, alerts=response.items)
     from src.analysis.domain.selective_review import enabled
 
     if enabled():
@@ -362,6 +364,10 @@ async def list_tenant_alerts(
     # CURRENT after a new document revision supersedes it.
     for own_project in {alert.project_id for alert in result.items}:
         await revalidate_listed_alert_source_bindings(
+            session, tenant_id=tenant_id, project_id=own_project,
+            alerts=[a for a in result.items if a.project_id == own_project],
+        )
+        await attach_ocr_quote_boxes(
             session, tenant_id=tenant_id, project_id=own_project,
             alerts=[a for a in result.items if a.project_id == own_project],
         )
