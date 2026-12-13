@@ -6,7 +6,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { B1_DOC_2, B1_REVISION, b1AutoAccepted, b1List, b1ListTwoDocuments, coverageRows } from "./fixtures/b1-contract";
+import { B1_DOC, B1_DOC_2, B1_REVISION, b1AutoAccepted, b1List, b1ListTwoDocuments, coverageRows } from "./fixtures/b1-contract";
 import { englishFindings } from "./english-sweep";
 
 const alertsMock = vi.hoisted(() => vi.fn());
@@ -32,10 +32,10 @@ async function renderReport(data: unknown, extra: Record<string, unknown> = {}, 
   const { AlertsRegister } = await import("@/components/features/pilot/AlertsRegister");
   function Harness() {
     const [chosen, setChosen] = useState<string | null>(documentId);
-    const { report, isLoading, error, noAnalysis, documents, needsDocumentChoice } = usePilotFindings("p1", { documentId: chosen });
+    const { report, isLoading, error, noAnalysis, documents, needsDocumentChoice, selectedDocumentId } = usePilotFindings("p1", { documentId: chosen });
     return (
       <>
-        <DocumentSelector documents={documents} value={chosen} onChange={setChosen} required={needsDocumentChoice} />
+        <DocumentSelector documents={documents} value={chosen ?? selectedDocumentId} onChange={setChosen} required={needsDocumentChoice} />
         <ReviewReport projectId="p1" report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis}
           awaitingDocument={needsDocumentChoice} />
         {report ? <AlertsRegister key={report.documentId ?? "d"} projectId="p1" report={report} /> : null}
@@ -110,11 +110,18 @@ describe("B1 selective_reviews -> Resumen", () => {
     expect(B1_REVISION).toBeTruthy();
   });
 
-  it("two documents: a selector, no report and no empty state until one is chosen; then only that document", async () => {
-    await renderReport(b1ListTwoDocuments(3, 2));
-    expect(screen.getByTestId("document-choice-required")).toBeInTheDocument();
-    expect(screen.queryByTestId("controls-facet")).toBeNull();
+  it("two documents: the report opens on the latest selective run and the selector switches to the other", async () => {
+    const data = b1ListTwoDocuments(3, 2);
+    // Document A was analysed last: it wins over the later entry of the list.
+    data.items.forEach((item) => {
+      if (item.alert_metadata.document_id === B1_DOC) item.created_at = "2026-12-12T10:00:00Z";
+    });
+    await renderReport(data);
+    expect(screen.queryByTestId("document-choice-required")).toBeNull();
     expect(screen.queryByTestId("report-empty")).toBeNull();
+    expect(screen.getByLabelText("Documento de la revisión")).toHaveValue(B1_DOC);
+    expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (3)");
+    expect(status("EPC-01")).toContain("Con riesgo");
     fireEvent.change(screen.getByLabelText("Documento de la revisión"), { target: { value: B1_DOC_2 } });
     expect(screen.getByTestId("report-all-link")).toHaveTextContent("Ver todos los hallazgos (2)");
     expect(status("EPC-02")).toContain("Ausente en el contrato");
@@ -148,6 +155,34 @@ describe("B1 selective_reviews -> Resumen", () => {
     expect(register.getByTestId("risk-status-alert-5")).toHaveTextContent("Confirmado");
     expect(register.getByTestId("risk-confirm-alert-3")).toBeInTheDocument();
     expect(register.queryByTestId("risk-confirm-alert-5")).toBeNull();
+  });
+
+  it("33 findings (17 accepted by C2Pro, 16 gated): the card shows the server counts and COMPLETE coverage", async () => {
+    const data = b1List(33, coverageRows({ "EPC-01": "CON_RIESGO" }));
+    data.items = [
+      ...data.items.slice(0, 16), ...Array.from({ length: 17 }, (_, n) => b1AutoAccepted(16 + n)),
+    ] as typeof data.items;
+    data.selective_reviews[0].counts = { confirmed_human: 0, accepted_auto: 17, dismissed: 0, pending_decision: 16 };
+    await renderReport(data);
+    expect(screen.getByTestId("report-auto-accepted")).toHaveTextContent("17");
+    expect(screen.getByTestId("report-decisions")).toHaveTextContent("16");
+    expect(screen.getByTestId("report-decision-line")).toHaveTextContent(
+      "0 confirmados por ti · 17 aceptados por C2Pro · 0 no proceden · 16 pendientes de tu decisión");
+    expect(screen.queryByTestId("report-legacy-coverage")).toBeNull();
+    expect(screen.queryByTestId("report-partial-coverage")).toBeNull();
+    expect(screen.queryByTestId("report-integrity")).toBeNull();
+    const register = within(screen.getByTestId("alerts-risk-register"));
+    expect(register.getByTestId("risk-status-alert-20")).toHaveTextContent("Aceptado por C2Pro");
+  });
+
+  it("B1 alerts with no selective_reviews entry never claim a historical result; the accepted rows still count", async () => {
+    const data = b1List(6);
+    data.items = [...data.items.slice(0, 2), ...[2, 3, 4, 5].map((i) => b1AutoAccepted(i))] as typeof data.items;
+    delete (data as { selective_reviews?: unknown }).selective_reviews;
+    await renderReport(data);
+    expect(screen.queryByTestId("report-legacy-coverage")).toBeNull();
+    expect(screen.getByTestId("report-partial-coverage")).toHaveTextContent("Cobertura no acreditada");
+    expect(screen.getByTestId("report-auto-accepted")).toHaveTextContent("4");
   });
 
   it("renders no English text or attribute on the report", async () => {

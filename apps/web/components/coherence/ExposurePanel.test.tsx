@@ -34,10 +34,14 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
     expect(screen.getByTestId("exposure-projected")).toHaveTextContent(/^0$/);
     expect(screen.getAllByRole("row").slice(1).map(row => row.getAttribute("data-testid")))
       .toEqual(dimensions.map(dimension => "exposure-dimension-" + dimension));
-    expect(within(screen.getByTestId("exposure-dimension-BUDGET")).getAllByText("DESCONOCIDO")).toHaveLength(2);
+    // Every dimension here has INSUFFICIENT_EVIDENCE from the server: no mapped finding, said once per row.
+    expect(within(screen.getByTestId("exposure-dimension-BUDGET")).getByText("Sin hallazgos en esta área")).toBeInTheDocument();
+    expect(within(screen.getByTestId("exposure-dimension-BUDGET")).queryByText("DESCONOCIDO")).toBeNull();
     expect(within(screen.getByTestId("exposure-dimension-SCOPE")).getAllByText("0")).toHaveLength(2);
     expect(screen.getByTestId("exposure-panel")).not.toHaveTextContent("97");
-    expect(screen.getByTestId("exposure-coverage")).toHaveTextContent("DESCONOCIDA a nivel de proyecto");
+    expect(screen.getByTestId("exposure-coverage")).toHaveTextContent(
+      "Los resultados se limitan a la documentación analizada; la ausencia de hallazgos no garantiza la ausencia de riesgos.");
+    expect(screen.getByTestId("exposure-coverage")).not.toHaveTextContent("DESCONOCIDA");
   });
 
   it("shows a supported provisional projection despite coverage gaps; preserves independent unknown dimensions", () => {
@@ -46,10 +50,10 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
     renderExposure(exposure);
     expect(screen.getByTestId("exposure-validated")).toHaveTextContent("PENDIENTE");
     expect(screen.getByTestId("exposure-projected")).toHaveTextContent("80.5");
-    expect(screen.getByTestId("exposure-coverage")).toHaveTextContent("faltan secciones obligatorias por cubrir");
+    expect(screen.getByTestId("exposure-reason")).toHaveTextContent("Faltan secciones obligatorias por cubrir");
     expect(screen.getByRole("link", { name: /ver cobertura de documentos/i })).toHaveAttribute("href", "/projects/synthetic-project/documents");
     expect(screen.getByTestId("exposure-dimension-TIME")).toHaveTextContent("75");
-    expect(screen.getByTestId("exposure-dimension-LEGAL")).toHaveTextContent("DESCONOCIDO");
+    expect(screen.getByTestId("exposure-dimension-LEGAL")).toHaveTextContent("Sin hallazgos en esta área");
   });
 
   it.each([
@@ -86,7 +90,39 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
     expect(screen.getByTestId("exposure-validated")).toHaveTextContent("PENDIENTE");
     expect(screen.getByTestId("exposure-projected")).toHaveTextContent("64");
     expect(screen.getByText("Exposición proyectada · provisional")).toBeInTheDocument();
-    expect(screen.getByText(/confirmar un riesgo no es mitigarlo/i)).toBeInTheDocument();
+    expect(screen.queryByText(/confirmar un riesgo no es mitigarlo/i)).toBeNull();
+  });
+
+  it("shows the approved copy: title, what it measures, Validada and Proyectada", () => {
+    renderExposure(fixture({ validated: 10, projected: 12, pending_reason: null }));
+    expect(screen.getByRole("heading", { name: "Exposición del proyecto" })).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-explainer")).toHaveTextContent(
+      "¿Qué mide? Índice de 0 a 100 que indica el nivel de riesgo identificado en cada área del proyecto; no representa un importe económico ni una probabilidad.");
+    expect(screen.getByTestId("exposure-validated-help")).toHaveTextContent(
+      "Validada: exposición correspondiente a los riesgos ya aceptados o confirmados.");
+    expect(screen.getByTestId("exposure-projected-help")).toHaveTextContent(
+      "Proyectada: exposición que incluye también los riesgos identificados pendientes de revisión.");
+    expect(screen.queryByText(/independiente de la coherencia/i)).toBeNull();
+  });
+
+  it("drops the reason column when no row has a reason, and keeps it for withheld rows", () => {
+    const quiet = fixture({ validated: 10, projected: 12, pending_reason: null });
+    quiet.sub_scores = dimensions.map(dimension => ({ dimension, validated: 10, projected: 12, pending_reason: null }));
+    const { unmount } = renderExposure(quiet);
+    expect(screen.queryByText("Motivo de la omisión")).toBeNull();
+    unmount();
+    const withheld = fixture({ validated: 10, projected: 12, pending_reason: null });
+    withheld.sub_scores[1] = { dimension: "BUDGET", validated: null, projected: 5, pending_reason: "PENDING_APPROVAL" };
+    renderExposure(withheld);
+    expect(screen.getByText("Motivo de la omisión")).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-dimension-BUDGET")).toHaveTextContent("PENDIENTE");
+  });
+
+  it("keeps PENDIENTE (not «Sin hallazgos») for a dimension whose evaluation is stale", () => {
+    const exposure = fixture({ validated: 20, projected: 20, pending_reason: null });
+    renderExposure(exposure, true);
+    expect(screen.getByTestId("exposure-dimension-SCOPE")).not.toHaveTextContent("Sin hallazgos en esta área");
+    expect(screen.getByTestId("exposure-dimension-SCOPE")).toHaveTextContent("DESCONOCIDO");
   });
 
   it("reads a higher value as worse, and surfaces unscored pending findings and coverage gaps", () => {
@@ -97,7 +133,6 @@ describe("A22 exposure panel — ADR-018 / #1326 synthetic fixtures", () => {
     renderExposure(exposure);
     expect(screen.getByTestId("exposure-validated")).toHaveClass("text-amber-600");
     expect(screen.getByTestId("exposure-projected")).toHaveClass("text-destructive");
-    expect(screen.getByText(/más exposición identificada \(0 = ninguna, 100 = máxima\)/)).toBeInTheDocument();
     expect(screen.getByTestId("exposure-unscored")).toHaveTextContent("3 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
     expect(screen.getByTestId("exposure-coverage-incomplete"))
       .toHaveTextContent("Análisis con páginas no examinadas (7): la exposición puede estar infravalorada.");

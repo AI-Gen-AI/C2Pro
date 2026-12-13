@@ -216,6 +216,10 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No se aprueba el contrato desde esta pantalla/i);
       expect(panel).not.toHaveTextContent(/Aprobación final bloqueada/i);
       expect(screen.queryByTestId(`derive-panel-${ROW}`)).toBeNull();
+      // The second figure counts findings already CONFIRMED with a verified source, and says so.
+      const progress = screen.getByTestId(`review-findings-progress-${ROW}`);
+      expect(progress).toHaveTextContent(/de 2 hallazgos confirmados con cita verificada\./);
+      expect(progress).not.toHaveTextContent(/permite confirmar|según el sistema/i);
     });
 
     it("decides through POST /alerts/{alert_id}/review (the only B1 path), offers no correction and needs a reason for No procede", async () => {

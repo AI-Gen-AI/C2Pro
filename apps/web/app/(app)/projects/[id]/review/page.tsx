@@ -831,7 +831,7 @@ export default function ReviewPage() {
   if (!selective) return <LegacyReviewPage />;
   return (
     <div className="space-y-8" data-testid="review-selective">
-      <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+      <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
         required={pilot.needsDocumentChoice ?? false} />
       {pilot.report ? <SelectiveReview key={pilot.report.documentId ?? 'doc'} projectId={projectId} report={pilot.report} /> : null}
       <LegacyReviewPage selectiveView />
