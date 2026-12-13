@@ -209,3 +209,75 @@ def test_partial_or_mixed_sources_cannot_resolve_prior_advisories():
         [c], {"budget": budget, "schedule": schedule(coverage="PARTIAL")}
     )
     assert not triad_sources_complete([c], {"budget": budget})
+
+@pytest.mark.asyncio
+async def test_unemitted_triad_advisories_remain_open_after_contract_selection_shrinks():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from src.coherence.graph.nodes import _provisional_deviation_alert
+    from src.coherence.services.alerts.generator import (
+        FINGERPRINT_VERSION,
+        AlertGeneratorService,
+    )
+    from src.shared_kernel.enums import AlertStatus
+
+    retained = clause("The Works include equipment rental.").model_copy(update={"id": "retained"})
+    full = [
+        retained,
+        clause(
+            "The following are excluded from the Works: (a) operation and maintenance after handover."
+        ).model_copy(update={"id": "scope"}),
+        clause(
+            "Hito M-2. El contratista deberá obtener la autorización de energización."
+        ).model_copy(update={"id": "milestone"}),
+        clause(
+            "The Contractor shall complete the Works within 20 days from the Commencement Date."
+        ).model_copy(update={"id": "duration"}),
+    ]
+    sources = {
+        "budget": rows("budget", [{"kind": "line_item", "item": "Operation & Maintenance year 1"}]),
+        "schedule": schedule(),
+    }
+    # The same contract revision and the same complete spreadsheets are observed
+    # twice. Only the bounded selection of contract clauses changes.
+    first = assess_triad_advisories(full, sources, FINISH)
+    emitted = {_provisional_deviation_alert(item, full).rule_id for item in first}
+    assert emitted == {SCOPE_RULE, MILESTONE_RULE, "ADV-SCHDEAD-PROVISIONAL"}
+    assert assess_triad_advisories([retained], sources, FINISH) == []
+
+    def open_record(rule_id):
+        return SimpleNamespace(
+            rule_id=rule_id,
+            status=AlertStatus.OPEN,
+            resolved_at=None,
+            resolution_notes=None,
+            alert_metadata={
+                "fingerprint": rule_id,
+                "fingerprint_version": FINGERPRINT_VERSION,
+                "finding_key": rule_id,
+                "identity_schema_version": FINGERPRINT_VERSION,
+                "identity_quality": "strong",
+            },
+        )
+
+    prior = [open_record(rule_id) for rule_id in sorted(emitted)]
+    unrelated = open_record("DET-SCP-DELIVERABLES")
+    repository = SimpleNamespace(
+        list_for_project=AsyncMock(
+            return_value=SimpleNamespace(items=[*prior, unrelated], has_more=False)
+        ),
+        update=AsyncMock(),
+        commit=AsyncMock(),
+    )
+    # Other guards (score, schedule and document checks) may permit resolution.
+    # This still cannot establish that an omitted contractual obligation is fixed.
+    await AlertGeneratorService(repository).process_violations(
+        project_id=uuid4(), violations=[], auto_resolve=True
+    )
+
+    assert all(record.status == AlertStatus.OPEN for record in prior)
+    assert all(record.resolved_at is None and record.resolution_notes is None for record in prior)
+    assert unrelated.status == AlertStatus.RESOLVED
+    repository.update.assert_awaited_once_with(unrelated)

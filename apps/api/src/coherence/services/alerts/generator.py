@@ -16,6 +16,14 @@ from src.shared_kernel.enums import AlertSeverity, AlertStatus, AlertType
 
 FINGERPRINT_VERSION = 4
 
+# Contract retrieval is bounded and does not attest a complete inventory.
+# A missing provisional triad advisory is not evidence that it was fixed.
+_TRIAD_PROVISIONAL_RULES_WITHOUT_COVERAGE = frozenset({
+    "ADV-SCOPE-EXCLUSION-PROVISIONAL",
+    "ADV-MILESTONE-MISSING-PROVISIONAL",
+    "ADV-SCHDEAD-PROVISIONAL",
+})
+
 _POSITIONAL_RAG_LOCATOR = re.compile(r"^chunk_\d+_([0-9a-fA-F]{8})$")
 _PARSED_TEXT_LOCATOR = re.compile(r"^parsed_([0-9a-fA-F]{8})$")
 
@@ -113,6 +121,7 @@ class AlertGeneratorService:
                 if (
                     existing_alert.status == AlertStatus.OPEN
                     and prior_fingerprint not in fingerprints
+                    and existing_alert.rule_id not in _TRIAD_PROVISIONAL_RULES_WITHOUT_COVERAGE
                 ):
                     existing_alert.status = AlertStatus.RESOLVED
                     # the column is TIMESTAMP WITHOUT TIME ZONE: an aware value fails the UPDATE
