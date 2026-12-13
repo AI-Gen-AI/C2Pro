@@ -27,6 +27,7 @@ from src.analysis.application.n4_directed_coverage import (
     RECOVERY_REASONS,
     build_directed_prompt,
     checkpoint,
+    enforce_risk_states,
     reported_pages,
     section_coverage,
 )
@@ -525,7 +526,9 @@ def process_global_output(
     diagnostics = ReviewDiagnostics(
         len(accepted), dict(rejected), capped, capped_to_none, coverage_problem(output),
         output.document_examined_completely,
-        tuple((c.epc_control_id, c.status) for c in output.control_coverage),
+        tuple(enforce_risk_states(
+            ((c.epc_control_id, c.status) for c in output.control_coverage), accepted.values(),
+        )),
         tuple(output.outstanding_references),
         sum(c["claim"]["cross_check_status"] == "NOT_VERIFIED" for c in accepted.values()),
         sum(c["claim"]["cross_check_status"] == "PARTIAL" for c in accepted.values()),
