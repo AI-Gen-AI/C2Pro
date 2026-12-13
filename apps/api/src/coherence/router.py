@@ -6,7 +6,7 @@ Refers to Test Suite ID: TASK-OPS-DOCFLOW-009.
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -953,6 +953,88 @@ def _contract_pending_approval_result(
     )
 
 
+# An absent advisory is not proof of correction: contract selection is bounded.
+# A specific old deadline advisory can be resolved on positive evidence from a
+# different, trusted revision of the same contract and a sourced schedule finish.
+# Read all persisted completion-date declarations of that revision, not the
+# bounded clause selection. Never infer authority from a detector's message.
+_APPROVED_DEADLINE_CORRECTION_SQL = text(f"""
+    SELECT a.id AS alert_id, c.extracted_entities->'completion_deadline' AS deadline
+    FROM alerts a
+    JOIN clauses prior ON prior.tenant_id = a.tenant_id
+      AND prior.id::text = coalesce(
+          a.source_clause_id::text,
+          split_part(a.alert_metadata->'detection_evidence'->>'source_clause_id', '|', 1)
+      )
+    JOIN documents d ON d.id = prior.document_id AND d.tenant_id = a.tenant_id
+    CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
+    JOIN clauses c ON c.document_id = d.id AND c.tenant_id = d.tenant_id
+      AND c.revision_id = cur.revision_id
+    WHERE a.project_id = CAST(:project_id AS uuid)
+      AND a.tenant_id = CAST(:tenant_id AS uuid)
+      AND d.project_id = a.project_id
+      AND d.document_type::text = 'contract'
+      AND a.alert_type::text = 'coherence'
+      AND a.rule_id = 'ADV-SCHDEAD-PROVISIONAL'
+      AND a.status::text = 'open'
+      AND a.alert_metadata->>'source' = 'coherence_evaluate'
+      AND cur.trusted AND prior.revision_id <> cur.revision_id
+      AND c.extracted_entities->'completion_deadline' IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM documents other
+          WHERE other.project_id = d.project_id AND other.tenant_id = d.tenant_id
+            AND other.document_type::text = 'contract' AND other.id <> d.id
+      )
+""")
+
+
+def _exact_calendar_date(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
+async def _approved_deadline_corrections(
+    db: AsyncSession,
+    project_id: UUID,
+    tenant_id: UUID,
+    schedule: dict[str, Any] | None,
+) -> frozenset[UUID]:
+    if not isinstance(schedule, dict) or schedule.get("reason") or schedule.get("unassessed_rows", 0):
+        return frozenset()
+    if not all(schedule.get(key) for key in ("document_id", "revision_id", "source_locator")):
+        return frozenset()
+    finish = _exact_calendar_date(schedule.get("date"))
+    if finish is None:
+        return frozenset()
+    rows = (await db.execute(
+        _APPROVED_DEADLINE_CORRECTION_SQL,
+        {"project_id": str(project_id), "tenant_id": str(tenant_id)},
+    )).all()
+    deadlines: dict[UUID, set[date | None]] = {}
+    for alert_id, declaration in rows:
+        deadline = None
+        if (
+            isinstance(declaration, dict)
+            and declaration.get("kind") == "CONTRACT_COMPLETION_DEADLINE"
+            and declaration.get("basis") == "stated_in_clause_text"
+            and not declaration.get("ambiguous")
+        ):
+            deadline = _exact_calendar_date(declaration.get("date"))
+        deadlines.setdefault(alert_id, set()).add(deadline)
+    resolved: set[UUID] = set()
+    for alert_id, dates in deadlines.items():
+        if len(dates) == 1:
+            deadline = next(iter(dates))
+            if deadline is not None and finish <= deadline:
+                resolved.add(alert_id)
+    return frozenset(resolved)
+
+
 async def _mirror_coherence_alerts_to_alerts_table(
     *,
     db: AsyncSession,
@@ -962,6 +1044,7 @@ async def _mirror_coherence_alerts_to_alerts_table(
     clauses: Sequence[Clause] = (),
     auto_resolve: bool = True,
     evaluation_complete: bool = True,
+    schedule_planned_finish: dict[str, Any] | None = None,
 ) -> _CoherenceAlertReconciliation:
     """Reconcile findings and return the durable disposition truth for this transaction.
 
@@ -995,14 +1078,24 @@ async def _mirror_coherence_alerts_to_alerts_table(
     )
     annotate_related_economic_alerts(payloads)
     service = AlertGeneratorService(SqlAlchemyAlertRepository(db))
+    may_resolve = (
+        auto_resolve and evaluation_complete
+        and not await _documents_excluded_from_evaluation(db, project_id, tenant_id)
+    )
+    resolved_deadline_alert_ids: frozenset[UUID] = frozenset()
+    if may_resolve and not any(
+        item.rule_id in {"ADV-SCHDEAD-PROVISIONAL", "DET-CRS-SCHDEAD"} for item in payloads
+    ):
+        resolved_deadline_alert_ids = await _approved_deadline_corrections(
+            db, project_id, tenant_id, schedule_planned_finish
+        )
     records = await service.process_violations(
         project_id=project_id,
         tenant_id=tenant_id,
         violations=payloads,
-        auto_resolve=auto_resolve
-        and evaluation_complete
-        and not await _documents_excluded_from_evaluation(db, project_id, tenant_id),
+        auto_resolve=may_resolve,
         commit=False,
+        resolved_deadline_alert_ids=resolved_deadline_alert_ids,
     )
     finding_keys = tuple(service.finding_key(payload) for payload in payloads)
     records_by_finding_key: dict[str, Any] = {}
@@ -1369,6 +1462,7 @@ async def _evaluate_project_coherence(
             clauses=clauses,
             auto_resolve=enriched_result.overall_score is not None,
             evaluation_complete=schedule_assessable and triad_assessable,
+            schedule_planned_finish=schedule_planned_finish if not payload.clauses else None,
         )
         if enriched_result.overall_score is not None and isinstance(
             reconciliation, _CoherenceAlertReconciliation

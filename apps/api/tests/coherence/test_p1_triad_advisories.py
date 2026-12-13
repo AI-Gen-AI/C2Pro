@@ -213,7 +213,6 @@ def test_partial_or_mixed_sources_cannot_resolve_prior_advisories():
 
 @pytest.mark.asyncio
 async def test_unemitted_triad_advisories_remain_open_after_contract_selection_shrinks():
-    from dataclasses import replace
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from uuid import uuid4
@@ -252,6 +251,7 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     def open_record(rule_id, fingerprint=None, claim=None):
         key = fingerprint or rule_id
         return SimpleNamespace(
+            id=uuid4(),
             rule_id=rule_id,
             status=AlertStatus.OPEN,
             resolved_at=None,
@@ -270,21 +270,13 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     prior = [open_record(a.rule_id, claim=a.evidence.claim) for a in emitted]
     # The shared schedule ID must fail closed if its provenance is ambiguous.
     prior.append(open_record("ADV-SCHDEAD-PROVISIONAL", fingerprint="unknown-schedule"))
-    # The existing fixed-date comparator uses the same ID but has different
-    # deterministic evidence. Its established resolution lifecycle must survive.
-    relative = next(item for item in first if "relative_duration" in item.evidence)
-    fixed = _provisional_deviation_alert(
-        replace(
-            relative,
-            evidence={k: v for k, v in relative.evidence.items() if k != "relative_duration"},
-        ),
-        full,
-    )
-    fixed_prior = open_record(fixed.rule_id, fingerprint="fixed-schedule", claim=fixed.evidence.claim)
+    # A specific alert can be resolved only by positive evidence of a trusted
+    # corrected revision. Neither its rule ID nor its message grants authority.
+    corrected = open_record("ADV-SCHDEAD-PROVISIONAL", fingerprint="corrected-schedule")
     unrelated = open_record("DET-SCP-DELIVERABLES")
     repository = SimpleNamespace(
         list_for_project=AsyncMock(
-            return_value=SimpleNamespace(items=[*prior, fixed_prior, unrelated], has_more=False)
+            return_value=SimpleNamespace(items=[*prior, corrected, unrelated], has_more=False)
         ),
         update=AsyncMock(),
         commit=AsyncMock(),
@@ -292,13 +284,16 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     # Other guards (score, schedule and document checks) may permit resolution.
     # This still cannot establish that an omitted contractual obligation is fixed.
     await AlertGeneratorService(repository).process_violations(
-        project_id=uuid4(), violations=[], auto_resolve=True
+        project_id=uuid4(),
+        violations=[],
+        auto_resolve=True,
+        resolved_deadline_alert_ids=frozenset({corrected.id}),
     )
 
     assert all(record.status == AlertStatus.OPEN for record in prior)
     assert all(record.resolved_at is None and record.resolution_notes is None for record in prior)
     assert unrelated.status == AlertStatus.RESOLVED
-    assert fixed_prior.status == AlertStatus.RESOLVED
+    assert corrected.status == AlertStatus.RESOLVED
     assert repository.update.await_count == 2
-    repository.update.assert_any_await(fixed_prior)
+    repository.update.assert_any_await(corrected)
     repository.update.assert_any_await(unrelated)
