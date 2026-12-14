@@ -602,7 +602,11 @@ def _build_contract_clause_data(text: str, parsed_text: str) -> dict[str, Any]:
     lowered = text.lower()
     # Unchanged on purpose (English keywords only): classifying Spanish delivery clauses as DELIVERY
     # must not start stamping every "plazo"/"hito" clause as at_risk and manufacture TIME findings.
-    if any(term in lowered for term in ["schedule", "deadline", "milestone", "completion"]):
+    from src.analysis.domain.selective_review import enabled as selective_enabled
+
+    if not selective_enabled() and any(
+        term in lowered for term in ["schedule", "deadline", "milestone", "completion"]
+    ):
         data["status"] = "at_risk"
     if clause_type == ClauseType.WARRANTY:
         months = _extract_months(text)
@@ -1773,6 +1777,17 @@ async def _analyze_owned(
     # Structured extraction completing is not the same claim as the analysis
     # completing. A free-text contract whose graph never ran stays in a
     # retryable state instead of advertising success it does not have.
+    structured_unassessed = False
+    # BC3 follows its existing distinct parser contract.
+    if (
+        document.document_type in {DocumentType.BUDGET, DocumentType.SCHEDULE}
+        and (document.file_format or "").lower() in {".pdf", ".xlsx"}
+    ):
+        meta = document.document_metadata or {}
+        units = (meta.get("source_units_by_revision") or {}).get(str(grant.revision_id))
+        structured_unassessed = isinstance(units, dict) and units.get("state") != "SOURCE_OBSERVED"
+        if structured_unassessed:
+            graph_terminal_unassessed = True
     status = decide_document_status(
         requires_text_analysis=requires_text_analysis(
             document.document_type, parsed_text
@@ -1780,6 +1795,8 @@ async def _analyze_owned(
         rag_chunk_count=chunk_count,
         graph_analysis_id=analysis_id,
     )
+    if structured_unassessed:
+        status = DocumentStatus.PARSED_PENDING_ANALYSIS
     await repo.update_status(tenant_id, document_id, status)
     completed = status is DocumentStatus.ANALYZED
     rag_outcome = (
@@ -1889,6 +1906,7 @@ async def _analyze_owned(
     if metadata_changed:
         await repo.update_metadata(tenant_id, document_id, current_metadata)
     result_status = (
+        "structured_unassessed" if structured_unassessed else
         "n4_pilot_proposed" if n4_pilot_complete else
         "n4_pilot_partial" if n4_only_pilot else
         "waiting_for_review" if human_approval_required else
@@ -1902,7 +1920,7 @@ async def _analyze_owned(
         grant,
         phase=(
             ProcessingPhase.COMPLETED if completed or n4_pilot_complete
-            else ProcessingPhase.FAILED if n4_only_pilot else ProcessingPhase.PENDING
+            else ProcessingPhase.FAILED if n4_only_pilot or structured_unassessed else ProcessingPhase.PENDING
         ),
         outcome=result_status,
     )
@@ -2355,6 +2373,15 @@ async def _ingest_owned(
             summaries = dict(metadata.get("source_units_by_revision") or {})
             summaries[str(source_revision.revision_id)] = unit_summary
             metadata["source_units_by_revision"] = summaries
+            metadata["structured_extraction"] = {
+                "revision_id": str(source_revision.revision_id),
+                "state": unit_summary.get("state"),
+                "reason": unit_summary.get("reason"),
+                "units": unit_summary.get("units", 0),
+                "parser_coverage": unit_summary.get("parser_coverage"),
+                "source_scope": unit_summary.get("source_scope"),
+                "text_extracted": bool(parsed_text),
+            }
         else:
             metadata["source_units_unassessed"] = unit_summary
     if document.document_type == DocumentType.BUDGET:

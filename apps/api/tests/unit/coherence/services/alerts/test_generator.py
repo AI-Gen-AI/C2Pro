@@ -930,6 +930,7 @@ class TestB1RealCrossRevisionIdentity:
 
         def candidate(schedule_revision):
             item = SimpleNamespace(
+                rule_id="DET-CRS-SCHDEAD",
                 source_clause_id=str(clause_id),
                 delta=12,
                 evidence={

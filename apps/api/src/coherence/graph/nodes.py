@@ -997,6 +997,12 @@ def cross_clause_eval(state: CoherenceGraphState) -> NodeOutput:
         )
         signals.extend(to_finding_signal(finding) for finding in assessment.findings)
         provisional.extend(assessment.provisional)
+        if state.config.triad_source_rows:
+            from src.coherence.cross_document.triad import assess_triad_advisories
+
+            provisional.extend(assess_triad_advisories(
+                state.clauses, state.config.triad_source_rows, state.config.schedule_planned_finish
+            ))
     except (AttributeError, TypeError, ValueError) as e:
         error_msg = f"Cross-document comparator failed: {e}"
         logger.warning(error_msg)
@@ -1464,6 +1470,18 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
     observed = dict(evidence.get("observed") or {})
     clause_id = str(item.source_clause_id or "")
     clause_text = next((c.text for c in clauses if str(c.id) == clause_id), "")
+    if item.rule_id != "DET-CRS-SCHDEAD":
+        return Alert(
+            rule_id=item.rule_id,
+            severity="medium",
+            category="scope" if item.category == "SCOPE" else "schedule",
+            message=item.summary,
+            evidence=Evidence(
+                claim=item.summary, source_clause_id=clause_id,
+                quote=evidence.get("source_quote") or clause_text[:300],
+                structured_sources=structured_source_refs(evidence.get("sources")),
+            ),
+        )
     days = int(item.delta)
     message = (
         f"Provisional schedule risk (not a confirmed breach): the submitted schedule's latest "
@@ -1471,6 +1489,19 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
         f"date {expected.get('date')}. The schedule date is a source observation, not an approved "
         f"temporal baseline."
     )
+    duration = evidence.get("relative_duration")
+    if isinstance(duration, dict):
+        basis = duration["start_basis"]
+        source_label = (
+            "submitted commencement (not a contractual calendar date)"
+            if basis == "SUBMITTED_COMMENCEMENT" else "explicit contractual commencement"
+        )
+        message = (
+            f"Provisional schedule risk (not a confirmed breach): assuming {source_label} "
+            f"{duration['start']} + {duration['days']} days, completion is due "
+            f"{expected.get('date')}; submitted finish {observed.get('date')} is {days} days later. "
+            "Confirm the commencement and contractual calendar before award."
+        )
     claim = (
         f"{message} Sources: contract clause {clause_id} (document {expected.get('document_id')}, "
         f"revision {expected.get('revision_id')}); schedule document {observed.get('document_id')}, "
@@ -1484,7 +1515,7 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
         evidence=Evidence(
             claim=claim,
             source_clause_id=clause_id,
-            quote=clause_text[:300],
+            quote=evidence.get("source_quote") or clause_text[:300],
             structured_sources=structured_source_refs(evidence.get("sources")),
         ),
     )
