@@ -2,13 +2,13 @@ import { CategoryStatusBadge } from "@/components/coherence/CategoryStatusBadge"
 import type { CategoryV2, CoherenceV2Payload } from "@/lib/api/contracts";
 
 const CATEGORY_LABELS: Record<string, string> = {
-  SCOPE: "Scope",
-  BUDGET: "Budget",
-  QUALITY: "Quality",
-  TECHNICAL: "Technical",
-  TECH: "Technical",
+  SCOPE: "Alcance",
+  BUDGET: "Presupuesto",
+  QUALITY: "Calidad",
+  TECHNICAL: "Técnico",
+  TECH: "Técnico",
   LEGAL: "Legal",
-  TIME: "Time",
+  TIME: "Plazo",
 };
 
 interface CategoryV2PanelProps {
@@ -19,7 +19,7 @@ export function CategoryV2Panel({ payload }: CategoryV2PanelProps) {
   if (payload.categories.length === 0) {
     return (
       <section className="rounded-md border border-dashed bg-card p-5 text-sm text-muted-foreground">
-        Evidence-aware category detail is not available for this audit.
+        El detalle por categoría basado en evidencia no está disponible para esta auditoría.
       </section>
     );
   }
@@ -28,10 +28,10 @@ export function CategoryV2Panel({ payload }: CategoryV2PanelProps) {
     <section className="space-y-4" aria-labelledby="category-v2-heading">
       <div>
         <h3 id="category-v2-heading" className="text-sm font-semibold">
-          Evidence-aware categories
+          Categorías basadas en evidencia
         </h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          Each category reflects backend evidence coverage, missing inputs, conflicts, and the recommended next action.
+          Cada categoría refleja la cobertura de evidencia, la información que falta, los conflictos detectados y la siguiente acción recomendada.
         </p>
       </div>
 
@@ -73,11 +73,11 @@ function CategoryV2Card({ category }: { category: CategoryV2 }) {
         </div>
         <div className="text-right">
           {score === null ? (
-            <p className="text-xs font-medium text-muted-foreground">Score unavailable</p>
+            <p className="text-xs font-medium text-muted-foreground">Índice no disponible</p>
           ) : (
             <>
               <p className="font-mono text-2xl font-semibold leading-none">{score}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">category score</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">índice de la categoría</p>
             </>
           )}
         </div>
@@ -86,10 +86,10 @@ function CategoryV2Card({ category }: { category: CategoryV2 }) {
       {coverage === null ? null : (
         <div className="mt-4 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-medium">Evidence coverage {coverage}%</span>
+            <span className="font-medium">Cobertura de evidencia {coverage}%</span>
             {typeof category.evidence_count === "number" ? (
               <span className="text-muted-foreground">
-                {category.evidence_count} evidence refs
+                {category.evidence_count} referencias de evidencia
               </span>
             ) : null}
           </div>
@@ -104,7 +104,7 @@ function CategoryV2Card({ category }: { category: CategoryV2 }) {
 
       {missingEvidence.length > 0 ? (
         <div className="mt-4">
-          <p className="text-xs font-semibold">Missing evidence</p>
+          <p className="text-xs font-semibold">Evidencia que falta</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
             {missingEvidence.map((item) => (
               <li key={item}>{item}</li>
@@ -117,8 +117,8 @@ function CategoryV2Card({ category }: { category: CategoryV2 }) {
         <details className="mt-4 rounded-md border bg-muted/20 p-3 text-xs">
           <summary className="cursor-pointer font-semibold">
             {conflicts.length === 1
-              ? "1 detected conflict"
-              : `${conflicts.length} detected conflicts`}
+              ? "1 conflicto detectado"
+              : `${conflicts.length} conflictos detectados`}
           </summary>
           <ul className="mt-2 space-y-2 text-muted-foreground">
             {conflicts.map((conflict, index) => (
@@ -130,7 +130,7 @@ function CategoryV2Card({ category }: { category: CategoryV2 }) {
 
       {category.recommendation ? (
         <p className="mt-4 rounded-md bg-muted/30 p-3 text-xs leading-relaxed">
-          <span className="font-semibold">Recommendation: </span>
+          <span className="font-semibold">Recomendación: </span>
           {category.recommendation}
         </p>
       ) : null}

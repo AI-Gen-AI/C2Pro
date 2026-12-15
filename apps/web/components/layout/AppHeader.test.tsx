@@ -52,7 +52,7 @@ describe("AppHeader", () => {
 
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /dashboard/i }),
+      screen.getByRole("heading", { name: /panel/i }),
     ).toBeInTheDocument();
   });
 

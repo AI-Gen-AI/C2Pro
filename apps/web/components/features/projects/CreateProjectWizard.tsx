@@ -12,20 +12,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { friendlyError } from "@/lib/ui/user-messages";
+import { PROJECT_TYPE_OPTIONS_ES, projectTypeLabelEs } from "@/lib/ui/project-labels";
 import { Loader2 } from "lucide-react";
 import { useCreateProjectApiV1ProjectsPost } from "@/lib/api/generated/projects/projects";
 
-const PROJECT_TYPE_OPTIONS = [
-  { value: "epc", label: "EPC" },
-  { value: "civil", label: "Civil" },
-  { value: "building", label: "Building" },
-  { value: "maritime", label: "Maritime" },
-  { value: "chemical", label: "Chemical" },
-  { value: "energy", label: "Energy" },
-  { value: "municipal", label: "Municipal" },
-  { value: "oil_gas", label: "Oil & Gas" },
-  { value: "mining", label: "Mining" },
-];
+const PROJECT_TYPE_OPTIONS = PROJECT_TYPE_OPTIONS_ES;
 
 type CreateProjectStep = 0 | 1 | 2;
 
@@ -70,7 +62,7 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
   const submitCreateProjectWizard = async () => {
     const trimmedName = createProjectDraft.name.trim();
     if (!trimmedName) {
-      setCreateProjectError("Project name is required.");
+      setCreateProjectError("Indique el nombre del proyecto.");
       return;
     }
 
@@ -91,10 +83,7 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
       setCreateProjectStep(0);
       router.push(`/projects/${project.id}/documents`);
     } catch (mutationError: unknown) {
-      const message =
-        mutationError instanceof Error
-          ? mutationError.message
-          : "An unexpected error occurred during project creation. Please try again.";
+      const message = friendlyError(mutationError, "No se pudo crear el proyecto");
       setCreateProjectError(message);
     }
   };
@@ -115,18 +104,18 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
         className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-2xl sm:rounded-2xl"
       >
         <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-          <DialogTitle>Create project</DialogTitle>
+          <DialogTitle>Crear proyecto</DialogTitle>
           <DialogDescription id="create-project-description">
-            Step {createProjectStep + 1} of 3. Capture the project essentials, then review before creating it.
+            Paso {createProjectStep + 1} de 3. Indique los datos básicos del proyecto y revíselos antes de crearlo.
           </DialogDescription>
         </DialogHeader>
 
         {createProjectStep === 0 ? (
           <div className="grid gap-4 rounded-2xl border bg-background/90 p-4 shadow-sm">
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Project Name *</span>
+              <span>Nombre del proyecto *</span>
               <Input
-                aria-label="Project name"
+                aria-label="Nombre del proyecto"
                 data-testid="project-name-input"
                 value={createProjectDraft.name}
                 onChange={(event) =>
@@ -136,9 +125,9 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               />
             </label>
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Project Code</span>
+              <span>Código del proyecto</span>
               <Input
-                aria-label="Project code"
+                aria-label="Código del proyecto"
                 data-testid="project-code-input"
                 value={createProjectDraft.code}
                 onChange={(event) =>
@@ -148,9 +137,9 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               />
             </label>
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Project Type</span>
+              <span>Tipo de proyecto</span>
               <select
-                aria-label="Project type"
+                aria-label="Tipo de proyecto"
                 data-testid="project-type-select"
                 className="h-10 rounded-xl border border-border/80 bg-background/95 px-3 py-2 text-sm"
                 value={createProjectDraft.projectType}
@@ -158,7 +147,7 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
                   updateCreateProjectDraft("projectType", event.target.value)
                 }
               >
-                <option value="">Select project type</option>
+                <option value="">Seleccione el tipo de proyecto</option>
                 {PROJECT_TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -172,9 +161,9 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
         {createProjectStep === 1 ? (
           <div className="grid gap-4 rounded-2xl border bg-background/90 p-4 shadow-sm">
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Client Name</span>
+              <span>Nombre del cliente</span>
               <Input
-                aria-label="Client name"
+                aria-label="Nombre del cliente"
                 data-testid="client-name-input"
                 value={createProjectDraft.clientName}
                 onChange={(event) =>
@@ -184,9 +173,9 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               />
             </label>
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Project Description</span>
+              <span>Descripción del proyecto</span>
               <textarea
-                aria-label="Project description"
+                aria-label="Descripción del proyecto"
                 data-testid="project-description-input"
                 className="min-h-28 rounded-xl border border-border/80 bg-background/95 px-3 py-2 text-sm"
                 value={createProjectDraft.description}
@@ -196,9 +185,9 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               />
             </label>
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Currency</span>
+              <span>Moneda</span>
               <select
-                aria-label="Currency"
+                aria-label="Moneda"
                 data-testid="currency-select"
                 className="h-10 rounded-xl border border-border/80 bg-background/95 px-3 py-2 text-sm"
                 value={createProjectDraft.currency}
@@ -218,47 +207,47 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
           <div className="grid gap-4 rounded-2xl border bg-muted/25 p-4 shadow-sm">
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Project name
+                Nombre del proyecto
               </div>
               <div className="mt-1 text-sm font-medium" data-testid="review-name">
-                {createProjectDraft.name || "Not provided"}
+                {createProjectDraft.name || "No indicado"}
               </div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Project code
+                Código del proyecto
               </div>
               <div className="mt-1 text-sm font-medium" data-testid="review-code">
-                {createProjectDraft.code || "Not provided"}
+                {createProjectDraft.code || "No indicado"}
               </div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Project type
+                Tipo de proyecto
               </div>
               <div className="mt-1 text-sm font-medium uppercase" data-testid="review-type">
-                {createProjectDraft.projectType || "Not provided"}
+                {createProjectDraft.projectType ? projectTypeLabelEs(createProjectDraft.projectType) : "No indicado"}
               </div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Client name
+                Nombre del cliente
               </div>
               <div className="mt-1 text-sm font-medium" data-testid="review-client">
-                {createProjectDraft.clientName || "Not provided"}
+                {createProjectDraft.clientName || "No indicado"}
               </div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Description
+                Descripción
               </div>
               <div className="mt-1 text-sm font-medium" data-testid="review-description">
-                {createProjectDraft.description || "Not provided"}
+                {createProjectDraft.description || "No indicado"}
               </div>
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Currency
+                Moneda
               </div>
               <div className="mt-1 text-sm font-medium" data-testid="review-currency">
                 {createProjectDraft.currency}
@@ -286,7 +275,7 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
                   )
             }
           >
-            {createProjectStep === 0 ? "Cancel" : "Previous step"}
+            {createProjectStep === 0 ? "Cancelar" : "Paso anterior"}
           </Button>
           {createProjectStep < 2 ? (
             <Button
@@ -299,7 +288,7 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               }
               disabled={createProjectStep === 0 && !canAdvanceCreateProjectStep}
             >
-              {createProjectStep === 1 ? "Review project" : "Next step"}
+              {createProjectStep === 1 ? "Revisar proyecto" : "Siguiente paso"}
             </Button>
           ) : (
             <Button
@@ -312,10 +301,10 @@ export function CreateProjectWizard({ open, onOpenChange }: CreateProjectWizardP
               {createProject.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating...
+                  Creando...
                 </>
               ) : (
-                "Create project"
+                "Crear proyecto"
               )}
             </Button>
           )}

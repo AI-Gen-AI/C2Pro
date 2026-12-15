@@ -48,20 +48,20 @@ describe("ProjectSettingsPage", () => {
 
     renderWithProviders(<ProjectSettingsPage />);
 
-    expect(screen.getByText("Project Settings")).toBeInTheDocument();
+    expect(screen.getByText("Ajustes del proyecto")).toBeInTheDocument();
     expect(screen.getByText(/configure atlas ridge/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("Atlas Ridge")).toBeInTheDocument();
     expect(screen.getByDisplayValue("AR-77")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Phase 1 EPC project")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/project name/i), {
+    fireEvent.change(screen.getByLabelText(/nombre del proyecto/i), {
       target: { value: "Atlas Ridge Updated" },
     });
-    fireEvent.change(screen.getByLabelText(/estimated budget/i), {
+    fireEvent.change(screen.getByLabelText(/presupuesto estimado/i), {
       target: { value: "1500000" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
 
     await waitFor(() => {
       expect(updateProjectMutateAsyncMock).toHaveBeenCalledWith({
@@ -94,11 +94,11 @@ describe("ProjectSettingsPage", () => {
       "Sin indicar", "Licitación/oferta", "Negociación pre-firma", "Firmado", "Ejecución",
     ]);
     fireEvent.change(select, { target: { value: "NEGOCIACION" } });
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
     await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ phase: "NEGOCIACION", expected_version: 3 }) })));
     fireEvent.change(select, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
     await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ phase: null }) })));
   });
@@ -108,7 +108,7 @@ describe("ProjectSettingsPage", () => {
     useProjectMock.mockReturnValue({ data: { id: "p1", name: "Atlas", status: "active", phase: null } });
     updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("409"));
     renderWithProviders(<ProjectSettingsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
     expect(await screen.findByTestId("project-save-error")).toHaveTextContent("No se pudo confirmar si los cambios se guardaron");
     expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
@@ -128,10 +128,10 @@ describe("ProjectSettingsPage", () => {
 
     renderWithProviders(<ProjectSettingsPage />);
     // Edit name, leave phase unchanged as NEGOCIACION
-    fireEvent.change(screen.getByLabelText(/project name/i), {
+    fireEvent.change(screen.getByLabelText(/nombre del proyecto/i), {
       target: { value: "Atlas Edited Name" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
 
     await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
     const errorEl = await screen.findByTestId("project-save-error");
@@ -155,7 +155,7 @@ describe("ProjectSettingsPage", () => {
     updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("Network Error"));
 
     renderWithProviders(<ProjectSettingsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
 
     await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
     const errorEl = await screen.findByTestId("project-save-error");
@@ -181,7 +181,7 @@ describe("ProjectSettingsPage", () => {
     updateProjectMutateAsyncMock.mockClear().mockRejectedValue(new Error("Request timed out after 409ms"));
 
     renderWithProviders(<ProjectSettingsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
 
     await waitFor(() => expect(refetchMock).toHaveBeenCalledTimes(1));
     const errorEl = await screen.findByTestId("project-save-error");
@@ -202,7 +202,7 @@ describe("ProjectSettingsPage", () => {
     });
 
     renderWithProviders(<ProjectSettingsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /save project settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
 
     const errorEl = await screen.findByTestId("project-save-error");
     expect(errorEl).toHaveTextContent("el servidor rechazó los cambios");

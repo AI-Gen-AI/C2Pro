@@ -19,7 +19,7 @@ test.describe("Clerk Authentication Efficiency", () => {
     // We should be redirected to /projects and see the dashboard
     // if storageState worked correctly.
     await expect(page).toHaveURL(/.*\/projects/);
-    await expect(page.locator('h1:has-text("Projects")')).toBeVisible();
+    await expect(page.locator('#main-content h1:has-text("Proyectos")')).toBeVisible();
   });
 
   test.describe("signed-out context", () => {

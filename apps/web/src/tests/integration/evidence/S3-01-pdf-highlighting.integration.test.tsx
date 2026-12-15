@@ -58,6 +58,6 @@ describe("S3-01 RED - evidence integration", () => {
     fireEvent.click(screen.getByRole("button", { name: /document b/i }));
 
     expect(screen.getByTestId("pdf-page-state")).toHaveTextContent(/page: 1/i);
-    expect(screen.getByTestId("highlight-list")).toHaveTextContent(/b-1/i);
+    expect(screen.getByTestId("highlight-list")).toHaveTextContent(/pág\. 1/i);
   });
 });

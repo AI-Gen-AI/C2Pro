@@ -269,7 +269,7 @@ describe("CoherenceClient v1 UX", () => {
       />,
     );
 
-    expect(screen.getByText("Evidence-aware categories")).toBeInTheDocument();
+    expect(screen.getByText("Categorías basadas en evidencia")).toBeInTheDocument();
     expect(screen.getByText("Review budget deltas.")).toBeInTheDocument();
     expect(screen.queryByText("Sub-Category Breakdown")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /budget 80 alerts/i })).not.toBeInTheDocument();

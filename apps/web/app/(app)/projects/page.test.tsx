@@ -245,8 +245,8 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    expect(screen.getByText(/authenticating/i)).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /^projects$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/autenticando/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^proyectos$/i })).not.toBeInTheDocument();
   });
 
   it("renders the real empty state instead of seeded demo records", () => {
@@ -263,10 +263,10 @@ describe("ProjectsPage real-data boundary", () => {
     renderWithProviders(<ProjectsPage />);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: /^projects$/i }),
+      screen.getByRole("heading", { level: 1, name: /^proyectos$/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/0 projects/i)).toBeInTheDocument();
-    expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 proyectos/i)).toBeInTheDocument();
+    expect(screen.getByText(/aún no hay proyectos/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/petrochemical plant epc/i),
     ).not.toBeInTheDocument();
@@ -285,8 +285,8 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    expect(screen.getByText(/loading\.\.\./i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: /^projects$/i })).toBeInTheDocument();
+    expect(screen.getByText(/cargando\.\.\./i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: /^proyectos$/i })).toBeInTheDocument();
   });
 
   it("renders project rows returned by the backend and exposes the create action", () => {
@@ -321,7 +321,7 @@ describe("ProjectsPage real-data boundary", () => {
     );
     expect(screen.getByText("Active EPC delivery")).toBeInTheDocument();
     expect(screen.getByText("AIR-002")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /new project/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nuevo proyecto/i })).toBeInTheDocument();
   });
 
   it("opens a project creation wizard and keeps next disabled until the required name is provided", async () => {
@@ -337,19 +337,19 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /new project/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nuevo proyecto/i }));
 
-    const wizard = await screen.findByRole("dialog", { name: /create project/i });
+    const wizard = await screen.findByRole("dialog", { name: /crear proyecto/i });
     expect(wizard).toHaveClass("bg-background/95");
     expect(wizard).toHaveClass("shadow-2xl");
-    expect(within(wizard).getByText(/step 1 of 3/i)).toBeInTheDocument();
-    expect(within(wizard).getByRole("button", { name: /next step/i })).toBeDisabled();
+    expect(within(wizard).getByText(/paso 1 de 3/i)).toBeInTheDocument();
+    expect(within(wizard).getByRole("button", { name: /siguiente paso/i })).toBeDisabled();
 
-    fireEvent.change(within(wizard).getByLabelText(/project name/i), {
+    fireEvent.change(within(wizard).getByLabelText(/nombre del proyecto/i), {
       target: { value: "Atlas Ridge" },
     });
 
-    expect(within(wizard).getByRole("button", { name: /next step/i })).toBeEnabled();
+    expect(within(wizard).getByRole("button", { name: /siguiente paso/i })).toBeEnabled();
   });
 
   it("creates a project from the wizard review step and redirects to documents upload", async () => {
@@ -371,35 +371,35 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /new project/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nuevo proyecto/i }));
 
-    const wizard = await screen.findByRole("dialog", { name: /create project/i });
-    fireEvent.change(within(wizard).getByLabelText(/project name/i), {
+    const wizard = await screen.findByRole("dialog", { name: /crear proyecto/i });
+    fireEvent.change(within(wizard).getByLabelText(/nombre del proyecto/i), {
       target: { value: "Atlas Ridge" },
     });
-    fireEvent.change(within(wizard).getByLabelText(/project code/i), {
+    fireEvent.change(within(wizard).getByLabelText(/código del proyecto/i), {
       target: { value: "ATR-500" },
     });
-    fireEvent.change(within(wizard).getByLabelText(/project type/i), {
+    fireEvent.change(within(wizard).getByLabelText(/tipo de proyecto/i), {
       target: { value: "epc" },
     });
-    fireEvent.click(within(wizard).getByRole("button", { name: /next step/i }));
+    fireEvent.click(within(wizard).getByRole("button", { name: /siguiente paso/i }));
 
-    fireEvent.change(within(wizard).getByLabelText(/client name/i), {
+    fireEvent.change(within(wizard).getByLabelText(/nombre del cliente/i), {
       target: { value: "Client Corp" },
     });
-    fireEvent.change(within(wizard).getByLabelText(/project description/i), {
+    fireEvent.change(within(wizard).getByLabelText(/descripción del proyecto/i), {
       target: { value: "Phase one delivery" },
     });
-    fireEvent.change(within(wizard).getByLabelText(/currency/i), {
+    fireEvent.change(within(wizard).getByLabelText(/moneda/i), {
       target: { value: "USD" },
     });
-    fireEvent.click(within(wizard).getByRole("button", { name: /review project/i }));
+    fireEvent.click(within(wizard).getByRole("button", { name: /revisar proyecto/i }));
 
-    expect(within(wizard).getByText(/step 3 of 3/i)).toBeInTheDocument();
+    expect(within(wizard).getByText(/paso 3 de 3/i)).toBeInTheDocument();
     expect(within(wizard).getByText(/atlas ridge/i)).toBeInTheDocument();
     expect(within(wizard).getByText(/client corp/i)).toBeInTheDocument();
-    fireEvent.click(within(wizard).getByRole("button", { name: /create project/i }));
+    fireEvent.click(within(wizard).getByRole("button", { name: /crear proyecto/i }));
 
     expect(mutateAsync).toHaveBeenCalledWith({
       data: {
@@ -437,20 +437,20 @@ describe("ProjectsPage real-data boundary", () => {
     renderWithProviders(<ProjectsPage />);
 
     expect(
-      screen.getByText(/visible columns/i).closest(".rounded-xl"),
+      screen.getByText(/columnas visibles/i).closest(".rounded-xl"),
     ).toHaveClass("rounded-xl");
-    expect(screen.getByRole("columnheader", { name: /project/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /description/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /code/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /proyecto/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /descripción/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /código/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /description/i }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /code/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /descripción/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /código/i }));
 
-    expect(screen.getByRole("columnheader", { name: /project/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /proyecto/i })).toBeInTheDocument();
     expect(
-      screen.queryByRole("columnheader", { name: /description/i }),
+      screen.queryByRole("columnheader", { name: /descripción/i }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /code/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /código/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Active EPC delivery")).not.toBeInTheDocument();
     expect(screen.queryByText("NSP-001")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /north sea platform/i })).toHaveAttribute(
@@ -484,39 +484,39 @@ describe("ProjectsPage real-data boundary", () => {
     });
     const { unmount } = renderWithProviders(<ProjectsPage />);
 
-    fireEvent.change(screen.getByPlaceholderText(/search projects/i), {
+    fireEvent.change(screen.getByPlaceholderText(/buscar proyectos/i), {
       target: { value: "airport" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: /description/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save preset/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /descripción/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar filtro/i }));
 
-    const presetDialog = screen.getByRole("dialog", { name: /save current preset/i });
+    const presetDialog = screen.getByRole("dialog", { name: /guardar filtro actual/i });
     expect(presetDialog).toHaveClass("bg-background/95");
-    fireEvent.change(within(presetDialog).getByLabelText(/preset name/i), {
+    fireEvent.change(within(presetDialog).getByLabelText(/nombre del filtro/i), {
       target: { value: "Airport focus" },
     });
-    fireEvent.click(within(presetDialog).getByRole("button", { name: /^save preset$/i }));
+    fireEvent.click(within(presetDialog).getByRole("button", { name: /^guardar filtro$/i }));
 
     expect(screen.getByRole("button", { name: /airport focus/i })).toBeInTheDocument();
     expect(screen.queryByText(/north sea platform/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /description/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /descripción/i })).not.toBeInTheDocument();
 
     unmount();
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.change(screen.getByPlaceholderText(/search projects/i), {
+    fireEvent.change(screen.getByPlaceholderText(/buscar proyectos/i), {
       target: { value: "" },
     });
 
     expect(screen.getByText(/north sea platform/i)).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /description/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /descripción/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /airport focus/i }));
 
     expect(screen.queryByText(/north sea platform/i)).not.toBeInTheDocument();
     expect(screen.getByText(/airport retrofit/i)).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: /description/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /descripción/i })).not.toBeInTheDocument();
   });
 
   it("supports inline editing for project name, description, and code", async () => {
@@ -550,19 +550,19 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /edit north sea platform/i }));
+    fireEvent.click(screen.getByRole("button", { name: /editar north sea platform/i }));
 
-    fireEvent.change(screen.getByLabelText(/project name/i), {
+    fireEvent.change(screen.getByLabelText(/nombre del proyecto/i), {
       target: { value: "North Sea Revamp" },
     });
-    fireEvent.change(screen.getByLabelText(/project description/i), {
+    fireEvent.change(screen.getByLabelText(/descripción del proyecto/i), {
       target: { value: "Recovered offshore program" },
     });
-    fireEvent.change(screen.getByLabelText(/project code/i), {
+    fireEvent.change(screen.getByLabelText(/código del proyecto/i), {
       target: { value: "NSR-009" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /save project changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar cambios del proyecto/i }));
 
     expect(mutateAsync).toHaveBeenCalledWith({
       projectId: "proj-1",
@@ -641,28 +641,28 @@ describe("ProjectsPage real-data boundary", () => {
     renderWithProviders(<ProjectsPage />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /quick view north sea platform/i }),
+      screen.getByRole("button", { name: /vista rápida de north sea platform/i }),
     );
 
     const quickViewDialog = screen.getByRole("dialog", {
-      name: /project quick view/i,
+      name: /vista rápida del proyecto/i,
     });
 
     expect(quickViewDialog).toHaveClass("bg-background/95");
     expect(quickViewDialog).toHaveClass("shadow-2xl");
     expect(within(quickViewDialog).getByText("North Sea Platform")).toBeInTheDocument();
     expect(within(quickViewDialog).getByText("Harbor Authority")).toBeInTheDocument();
-    expect(within(quickViewDialog).getByText(/coherence score/i)).toBeInTheDocument();
+    expect(within(quickViewDialog).getByText(/puntuación de coherencia/i)).toBeInTheDocument();
     expect(within(quickViewDialog).getByText("91")).toBeInTheDocument();
-    expect(within(quickViewDialog).getByText(/3 open alerts/i)).toBeInTheDocument();
-    expect(within(quickViewDialog).getByText(/1 critical alert/i)).toBeInTheDocument();
+    expect(within(quickViewDialog).getByText(/3 alertas abiertas/i)).toBeInTheDocument();
+    expect(within(quickViewDialog).getByText(/1 alerta crítica/i)).toBeInTheDocument();
     expect(within(quickViewDialog).getByText("Permit missing")).toBeInTheDocument();
     expect(within(quickViewDialog).getByText("Budget drift detected")).toBeInTheDocument();
     expect(
-      within(quickViewDialog).getByRole("link", { name: /open full view/i }),
+      within(quickViewDialog).getByRole("link", { name: /abrir vista completa/i }),
     ).toHaveAttribute("href", "/projects/proj-1");
     expect(
-      within(quickViewDialog).getByRole("link", { name: /view evidence/i }),
+      within(quickViewDialog).getByRole("link", { name: /ver evidencia/i }),
     ).toHaveAttribute("href", "/projects/proj-1/evidence");
   });
 
@@ -694,19 +694,19 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    expect(screen.getByRole("table", { name: /project list/i })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /listado de proyectos/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /kanban view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista kanban/i }));
 
-    expect(screen.queryByRole("table", { name: /project list/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /active/i })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /draft/i })).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: /listado de proyectos/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /activo/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /borrador/i })).toBeInTheDocument();
     expect(screen.getByText(/north sea platform/i)).toBeInTheDocument();
     expect(screen.getByText(/airport retrofit/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /table view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista de tabla/i }));
 
-    expect(screen.getByRole("table", { name: /project list/i })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: /listado de proyectos/i })).toBeInTheDocument();
   });
 
   it("applies advanced search builder filters for status and type with reset support", () => {
@@ -747,26 +747,26 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.change(screen.getByLabelText(/status filter/i), {
+    fireEvent.change(screen.getByLabelText(/filtro de estado/i), {
       target: { value: "active" },
     });
-    fireEvent.change(screen.getByLabelText(/type filter/i), {
+    fireEvent.change(screen.getByLabelText(/filtro de tipo/i), {
       target: { value: "epc" },
     });
 
-    expect(screen.getByText(/status:\s*active/i)).toBeInTheDocument();
-    expect(screen.getByText(/type:\s*epc/i)).toBeInTheDocument();
+    expect(screen.getByText(/estado:\s*activo/i)).toBeInTheDocument();
+    expect(screen.getByText(/tipo:\s*epc/i)).toBeInTheDocument();
     expect(screen.getByText(/north sea platform/i)).toBeInTheDocument();
     expect(screen.queryByText(/airport retrofit/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/port expansion/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /reset filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: /restablecer filtros/i }));
 
     expect(screen.getByText(/north sea platform/i)).toBeInTheDocument();
     expect(screen.getByText(/airport retrofit/i)).toBeInTheDocument();
     expect(screen.getByText(/port expansion/i)).toBeInTheDocument();
-    expect(screen.queryByText(/status:\s*active/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/type:\s*epc/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/estado:\s*activo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tipo:\s*epc/i)).not.toBeInTheDocument();
   });
 
   it("exports the current projects list to PDF, Excel, and JSON", () => {
@@ -819,7 +819,7 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
 
     expect(openSpy).toHaveBeenCalled();
     expect(popupDocument.write).toHaveBeenCalledWith(
@@ -827,8 +827,8 @@ describe("ProjectsPage real-data boundary", () => {
     );
     expect(popupWindow.print).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /export excel/i }));
-    fireEvent.click(screen.getByRole("button", { name: /export json/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar excel/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar json/i }));
 
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(2);
     expect(anchorClickSpy).toHaveBeenCalledTimes(2);
@@ -850,7 +850,7 @@ describe("ProjectsPage real-data boundary", () => {
 
     renderWithProviders(<ProjectsPage />);
 
-    expect(screen.getByText(/api request failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo cargar el listado/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/petrochemical plant epc/i),
     ).not.toBeInTheDocument();

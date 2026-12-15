@@ -47,7 +47,6 @@ export function EvidenceDocumentsCard({
                 <FileText className="h-8 w-8 text-muted-foreground" />
                 <div className="flex-1">
                   <p className="font-medium text-sm">{doc.name}</p>
-                  <p className="text-xs text-muted-foreground">{doc.id}</p>
                 </div>
                 {selectedDocumentId === doc.id ? (
                   <CheckCircle className="h-5 w-5 text-primary" />

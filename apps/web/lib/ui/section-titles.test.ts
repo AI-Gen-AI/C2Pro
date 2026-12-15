@@ -10,7 +10,7 @@ describe("sectionTitleEs", () => {
     ["/projects/p1/documents/d1/n4-findings", "Documentos"],
     ["/projects/p1/unknown", "Proyecto"],
     ["/projects", "Proyectos"],
-    ["/dashboard", "Dashboard"],
-    [null, "Dashboard"],
+    ["/dashboard", "Panel"],
+    [null, "Panel"],
   ])("%s -> %s", (path, title) => expect(sectionTitleEs(path)).toBe(title));
 });

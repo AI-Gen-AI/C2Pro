@@ -20,6 +20,7 @@ import {
 } from "@/components/features/projects/ProjectListTable";
 import { ProjectKanbanBoard } from "@/components/features/projects/ProjectKanbanBoard";
 import { useAuthStore } from "@/stores/auth";
+import { alertStatusLabelEs, friendlyError, severityLabelEs, statusLabelEs } from "@/lib/ui/user-messages";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -85,8 +86,8 @@ type SavePresetDraft = {
 
 
 const PROJECT_COLUMN_LABELS: Record<ProjectTableOptionalColumn, string> = {
-  description: "Description",
-  code: "Code",
+  description: "Descripción",
+  code: "Código",
 };
 
 const PROJECT_FILTER_PRESETS_STORAGE_KEY = "projects:list:filter-presets";
@@ -94,27 +95,27 @@ const PROJECT_STATUS_FILTER_OPTIONS: Array<{
   value: ProjectStatusFilter;
   label: string;
 }> = [
-  { value: "all", label: "All statuses" },
-  { value: "draft", label: "Draft" },
-  { value: "active", label: "Active" },
-  { value: "completed", label: "Completed" },
-  { value: "archived", label: "Archived" },
-  { value: "on_hold", label: "On Hold" },
+  { value: "all", label: "Todos los estados" },
+  { value: "draft", label: "Borrador" },
+  { value: "active", label: "Activo" },
+  { value: "completed", label: "Completado" },
+  { value: "archived", label: "Archivado" },
+  { value: "on_hold", label: "En pausa" },
 ];
 const PROJECT_TYPE_FILTER_OPTIONS: Array<{
   value: ProjectTypeFilter;
   label: string;
 }> = [
-  { value: "all", label: "All types" },
+  { value: "all", label: "Todos los tipos" },
   { value: "epc", label: "EPC" },
-  { value: "civil", label: "Civil" },
-  { value: "building", label: "Building" },
-  { value: "maritime", label: "Maritime" },
-  { value: "chemical", label: "Chemical" },
-  { value: "energy", label: "Energy" },
+  { value: "civil", label: "Obra civil" },
+  { value: "building", label: "Edificación" },
+  { value: "maritime", label: "Marítimo" },
+  { value: "chemical", label: "Químico" },
+  { value: "energy", label: "Energía" },
   { value: "municipal", label: "Municipal" },
-  { value: "oil_gas", label: "Oil & Gas" },
-  { value: "mining", label: "Mining" },
+  { value: "oil_gas", label: "Petróleo y gas" },
+  { value: "mining", label: "Minería" },
 ];
 
 
@@ -164,9 +165,9 @@ function createProjectsWorkbook(projects: ProjectListItem[]): string {
  xmlns:o="urn:schemas-microsoft-com:office:office"
  xmlns:x="urn:schemas-microsoft-com:office:excel"
  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-  <Worksheet ss:Name="Projects">
+  <Worksheet ss:Name="Proyectos">
     <Table>
-      <Row><Cell><Data ss:Type="String">Project</Data></Cell><Cell><Data ss:Type="String">Description</Data></Cell><Cell><Data ss:Type="String">Code</Data></Cell></Row>
+      <Row><Cell><Data ss:Type="String">Proyecto</Data></Cell><Cell><Data ss:Type="String">Descripción</Data></Cell><Cell><Data ss:Type="String">Código</Data></Cell></Row>
       ${rows}
     </Table>
   </Worksheet>
@@ -288,9 +289,9 @@ export default function ProjectsPage() {
   }, [projectRows, searchQuery, statusFilter, typeFilter]);
   const inlineEditErrorMessage =
     editError ??
-    (updateProjectError instanceof Error ? updateProjectError.message : null);
+    (updateProjectError ? friendlyError(updateProjectError, "No se pudo actualizar el proyecto") : null);
   const loadError =
-    error instanceof Error ? error.message : error ? String(error) : null;
+    error ? friendlyError(error, "No se pudo cargar el listado") : null;
   const {
     data: quickViewSummary,
     isLoading: isQuickViewLoading,
@@ -323,9 +324,9 @@ export default function ProjectsPage() {
       .join("");
 
     popup.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
   <head>
-    <title>Projects Export</title>
+    <title>Exportación de proyectos</title>
     <style>
       body { font-family: Arial, sans-serif; padding: 32px; color: #111827; }
       h1 { margin-bottom: 8px; font-size: 28px; }
@@ -336,11 +337,11 @@ export default function ProjectsPage() {
     </style>
   </head>
   <body>
-    <h1>Projects Export</h1>
-    <p>${projectRows.length} projects included in this report.</p>
+    <h1>Exportación de proyectos</h1>
+    <p>${projectRows.length} proyectos incluidos en este informe.</p>
     <table>
       <thead>
-        <tr><th>Project</th><th>Description</th><th>Code</th></tr>
+        <tr><th>Proyecto</th><th>Descripción</th><th>Código</th></tr>
       </thead>
       <tbody>${rows}</tbody>
     </table>
@@ -407,7 +408,7 @@ export default function ProjectsPage() {
     setSavePresetDraft({
       name:
         searchQuery.trim().length > 0
-          ? `${searchQuery.trim()} preset`
+          ? `${searchQuery.trim()} (filtro)`
           : "",
     });
     setSavePresetError(null);
@@ -417,7 +418,7 @@ export default function ProjectsPage() {
   function saveCurrentPreset() {
     const trimmedName = savePresetDraft.name.trim();
     if (!trimmedName) {
-      setSavePresetError("Preset name is required.");
+      setSavePresetError("Indique un nombre para el filtro guardado.");
       return;
     }
 
@@ -480,7 +481,7 @@ export default function ProjectsPage() {
 
     const trimmedName = editDraft.name.trim();
     if (!trimmedName) {
-      setEditError("Project name is required.");
+      setEditError("Indique el nombre del proyecto.");
       return;
     }
 
@@ -510,7 +511,7 @@ export default function ProjectsPage() {
       const message =
         mutationError instanceof Error
           ? mutationError.message
-          : "Project update failed.";
+          : "No se pudo actualizar el proyecto.";
       setEditError(message);
     }
   }
@@ -521,7 +522,7 @@ export default function ProjectsPage() {
       <div className="flex items-center justify-center min-h-[200px]">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         <span className="ml-2 text-sm text-muted-foreground">
-          Authenticating...
+          Autenticando...
         </span>
       </div>
     );
@@ -533,16 +534,16 @@ export default function ProjectsPage() {
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="space-y-1">
           <h1 className="text-3xl font-bold tracking-tight text-foreground">
-            Projects
+            Proyectos
           </h1>
           <p className="text-sm text-muted-foreground">
-            Manage and monitor all your projects
+            Gestione y supervise todos sus proyectos
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 xl:justify-end">
           <Button type="button" onClick={() => setIsCreateWizardOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
-            New Project
+            Nuevo proyecto
           </Button>
         </div>
       </div>
@@ -555,15 +556,15 @@ export default function ProjectsPage() {
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search projects..."
-                aria-label="Search projects"
+                placeholder="Buscar proyectos..."
+                aria-label="Buscar proyectos"
                 className="h-11 rounded-xl"
               />
             </div>
             <label className="flex flex-col gap-1 text-sm text-foreground">
-              <span className="sr-only">Status Filter</span>
+              <span className="sr-only">Filtro de estado</span>
               <select
-                aria-label="Status filter"
+                aria-label="Filtro de estado"
                 className="h-11 min-w-[150px] rounded-xl border border-input bg-background px-3 py-2 text-sm"
                 value={statusFilter}
                 onChange={(event) =>
@@ -578,9 +579,9 @@ export default function ProjectsPage() {
               </select>
             </label>
             <label className="flex flex-col gap-1 text-sm text-foreground">
-              <span className="sr-only">Type Filter</span>
+              <span className="sr-only">Filtro de tipo</span>
               <select
-                aria-label="Type filter"
+                aria-label="Filtro de tipo"
                 className="h-11 min-w-[150px] rounded-xl border border-input bg-background px-3 py-2 text-sm"
                 value={typeFilter}
                 onChange={(event) =>
@@ -600,7 +601,7 @@ export default function ProjectsPage() {
               onClick={resetFilters}
               className="h-11 rounded-xl"
             >
-              Reset Filters
+              Restablecer filtros
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -610,7 +611,7 @@ export default function ProjectsPage() {
               onClick={() => setViewMode("table")}
               className="h-11 rounded-xl"
             >
-              Table View
+              Vista de tabla
             </Button>
             <Button
               type="button"
@@ -618,7 +619,7 @@ export default function ProjectsPage() {
               onClick={() => setViewMode("kanban")}
               className="h-11 rounded-xl"
             >
-              Kanban View
+              Vista kanban
             </Button>
           </div>
         </div>
@@ -626,12 +627,12 @@ export default function ProjectsPage() {
           <div className="flex flex-wrap items-center gap-2">
             {statusFilter !== "all" ? (
               <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-foreground shadow-sm">
-                Status: {statusFilter}
+                Estado: {PROJECT_STATUS_FILTER_OPTIONS.find((o) => o.value === statusFilter)?.label ?? statusFilter}
               </span>
             ) : null}
             {typeFilter !== "all" ? (
               <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-foreground shadow-sm">
-                Type: {typeFilter}
+                Tipo: {PROJECT_TYPE_FILTER_OPTIONS.find((o) => o.value === typeFilter)?.label ?? typeFilter}
               </span>
             ) : null}
             {savedPresets.length > 0
@@ -652,16 +653,16 @@ export default function ProjectsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-muted-foreground">
               {isLoading
-                ? "Loading..."
+                ? "Cargando..."
                 : searchQuery.trim().length > 0
-                  ? `${filteredProjects.length} of ${projectRows.length} projects`
-                  : `${projectRows.length} projects`}
+                  ? `${filteredProjects.length} de ${projectRows.length} proyectos`
+                  : `${projectRows.length} proyectos`}
             </span>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="rounded-xl">
                   <Settings2 className="mr-2 h-4 w-4" />
-                  Columns
+                  Columnas
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -671,9 +672,9 @@ export default function ProjectsPage() {
               >
                 <DropdownMenuLabel className="rounded-xl border bg-muted/35 px-3 py-3">
                   <div className="flex flex-col">
-                    <span className="font-semibold text-foreground">Visible Columns</span>
+                    <span className="font-semibold text-foreground">Columnas visibles</span>
                     <span className="text-xs font-normal text-muted-foreground">
-                      Show or hide optional project metadata.
+                      Muestre u oculte datos opcionales del proyecto.
                     </span>
                   </div>
                 </DropdownMenuLabel>
@@ -698,7 +699,7 @@ export default function ProjectsPage() {
               disabled={projectRows.length === 0 || isLoading}
               className="rounded-xl bg-background/95 shadow-sm"
             >
-              Export PDF
+              Exportar PDF
             </Button>
             <Button
               variant="outline"
@@ -706,7 +707,7 @@ export default function ProjectsPage() {
               disabled={projectRows.length === 0 || isLoading}
               className="rounded-xl bg-background/95 shadow-sm"
             >
-              Export Excel
+              Exportar Excel
             </Button>
             <Button
               variant="outline"
@@ -714,7 +715,7 @@ export default function ProjectsPage() {
               disabled={projectRows.length === 0 || isLoading}
               className="rounded-xl bg-background/95 shadow-sm"
             >
-              Export JSON
+              Exportar JSON
             </Button>
             <Button
               type="button"
@@ -722,7 +723,7 @@ export default function ProjectsPage() {
               onClick={openSavePresetDialog}
               className="rounded-xl bg-background/95 shadow-sm"
             >
-              Save Preset
+              Guardar filtro
             </Button>
           </div>
         </div>
@@ -730,7 +731,7 @@ export default function ProjectsPage() {
 
       {loadError ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          API request failed ({loadError}). Verify the backend service is available and try again.
+          {loadError}
         </div>
       ) : null}
 
@@ -780,37 +781,37 @@ export default function ProjectsPage() {
           className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-lg sm:rounded-2xl"
         >
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-            <DialogTitle>Save current preset</DialogTitle>
+            <DialogTitle>Guardar filtro actual</DialogTitle>
             <DialogDescription id="save-preset-description">
-              Store the current search and visible column layout for quick reuse.
+              Guarde la búsqueda actual y las columnas visibles para reutilizarlas.
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 rounded-2xl border bg-background/90 p-4 shadow-sm">
             <label className="grid gap-2 text-sm text-foreground">
-              <span>Preset Name</span>
+              <span>Nombre del filtro</span>
               <Input
-                aria-label="Preset name"
+                aria-label="Nombre del filtro"
                 value={savePresetDraft.name}
                 onChange={(event) =>
                   setSavePresetDraft({ name: event.target.value })
                 }
                 className="rounded-xl border-border/80 bg-background/95"
-                placeholder="Executive review"
+                placeholder="Revisión de dirección"
               />
             </label>
             <div className="rounded-xl border bg-muted/25 p-4 shadow-sm">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                Current selection
+                Selección actual
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {searchQuery.trim() ? (
                   <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-muted-foreground shadow-sm">
-                    Search: {searchQuery.trim()}
+                    Búsqueda: {searchQuery.trim()}
                   </span>
                 ) : null}
                 <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-muted-foreground shadow-sm">
-                  Columns: {visibleColumns.map((column) => PROJECT_COLUMN_LABELS[column]).join(", ")}
+                  Columnas: {visibleColumns.map((column) => PROJECT_COLUMN_LABELS[column]).join(", ")}
                 </span>
               </div>
             </div>
@@ -829,10 +830,10 @@ export default function ProjectsPage() {
               className="rounded-xl"
               onClick={() => setIsSavePresetOpen(false)}
             >
-              Cancel
+              Cancelar
             </Button>
             <Button type="button" className="rounded-xl" onClick={saveCurrentPreset}>
-              Save preset
+              Guardar filtro
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -852,9 +853,9 @@ export default function ProjectsPage() {
           className="w-full overflow-y-auto border-l-border/80 bg-background/95 px-5 pb-6 pt-6 shadow-2xl backdrop-blur-md sm:max-w-xl"
         >
           <SheetHeader className="rounded-2xl border bg-muted/35 px-4 py-4 text-left">
-            <SheetTitle>Project quick view</SheetTitle>
+            <SheetTitle>Vista rápida del proyecto</SheetTitle>
             <SheetDescription>
-              Review the selected project context without leaving the projects list.
+              Consulte el resumen del proyecto sin salir del listado.
             </SheetDescription>
           </SheetHeader>
 
@@ -869,26 +870,26 @@ export default function ProjectsPage() {
                     <p className="mt-2 text-sm text-muted-foreground">
                       {quickViewSummary?.description ??
                         quickViewProject.description ??
-                        "No description available."}
+                        "Sin descripción."}
                     </p>
                   </div>
                   <div className="rounded-full border bg-background/90 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground shadow-sm">
-                    {(quickViewSummary?.status ?? quickViewProject.status ?? "draft").toString()}
+                    {statusLabelEs((quickViewSummary?.status ?? quickViewProject.status ?? "draft").toString())}
                   </div>
                 </div>
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Client
+                      Cliente
                     </div>
                     <div className="mt-2 text-sm font-medium">
-                      {quickViewSummary?.client_name ?? "Not assigned"}
+                      {quickViewSummary?.client_name ?? "Sin asignar"}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Code
+                      Código
                     </div>
                     <div className="mt-2 font-mono text-sm">
                       {quickViewSummary?.code ?? quickViewProject.code ?? "—"}
@@ -900,20 +901,20 @@ export default function ProjectsPage() {
               {isQuickViewLoading ? (
                 <div className="flex items-center gap-2 rounded-xl border bg-background/90 p-4 text-sm text-muted-foreground shadow-sm">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading project summary...
+                  Cargando resumen del proyecto...
                 </div>
               ) : quickViewError ? (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive shadow-sm">
                   {quickViewError instanceof Error
                     ? quickViewError.message
-                    : "Failed to load project summary."}
+                    : "No se pudo cargar el resumen del proyecto."}
                 </div>
               ) : (
                 <>
                   <section className="grid gap-4 sm:grid-cols-2">
                     <div className="rounded-2xl border bg-background/90 p-5 shadow-sm">
                       <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                        Coherence score
+                        Puntuación de coherencia
                       </div>
                       <div className="mt-3 text-4xl font-semibold tracking-tight">
                         {scoreOrNull(quickViewSummary?.coherence_score) === null
@@ -921,19 +922,18 @@ export default function ProjectsPage() {
                           : Math.round(scoreOrNull(quickViewSummary?.coherence_score) as number)}
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">
-                        Current project health based on the latest backend analysis.
+                        Estado actual del proyecto según el último análisis.
                       </p>
                     </div>
                     <div className="rounded-2xl border bg-background/90 p-5 shadow-sm">
                       <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                        Alert pressure
+                        Alertas abiertas
                       </div>
                       <div className="mt-3 text-sm font-medium text-foreground">
-                        {quickViewSummary?.open_alert_count ?? 0} open alerts
+                        {quickViewSummary?.open_alert_count ?? 0} alertas abiertas
                       </div>
                       <p className="mt-2 text-sm text-muted-foreground">
-                        {quickViewSummary?.critical_alert_count ?? 0} critical alert
-                        {(quickViewSummary?.critical_alert_count ?? 0) === 1 ? "" : "s"}
+                        {quickViewSummary?.critical_alert_count ?? 0} {(quickViewSummary?.critical_alert_count ?? 0) === 1 ? "alerta crítica" : "alertas críticas"}
                       </p>
                     </div>
                   </section>
@@ -942,10 +942,10 @@ export default function ProjectsPage() {
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                          Top alerts
+                          Alertas principales
                         </h3>
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Ranked unresolved issues from the backend summary endpoint.
+                          Incidencias sin resolver, ordenadas por prioridad.
                         </p>
                       </div>
                     </div>
@@ -962,11 +962,11 @@ export default function ProjectsPage() {
                                   {alert.title}
                                 </p>
                                 <p className="mt-1 text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                                  {alert.severity} severity
+                                  Severidad {severityLabelEs(alert.severity).toLowerCase()}
                                 </p>
                               </div>
                               <span className="rounded-full border bg-background/90 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground shadow-sm">
-                                {alert.status}
+                                {alertStatusLabelEs(alert.status)}
                               </span>
                             </div>
                           </div>
@@ -976,7 +976,7 @@ export default function ProjectsPage() {
                       <div className="mt-4 rounded-xl border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground shadow-sm">
                         {scoreOrNull(quickViewSummary?.coherence_score) === null
                           ? ALERTS_NOT_EVALUATED_MESSAGE
-                          : 'No open alerts in the current quick-view summary.'}
+                          : "No hay alertas abiertas en este resumen."}
                       </div>
                     )}
                   </section>
@@ -985,17 +985,17 @@ export default function ProjectsPage() {
 
               <section className="space-y-3 rounded-2xl border bg-background/90 p-5 shadow-sm">
                 <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Quick actions
+                  Acciones rápidas
                 </h3>
                 <Button asChild className="w-full justify-between">
                   <Link href={`/projects/${quickViewProject.id}`}>
-                    Open Full View
+                    Abrir vista completa
                     <span aria-hidden="true">→</span>
                   </Link>
                 </Button>
                 <Button asChild variant="outline" className="w-full justify-between">
                   <Link href={`/projects/${quickViewProject.id}/evidence`}>
-                    View Evidence
+                    Ver evidencia
                     <span aria-hidden="true">→</span>
                   </Link>
                 </Button>

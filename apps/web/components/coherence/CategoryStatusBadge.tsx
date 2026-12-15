@@ -17,32 +17,32 @@ const STATUS_CONFIG: Record<
   { label: string; className: string; testid: string }
 > = {
   scored: {
-    label: "Scored",
+    label: "Puntuada",
     className: "bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-900/40 dark:text-emerald-100 dark:border-emerald-700",
     testid: "status-badge-success",
   },
   conflicting_evidence: {
-    label: "Conflicting evidence",
+    label: "Evidencia contradictoria",
     className: "bg-red-100 text-red-900 border-red-300 dark:bg-red-900/40 dark:text-red-100 dark:border-red-700",
     testid: "status-badge-destructive",
   },
   insufficient_evidence: {
-    label: "Insufficient evidence",
+    label: "Evidencia insuficiente",
     className: "bg-gray-100 text-gray-800 border-gray-300 dark:bg-gray-800/60 dark:text-gray-100 dark:border-gray-700",
     testid: "status-badge-neutral",
   },
   processing_error: {
-    label: "Processing error",
+    label: "Error de procesamiento",
     className: "bg-orange-100 text-orange-900 border-orange-400 dark:bg-orange-900/40 dark:text-orange-100 dark:border-orange-700",
     testid: "status-badge-error",
   },
   pending_documents: {
-    label: "Pending documents",
+    label: "Documentos pendientes",
     className: "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-900/40 dark:text-blue-100 dark:border-blue-700",
     testid: "status-badge-info",
   },
   not_applicable: {
-    label: "Not applicable",
+    label: "No aplica",
     className: "bg-gray-100 text-gray-700 border-gray-300 dark:bg-gray-800/60 dark:text-gray-200 dark:border-gray-700",
     testid: "status-badge-not-applicable",
   },

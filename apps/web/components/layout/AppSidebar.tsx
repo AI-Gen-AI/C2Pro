@@ -29,12 +29,12 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/projects', label: 'Projects', icon: FolderKanban },
-  { href: '/evidence', label: 'Evidence', icon: Gauge },
-  { href: '/alerts', label: 'Alerts', icon: AlertTriangle },
-  { href: '/stakeholders', label: 'Stakeholders', icon: Users },
-  { href: '/ai-analytics', label: 'AI Analytics', icon: LineChart },
+  { href: '/dashboard', label: 'Panel', icon: LayoutDashboard },
+  { href: '/projects', label: 'Proyectos', icon: FolderKanban },
+  { href: '/evidence', label: 'Evidencia', icon: Gauge },
+  { href: '/alerts', label: 'Alertas', icon: AlertTriangle },
+  { href: '/stakeholders', label: 'Partes interesadas', icon: Users },
+  { href: '/ai-analytics', label: 'Analítica de IA', icon: LineChart },
 ];
 
 export function AppSidebar() {
@@ -52,7 +52,7 @@ export function AppSidebar() {
   // Check if we're in demo mode based on the current path
   const isDemoMode = pathname.startsWith('/demo');
   const basePrefix = isDemoMode ? '/demo' : '';
-  const workspaceLabel = isDemoMode ? 'Demo Workspace' : organization?.name ?? 'Workspace';
+  const workspaceLabel = isDemoMode ? 'Espacio de demostración' : organization?.name ?? 'Espacio de trabajo';
   const filteredNavItems = navItems.filter(item => {
     if (item.href === '/ai-analytics' || item.href === '/observability') {
       return env.FEATURE_INTERNAL_DASHBOARDS;
@@ -121,7 +121,7 @@ export function AppSidebar() {
             </span>
             {isDemoMode ? (
               <p className="mt-1 text-[11px] font-medium text-warning">
-                Sample data only
+                Solo datos de ejemplo
               </p>
             ) : null}
           </div>
@@ -185,13 +185,13 @@ export function AppSidebar() {
             }}
           >
             <Settings className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-            {!isCollapsed && <span>Settings</span>}
+            {!isCollapsed && <span>Ajustes</span>}
           </Link>
 
           <button
             className="mt-1 hidden md:flex w-full items-center justify-center rounded-md py-1.5 text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
             onClick={toggle}
-            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={isCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
             aria-controls="primary-navigation"
             aria-expanded={!isCollapsed}
           >

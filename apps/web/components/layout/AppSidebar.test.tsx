@@ -65,7 +65,7 @@ describe("AppSidebar", () => {
     const nav = screen.getByRole("navigation", { name: /navegación principal/i });
     expect(nav).toBeInTheDocument();
 
-    const activeLink = screen.getByRole("link", { name: /projects/i });
+    const activeLink = screen.getByRole("link", { name: /proyectos/i });
     expect(activeLink).toHaveAttribute("aria-current", "page");
   });
 
@@ -75,13 +75,13 @@ describe("AppSidebar", () => {
     renderWithProviders(<AppSidebar />);
 
     const collapseButton = screen.getByRole("button", {
-      name: /collapse sidebar/i,
+      name: /contraer barra lateral/i,
     });
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");
     expect(collapseButton).toHaveAttribute("aria-controls", "primary-navigation");
     await user.click(collapseButton);
 
-    const expandButton = screen.getByRole("button", { name: /expand sidebar/i });
+    const expandButton = screen.getByRole("button", { name: /expandir barra lateral/i });
     expect(expandButton).toBeInTheDocument();
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("complementary", { name: /barra lateral de la aplicación/i })).toBeInTheDocument();
@@ -93,11 +93,11 @@ describe("AppSidebar", () => {
 
     expect(screen.getByText("Atlas Ridge")).toBeInTheDocument();
     expect(screen.queryByText(/torre skyline/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /projects/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /proyectos/i })).toHaveAttribute(
       "href",
       "/projects",
     );
-    expect(screen.getByRole("link", { name: /settings/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /ajustes/i })).toHaveAttribute(
       "href",
       "/settings",
     );
@@ -107,9 +107,9 @@ describe("AppSidebar", () => {
     pathnameState.value = "/demo/projects";
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByText(/demo workspace/i)).toBeInTheDocument();
-    expect(screen.getByText(/sample data only/i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /projects/i })).toHaveAttribute(
+    expect(screen.getByText(/espacio de demostración/i)).toBeInTheDocument();
+    expect(screen.getByText(/solo datos de ejemplo/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /proyectos/i })).toHaveAttribute(
       "href",
       "/demo/projects",
     );
@@ -119,11 +119,11 @@ describe("AppSidebar", () => {
     pathnameState.value = "/dashboard";
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: /dashboard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /panel/i })).toHaveAttribute(
       "href",
       "/dashboard",
     );
-    expect(screen.getByRole("link", { name: /dashboard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /panel/i })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -133,18 +133,18 @@ describe("AppSidebar", () => {
     pathnameState.value = "/";
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: /dashboard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /panel/i })).toHaveAttribute(
       "href",
       "/dashboard",
     );
-    expect(screen.getByRole("link", { name: /dashboard/i })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /panel/i })).not.toHaveAttribute("aria-current");
   });
 
   it("keeps the active projects item readable against the sidebar accent background", () => {
     pathnameState.value = "/projects";
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: /projects/i })).not.toHaveClass(
+    expect(screen.getByRole("link", { name: /proyectos/i })).not.toHaveClass(
       "text-white",
     );
   });
@@ -162,13 +162,13 @@ describe("AppSidebar", () => {
     mockEnv.FEATURE_PHASE2_MODULES = false;
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.queryByRole("link", { name: /stakeholders/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /partes interesadas/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /ai.analytics/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /observability/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /^evidence$/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /dashboard/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /projects/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /alerts/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^evidencia$/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /panel/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /proyectos/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /alertas/i })).toBeInTheDocument();
   });
 
   it("shows stakeholders and evidence sidebar links when FEATURE_PHASE2_MODULES is on", () => {
@@ -176,8 +176,8 @@ describe("AppSidebar", () => {
     mockEnv.FEATURE_PHASE2_MODULES = true;
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: /stakeholders/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^evidence$/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /partes interesadas/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^evidencia$/i })).toBeInTheDocument();
   });
 
   it("shows ai-analytics sidebar link when FEATURE_INTERNAL_DASHBOARDS is on", () => {
@@ -185,6 +185,6 @@ describe("AppSidebar", () => {
     mockEnv.FEATURE_INTERNAL_DASHBOARDS = true;
     renderWithProviders(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: /ai analytics/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /analítica de ia/i })).toBeInTheDocument();
   });
 });

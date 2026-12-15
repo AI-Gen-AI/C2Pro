@@ -50,9 +50,9 @@ describe("ProjectListTable", () => {
   it("renders the empty state when no projects are available", () => {
     renderWithProviders(<ProjectListTable projects={[]} />);
 
-    expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/aún no hay proyectos/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/create your first project to start tracking coherence/i),
+      screen.getByText(/cree su primer proyecto para empezar a seguir la coherencia/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
@@ -88,9 +88,9 @@ describe("ProjectListTable", () => {
 
     renderWithProviders(<ProjectListTable projects={projects} />);
 
-    expect(screen.getByRole("columnheader", { name: /project/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /description/i })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: /code/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /proyecto/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /descripción/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /código/i })).toBeInTheDocument();
   });
 
   it("renders coherence and alert trend deltas with directional indicators", () => {

@@ -122,6 +122,9 @@ function labelType(type: string): string {
     budget: 'Presupuesto',
     schedule: 'Cronograma',
     technical_spec: 'Especificación técnica',
+    drawing: 'Plano',
+    specification: 'Especificación',
+    other: 'Otro',
   };
   const known = SPANISH_TYPES[type.toLowerCase()];
   if (known) {
@@ -603,7 +606,6 @@ export default function ProjectDocumentsPage() {
               <div className="flex justify-between"><dt>Cambiado</dt><dd>{reextractResult.changed ? 'sí' : 'no'}</dd></div>
               <div className="flex justify-between gap-4"><dt>Añadidas</dt><dd>{reextractResult.added_locators.join(', ') || 'ninguna'}</dd></div>
               <div className="flex justify-between gap-4"><dt>Eliminadas</dt><dd>{reextractResult.removed_locators.join(', ') || 'ninguna'}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Versión</dt><dd className="break-all">{reextractResult.revision_id}</dd></div>
               <div className="flex justify-between gap-4"><dt>SHA-256</dt><dd className="break-all">{reextractResult.blob_hash}</dd></div>
             </dl>
           ) : null}
@@ -805,7 +807,6 @@ export default function ProjectDocumentsPage() {
                           </div>
                           <div>
                             <div className="font-medium text-foreground hover:text-primary" data-testid="document-name">{doc.name}</div>
-                            <div className="text-sm text-muted-foreground">{doc.id}</div>
                           </div>
                         </Link>
                       </td>
@@ -841,7 +842,7 @@ export default function ProjectDocumentsPage() {
                       </td>
                       <td className="px-4 py-4 text-sm text-muted-foreground">{doc.size}</td>
                       <td className="px-4 py-4 text-sm text-muted-foreground" data-testid="document-date">
-                        {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : '-'}
+                        {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString('es-ES') : '-'}
                       </td>
                       <td className="px-4 py-4">
                         <div className="flex items-center justify-end gap-2">

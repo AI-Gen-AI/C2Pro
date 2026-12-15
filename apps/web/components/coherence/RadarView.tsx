@@ -15,13 +15,13 @@ interface RadarViewProps {
 
 export function RadarView({ data }: RadarViewProps) {
   // ADR-009 §18: skip null categories from the radar. They are surfaced
-  // separately as "Pending evidence" rather than rendered as zero axes.
+  // separately as "Evidencia pendiente" rather than rendered as zero axes.
   const scored = data.filter(
     (d): d is { category: string; score: number; target: number } => d.score !== null,
   );
   return (
     <div>
-      <h3 className="mb-3 text-sm font-semibold">Score vs Target (80)</h3>
+      <h3 className="mb-3 text-sm font-semibold">Índice frente al objetivo (80)</h3>
       <ResponsiveContainer width="100%" height={240}>
         <RadarChart data={scored}>
           <PolarGrid stroke="hsl(240, 6%, 90%)" />
@@ -35,7 +35,7 @@ export function RadarView({ data }: RadarViewProps) {
             tick={{ fontSize: 10 }}
           />
           <Radar
-            name="Score"
+            name="Índice"
             dataKey="score"
             stroke="#00ACC1"
             fill="#00ACC1"
@@ -44,7 +44,7 @@ export function RadarView({ data }: RadarViewProps) {
             animationDuration={1000}
           />
           <Radar
-            name="Target"
+            name="Objetivo"
             dataKey="target"
             stroke="hsl(240, 4%, 46%)"
             fill="none"

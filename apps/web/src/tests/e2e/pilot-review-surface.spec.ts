@@ -221,7 +221,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Descargar informe (PDF)" }).click(),
     ]);
-    expect(download.suggestedFilename()).toBe(`informe-revision-${B1_REVISION}.pdf`);
+    expect(download.suggestedFilename()).toBe("informe-de-revision.pdf");
     expect(requests).toHaveLength(1);
     const query = new URL(requests[0]).searchParams;
     expect(query.get("document_id")).toBe(B1_DOC);
@@ -502,7 +502,7 @@ test.describe("JV1-F1 pilot review surface (B1 shapes)", () => {
     });
     await page.goto(`/projects/${PROJECT}/settings`);
     await page.getByLabel("Fase del proyecto").selectOption("NEGOCIACION");
-    await page.getByRole("button", { name: /save project settings/i }).click();
+    await page.getByRole("button", { name: /guardar ajustes del proyecto/i }).click();
     await expect(page.getByText("Ajustes guardados.")).toBeVisible();
     expect(patched).toMatchObject({ phase: "NEGOCIACION" });
     await page.goto(`/projects/${PROJECT}`);

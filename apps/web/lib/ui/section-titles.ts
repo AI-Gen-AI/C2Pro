@@ -20,5 +20,5 @@ export function sectionTitleEs(pathname: string | null | undefined): string {
   const project = /^\/projects\/[^/]+(?:\/([^/]+))?/.exec(path);
   if (project) return project[1] ? PROJECT_SECTIONS[project[1]] ?? "Proyecto" : "Resumen";
   if (/^\/projects\/?$/.test(path)) return "Proyectos";
-  return "Dashboard"; // the sidebar entry of the projects overview keeps its name
+  return "Panel"; // the sidebar entry of the projects overview keeps its name
 }
