@@ -1550,7 +1550,12 @@ def _amount_facts(signal: FindingSignal) -> dict[str, Any] | None:
         return None
     raw = signal.raw_data
     contract, budget = raw.get("contract_total"), raw.get("budget_total")
-    if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in (contract, budget)):
+    if not (
+        isinstance(contract, int | float)
+        and isinstance(budget, int | float)
+        and not isinstance(contract, bool)
+        and not isinstance(budget, bool)
+    ):
         return None
     facts: dict[str, Any] = {
         "kind": "AMOUNT",

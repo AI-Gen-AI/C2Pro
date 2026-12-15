@@ -38,7 +38,4 @@
  * OpenAPI spec version: 1.0.0
  */
 
-/**
- * Typed values of a cross-document finding; None when not recorded.
- */
 export type AlertResponseCoherenceFacts = { [key: string]: unknown } | null;
