@@ -25,7 +25,7 @@ export async function downloadReviewReport(
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `informe-revision-${revisionId}.${format}`;
+  anchor.download = `informe-de-revision.${format}`;
   anchor.style.display = "none";
   document.body.appendChild(anchor);
   anchor.click();

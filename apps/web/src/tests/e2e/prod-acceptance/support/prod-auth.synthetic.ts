@@ -141,7 +141,7 @@ export async function signInSyntheticProductionUser(
   // Force one ordinary product read so the exact application tenant header is
   // observed from AuthSync/Zustand, not inferred from a JWT or copied secret.
   await page.goto(`${baseOrigin}/projects`);
-  await expect(page.getByRole("heading", { name: /projects/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /proyectos/i })).toBeVisible({
     timeout: 30_000,
   });
   await expect

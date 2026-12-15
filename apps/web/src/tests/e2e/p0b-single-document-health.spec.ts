@@ -265,8 +265,8 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //     required, and create-project-button renders solely on the review
     //     step. Drive it the way a user does rather than reaching for the
     //     submit button that does not exist yet.
-    await page.getByRole("button", { name: "Next step" }).click();
-    await page.getByRole("button", { name: "Review project" }).click();
+    await page.getByRole("button", { name: "Siguiente paso" }).click();
+    await page.getByRole("button", { name: "Revisar proyecto" }).click();
     const createButton = page.getByTestId("create-project-button");
     await expect(createButton).toBeEnabled({ timeout: 15_000 });
     await createButton.click();

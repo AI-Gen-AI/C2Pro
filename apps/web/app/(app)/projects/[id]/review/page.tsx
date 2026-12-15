@@ -38,7 +38,7 @@ import { DecideStructuredSourceTrustBodyDecision } from '@/lib/api/generated/mod
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 import { getGetProjectHealthApiV1ProjectsProjectIdHealthGetQueryKey } from '@/lib/api/generated/project-health/project-health';
 import { TechnicalDetail } from '@/components/ui/technical-detail';
-import { friendlyError, technicalText } from '@/lib/ui/user-messages';
+import { friendlyError, severityLabelEs, technicalText } from '@/lib/ui/user-messages';
 import {
   getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey,
   getGetCoherenceDashboardApiV1CoherenceDashboardProjectIdGetQueryKey,
@@ -563,8 +563,8 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
               <p className="mt-1 text-xs text-muted-foreground" data-testid="review-receipt-server-status">
                 {lastChecked
                   ? serverStatus
-                    ? `Estado en el servidor a las ${lastChecked.toLocaleTimeString()}: ${serverStatus}.`
-                    : `Comprobado a las ${lastChecked.toLocaleTimeString()}: esta revisión no se encontró en la cola del proyecto.`
+                    ? `Estado en el servidor a las ${lastChecked.toLocaleTimeString('es-ES')}: ${serverStatus}.`
+                    : `Comprobado a las ${lastChecked.toLocaleTimeString('es-ES')}: esta revisión no se encontró en la cola del proyecto.`
                   : serverStatus
                     ? `Estado en el servidor: ${serverStatus}.`
                     : 'Aún no se ha comprobado.'}
@@ -697,7 +697,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
               <div>
                 <span className="font-medium">Impacto:</span>{' '}
                 <Badge className={impactColor(modal.item.impact_level)}>
-                  {modal.item.impact_level}
+                  {severityLabelEs(modal.item.impact_level)}
                 </Badge>
               </div>
               <div>

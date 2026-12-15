@@ -520,7 +520,7 @@ export default function EvidencePage() {
       if (!entity.approvalResourceType) {
         // Defensive: unsupported types render no actions, so this must never look like a success.
         throw new Error(
-          `${entity.type} items have no individual approval. Nothing was saved.`,
+          `Los elementos de tipo «${entity.type}» no tienen aprobación individual. No se ha guardado nada.`,
         );
       }
 
@@ -540,7 +540,7 @@ export default function EvidencePage() {
       const serverStatus = String(confirmed?.status ?? "").toUpperCase();
       if (serverStatus !== status) {
         throw new Error(
-          `The server answered ${serverStatus || "no status"} instead of ${status}. The decision is not recorded.`,
+          `El servidor respondió «${serverStatus || "sin estado"}» en lugar de «${status}». La decisión no se ha registrado.`,
         );
       }
       setEntities((prev) =>
@@ -626,7 +626,7 @@ export default function EvidencePage() {
     const updatedAlert = await resolveProjectAlert.mutateAsync({
       alertId,
       data: {
-        resolution: "Resolved from evidence viewer",
+        resolution: "Resuelta desde el visor de evidencia",
         root_cause: "other",
       },
     });
@@ -936,7 +936,7 @@ export default function EvidencePage() {
           aria-label="Cláusula de origen verificada"
           className="rounded-xl border bg-card p-4 text-sm"
         >
-          <h2 className="font-semibold">Cláusula {exactSourceClause.clauseCode ?? exactSourceClause.id}</h2>
+          <h2 className="font-semibold">{exactSourceClause.clauseCode ? `Cláusula ${exactSourceClause.clauseCode}` : "Cláusula de origen"}</h2>
           <p className="mt-1 text-muted-foreground" data-testid="evidence-source-document">
             De {selectedDocument.name}
             {exactSourceClause.page !== null ? ` · pág. ${exactSourceClause.page}` : " · página no verificada"}

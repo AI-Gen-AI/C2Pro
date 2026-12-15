@@ -161,7 +161,7 @@ describe("WF-02  Projects — Results table", () => {
   it("[WF-02-TABLE-02] renders header columns for project, description, code", () => {
     renderWithProviders(<ProjectListTable projects={DEMO_PROJECTS} />);
 
-    expect(screen.getByRole("columnheader", { name: /project/i })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /proyecto/i })).toBeInTheDocument();
   });
 
   it("[WF-02-TABLE-03] missing description shows em-dash fallback", () => {
@@ -179,7 +179,7 @@ describe("WF-02  Projects — Empty states", () => {
   it("[WF-02-EMPTY-01] no projects: renders illustration and create CTA, no table", () => {
     renderWithProviders(<ProjectListTable projects={[]} />);
 
-    expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/aún no hay proyectos/i)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe("WF-02  Projects — Empty states", () => {
     renderWithProviders(<ProjectListTable projects={[]} />);
 
     expect(
-      screen.getByText(/create your first project/i),
+      screen.getByText(/cree su primer proyecto/i),
     ).toBeInTheDocument();
   });
 });

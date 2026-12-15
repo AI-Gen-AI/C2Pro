@@ -295,7 +295,7 @@ export function PdfEvidenceViewer({
                   {highlight.text}
                 </button>
                 <span className="shrink-0 whitespace-nowrap pt-2 text-xs text-muted-foreground">
-                  {highlight.clauseId} · pág. {highlight.page}
+                  Pág. {highlight.page}
                 </span>
               </div>
             ))}

@@ -157,16 +157,16 @@ export default function ProjectSettingsPage() {
   return (
     <section className="space-y-6">
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Project Settings</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Ajustes del proyecto</h1>
         <p className="text-sm text-muted-foreground">
-          Configure {projectName} using the live backend project record.
+          Configure {projectName} con los datos actuales del proyecto.
         </p>
       </div>
 
       <div className="rounded-2xl border border-border/80 bg-card/85 p-6 shadow-sm">
         <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="project-name">Project Name</Label>
+            <Label htmlFor="project-name">Nombre del proyecto</Label>
             <Input
               id="project-name"
               value={draft.name}
@@ -176,7 +176,7 @@ export default function ProjectSettingsPage() {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="project-code">Project Code</Label>
+            <Label htmlFor="project-code">Código del proyecto</Label>
             <Input
               id="project-code"
               value={draft.code}
@@ -186,7 +186,7 @@ export default function ProjectSettingsPage() {
             />
           </div>
           <div className="grid gap-2 md:col-span-2">
-            <Label htmlFor="project-description">Description</Label>
+            <Label htmlFor="project-description">Descripción</Label>
             <Textarea
               id="project-description"
               value={draft.description}
@@ -200,7 +200,7 @@ export default function ProjectSettingsPage() {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="project-type">Project Type</Label>
+            <Label htmlFor="project-type">Tipo de proyecto</Label>
             <Input
               id="project-type"
               value={draft.project_type}
@@ -213,7 +213,7 @@ export default function ProjectSettingsPage() {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="project-status">Status</Label>
+            <Label htmlFor="project-status">Estado</Label>
             <Select
               value={draft.status}
               onValueChange={(value) =>
@@ -224,10 +224,10 @@ export default function ProjectSettingsPage() {
                 <SelectValue placeholder="Selecciona un estado" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="draft">Draft</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="archived">Archived</SelectItem>
+                <SelectItem value="draft">Borrador</SelectItem>
+                <SelectItem value="active">Activo</SelectItem>
+                <SelectItem value="completed">Completado</SelectItem>
+                <SelectItem value="archived">Archivado</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -248,7 +248,7 @@ export default function ProjectSettingsPage() {
             </select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="estimated-budget">Estimated Budget</Label>
+            <Label htmlFor="estimated-budget">Presupuesto estimado</Label>
             <Input
               id="estimated-budget"
               inputMode="numeric"
@@ -262,7 +262,7 @@ export default function ProjectSettingsPage() {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="project-currency">Currency</Label>
+            <Label htmlFor="project-currency">Moneda</Label>
             <Input
               id="project-currency"
               value={draft.currency}
@@ -283,7 +283,7 @@ export default function ProjectSettingsPage() {
             disabled={isPending}
             onClick={() => void handleSave()}
           >
-            Save Project Settings
+            Guardar ajustes del proyecto
           </Button>
           {saveMessage ? (
             <p className="text-sm text-muted-foreground">{saveMessage}</p>

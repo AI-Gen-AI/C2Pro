@@ -95,12 +95,12 @@ export function buildCurrentStateCsv(report: CurrentStateReport): string {
 }
 
 export function currentStateExportFilename(report: CurrentStateReport, extension: "json" | "csv"): string {
-  const slug = sanitizeFilenamePart(report.project.code || report.project.id);
+  const slug = sanitizeFilenamePart(report.project.code || report.project.name || "proyecto");
   const parsed = new Date(report.generated_at);
   const stamp = Number.isNaN(parsed.getTime())
-    ? "undated"
+    ? "sin-fecha"
     : parsed.toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:]/g, "");
-  return `current-state-report-${slug}-${stamp}.${extension}`;
+  return `informe-estado-actual-${slug}-${stamp}.${extension}`;
 }
 
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {

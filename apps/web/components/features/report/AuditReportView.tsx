@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AuditReportPayload, ReportAlert } from "./report-data";
+import { alertStatusLabelEs, severityLabelEs, statusLabelEs } from "@/lib/ui/user-messages";
+import { categoryLabelEs, documentTypeLabel } from "@/lib/ui/project-labels";
 
 type AuditReportViewProps = {
   payload: AuditReportPayload;
@@ -70,12 +72,11 @@ export function AuditReportView({
                 {payload.project.name}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                ID del proyecto {payload.project.id}
-                {payload.project.code ? ` · ${payload.project.code}` : ""}
+                {payload.project.code ? `Código ${payload.project.code}` : ""}
               </p>
             </div>
             {payload.project.status ? (
-              <Badge variant="outline">{payload.project.status}</Badge>
+              <Badge variant="outline">{statusLabelEs(payload.project.status)}</Badge>
             ) : null}
           </div>
         </header>
@@ -187,14 +188,14 @@ export function AuditReportView({
                     {payload.documents.map((document) => (
                       <tr key={document.id} className="border-b last:border-b-0">
                         <td className="py-2 pr-3">{document.name}</td>
-                        <td className="py-2 pr-3">{document.type}</td>
+                        <td className="py-2 pr-3">{documentTypeLabel(document.type)}</td>
                         <td className="py-2 pr-3">
                           {document.uploadedAt
                             ? formatDateTime(document.uploadedAt)
                             : "Fecha de subida no disponible"}
                         </td>
                         <td className="py-2 pr-3">
-                          {document.status ?? "Estado no disponible"}
+                          {document.status ? statusLabelEs(document.status) : "Estado no disponible"}
                         </td>
                       </tr>
                     ))}
@@ -219,7 +220,7 @@ export function AuditReportView({
                 {payload.reviewDecisions.map((decision) => (
                   <div key={decision.id} className="rounded-md border p-3 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline">{decision.status}</Badge>
+                      <Badge variant="outline">{statusLabelEs(decision.status)}</Badge>
                       <span>{decision.reviewer}</span>
                       <span className="text-muted-foreground">
                         {formatDateTime(decision.reviewedAt)}
@@ -267,9 +268,9 @@ function FindingRow({ alert }: { alert: ReportAlert }) {
   return (
     <article className="rounded-md border p-3 text-sm print:break-inside-avoid">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline">{alert.status}</Badge>
-        <Badge variant="secondary">{alert.severity}</Badge>
-        <span className="font-medium">{alert.category}</span>
+        <Badge variant="outline">{alertStatusLabelEs(alert.status)}</Badge>
+        <Badge variant="secondary">{severityLabelEs(alert.severity)}</Badge>
+        <span className="font-medium">{categoryLabelEs(alert.category)}</span>
         <span className="text-muted-foreground">{formatDateTime(alert.createdAt)}</span>
       </div>
       <p className="mt-2">{alert.message}</p>

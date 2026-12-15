@@ -943,7 +943,7 @@ describe("EvidencePage highlight mapping", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("mock-decision-failure")).toHaveTextContent(
-        /answered PENDING instead of APPROVED/i,
+        /respondió «PENDING» en lugar de «APPROVED»/i,
       ),
     );
 
@@ -1009,7 +1009,7 @@ describe("EvidencePage highlight mapping", () => {
       expect(resolveAlertMutateAsyncMock).toHaveBeenCalledWith({
         alertId: "alert-1",
         data: {
-          resolution: "Resolved from evidence viewer",
+          resolution: "Resuelta desde el visor de evidencia",
           root_cause: "other",
         },
       });
@@ -1050,7 +1050,7 @@ describe("EvidencePage highlight mapping", () => {
 
     expect(screen.getByText(/2 coincidencias/i)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: /^delay issue alert-1 - pág\. 2$/i }),
+      screen.getByRole("button", { name: /^delay issue pág\. 2$/i }),
     );
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
@@ -1246,9 +1246,9 @@ describe("EvidencePage highlight mapping", () => {
     expect(
       screen.getByText(/most recent signal: notice gap/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/rule-based summary of currently visible evidence graph links/i)).toBeInTheDocument();
+    expect(screen.getByText(/resumen basado en reglas de los vínculos de evidencia visibles actualmente/i)).toBeInTheDocument();
     expect(screen.getByText(/cl-001 · delay penalty/i)).toBeInTheDocument();
-    expect(screen.getByText(/page 3 · linked to active alert/i)).toBeInTheDocument();
+    expect(screen.getByText(/pág\. 3 · linked to active alert/i)).toBeInTheDocument();
   });
 
   it("opens evidence templates and previews the selected review template", () => {

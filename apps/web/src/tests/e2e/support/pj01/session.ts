@@ -110,8 +110,8 @@ export async function createProjectThroughUi(
   await assertProjectEntryContinuity(page, observation);
 
   await page.getByTestId("project-name-input").fill(projectName);
-  await page.getByRole("button", { name: "Next step" }).click();
-  await page.getByRole("button", { name: "Review project" }).click();
+  await page.getByRole("button", { name: "Siguiente paso" }).click();
+  await page.getByRole("button", { name: "Revisar proyecto" }).click();
 
   const createButton = page.getByTestId("create-project-button");
   await expect(createButton).toBeEnabled({ timeout: 15_000 });

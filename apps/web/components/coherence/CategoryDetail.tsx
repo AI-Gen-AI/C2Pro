@@ -90,14 +90,13 @@ export function CategoryDetail({
         <div className="mt-3.5 flex items-center gap-2 rounded-md border border-warning/20 bg-warning-bg px-3.5 py-2.5 text-xs text-warning">
           <FileText className="h-3.5 w-3.5 shrink-0" />
           <span>
-            {alertCount} document pair{alertCount !== 1 ? 's' : ''}{' '}
-            require{alertCount === 1 ? 's' : ''} review in this category
+            {alertCount} {alertCount === 1 ? 'par de documentos requiere' : 'pares de documentos requieren'} revisión en esta categoría
             &mdash;{' '}
             <Link
               href="/evidence"
               className="font-semibold text-primary hover:underline"
             >
-              View in Evidence Viewer
+              Ver en el visor de evidencia
             </Link>
           </span>
         </div>
