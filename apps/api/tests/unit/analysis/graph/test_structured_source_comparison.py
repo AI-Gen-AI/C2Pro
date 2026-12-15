@@ -380,3 +380,67 @@ def test_spanish_original_chunks_yield_fact_quotes_without_llm():
         )
         assert len(result) == expected, result
         assert all(source["source_quote"] in content for source in result)
+
+
+def test_original_lump_sum_and_scope_exclusion_are_source_observations():
+    from src.analysis.adapters.graph.source_clause_evidence import extract_literal_source_quotes
+
+    contract = DocumentArtifact(
+        document_id=str(uuid4()), document_revision_id=str(uuid4()),
+        doc_type="contract", extracted_risks=[],
+    )
+    text = (
+        '2.1 The following are excluded from the Works: (a) land acquisition; '
+        '(b) operation and maintenance of the facility after handover. '
+        '3.2 The Employer shall pay the Contractor the lump sum of EUR 2,000,000 '
+        '(two million euros), exclusive of VAT (the "Contract Price").'
+    )
+    quotes = extract_literal_source_quotes(
+        document_id=contract.document_id, revision_id=contract.document_revision_id,
+        chunk_id=str(uuid4()), doc_type="contract", content=text,
+    )
+    rows = [
+        _unit("budget", {"total": "2100000", "currency": "EUR"}, loc="Budget!9"),
+        _unit("budget", {"kind": "line_item", "item": "Operation & Maintenance year 1", "total": "100000", "currency": "EUR"}, loc="Budget!8"),
+        _unit("budget", {"kind": "line_item", "item": "Operation and maintenance manuals", "total": "10000", "currency": "EUR"}, loc="Budget!7"),
+    ]
+    result = compare_original_source_rows([contract], rows, quotes)
+    findings = {f["rule_id"]: f for f in result["findings"]}
+    assert set(findings) == {"DET-CRS-NEGMARGIN", "SCOPE-OM-EXCLUSION-VS-BUDGET"}
+    assert findings["DET-CRS-NEGMARGIN"]["compared_values"]["difference"] == 100000
+    scope = findings["SCOPE-OM-EXCLUSION-VS-BUDGET"]
+    assert scope["sources"][1]["source_locator"] == "Budget!8"
+    assert scope["compared_values"]["budget_amount"] == 100000
+    assert scope["state"] == "PROVISIONAL" and not scope["scored"] and scope["requires_human_review"]
+    assert len(scope["sources"]) == 2
+    assert all(f["sources"][0]["source_quote"] in text for f in findings.values())
+
+
+def test_scope_exception_or_unverified_quote_does_not_assert_exclusion():
+    from src.analysis.adapters.graph.source_clause_evidence import extract_literal_source_quotes
+
+    row = _unit("budget", {"kind": "line_item", "item": "Operation & Maintenance year 1", "total": "100000", "currency": "EUR"}, loc="Budget!8")
+    for quote, status in [
+        ("The following are excluded from the Works: operation and maintenance after handover, except year 1.", "VERIFIED"),
+        ("The following are excluded from the Works: operation and maintenance after handover.", "REQUIRES_SOURCE_VALIDATION"),
+        ("The following are included in the Works: operation and maintenance after handover.", "VERIFIED"),
+        ("The following are excluded from the Works: operation and maintenance not after handover.", "VERIFIED"),
+    ]:
+        contract = _artifact("contract", quote, status=status)
+        facts = [] if status != "VERIFIED" else extract_literal_source_quotes(
+            document_id=contract.document_id, revision_id=contract.document_revision_id,
+            chunk_id=str(uuid4()), doc_type="contract", content=quote,
+        )
+        assert not compare_original_source_rows([contract], [row], facts)["findings"]
+
+
+def test_other_lump_sum_does_not_become_contract_price():
+    from src.analysis.adapters.graph.source_clause_evidence import extract_literal_source_quotes
+
+    contract = _artifact("contract", "The contract excludes the cost of the temporary works.")
+    text = 'The Contractor shall be paid a lump sum of EUR 100,000 (the "Variation Price").'
+    facts = extract_literal_source_quotes(
+        document_id=contract.document_id, revision_id=contract.document_revision_id,
+        chunk_id=str(uuid4()), doc_type="contract", content=text,
+    )
+    assert facts == []

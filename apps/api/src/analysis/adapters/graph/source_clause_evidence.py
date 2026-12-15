@@ -19,9 +19,24 @@ from src.temporal.adapters.persistence.current_revision_sql import current_revis
 
 # Limited, conservative evidence discovery only. Ambiguous or unsupported
 # wording is not assessed; no inferred price/deadline is produced.
+# Whole, explicit exclusion statement, not an isolated mention of O&M.
+OM_SCOPE_EXCLUSION_PATTERN = re.compile(
+    r"\bthe\s+following\s+are\s+excluded\s+from\s+(?:the\s+works|(?:the\s+)?scope\s+of\s+works)\s*:"
+    r"[^.!?]{0,600}?\boperation\s+(?:and|&)\s+maintenance\b"
+    r"[^.!?]{0,100}?\b(?:after|following)\s+(?:the\s+)?(?:taking[-\s]+over|handover)\b"
+    r"[^.!?]{0,180}\.",
+    re.IGNORECASE,
+)
+
 _FIELDS: dict[str, tuple[re.Pattern[str], ...]] = {
     "contract": tuple(re.compile(p, re.IGNORECASE) for p in (
         r"\b(?:the\s+)?total\s+contract\s+price\s+is\s+(?:EUR|USD|GBP|€)\s*\d[\d,]*(?:\.\d{1,2})?",
+        # Amount explicitly defined as Contract Price, rather than a variation
+        # or any incidental monetary amount mentioned in the agreement.
+        r'\blump\s+sum\s+(?:price\s+)?of\s+(?:EUR|USD|GBP|€)\s*\d[\d,]*(?:\.\d{1,2})?'
+        r'\s*(?:\([^()]{1,140}\)\s*)?(?:,\s*[^.;!?()]{0,100})?'
+        r'\s*\(\s*the\s+["“]Contract\s+Price["”]\s*\)',
+        OM_SCOPE_EXCLUSION_PATTERN.pattern,
         r"\b(?:el\s+)?precio\s+del\s+contrato\s+(?:asciende\s+a|es\s+de)\s+\d[\d.,]*\s*(?:euros?|EUR|USD|GBP|€)",
         r"\bcontractual\s+completion\s+deadline\s+is\s+20\d{2}-\d{2}-\d{2}",
         r"\bfecha\s+de\s+finalizaci[oó]n[^.]{0,100}?(?:20\d{2}-\d{2}-\d{2}|\d{1,2}\s+de\s+\w+\s+de\s+20\d{2})",
