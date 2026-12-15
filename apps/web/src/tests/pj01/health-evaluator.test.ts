@@ -105,7 +105,7 @@ describe("evaluateHealthTileText", () => {
   });
 
   it("accepts the honest unknown label and evidence counts", () => {
-    expect(evaluateHealthTileText("TIME", "insufficient_evidence", "TIME Desconocido / evidencia insuficiente")).toEqual([]);
+    expect(evaluateHealthTileText("TIME", "insufficient_evidence", "TIME No disponible: no se encontró evidencia suficiente")).toEqual([]);
     expect(evaluateHealthTileText("SCOPE", "present", "SCOPE Evidencia encontrada 1")).toEqual([]);
   });
 

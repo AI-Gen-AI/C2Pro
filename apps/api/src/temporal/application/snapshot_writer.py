@@ -182,6 +182,13 @@ class SnapshotWriter:
             single_document_evidence_granularity=resolved_assessment.granularity,
             single_document_classification_method_version=resolved_assessment.method_version,
         )
+        counts_out: dict[str, object] = dict(counts)
+        carried_key = (prior_snapshot.counts if prior_snapshot else {}).get(
+            "health_approved_revision_id"
+        )
+        if resolved_assessment.coverage is not None and carried_key is not None:
+            # The coverage is carried forward, so is the approved revision it was assessed for.
+            counts_out["health_approved_revision_id"] = carried_key
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=project_id,
@@ -190,7 +197,7 @@ class SnapshotWriter:
             trigger=trigger,
             health_vector=health_vector.model_dump(mode="json"),
             coherence_subscore=None,
-            counts=counts,
+            counts=counts_out,
             totals=totals,
             source_event_id=source_event_id,
             created_at=now,

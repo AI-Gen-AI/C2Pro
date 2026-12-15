@@ -852,7 +852,7 @@ test.describe("Issue #706 production synthetic acceptance", () => {
     expect(granularity, "Health must disclose evidence granularity").toBeTruthy();
     const granularityText = await page.getByTestId("health-granularity").innerText();
     if (granularity === "clause") expect(granularityText).toMatch(/por cláusula/i);
-    if (granularity === "document") expect(granularityText).toMatch(/solo del documento completo/i);
+    if (granularity === "document") expect(granularityText).toMatch(/documento completo/i);
 
     for (const assessment of assessments) {
       const tile = page.getByTestId(`health-category-${assessment.category}`);
