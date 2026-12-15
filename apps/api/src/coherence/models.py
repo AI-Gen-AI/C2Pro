@@ -208,6 +208,9 @@ class Evidence(BaseModel):
     structured_sources: list[StructuredSourceRef] = Field(default_factory=list)
     economic_discrepancy_key: str | None = None
     contract_source: dict[str, str] | None = None
+    # Additive: typed, source-derived values of a cross-document finding (amounts, dates, days, item name)
+    # so a UI can present it without parsing ``message``. Absent for findings with no structured values.
+    facts: dict[str, Any] | None = None
     # Additional fields can be added here in future iterations, e.g., confidence, page_number.
 
 

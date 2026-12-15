@@ -1480,6 +1480,7 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
                 claim=item.summary, source_clause_id=clause_id,
                 quote=evidence.get("source_quote") or clause_text[:300],
                 structured_sources=structured_source_refs(evidence.get("sources")),
+                facts=dict(evidence["facts"]) if isinstance(evidence.get("facts"), dict) else None,
             ),
         )
     days = int(item.delta)
@@ -1502,6 +1503,18 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
             f"{expected.get('date')}; submitted finish {observed.get('date')} is {days} days later. "
             "Confirm the commencement and contractual calendar before award."
         )
+    facts: dict[str, Any] = {
+        "kind": "DEADLINE",
+        "contract_deadline": expected.get("date"),
+        "schedule_end": observed.get("date"),
+        "days_late": days,
+    }
+    if isinstance(duration, dict):
+        facts.update(
+            duration_days=duration["days"],
+            start=duration["start"],
+            start_basis=duration["start_basis"],
+        )
     claim = (
         f"{message} Sources: contract clause {clause_id} (document {expected.get('document_id')}, "
         f"revision {expected.get('revision_id')}); schedule document {observed.get('document_id')}, "
@@ -1517,6 +1530,7 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
             source_clause_id=clause_id,
             quote=evidence.get("source_quote") or clause_text[:300],
             structured_sources=structured_source_refs(evidence.get("sources")),
+            facts=facts,
         ),
     )
 
@@ -1525,6 +1539,38 @@ def _economic_impact_key(signal: FindingSignal) -> str | None:
     from src.coherence.economic_signal_dedup import economic_discrepancy_key
 
     return economic_discrepancy_key(signal)
+
+
+_AMOUNT_RULES = frozenset({"DET-CRS-CONBUD", "DET-CRS-NEGMARGIN"})
+
+
+def _amount_facts(signal: FindingSignal) -> dict[str, Any] | None:
+    """Typed contract-vs-budget amounts, taken from the deterministic comparator's numeric values."""
+    if signal.rule_id not in _AMOUNT_RULES:
+        return None
+    raw = signal.raw_data
+    contract, budget = raw.get("contract_total"), raw.get("budget_total")
+    if not (
+        isinstance(contract, int | float)
+        and isinstance(budget, int | float)
+        and not isinstance(contract, bool)
+        and not isinstance(budget, bool)
+    ):
+        return None
+    facts: dict[str, Any] = {
+        "kind": "AMOUNT",
+        "contract_total": float(contract),
+        "budget_total": float(budget),
+        "delta": float(budget) - float(contract),
+    }
+    source_evidence = raw.get("evidence")
+    currency = source_evidence.get("currency") if isinstance(source_evidence, dict) else None
+    if isinstance(currency, str) and currency:
+        facts["currency"] = currency
+    ratio = raw.get("materiality_ratio")
+    if isinstance(ratio, int | float) and not isinstance(ratio, bool):
+        facts["materiality_ratio"] = float(ratio)
+    return facts
 
 
 def _signal_to_alert(signal: FindingSignal) -> Alert:
@@ -1560,6 +1606,7 @@ def _signal_to_alert(signal: FindingSignal) -> Alert:
                 if isinstance(signal.raw_data.get("evidence"), dict)
                 else None
             ),
+            facts=_amount_facts(signal),
         ),
     )
 

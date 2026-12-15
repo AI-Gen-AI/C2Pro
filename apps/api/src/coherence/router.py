@@ -767,6 +767,8 @@ def _coherence_alert_to_create(
         alert_metadata={
             "source": "coherence_evaluate",
             "detection_evidence": detection_evidence,
+            **({"coherence_facts": dict(evidence.facts)}
+               if evidence is not None and isinstance(getattr(evidence, "facts", None), dict) else {}),
             **({"assessment_state": "PROVISIONAL", "scoring_eligible": False}
                if str(getattr(alert, "rule_id", "")).startswith("ADV-")
                and str(getattr(alert, "rule_id", "")).endswith("-PROVISIONAL") else {}),

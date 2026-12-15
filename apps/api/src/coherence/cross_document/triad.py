@@ -414,7 +414,11 @@ def _scope_advisories(
                     delta=1,
                     summary=f"Possible out-of-scope budget line: {name}. Matches an explicit contractual exclusion; verify its qualifications before award.",
                     source_clause_id=clause.id,
-                    evidence={"sources": [_source(row)], "source_quote": quote},
+                    evidence={
+                        "sources": [_source(row)],
+                        "source_quote": quote,
+                        "facts": {"kind": "SCOPE", "item": name},
+                    },
                     reason="EXCLUSION_MATCH_REQUIRES_SCOPE_CONFIRMATION",
                 )
             )
@@ -532,6 +536,7 @@ def _milestone_advisories(
                     evidence={
                         "source_quote": _quote(clause, match.start(), match.end()),
                         "sources": [_source(rows[0])],
+                        "facts": {"kind": "MILESTONE", "milestone": ident.upper()},
                     },
                     reason="MILESTONE_NOT_LOCATED_IN_OBSERVED_SCHEDULE",
                 )

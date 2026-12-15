@@ -14,7 +14,8 @@ import { CategoryV2Panel } from "@/components/coherence/CategoryV2Panel";
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
-import { ExposurePanel } from "@/components/coherence/ExposurePanel";
+import { TriadDiscrepancies } from "@/components/coherence/TriadDiscrepancies";
+import { categoryHasEvidence, isCoherenceEngineAlert } from "@/lib/coherence/triad-discrepancies";
 import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { dimensionList } from "@/lib/dimension-labels";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
@@ -60,7 +61,9 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
       : null;
   const hasScore = score !== null;
   const missingDimensions = summary.score_missing_dimensions ?? [];
-  const severityCounts = alerts.reduce(
+  // The distribution counts coherence-engine alerts only: contract-review findings live in Resumen/Alertas.
+  const coherenceAlerts = alerts.filter(isCoherenceEngineAlert);
+  const severityCounts = coherenceAlerts.reduce(
     (counts: { critical: number; high: number; medium: number; low: number }, alert: AlertResponse) => {
       // Only assessed severities are counted: an unassessed finding's stored placeholder is not "low".
       const severity = alertSeverityPresentation({
@@ -88,12 +91,18 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     return count === undefined ? 0 : count;
   };
 
-  const barData = Object.entries(summary.sub_scores).map(([k, score]) => ({
+  // A category without evidence (null, or the placeholder 0) is never plotted as a score of 0.
+  const evidencedEntries = Object.entries(summary.sub_scores).filter(([, score]) => categoryHasEvidence(score));
+  const areasTotal = Object.keys(LABELS).length;
+  const areasCovered = Object.keys(LABELS).filter((k) => categoryHasEvidence(summary.sub_scores[k])).length;
+  const partialIndex = areasCovered < areasTotal;
+
+  const barData = evidencedEntries.map(([k, score]) => ({
     name: LABELS[k] ?? k,
     score,
   }));
 
-  const radarData = Object.entries(summary.sub_scores).map(([k, score]) => ({
+  const radarData = evidencedEntries.map(([k, score]) => ({
     category: LABELS[k] ?? k,
     score,
     target: 80,
@@ -148,9 +157,14 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
         </div>
       ) : null}
 
+      <TriadDiscrepancies projectId={summary.project_id} alerts={alertsAvailable ? alerts : null} loading={alertsLoading} />
+
+      <section className="space-y-5" aria-labelledby="coherence-index-heading" data-testid="coherence-index-section">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-semibold">Panel de coherencia</h3>
+          <h3 id="coherence-index-heading" className="text-lg font-semibold">
+            Índice de coherencia (orientativo)
+          </h3>
           <ScoreVersionBadge scoreVersion={summary.score_version} />
         </div>
         <div className="flex gap-2">
@@ -185,7 +199,6 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             : summary
         }
       />
-      <ExposurePanel summary={summary} />
 
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
         {hasScore ? (
@@ -193,6 +206,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             score={score}
             documentsAnalyzed={summary.document_count}
             dataPointsChecked={summary.alert_count}
+            partial={partialIndex ? { covered: areasCovered, total: areasTotal } : undefined}
           />
         ) : scoreWithheldByAlert ? (
           <div
@@ -220,7 +234,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
           {view === "breakdown" && <BreakdownChart data={barData} />}
           {view === "radar" && <RadarView data={radarData} />}
           {view === "alerts" && (
-            alertsAvailable && alerts.length > 0 ? (
+            alertsAvailable && coherenceAlerts.length > 0 ? (
               <AlertsDistribution
                 critical={severityCounts.critical}
                 high={severityCounts.high}
@@ -230,12 +244,14 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             ) : (
               <div className="flex min-h-[190px] flex-col items-center justify-center rounded-md border border-dashed bg-muted/20 p-6 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  {alertsLoading ? "Cargando alertas" : "Sin datos de alertas"}
+                  {alertsLoading ? "Cargando alertas" : alertsAvailable ? "Sin alertas de coherencia" : "Sin datos de alertas"}
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                   {alertsLoading
                     ? "La distribución de alertas aparecerá cuando estén disponibles los datos."
-                    : "La distribución de alertas necesita las alertas actuales del proyecto."}
+                    : alertsAvailable
+                      ? "No hay alertas de coherencia activas en este proyecto."
+                      : "La distribución de alertas necesita las alertas actuales del proyecto."}
                 </p>
               </div>
             )
@@ -264,10 +280,10 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             </div>
           </div>
 
-          {selectedCat && summary.sub_scores[selectedCat] != null && (
+          {selectedCat && categoryHasEvidence(summary.sub_scores[selectedCat]) && (
             <CategoryDetail
               category={selectedCat}
-              score={summary.sub_scores[selectedCat]}
+              score={summary.sub_scores[selectedCat] as number}
               weight={summary.weights_used[selectedCat] ?? 0}
               alertCount={alertCountFor(selectedCat)}
               onClose={() => setSelectedCat(null)}
@@ -275,6 +291,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
           )}
         </>
       )}
+      </section>
     </>
   );
 }

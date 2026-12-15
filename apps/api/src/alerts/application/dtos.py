@@ -167,6 +167,8 @@ class AlertResponse(BaseModel):
     # Additive: "VERIFIED" | "NOT_VERIFIED" for detector-origin risk alerts; None when unknown.
     evidence_status: Literal["VERIFIED", "NOT_VERIFIED"] | None = None
     economic_discrepancy_key: str | None = None
+    # Additive: typed values of a cross-document finding (amounts, dates, days, item); None when not recorded.
+    coherence_facts: dict[str, Any] | None = None
     economic_impact_accounting: str | None = None
     related_rule_codes: list[str] = Field(default_factory=list)
     severity_qualification: str | None = None

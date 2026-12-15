@@ -57,4 +57,19 @@ describe("CoherenceGauge", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("shows «Índice parcial · calculado con N de 6 áreas» instead of «Bien» when areas lack evidence", () => {
+    renderWithProviders(
+      <CoherenceGauge score={75} documentsAnalyzed={3} dataPointsChecked={3} partial={{ covered: 3, total: 6 }} />,
+    );
+    expect(screen.getByText("Índice parcial · calculado con 3 de 6 áreas")).toBeInTheDocument();
+    expect(screen.queryByText("Bien")).not.toBeInTheDocument();
+  });
+
+  it("keeps the verdict when every area has evidence", () => {
+    renderWithProviders(
+      <CoherenceGauge score={75} documentsAnalyzed={3} dataPointsChecked={3} partial={{ covered: 6, total: 6 }} />,
+    );
+    expect(screen.getByText("Bien")).toBeInTheDocument();
+  });
 });

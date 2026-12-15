@@ -49,6 +49,7 @@ export * from "./alertItem";
 export * from "./alertListResponse";
 export * from "./alertResponse";
 export * from "./alertResponseAffectedEntities";
+export * from "./alertResponseCoherenceFacts";
 export * from "./alertResponseEvidenceStatus";
 export * from "./alertResponseSeverityProposed";
 export * from "./alertResponseSeverityStatus";
