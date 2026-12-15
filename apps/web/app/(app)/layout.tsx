@@ -31,7 +31,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         href="#main-content"
         className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm font-medium text-foreground shadow-sm focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        Skip to main content
+        Saltar al contenido principal
       </a>
       {showDemoBanner && <DemoBanner />}
       <div className="flex flex-1 overflow-hidden">

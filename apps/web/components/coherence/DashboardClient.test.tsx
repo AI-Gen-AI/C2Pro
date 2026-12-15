@@ -120,24 +120,24 @@ describe("DashboardClient", () => {
   it("renders the breakdown view by default with project context", () => {
     render(<DashboardClient data={dashboardData} projectName="Alpha Project" />);
 
-    expect(screen.getByText(/project \/ alpha project/i)).toBeInTheDocument();
-    expect(screen.getByText(/coherence dashboard/i)).toBeInTheDocument();
+    expect(screen.getByText(/proyecto \/ alpha project/i)).toBeInTheDocument();
+    expect(screen.getByText(/panel de coherencia/i)).toBeInTheDocument();
     expect(screen.getByText(/gauge 86 \/ 8/i)).toBeInTheDocument();
-    expect(screen.getByText(/breakdown budget:72,legal:91,scope:64/i)).toBeInTheDocument();
+    expect(screen.getByText(/breakdown presupuesto:72,legal:91,alcance:64/i)).toBeInTheDocument();
   });
 
   it("switches to the radar view when selected", () => {
     render(<DashboardClient data={dashboardData} projectName="Alpha Project" />);
 
-    fireEvent.click(screen.getByRole("button", { name: /radar/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^radar$/i }));
 
-    expect(screen.getByText(/radar budget:72,legal:91,scope:64/i)).toBeInTheDocument();
+    expect(screen.getByText(/radar presupuesto:72,legal:91,alcance:64/i)).toBeInTheDocument();
   });
 
   it("switches to the alerts view and passes the alert count", () => {
     render(<DashboardClient data={dashboardData} projectName="Alpha Project" />);
 
-    fireEvent.click(screen.getByRole("button", { name: /alerts/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^alertas$/i }));
 
     expect(screen.getByText("Alerts 5")).toBeInTheDocument();
   });
@@ -150,14 +150,14 @@ describe("DashboardClient", () => {
     expect(container.querySelector("[data-layout='overview']")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Executive template keeps the overview layout with balanced score distribution.",
+        "La plantilla ejecutiva mantiene la vista general con una distribución equilibrada de puntuaciones.",
       ),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /focus layout/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista enfocada/i }));
 
     expect(container.querySelector("[data-layout='focus']")).toBeInTheDocument();
-    expect(screen.getByText("Focus layout emphasizes the selected coherence analysis.")).toBeInTheDocument();
+    expect(screen.getByText("La vista enfocada destaca el análisis de coherencia seleccionado.")).toBeInTheDocument();
   });
 
   it("applies dashboard templates that combine layout and view intent", () => {
@@ -165,10 +165,10 @@ describe("DashboardClient", () => {
       <DashboardClient data={dashboardData} projectName="Alpha Project" />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /portfolio template/i }));
+    fireEvent.click(screen.getByRole("button", { name: /plantilla de cartera|plantilla cartera/i }));
 
     expect(container.querySelector("[data-layout='compact']")).toBeInTheDocument();
-    expect(screen.getByText("Portfolio template tracks alert load across a denser review surface.")).toBeInTheDocument();
+    expect(screen.getByText("La plantilla de cartera sigue la carga de alertas en una vista más densa.")).toBeInTheDocument();
     expect(screen.getByText("Alerts 5")).toBeInTheDocument();
   });
 
@@ -176,7 +176,7 @@ describe("DashboardClient", () => {
     render(<DashboardClient data={dashboardData} projectName="Alpha Project" />);
 
     fireEvent.click(screen.getByRole("button", { name: /card scope 64/i }));
-    expect(screen.getByText("Coherence Score Drill-down")).toBeInTheDocument();
+    expect(screen.getByText("Detalle de la puntuación de coherencia")).toBeInTheDocument();
     expect(screen.getByText("Detail SCOPE")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /close detail/i }));
@@ -252,7 +252,7 @@ describe("DashboardClient", () => {
 
     render(<DashboardClient data={dashboardData} projectName="Alpha Project" />);
 
-    fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
 
     expect(openSpy).toHaveBeenCalled();
     expect(popupDocument.write).toHaveBeenCalledWith(
@@ -260,7 +260,7 @@ describe("DashboardClient", () => {
     );
     expect(popupWindow.print).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /export excel/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar excel/i }));
 
     expect(createObjectUrlSpy).toHaveBeenCalled();
     expect(anchorClickSpy).toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe("DashboardClient", () => {
       // here echoes them). Assert NaN never leaks into the rendered tree.
       expect(container.textContent ?? "").not.toMatch(/NaN/);
       // Scoped category SCOPE still flows through; mock prints `SCOPE:90`.
-      expect(container.textContent).toMatch(/Scope:90/);
+      expect(container.textContent).toMatch(/Alcance:90/);
     });
 
     it("PDF export renders '—' for null sub_score, never '0' or 'null'", () => {
@@ -323,7 +323,7 @@ describe("DashboardClient", () => {
       };
       vi.spyOn(window, "open").mockReturnValue(popupWindow as unknown as Window);
       render(<DashboardClient data={partialData} projectName="Partial Project" />);
-      fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+      fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
       const html = popupDocument.write.mock.calls[0]?.[0] as string;
       // BUDGET / LEGAL must render as "—", not 0 or "null"
       expect(html).toMatch(/<td>—<\/td>/);
@@ -350,7 +350,7 @@ describe("DashboardClient", () => {
         render(
           <DashboardClient data={partialData} projectName="Partial Project" />,
         );
-        fireEvent.click(screen.getByRole("button", { name: /export excel/i }));
+        fireEvent.click(screen.getByRole("button", { name: /exportar excel/i }));
         expect(captured).toMatch(/<Data ss:Type="String">—<\/Data>/);
         // The null-score row must NOT emit ss:Type="Number" with 0.
         expect(captured).not.toMatch(/<Data ss:Type="Number">0<\/Data>/);
@@ -388,9 +388,9 @@ describe("DashboardClient", () => {
         print: vi.fn(),
       } as unknown as Window);
       render(<DashboardClient data={pendingData} projectName="North Tower" />);
-      fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+      fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
       const html = popupDocument.write.mock.calls[0]?.[0] as string;
-      expect(html).toMatch(/Coherence Score<\/div>\s*<div class="value">86</);
+      expect(html).toMatch(/Puntuación de coherencia<\/div>\s*<div class="value">86</);
       expect(html).not.toMatch(/61/);
       expect(html).not.toMatch(/projected/i);
     });
