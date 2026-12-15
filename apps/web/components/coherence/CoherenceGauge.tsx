@@ -25,6 +25,8 @@ interface CoherenceGaugeProps {
   dataPointsChecked: number;
   calculatedAt?: string;
   className?: string;
+  /** Some of the six areas have no evidence: the ring is a partial index, never a "Bien" verdict. */
+  partial?: { covered: number; total: number };
 }
 
 export function CoherenceGauge({
@@ -33,10 +35,14 @@ export function CoherenceGauge({
   dataPointsChecked,
   calculatedAt,
   className,
+  partial,
 }: CoherenceGaugeProps) {
   const animatedScore = useCountUp(score);
-  const color = getScoreColor(score);
-  const label = getScoreLabel(score);
+  const isPartial = partial !== undefined && partial.covered < partial.total;
+  const color = isPartial ? 'hsl(220, 9%, 46%)' : getScoreColor(score);
+  const label = isPartial
+    ? `Índice parcial · calculado con ${partial.covered} de ${partial.total} áreas`
+    : getScoreLabel(score);
 
   const gaugeData = useMemo(
     () => [{ name: 'score', value: score, fill: color }],
@@ -51,6 +57,7 @@ export function CoherenceGauge({
       )}
       role="img"
       aria-label={`Índice de coherencia: ${score}/100, ${label}`}
+      data-partial={isPartial ? 'true' : undefined}
     >
       <div className="relative h-[180px] w-[180px]">
         <ResponsiveContainer width="100%" height="100%">
@@ -85,7 +92,7 @@ export function CoherenceGauge({
       </div>
 
       <span
-        className="rounded-full px-3.5 py-1 text-xs font-semibold"
+        className="rounded-full px-3.5 py-1 text-center text-xs font-semibold"
         style={{ color, backgroundColor: `${color}1a` }}
       >
         {label}

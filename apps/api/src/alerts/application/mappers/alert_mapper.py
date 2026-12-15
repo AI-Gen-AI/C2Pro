@@ -202,6 +202,8 @@ class AlertMapper:
                 ),
                 "evidence_status": AlertMapper._evidence_status(metadata),
                 "economic_discrepancy_key": metadata.get("economic_discrepancy_key"),
+                "coherence_facts": metadata.get("coherence_facts")
+                if isinstance(metadata.get("coherence_facts"), dict) else None,
                 "economic_impact_accounting": metadata.get("economic_impact_accounting"),
                 "related_rule_codes": metadata.get("related_rule_codes", []),
                 "severity_qualification": metadata.get("severity_qualification"),

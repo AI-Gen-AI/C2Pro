@@ -297,3 +297,85 @@ async def test_unemitted_triad_advisories_remain_open_after_contract_selection_s
     assert repository.update.await_count == 2
     repository.update.assert_any_await(corrected)
     repository.update.assert_any_await(unrelated)
+
+
+def test_advisories_carry_typed_facts_for_the_ui_without_parsing_the_message():
+    from src.coherence.graph.nodes import _provisional_deviation_alert
+
+    c = clause("The Contractor shall complete the Works within 20 days from the Commencement Date.")
+    [deadline] = assess_triad_advisories([c], {"schedule": schedule()}, FINISH)
+    facts = _provisional_deviation_alert(deadline, [c]).evidence.facts
+    assert facts == {
+        "kind": "DEADLINE",
+        "contract_deadline": "2027-01-21",
+        "schedule_end": "2027-01-31",
+        "days_late": 10,
+        "duration_days": 20,
+        "start": "2027-01-01",
+        "start_basis": "SUBMITTED_COMMENCEMENT",
+    }
+
+    budget = rows("budget", [{"kind": "line_item", "item": "Operation & Maintenance year 1"}])
+    scope = clause("The following are excluded from the Works: (a) operation and maintenance after handover.")
+    [item] = assess_triad_advisories([scope], {"budget": budget}, None)
+    assert _provisional_deviation_alert(item, [scope]).evidence.facts == {
+        "kind": "SCOPE",
+        "item": "Operation & Maintenance year 1",
+    }
+
+    m = clause("Hito M-2. El contratista deberá obtener la autorización de energización.")
+    [ms] = assess_triad_advisories([m], {"schedule": schedule()}, FINISH)
+    assert _provisional_deviation_alert(ms, [m]).evidence.facts == {"kind": "MILESTONE", "milestone": "M-2"}
+
+
+def test_amount_finding_carries_typed_totals_and_reaches_the_alert_response():
+    from uuid import uuid4
+
+    from src.alerts.application.mappers import AlertMapper
+    from src.alerts.domain.enums import AlertStatus, ApprovalStatus
+    from src.alerts.domain.models import Alert
+    from src.coherence.cross_document.findings import CrossDocFinding
+    from src.coherence.cross_document.signal_adapter import to_finding_signal
+    from src.coherence.graph.nodes import _signal_to_alert
+    from src.coherence.router import _coherence_alert_to_create
+
+    finding = CrossDocFinding(
+        rule_id="DET-CRS-NEGMARGIN",
+        category="BUDGET",
+        left_key="budget_total",
+        left_value=15_350_000.0,
+        right_key="contract_total",
+        right_value=14_800_000.0,
+        delta=550_000.0,
+        direction="exceeds",
+        materiality_ratio=0.037,
+        summary="budget_total (15,350,000) exceeds contract_total (14,800,000) by 3.7%",
+        evidence={"currency": "EUR"},
+    )
+    alert = _signal_to_alert(to_finding_signal(finding))
+    assert alert.evidence.facts == {
+        "kind": "AMOUNT",
+        "contract_total": 14_800_000.0,
+        "budget_total": 15_350_000.0,
+        "delta": 550_000.0,
+        "currency": "EUR",
+        "materiality_ratio": 0.037,
+    }
+    create = _coherence_alert_to_create(
+        project_id=uuid4(), alert=alert, clauses=[], persisted_clause_documents={}
+    )
+    assert create.alert_metadata["coherence_facts"]["kind"] == "AMOUNT"
+    domain = Alert(
+        id=uuid4(),
+        project_id=create.project_id,
+        severity=create.severity,
+        category=create.category,
+        status=AlertStatus.OPEN,
+        approval_status=ApprovalStatus.PENDING,
+        rule_id=create.rule_id,
+        title=create.title,
+        description=create.description,
+        alert_metadata=create.alert_metadata,
+    )
+    response = AlertMapper.to_response(domain, uuid4())
+    assert response.coherence_facts is not None and response.coherence_facts["budget_total"] == 15_350_000.0

@@ -12,7 +12,12 @@ import type { DashboardSummary } from "@/lib/api/contracts";
 const listProjectAlertsMock = vi.fn();
 
 vi.mock("@/components/coherence/CoherenceGauge", () => ({
-  CoherenceGauge: ({ score }: { score: number }) => <div>Gauge {score}</div>,
+  CoherenceGauge: ({ score, partial }: { score: number; partial?: { covered: number; total: number } }) => (
+    <div>
+      <span>Gauge {score}</span>
+      {partial ? <span>{`Índice parcial · calculado con ${partial.covered} de ${partial.total} áreas`}</span> : null}
+    </div>
+  ),
 }));
 
 vi.mock("@/components/coherence/BreakdownChart", () => ({
@@ -148,10 +153,12 @@ describe("CoherenceClient v1 UX", () => {
     listProjectAlertsMock.mockReturnValue({
       data: {
         items: [
-          { id: "a1", severity: "critical", category: "BUDGET", status: "open", message: "Budget risk" },
-          { id: "a2", severity: "high", category: "BUDGET", status: "open", message: "Budget drift" },
-          { id: "a3", severity: "medium", category: "TIME", status: "open", message: "Schedule drift" },
-          { id: "a4", severity: "low", category: "LEGAL", status: "open", message: "Legal wording" },
+          { id: "a1", rule_code: "DET-CRS-CONBUD", severity: "critical", category: "BUDGET", status: "open", message: "Budget risk" },
+          { id: "a2", rule_code: "DET-CRS-NEGMARGIN", severity: "high", category: "BUDGET", status: "open", message: "Budget drift" },
+          { id: "a3", rule_code: "ADV-SCHDEAD-PROVISIONAL", severity: "medium", category: "TIME", status: "open", message: "Schedule drift" },
+          { id: "a4", rule_code: "R-RESPONSIBILITY-01", severity: "low", category: "LEGAL", status: "open", message: "Legal wording" },
+          // A contract-review finding is not a coherence alert: it must not inflate the distribution.
+          { id: "a5", rule_code: "AI_EXTRACTED", severity: "high", category: "LEGAL", status: "open", message: "Review finding", finding_source: { review_document_id: "d1" } },
         ],
       },
       isLoading: false,
@@ -273,6 +280,72 @@ describe("CoherenceClient v1 UX", () => {
     expect(screen.getByText("Review budget deltas.")).toBeInTheDocument();
     expect(screen.queryByText("Sub-Category Breakdown")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /budget 80 alerts/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("CoherenceClient demo view: discrepancies first, orientative index below", () => {
+  const base = {
+    project_id: "proj-1",
+    tenant_id: "tenant-1",
+    coherence_score: 75,
+    global_score: 75,
+    weights_used: { SCOPE: 0.2, BUDGET: 0.2, QUALITY: 0.1, TECHNICAL: 0.2, LEGAL: 0.15, TIME: 0.15 },
+    alert_count: 3,
+    document_count: 3,
+    methodology_version: "v1",
+    score_version: "coherence-v1" as const,
+    score_reason: null,
+    score_missing_dimensions: [],
+    last_updated: "2026-05-01T00:00:00Z",
+    exposure: { validated: 49, projected: 68, pending_reason: null, sub_scores: [] },
+  };
+
+  beforeEach(() => {
+    listProjectAlertsMock.mockReset();
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "t1",
+            rule_code: "DET-CRS-NEGMARGIN",
+            severity: "high",
+            category: "BUDGET",
+            status: "open",
+            message: "budget_total (15,350,000) exceeds contract_total (14,800,000) by 3.7%",
+            coherence_facts: { kind: "AMOUNT", contract_total: 14800000, budget_total: 15350000, currency: "EUR" },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+  });
+
+  it("puts «Discrepancias entre documentos» before «Índice de coherencia (orientativo)»", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 0, BUDGET: 0, QUALITY: 0 } }} />);
+    const discrepancies = screen.getByRole("heading", { name: "Discrepancias entre documentos" });
+    const index = screen.getByRole("heading", { name: "Índice de coherencia (orientativo)" });
+    expect(discrepancies.compareDocumentPosition(index) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId("triad-discrepancy-row")).toHaveLength(1);
+  });
+
+  it("does not render the exposure panel on the Coherencia tab", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82 } }} />);
+    expect(screen.queryByText(/Exposición del proyecto/i)).not.toBeInTheDocument();
+  });
+
+  it("labels the index as partial when any of the six areas lacks evidence", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 0, BUDGET: 0, QUALITY: null } }} />);
+    expect(screen.getByText(/Índice parcial · calculado con 3 de 6 áreas/)).toBeInTheDocument();
+  });
+
+  it("does not call the index partial when all six areas have evidence", () => {
+    render(
+      <CoherenceClient
+        summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 70, BUDGET: 60, QUALITY: 75 } }}
+      />,
+    );
+    expect(screen.queryByText(/Índice parcial/)).not.toBeInTheDocument();
   });
 });
 
@@ -499,9 +572,10 @@ describe("JV1-A30d score withheld by an active alert", () => {
     listProjectAlertsMock.mockReturnValue({
       data: {
         items: [
-          { id: "a1", severity: "high", category: "LEGAL", status: "open", message: "Assessed" },
+          { id: "a1", rule_code: "R-RESPONSIBILITY-01", severity: "high", category: "LEGAL", status: "open", message: "Assessed" },
           {
             id: "a2",
+            rule_code: "R-RESPONSIBILITY-01",
             severity: "low",
             severity_status: "UNASSESSED",
             category: "LEGAL",

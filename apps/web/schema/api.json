@@ -9416,6 +9416,18 @@
             ],
             "title": "Economic Discrepancy Key"
           },
+          "coherence_facts": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coherence Facts"
+          },
           "economic_impact_accounting": {
             "anyOf": [
               {

@@ -27,7 +27,7 @@ export function AlertsDistribution({
 
   return (
     <div>
-      <h3 className="mb-4 text-sm font-semibold">Distribución de alertas</h3>
+      <h3 className="mb-4 text-sm font-semibold">Distribución de alertas de coherencia</h3>
       <div className="mb-4 grid grid-cols-4 gap-3">
         {SEVERITY_CONFIG.map((s) => (
           <div

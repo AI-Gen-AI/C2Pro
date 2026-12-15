@@ -57,4 +57,17 @@ describe("ScoreCard", () => {
     expect(screen.getByText("Crítico")).toBeInTheDocument();
     expect(screen.getByText("Plazo")).toBeInTheDocument();
   });
+
+  it("renders a category with no evidence (score 0 placeholder) as «Sin datos suficientes», never as Crítico", () => {
+    const { container } = renderWithProviders(<ScoreCard category="SCOPE" score={0} weight={0.2} alertCount={0} />);
+    expect(screen.getByText("Sin datos suficientes")).toBeInTheDocument();
+    expect(screen.queryByText("Crítico")).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/0\/100/);
+    expect(screen.getByRole("button", { name: /sin datos suficientes/i })).toBeInTheDocument();
+  });
+
+  it("keeps a real low score as Crítico", () => {
+    renderWithProviders(<ScoreCard category="SCOPE" score={5} weight={0.2} alertCount={1} />);
+    expect(screen.getByText("Crítico")).toBeInTheDocument();
+  });
 });
