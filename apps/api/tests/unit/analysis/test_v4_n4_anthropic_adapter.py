@@ -277,6 +277,6 @@ def test_exact_tool_input_preserves_v2_identity_without_semantic_approval():
         SimpleNamespace(type="tool_use", name="record_window_findings", input=payload),
     ])
     normalized = json.loads(_v2_provider_response(json.dumps(payload), raw))
-    assert normalized["prompt_version"] == "n4-compact-window-v2"
+    assert normalized["prompt_version"] == "n4-compact-window-v3"
     assert normalized["findings"] == []
     assert normalized["window_examined"] is True

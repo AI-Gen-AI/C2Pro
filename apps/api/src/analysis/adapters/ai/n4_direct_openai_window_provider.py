@@ -39,6 +39,9 @@ from src.core.ai.llm_client import LLMRequest
 # check below still bounds the worst-case charge before any call.
 N4_OPENAI_OUTPUT_TOKENS = 8192
 N4_OPENAI_MAX_OUTPUT_TOKENS = 16384
+# 8192 output tokens can take well over 90 s; a timeout after billing is a lost,
+# paid result. Bounded, single attempt per reservation.
+N4_OPENAI_TIMEOUT_SECONDS = 240
 
 
 class DirectOpenAIN4WindowProvider:
@@ -105,7 +108,7 @@ class DirectOpenAIN4WindowProvider:
         if _estimate_max_charge(self.route, request) > self.reservation_usd:
             raise FallbackUnavailable("Worst-case cost exceeds committed per-window escrow")
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(90, connect=15), follow_redirects=False,
+            timeout=httpx.Timeout(N4_OPENAI_TIMEOUT_SECONDS, connect=15), follow_redirects=False,
         ) as client:
             receipt = await _invoke(self.route, request, key=key, client=client)
         # The runner settles the complete measured cost, including overruns,

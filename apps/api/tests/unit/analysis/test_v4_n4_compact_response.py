@@ -367,3 +367,46 @@ def test_v2_oversized_quote_rejected_instead_of_truncating_it():
     )
     with pytest.raises(N4WindowContractError, match="1200 characters"):
         parse_n4_window_output(payload, window=_window())
+
+
+def test_v3_prompt_asks_for_gaps_conflicts_and_spanish_interpretation():
+    from src.analysis.domain.n4_compact_window_response import (
+        N4_STRICT_PROMPT_VERSIONS,
+        N4_WINDOW_PROMPT_VERSION,
+        N4_WINDOW_SYSTEM_PROMPT,
+    )
+
+    assert N4_WINDOW_PROMPT_VERSION == "n4-compact-window-v3"
+    assert {"n4-compact-window-v2", "n4-compact-window-v3"} <= N4_STRICT_PROMPT_VERSIONS
+    prompt = N4_WINDOW_SYSTEM_PROMPT
+    for phrase in (
+        "MISSING or INCONSISTENT",
+        "never defined",
+        "cross-reference to a clause",
+        "no method, procedure",
+        "without a cap",
+        "Spanish (es-ES)",
+        "never translated",
+    ):
+        assert phrase in prompt
+    # Generic review rules only: no Gate 0 oracle answers in the prompt.
+    for leaked in ("Grid Compliance", "18.4", "82%", "Day 365", "12,000", "ten percent (5%)"):
+        assert leaked not in prompt
+
+
+def test_v3_envelope_uses_strict_v2_rules():
+    source = "9.6 The supplier shall comply with governing law."
+    payload = _v2_payload(
+        quote="The supplier shall comply with governing law.",
+        reason="La disposición puede requerir revisión legal.",
+    )
+    payload["prompt_version"] = "n4-compact-window-v3"
+    parsed = parse_n4_window_output(payload, window=_window(source))
+    assert parsed.examined_clauses == ("9.6",)
+    assert parsed.proposed_findings[0]["claim"]["risk_reason"].startswith("La disposición")
+    payload["examined_clauses"] = []
+    with pytest.raises(N4WindowContractError, match="missing examined clause"):
+        parse_n4_window_output(payload, window=_window(source))
+    payload["prompt_version"] = "n4-compact-window-v9"
+    with pytest.raises(N4WindowContractError, match="unknown prompt_version"):
+        parse_n4_window_output(payload, window=_window(source))

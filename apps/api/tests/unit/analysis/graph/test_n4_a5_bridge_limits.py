@@ -111,7 +111,7 @@ async def test_effective_a5_bridge_request(monkeypatch, seam, attempt, cap):
     assert req.request_id == str(reservation)
     assert req.model == "claude-sonnet-4-6"
     assert req.tool_choice == {"type": "tool", "name": "record_window_findings"}
-    assert req.metadata["prompt_version"] == "n4-compact-window-v2"
+    assert req.metadata["prompt_version"] == "n4-compact-window-v3"
     assert req.bypass_cache
     assert "n4_reserved_usd" not in req.metadata
 

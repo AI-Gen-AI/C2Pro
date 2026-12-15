@@ -106,6 +106,12 @@ def _identity(state: Mapping[str, Any]) -> tuple[Any, UUID, str]:
     return authority, project, projection
 
 
+# A short contract (about 8-12 pages) fits in one window, so the model can see
+# contradictions between distant clauses (e.g. a period in the conditions vs the
+# milestone table). The per-window escrow still bounds each call's cost.
+N4_GRAPH_MAX_WINDOW_CHARS = 32_000
+
+
 def _limits() -> tuple[Decimal, Decimal, int, int]:
     try:
         run = Decimal(os.environ["C2PRO_N4_GRAPH_RUN_USD"])
@@ -117,7 +123,7 @@ def _limits() -> tuple[Decimal, Decimal, int, int]:
     if (
         not run.is_finite() or not call.is_finite()
         or run <= 0 or call <= 0 or call > run or run > Decimal("10")
-        or call > Decimal("1") or max_chars < 1000 or max_chars > 20_000
+        or call > Decimal("1") or max_chars < 1000 or max_chars > N4_GRAPH_MAX_WINDOW_CHARS
         or overlap < 0 or overlap >= max_chars // 3
     ):
         raise N4GraphBridgeBlocked("N4 cost or source window policy outside allowed bounds")
