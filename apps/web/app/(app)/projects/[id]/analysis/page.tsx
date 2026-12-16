@@ -5,20 +5,16 @@ import Link from "next/link";
 import { AlertTriangle, Gauge, RadioTower, Wallet } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { AnalysisProgressTracker } from "@/components/features/analysis/AnalysisProgressTracker";
 import { ProjectSourceEvidenceCard } from "@/components/features/analysis/ProjectSourceEvidenceCard";
 import {
   SingleDocumentHealth,
   coherenceSubscoreIsIncorporated,
 } from "@/components/features/health/SingleDocumentHealth";
-import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
 import { selectiveStatusLabel } from "@/lib/pilot-review/selective-status";
 import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 import { dimensionList } from "@/lib/dimension-labels";
 import { alertSeverityPresentation } from "@/lib/alerts/alert-presentation";
-import { useProjectCoherenceActions } from "@/hooks/useProjectCoherenceActions";
-import { useProjectDocuments } from "@/hooks/useProjectDocuments";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useGetProjectHealthApiV1ProjectsProjectIdHealthGet } from "@/lib/api/generated/project-health/project-health";
@@ -167,10 +163,7 @@ export default function AnalysisPage() {
     isLoading: alertsLoading,
     error: alertsError,
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
-  const { documents } = useProjectDocuments(id);
-  const { rerunAnalysis, isRerunningAnalysis } = useProjectCoherenceActions(id);
   const { selective, pendingDecisions } = useSelectiveRun(id);
-  const triplet = deriveTripletChecklist(documents, { selective });
 
   if (dashboardLoading || alertsLoading) {
     return (
@@ -265,26 +258,6 @@ export default function AnalysisPage() {
           <p className="text-sm text-muted-foreground">
             Vista actualizada de la coherencia, las alertas y los accesos al análisis de este proyecto.
           </p>
-        </div>
-        <div className="space-y-2">
-          <Button
-            type="button"
-            className="rounded-xl"
-            disabled={!triplet.complete || isRerunningAnalysis}
-            title={
-              triplet.complete
-                ? undefined
-                : "Sube el contrato, el presupuesto y el cronograma antes de repetir el análisis."
-            }
-            onClick={() => void rerunAnalysis()}
-          >
-            {isRerunningAnalysis ? "Repitiendo..." : "Repetir análisis"}
-          </Button>
-          {!triplet.complete ? (
-            <p className="max-w-xs text-xs text-muted-foreground">
-              Sube el contrato, el presupuesto y el cronograma antes de repetir el análisis.
-            </p>
-          ) : null}
         </div>
       </div>
 
