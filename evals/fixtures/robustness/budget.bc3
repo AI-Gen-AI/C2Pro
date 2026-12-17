@@ -1,0 +1,5 @@
+~V|SYNTHETIC|FIEBDC-3/2016|Synthetic fixture|
+~C|ROOT##||Presupuesto sintetico|1200|010127|0|
+~C|EQ|ud|Equipo|800|010127|0|
+~C|MO|ud|Montaje|400|010127|0|
+~D|ROOT##|EQ\1\1\MO\1\1\|
