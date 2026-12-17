@@ -590,8 +590,13 @@ jobs:
               raise SystemExit("PQ1054 real-PostgreSQL gate failed or skipped")
           PY
 
+      - name: Install Tesseract for real OCR lease regression
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+
       - name: Run integration tests
         working-directory: apps/api
+        env:
+          C2PRO_REQUIRE_REAL_OCR: "1"
         run: python -m pytest tests/integration/ --tb=short --junit-xml=integration-test-results.xml
 
       - name: Upload integration test results

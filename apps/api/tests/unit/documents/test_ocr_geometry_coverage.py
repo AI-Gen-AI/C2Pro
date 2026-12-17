@@ -198,8 +198,8 @@ def test_missing_or_untrusted_quote_geometry_is_not_partially_rendered(mapped, d
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tsv_outcome", ["aligned", "different_words", "exception"])
-async def test_ocr_ingestion_preserves_text_when_geometry_is_optional(tmp_path, monkeypatch, tsv_outcome):
+@pytest.mark.parametrize("tsv_outcome", ["aligned", "bad_geometry", "timeout"])
+async def test_ocr_ingestion_uses_one_tsv_pass(tmp_path, monkeypatch, tsv_outcome):
     # Use actual PyMuPDF/Pillow rasterization, but a deterministic fake Tesseract
     # adapter so CI covers all paths even without the system OCR binary.
     import fitz
@@ -212,15 +212,16 @@ async def test_ocr_ingestion_preserves_text_when_geometry_is_optional(tmp_path, 
         pdf.new_page(width=200, height=200)
         pdf.save(pdf_path)
     data = deepcopy(DATA)
-    if tsv_outcome == "different_words":
-        data["text"][1] = "WRONG"
+    data.update(block_num=[1, 1, 1], par_num=[1, 1, 1], line_num=[1, 1, 1])
+    if tsv_outcome == "bad_geometry":
+        data["left"][1] = -1
     fake = SimpleNamespace(
         image_to_string=Mock(return_value="  " + SOURCE + "\n"),
         image_to_data=Mock(return_value=data),
         Output=SimpleNamespace(DICT="dict"),
     )
-    if tsv_outcome == "exception":
-        fake.image_to_data.side_effect = RuntimeError("TSV unavailable")
+    if tsv_outcome == "timeout":
+        fake.image_to_data.side_effect = RuntimeError("Tesseract process timeout")
     monkeypatch.setattr(parser_module, "OCR_AVAILABLE", True)
     monkeypatch.setattr(parser_module, "pytesseract", fake)
     monkeypatch.setattr(parser_module, "Image", Image)
@@ -228,6 +229,14 @@ async def test_ocr_ingestion_preserves_text_when_geometry_is_optional(tmp_path, 
 
     blocks = await parser_module.PDFFileParser(ocr_language="eng").extract_text_and_offsets(pdf_path)
 
+    fake.image_to_string.assert_not_called()
+    fake.image_to_data.assert_called_once()
+    assert fake.image_to_data.call_args.kwargs["timeout"] == 120
+    if tsv_outcome == "timeout":
+        assert blocks == []
+        assert blocks.page_diagnostics[0]["status"] == "OCR_FAILED"
+        assert blocks.ocr_diagnostics[0]["outcome"] == "failed"
+        return
     assert len(blocks) == 1
     assert blocks[0]["text"] == SOURCE
     assert blocks[0]["ocr"] is True
@@ -237,5 +246,3 @@ async def test_ocr_ingestion_preserves_text_when_geometry_is_optional(tmp_path, 
         assert [word["text"] for word in blocks[0]["ocr_word_boxes"]] == DATA["text"]
     else:
         assert "ocr_word_boxes" not in blocks[0]
-    fake.image_to_string.assert_called_once()
-    fake.image_to_data.assert_called_once()

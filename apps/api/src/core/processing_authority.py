@@ -151,7 +151,7 @@ _LOCK_DOCUMENT_SQL = text(
 _LOCK_SQL = text(
     """
     SELECT document_id, tenant_id, revision_id, generation, stage, phase,
-           attempt_id, owner_token, fencing_token,
+           attempt_id, owner_token, fencing_token, outcome,
            (lease_expires_at IS NOT NULL
             AND lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC')) AS lease_valid
       FROM document_processing_operations
@@ -343,6 +343,44 @@ async def _lock(session: Any, *, tenant_id: UUID, document_id: UUID) -> Any:
             _LOCK_SQL, {"document_id": str(document_id), "tenant_id": str(tenant_id)}
         )
     ).first()
+
+
+async def lock_retry_state(
+    session: Any, *, tenant_id: UUID, document_id: UUID,
+) -> Any:
+    """Serialize a manual retry with recovery/worker claims (DB clock).
+
+    Acquire the discovery row before the operation row, as heartbeat does,
+    so a concurrent heartbeat cannot deadlock with the subsequent reset.
+    """
+    await _set_tenant(session, tenant_id)
+    await _lock_document(session, tenant_id=tenant_id, document_id=document_id)
+    await session.execute(text("""
+        SELECT document_id FROM system_recovery.document_work_index
+        WHERE document_id = CAST(:document_id AS uuid) FOR UPDATE
+    """), {"document_id": str(document_id)})
+    return await _lock(session, tenant_id=tenant_id, document_id=document_id)
+
+
+async def mark_dispatch_unconfirmed(
+    session: Any, *, tenant_id: UUID, document_id: UUID, generation: int,
+) -> None:
+    """A failed publish has no confirmed queue receipt; fence any late delivery.
+
+    Only the same still-PENDING generation can be marked. A worker that
+    already acquired it is never touched.
+    """
+    await _set_tenant(session, tenant_id)
+    await _lock_document(session, tenant_id=tenant_id, document_id=document_id)
+    await session.execute(text("""
+        UPDATE document_processing_operations
+        SET outcome = 'dispatch_unconfirmed'
+        WHERE document_id = CAST(:document_id AS uuid)
+          AND tenant_id = CAST(:tenant_id AS uuid)
+          AND generation = :generation AND phase = 'PENDING'
+          AND stage = 'INGESTION' AND attempt_count = 0
+    """), {"document_id": str(document_id), "tenant_id": str(tenant_id),
+           "generation": generation})
 
 
 # ── generation lifecycle ──────────────────────────────────────────────────────
