@@ -16,6 +16,7 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
+import { refreshAuthToken } from "./auth-refresh";
 
 /**
  * Processed entity type for document analysis
@@ -273,14 +274,21 @@ export async function uploadDocument(
   }
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
-  const response = await fetch(
-    `${uploadBaseUrl}/projects/${projectId}/documents`,
-    {
-      method: "POST",
-      headers,
-      body: formData,
-    },
-  );
+  const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
+  let response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+
+  // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
+  // uploads can legitimately run long.
+  if (response.status === 401) {
+    const freshToken = await refreshAuthToken();
+    if (freshToken) {
+      response = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { ...headers, Authorization: `Bearer ${freshToken}` },
+        body: formData,
+      });
+    }
+  }
 
   if (!response.ok) {
     handleAuthErrorStatus(response.status);

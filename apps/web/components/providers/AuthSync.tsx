@@ -5,6 +5,7 @@ import { useAuth, useOrganization, useOrganizationList } from "@clerk/nextjs";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { handleAuthErrorStatus } from "@/lib/api/client";
+import { setAuthTokenRefresher } from "@/lib/api/auth-refresh";
 import { useAuthStore } from "@/stores/auth";
 import { getTenantIdFromOrganizationMetadata } from "@/lib/clerk-tenant";
 
@@ -91,45 +92,70 @@ function SignedInOrganizationEffects({
     // request can never commit after a newer Organization becomes active.
     let cancelled = false;
 
-    const sync = async () => {
+    // `background` syncs (interval / focus) must not sign the user out on a transient failure:
+    // a real expiry is handled by the 401 refresh-and-retry in the HTTP layer.
+    const sync = async (background = false, force = false): Promise<string | null> => {
       try {
         const token = organization
           ? await getToken({
               organizationId: organization.id,
               skipCache: true,
             })
-          : await getToken();
+          : force
+            ? await getToken({ skipCache: true })
+            : await getToken();
 
         if (cancelled) {
-          return;
+          return null;
         }
 
         if (!token) {
-          handleAuthErrorStatus(401);
-          return;
+          if (!background) handleAuthErrorStatus(401);
+          return null;
         }
         const tenantId = getTenantIdFromOrganizationMetadata(organization);
 
         if (cancelled) {
-          return;
+          return null;
         }
 
         setAuth({ token, tenantId });
         onTokenSynchronized();
+        return token;
       } catch (error) {
         if (cancelled) {
-          return;
+          return null;
         }
         console.error("AuthSync: Failed to get token", error);
-        handleAuthErrorStatus(401);
+        if (!background) handleAuthErrorStatus(401);
+        return null;
       }
     };
 
     void sync();
-    const interval = setInterval(sync, 50_000);
+    const interval = setInterval(() => void sync(true), 50_000);
+
+    // Browsers throttle timers in background tabs, so the 50 s interval can lag far behind the
+    // ~60 s Clerk token lifetime. Refresh as soon as the tab is visible/focused again.
+    const refreshOnReturn = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      void sync(true, true);
+    };
+    window.addEventListener("focus", refreshOnReturn);
+    document.addEventListener("visibilitychange", refreshOnReturn);
+
+    // Lets the HTTP layer force a fresh token after a 401 and retry once.
+    const refresher = () => sync(true, true);
+    setAuthTokenRefresher(refresher);
+
     return () => {
       cancelled = true;
       clearInterval(interval);
+      window.removeEventListener("focus", refreshOnReturn);
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+      setAuthTokenRefresher(null);
     };
   }, [
     isLoaded,

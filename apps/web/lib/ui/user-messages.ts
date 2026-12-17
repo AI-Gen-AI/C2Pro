@@ -4,6 +4,8 @@
  * offered separately as collapsed technical detail for administrators (see `TechnicalDetail`).
  */
 
+import { REQUEST_TIMEOUT_MESSAGE, isRequestTimeoutError } from "@/lib/api/auth-refresh";
+
 function statusOf(error: unknown): number | null {
   if (!error || typeof error !== "object") return null;
   const record = error as { status?: unknown; response?: { status?: unknown } | null; message?: unknown };
@@ -24,6 +26,7 @@ function isNetworkFailure(error: unknown): boolean {
 
 /** A generic Spanish sentence for a failure. `fallback` says what could not be done ("No se pudo guardar la decisión"). */
 export function friendlyError(error: unknown, fallback: string): string {
+  if (isRequestTimeoutError(error)) return REQUEST_TIMEOUT_MESSAGE;
   const status = statusOf(error);
   if (status === 401 || status === 403) return `${fallback}. No tienes permiso para hacerlo o tu sesión ha caducado.`;
   if (status === 404) return `${fallback}. No se ha encontrado lo que buscabas.`;

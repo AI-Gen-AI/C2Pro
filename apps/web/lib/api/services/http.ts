@@ -4,6 +4,11 @@
  */
 
 import { handleAuthErrorStatus } from "@/lib/api/client";
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  REQUEST_TIMEOUT_MESSAGE,
+  refreshAuthToken,
+} from "@/lib/api/auth-refresh";
 import { useAuthStore } from "@/stores/auth";
 
 type ApiScope = "default" | "coherence";
@@ -64,6 +69,16 @@ function buildBrowserAuthHeaders(headersInit: HeadersInit | undefined): HeadersI
   return headers.entries().next().done ? undefined : Object.fromEntries(headers.entries());
 }
 
+/** HTTP failure from the backend; `status` lets callers tell "no session" (401) from other errors. */
+export class ApiRequestError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+  }
+}
+
 async function parseError(response: Response): Promise<string> {
   try {
     const payload = (await response.json()) as { detail?: string; error?: string };
@@ -78,6 +93,44 @@ async function parseError(response: Response): Promise<string> {
   }
 
   return response.statusText || "Request failed";
+}
+
+/** Error raised when a request exceeds its timeout. Carries a Spanish, user-facing message. */
+export class RequestTimeoutError extends Error {
+  readonly code = "ETIMEDOUT";
+  constructor() {
+    super(REQUEST_TIMEOUT_MESSAGE);
+    this.name = "RequestTimeoutError";
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const callerSignal = init.signal;
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort();
+    else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (timedOut) throw new RequestTimeoutError();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", onCallerAbort);
+  }
 }
 
 export async function fetchApiJson<T>(
@@ -96,13 +149,26 @@ export async function fetchApiJson<T>(
     requestInit.headers = headers;
   }
 
-  const response = await fetch(buildApiUrl(path, { server, scope }), requestInit);
+  const url = buildApiUrl(path, { server, scope });
+  let response = await fetchWithTimeout(url, requestInit, DEFAULT_REQUEST_TIMEOUT_MS);
+
+  // Expired Clerk token: refresh once and replay before treating the session as lost.
+  if (response.status === 401 && !server) {
+    const freshToken = await refreshAuthToken();
+    if (freshToken) {
+      response = await fetchWithTimeout(
+        url,
+        { ...requestInit, headers: buildBrowserAuthHeaders(headers) },
+        DEFAULT_REQUEST_TIMEOUT_MS,
+      );
+    }
+  }
 
   if (!response.ok) {
     if (!server) {
       handleAuthErrorStatus(response.status);
     }
-    throw new Error(await parseError(response));
+    throw new ApiRequestError(await parseError(response), response.status);
   }
 
   return (await response.json()) as T;
