@@ -269,3 +269,226 @@ async def test_analysis_record_writes_nothing_when_authority_was_lost(
     repo.update_metadata.assert_not_awaited()
     session.commit.assert_not_awaited()
     session.rollback.assert_awaited_once()
+
+
+# --- fresh-loop recording helpers -------------------------------------------------
+
+
+def _patch_session(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    from contextlib import asynccontextmanager
+
+    session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+    @asynccontextmanager
+    async def raw_session():
+        yield session
+
+    monkeypatch.setattr(ingestion_tasks, "get_raw_session", raw_session)
+    monkeypatch.setattr(ingestion_tasks, "init_db", AsyncMock())
+    monkeypatch.setattr(
+        ingestion_tasks, "SqlAlchemyDocumentRepository", lambda session: SimpleNamespace()
+    )
+    return session
+
+
+@pytest.mark.asyncio
+async def test_record_ingestion_time_limit_uses_the_fenced_failure_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_session(monkeypatch)
+    record = AsyncMock()
+    monkeypatch.setattr(ingestion_tasks, "_record_ingestion_failure", record)
+    progress = ingestion_tasks._TaskProgress(tenant_id=uuid4(), grant=_grant())
+
+    await ingestion_tasks._record_ingestion_time_limit(uuid4(), progress)
+
+    assert progress.failure_recorded is True
+    assert isinstance(record.await_args.kwargs["error"], ProcessingTimeLimitExceeded)
+
+
+@pytest.mark.asyncio
+async def test_record_ingestion_time_limit_without_grant_is_a_noop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = AsyncMock()
+    monkeypatch.setattr(ingestion_tasks, "_record_ingestion_failure", record)
+    await ingestion_tasks._record_ingestion_time_limit(uuid4(), ingestion_tasks._TaskProgress())
+    record.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_record_ingestion_time_limit_lost_authority_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = _patch_session(monkeypatch)
+    monkeypatch.setattr(
+        ingestion_tasks,
+        "_record_ingestion_failure",
+        AsyncMock(side_effect=ProcessingAuthorityLost("taken over")),
+    )
+    progress = ingestion_tasks._TaskProgress(tenant_id=uuid4(), grant=_grant())
+
+    await ingestion_tasks._record_ingestion_time_limit(uuid4(), progress)
+
+    assert progress.failure_recorded is False
+    session.rollback.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_analysis_outside_task_records_and_pushes_dlq(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_session(monkeypatch)
+    monkeypatch.setattr(
+        ingestion_tasks, "_record_analysis_time_limit", AsyncMock(return_value=True)
+    )
+    dlq = AsyncMock()
+    monkeypatch.setattr(ingestion_tasks, "_push_trigger_failure_to_dlq", dlq)
+    progress = ingestion_tasks._TaskProgress(tenant_id=uuid4(), grant=_grant())
+
+    await ingestion_tasks._record_analysis_time_limit_outside_task(uuid4(), uuid4(), progress)
+
+    assert progress.failure_recorded is True
+    dlq.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_analysis_outside_task_survives_dlq_failure_and_missing_grant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_session(monkeypatch)
+    monkeypatch.setattr(
+        ingestion_tasks, "_record_analysis_time_limit", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        ingestion_tasks, "_push_trigger_failure_to_dlq", AsyncMock(side_effect=RuntimeError("x"))
+    )
+    progress = ingestion_tasks._TaskProgress(tenant_id=uuid4(), grant=_grant())
+    await ingestion_tasks._record_analysis_time_limit_outside_task(uuid4(), uuid4(), progress)
+    assert progress.failure_recorded is False
+
+    # No grant: nothing to fence, nothing written.
+    await ingestion_tasks._record_analysis_time_limit_outside_task(
+        uuid4(), uuid4(), ingestion_tasks._TaskProgress()
+    )
+
+
+@pytest.mark.asyncio
+async def test_analysis_record_unexpected_error_rolls_back_and_reports_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = SimpleNamespace(get_by_id=AsyncMock(side_effect=RuntimeError("db down")))
+    session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+    ok = await ingestion_tasks._record_analysis_time_limit(
+        session, repo, tenant_id=uuid4(), document_id=uuid4(), grant=_grant()
+    )
+
+    assert ok is False
+    session.rollback.assert_awaited_once()
+
+
+def test_finish_analysis_time_limit_swallows_recording_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(awaitable):  # type: ignore[no-untyped-def]
+        awaitable.close()
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(ingestion_tasks, "run_async_db_task", boom)
+    monkeypatch.setattr(
+        ingestion_tasks, "_record_analysis_time_limit_outside_task", AsyncMock()
+    )
+    progress = ingestion_tasks._TaskProgress(tenant_id=uuid4(), grant=_grant())
+
+    result = ingestion_tasks._finish_analysis_time_limit(
+        tenant_id=uuid4(), document_id=uuid4(), progress=progress
+    )
+
+    assert result["recorded"] is False
+
+
+def test_note_progress_without_a_task_context_is_harmless() -> None:
+    ingestion_tasks._note_progress(failure_recorded=True)
+
+
+# --- document list surface --------------------------------------------------------
+
+
+def test_status_detail_shows_the_persisted_timeout_message() -> None:
+    from src.documents.adapters.http.router import (
+        _analysis_failure_message,
+        _document_status_detail,
+    )
+
+    doc = SimpleNamespace(
+        document_metadata={"analysis_failure_message": PROCESSING_TIME_LIMIT_MESSAGE_ES}
+    )
+    failed = DocumentLifecycleStatus.FAILED_RETRYABLE
+    assert _analysis_failure_message(doc, failed) == PROCESSING_TIME_LIMIT_MESSAGE_ES
+    assert _analysis_failure_message(doc, DocumentLifecycleStatus.ANALYZED) is None
+    assert _analysis_failure_message(SimpleNamespace(document_metadata=None), failed) is None
+    assert (
+        _document_status_detail(
+            DocumentStatus.PARSED_PENDING_ANALYSIS, failed, None, None, PROCESSING_TIME_LIMIT_MESSAGE_ES
+        )
+        == PROCESSING_TIME_LIMIT_MESSAGE_ES
+    )
+    assert "did not complete" in _document_status_detail(
+        DocumentStatus.PARSED_PENDING_ANALYSIS, failed, None
+    )
+
+
+# --- in-loop branch of _run_document_analysis -------------------------------------
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.asyncio
+async def test_run_document_analysis_translates_soft_limit_and_falls_back_to_release(
+    monkeypatch: pytest.MonkeyPatch, recorded: bool
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from src.documents.domain.models import DocumentType
+
+    session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+    @asynccontextmanager
+    async def raw_session():
+        yield session
+
+    document = SimpleNamespace(
+        document_type=DocumentType.CONTRACT,
+        upload_status=DocumentStatus.PARSED_PENDING_ANALYSIS,
+        is_parsed=lambda: True,
+        document_metadata={},
+    )
+
+    async def idle_heartbeat(**_kwargs):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(3600)
+
+    async def interrupted(**_kwargs):  # type: ignore[no-untyped-def]
+        raise SoftTimeLimitExceeded(1200)
+
+    monkeypatch.setattr(ingestion_tasks, "get_raw_session", raw_session)
+    monkeypatch.setattr(ingestion_tasks, "init_db", AsyncMock())
+    monkeypatch.setattr(
+        ingestion_tasks,
+        "SqlAlchemyDocumentRepository",
+        lambda session: SimpleNamespace(get_by_id=AsyncMock(return_value=document)),
+    )
+    monkeypatch.setattr(
+        ingestion_tasks, "_claim_processing", AsyncMock(return_value=(_grant(), "acquired"))
+    )
+    monkeypatch.setattr(ingestion_tasks, "_document_processing_heartbeat_loop", idle_heartbeat)
+    monkeypatch.setattr(ingestion_tasks, "_analyze_owned", interrupted)
+    record = AsyncMock(return_value=recorded)
+    release = AsyncMock()
+    monkeypatch.setattr(ingestion_tasks, "_record_analysis_time_limit", record)
+    monkeypatch.setattr(ingestion_tasks, "_release_analysis_after_failure", release)
+
+    with pytest.raises(ProcessingTimeLimitExceeded):
+        await ingestion_tasks._run_document_analysis(tenant_id=uuid4(), document_id=uuid4())
+
+    record.assert_awaited_once()
+    assert release.await_count == (0 if recorded else 1)
