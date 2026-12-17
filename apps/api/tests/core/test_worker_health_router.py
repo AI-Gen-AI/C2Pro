@@ -44,7 +44,7 @@ async def test_worker_health_reports_healthy_worker_consuming_document_queue(cli
         "celery_app",
         _stub_celery_app(
             {"worker-a": {"ok": "pong"}},
-            {"worker-a": [{"name": "document_parsing"}, {"name": "celery"}]},
+            {"worker-a": [{"name": "document_ingestion"}, {"name": "celery"}]},
         ),
     )
 
@@ -53,9 +53,27 @@ async def test_worker_health_reports_healthy_worker_consuming_document_queue(cli
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "healthy"
-    assert payload["queue"] == "document_parsing"
+    assert payload["queue"] == "document_ingestion"
     assert payload["workers_online"] == ["worker-a"]
     assert payload["workers_consuming_queue"] == ["worker-a"]
+
+
+@pytest.mark.asyncio
+async def test_worker_health_accepts_legacy_queue_while_it_drains(client, monkeypatch) -> None:
+    """A worker pinned to the pre-split queue name must not read as unhealthy."""
+    monkeypatch.setattr(
+        health_router_module,
+        "celery_app",
+        _stub_celery_app(
+            {"worker-a": {"ok": "pong"}},
+            {"worker-a": [{"name": "document_parsing"}]},
+        ),
+    )
+
+    response = await client.get("/api/v1/health/worker")
+
+    assert response.status_code == 200
+    assert response.json()["queue"] == "document_parsing"
 
 
 @pytest.mark.asyncio
@@ -74,6 +92,6 @@ async def test_worker_health_fails_when_no_worker_consumes_document_queue(client
     assert response.status_code == 503
     payload = response.json()["detail"]
     assert payload["status"] == "unhealthy"
-    assert payload["queue"] == "document_parsing"
+    assert payload["queue"] == "document_ingestion"
     assert payload["workers_online"] == ["worker-a"]
     assert payload["workers_consuming_queue"] == []

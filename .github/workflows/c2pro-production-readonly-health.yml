@@ -55,9 +55,9 @@ jobs:
                           summary = "status=healthy db=up redis=up"
                       else:
                           consumers = body.get("workers_consuming_queue") or []
-                          if status != "healthy" or not consumers or body.get("queue") != "document_parsing":
+                          if status != "healthy" or not consumers or body.get("queue") not in ("document_ingestion", "document_parsing"):
                               raise ValueError(f"worker_status={status} queue_consumers={len(consumers)}")
-                          summary = f"status=healthy queue=document_parsing active_workers={len(consumers)}"
+                          summary = f"status=healthy queue={body.get('queue')} active_workers={len(consumers)}"
                       break
                   except HTTPError as exc:
                       summary = f"HTTP={exc.code}"

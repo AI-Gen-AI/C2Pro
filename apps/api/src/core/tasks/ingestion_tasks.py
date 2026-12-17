@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import inspect
 import logging
 import re
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,19 @@ from src.core.processing_authority import (
 )
 from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
+from src.core.tasks.queues import (
+    ANALYSIS_LIMITS,
+    INGESTION_LIMITS,
+    QUEUE_ANALYSIS,
+    QUEUE_INGESTION,
+)
+from src.core.tasks.time_limits import (
+    PROCESSING_TIME_LIMIT_CODE,
+    PROCESSING_TIME_LIMIT_MESSAGE_ES,
+    TIME_LIMIT_ERRORS,
+    ProcessingTimeLimitExceeded,
+    SoftTimeLimitExceeded,
+)
 from src.core.tenants.types import TenantId, require_tenant_id
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
     DocumentsEntityExtractionService,
@@ -210,6 +225,36 @@ def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str,
         if i < len(text_blocks) - 1:
             pos += 2
     return index
+
+
+@dataclass
+class _TaskProgress:
+    """What a task has durably claimed so far, readable after a time limit.
+
+    ``SoftTimeLimitExceeded`` is delivered as a signal, so it can unwind the
+    event loop from OUTSIDE the coroutine that owns the processing grant. The
+    sync task wrapper then needs the grant (and revision) to record the failure
+    through the same fenced path, hence this holder. It travels in a
+    ContextVar so the coroutine signatures stay unchanged.
+    """
+
+    tenant_id: TenantId | None = None
+    grant: ProcessingAuthority | None = None
+    source_revision: DocumentRevision | None = None
+    failure_recorded: bool = False
+
+
+_TASK_PROGRESS: contextvars.ContextVar[_TaskProgress | None] = contextvars.ContextVar(
+    "c2pro_document_task_progress", default=None
+)
+
+
+def _note_progress(**fields: Any) -> None:
+    progress = _TASK_PROGRESS.get()
+    if progress is None:
+        return
+    for name, value in fields.items():
+        setattr(progress, name, value)
 
 
 def _temporal_failure_code(error: Exception) -> str:
@@ -1375,6 +1420,9 @@ ANALYSIS_MAX_RETRIES = 3
 
 ANALYSIS_TASK_RETRY_OPTIONS: dict[str, Any] = {
     "autoretry_for": (Exception,),
+    # An analysis that exhausted its time budget is NOT retried automatically:
+    # each run can bill N4 again and holds a worker slot for the whole limit.
+    "dont_autoretry_for": TIME_LIMIT_ERRORS,
     "retry_kwargs": {"max_retries": ANALYSIS_MAX_RETRIES},
     "retry_backoff": True,
     "retry_backoff_max": 60,
@@ -1544,6 +1592,7 @@ async def _run_document_analysis(
             )
             return {"status": claim_outcome, "document_id": str(document_id)}
         await session.commit()
+        _note_progress(tenant_id=tenant_id, grant=grant)
 
         heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
         try:
@@ -1564,6 +1613,13 @@ async def _run_document_analysis(
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             await session.rollback()
+            if isinstance(error, SoftTimeLimitExceeded):
+                recorded = await _record_analysis_time_limit(
+                    session, repo, tenant_id=tenant_id, document_id=document_id, grant=grant
+                )
+                if not recorded:
+                    await _release_analysis_after_failure(session, grant, error)
+                raise ProcessingTimeLimitExceeded() from error
             await _release_analysis_after_failure(session, grant, error)
             raise
         finally:
@@ -1575,6 +1631,103 @@ async def _run_document_analysis(
     if retry:
         raise AnalysisIncompleteRetryableError(retry_error)
     return result
+
+
+async def _record_analysis_time_limit(
+    session: Any,
+    repo: SqlAlchemyDocumentRepository,
+    *,
+    tenant_id: TenantId,
+    document_id: UUID,
+    grant: ProcessingAuthority,
+) -> bool:
+    """Persist a user-visible, retryable analysis timeout under the fence.
+
+    The document stays PARSED_PENDING_ANALYSIS; ``analysis_last_attempt_incomplete``
+    is what makes the lifecycle FAILED_RETRYABLE (so the UI offers Retry), and
+    the Spanish message is shown as its status detail. Returns True when the
+    state was durably written; False means another owner holds the document
+    (nothing written) or the write failed (caller falls back to releasing the
+    lease so the reconciler can act).
+    """
+    try:
+        document = await repo.get_by_id(tenant_id, document_id)
+        metadata = dict((document.document_metadata or {}) if document else {})
+        metadata["analysis_last_attempt_incomplete"] = True
+        metadata["analysis_failure_code"] = PROCESSING_TIME_LIMIT_CODE
+        metadata["analysis_failure_message"] = PROCESSING_TIME_LIMIT_MESSAGE_ES
+        await processing_authority.verify_in_transaction(session, grant)
+        await repo.update_metadata(tenant_id, document_id, metadata)
+        await processing_authority.settle(
+            session,
+            grant,
+            phase=ProcessingPhase.PENDING,
+            outcome="analysis_time_limit",
+            error=PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        )
+        await session.commit()
+    except ProcessingAuthorityLost:
+        await session.rollback()
+        return False
+    except Exception:  # noqa: BLE001 - the timeout itself stays the primary outcome
+        await session.rollback()
+        logger.exception(
+            "document_analysis_time_limit_record_failed",
+            extra={"document_id": str(document_id)},
+        )
+        return False
+    _note_progress(failure_recorded=True)
+    return True
+
+
+async def _record_analysis_time_limit_outside_task(
+    tenant_id: TenantId, document_id: UUID, progress: _TaskProgress
+) -> None:
+    """The signal unwound the loop around the coroutine: record in a fresh loop."""
+    grant = progress.grant
+    if grant is None:
+        return
+    await init_db()
+    async with get_raw_session() as session:
+        repo = SqlAlchemyDocumentRepository(session=session)
+        if await _record_analysis_time_limit(
+            session, repo, tenant_id=tenant_id, document_id=document_id, grant=grant
+        ):
+            progress.failure_recorded = True
+    try:
+        await _push_trigger_failure_to_dlq(
+            tenant_id=tenant_id, document_id=document_id, error=ProcessingTimeLimitExceeded()
+        )
+    except Exception:  # noqa: BLE001 - observable, never replaces the primary outcome
+        logger.exception(
+            "document_analysis_time_limit_dlq_failed", extra={"document_id": str(document_id)}
+        )
+
+
+def _finish_analysis_time_limit(
+    *, tenant_id: TenantId, document_id: UUID, progress: _TaskProgress
+) -> dict[str, Any]:
+    logger.error(
+        "document_analysis_time_limit_exceeded",
+        extra={"document_id": str(document_id), "already_recorded": progress.failure_recorded},
+    )
+    if not progress.failure_recorded and progress.grant is not None:
+        try:
+            run_async_db_task(
+                _record_analysis_time_limit_outside_task(tenant_id, document_id, progress)
+            )
+        except Exception:  # noqa: BLE001 - the stale-processing reconciler is the backstop
+            logger.exception(
+                "document_analysis_time_limit_record_failed",
+                extra={"document_id": str(document_id)},
+            )
+    return {
+        "status": "time_limit_exceeded",
+        "stage": "analysis",
+        "document_id": str(document_id),
+        "message": PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        "recorded": progress.failure_recorded,
+    }
 
 
 async def _release_analysis_after_failure(
@@ -1841,6 +1994,11 @@ async def _analyze_owned(
             "n12_state": "UNASSESSED", "pdf_original_coverage": "UNVERIFIED",
         }
         metadata_changed = True
+    # A finished attempt supersedes any earlier timeout note.
+    for stale_key in ("analysis_failure_code", "analysis_failure_message"):
+        if stale_key in current_metadata:
+            current_metadata.pop(stale_key)
+            metadata_changed = True
     if current_metadata.get("analysis_last_attempt_incomplete") != terminal_incomplete:
         if terminal_incomplete:
             current_metadata["analysis_last_attempt_incomplete"] = True
@@ -2237,6 +2395,7 @@ async def _process(
                 repo=repo, document=document, grant=grant
             )
         await session.commit()
+        _note_progress(tenant_id=tenant_id, grant=grant, source_revision=source_revision)
 
         heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
         try:
@@ -2271,6 +2430,11 @@ async def _process(
         except Exception as error:
             logger.error("Error processing document %s: %s", document_id, error, exc_info=True)
             await session.rollback()
+            raised: Exception = error
+            if isinstance(error, SoftTimeLimitExceeded):
+                # User-visible, retryable, and never auto-retried (see time_limits).
+                raised = ProcessingTimeLimitExceeded()
+                raised.__cause__ = error
             try:
                 await _record_ingestion_failure(
                     session=session,
@@ -2279,14 +2443,17 @@ async def _process(
                     document_id=document_id,
                     grant=grant,
                     source_revision=source_revision,
-                    error=error,
+                    error=raised,
                 )
+                _note_progress(failure_recorded=True)
             except ProcessingAuthorityLost as lost:
                 # The failure belongs to an attempt that no longer owns the
                 # document: never mark the new owner's document ERROR.
                 await session.rollback()
                 return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
-            raise
+            if raised is error:
+                raise
+            raise raised from error
         finally:
             await _stop_processing_heartbeat(heartbeat)
 
@@ -2691,12 +2858,18 @@ async def _run_document_processing_task_lifecycle(
 @celery_app.task(
     bind=True,
     autoretry_for=(Exception,),
+    # A task that burned its whole time budget is not retried automatically:
+    # the user decides (the document is left ERROR with a retry message).
+    dont_autoretry_for=TIME_LIMIT_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
     task_track_started=True,
     acks_late=True,
     reject_on_worker_lost=True,
+    queue=QUEUE_INGESTION,
+    soft_time_limit=INGESTION_LIMITS.soft,
+    time_limit=INGESTION_LIMITS.hard,
 )
 def process_document_async(
     self: Any,
@@ -2724,14 +2897,70 @@ def process_document_async(
         document_id,
         revision_id,
     )
-    return run_async_db_task(
-        _run_document_processing_task_lifecycle(
-            document_id=UUID(document_id),
-            revision_id=UUID(revision_id) if revision_id is not None else None,
-            generation=generation,
-            authority=_authority_for_delivery(self, authority),
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
+    try:
+        return run_async_db_task(
+            _run_document_processing_task_lifecycle(
+                document_id=UUID(document_id),
+                revision_id=UUID(revision_id) if revision_id is not None else None,
+                generation=generation,
+                authority=_authority_for_delivery(self, authority),
+            )
         )
+    except TIME_LIMIT_ERRORS:
+        return _finish_ingestion_time_limit(document_id=UUID(document_id), progress=progress)
+    finally:
+        _TASK_PROGRESS.reset(token)
+
+
+async def _record_ingestion_time_limit(document_id: UUID, progress: _TaskProgress) -> None:
+    """Record the timeout through the fenced failure path, in a fresh loop."""
+    grant, tenant_id = progress.grant, progress.tenant_id
+    if grant is None or tenant_id is None:
+        return
+    await init_db()
+    async with get_raw_session() as session:
+        repo = SqlAlchemyDocumentRepository(session=session)
+        try:
+            await _record_ingestion_failure(
+                session=session,
+                repo=repo,
+                tenant_id=tenant_id,
+                document_id=document_id,
+                grant=grant,
+                source_revision=progress.source_revision,
+                error=ProcessingTimeLimitExceeded(),
+            )
+            progress.failure_recorded = True
+        except ProcessingAuthorityLost:
+            # Someone else owns the document now; never overwrite their state.
+            await session.rollback()
+
+
+def _finish_ingestion_time_limit(
+    *, document_id: UUID, progress: _TaskProgress
+) -> dict[str, Any]:
+    """Soft limit hit: leave the document ERROR (retryable), never PARSING."""
+    logger.error(
+        "document_ingestion_time_limit_exceeded",
+        extra={"document_id": str(document_id), "already_recorded": progress.failure_recorded},
     )
+    if not progress.failure_recorded and progress.grant is not None:
+        try:
+            run_async_db_task(_record_ingestion_time_limit(document_id, progress))
+        except Exception:  # noqa: BLE001 - the stale-processing reconciler is the backstop
+            logger.exception(
+                "document_ingestion_time_limit_record_failed",
+                extra={"document_id": str(document_id)},
+            )
+    return {
+        "status": "time_limit_exceeded",
+        "stage": "ingestion",
+        "document_id": str(document_id),
+        "message": PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        "recorded": progress.failure_recorded,
+    }
 
 
 async def _close_document_analysis_task_resources(*, primary_error: Exception | None) -> None:
@@ -2845,7 +3074,9 @@ async def _run_document_analysis_task_lifecycle(
     name="documents.analyze_document_n4_only_pilot",
     bind=True,
     task_track_started=True,
-    queue="document_parsing",
+    queue=QUEUE_ANALYSIS,
+    soft_time_limit=ANALYSIS_LIMITS.soft,
+    time_limit=ANALYSIS_LIMITS.hard,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -2856,22 +3087,34 @@ def process_document_n4_only_pilot_async(
     """No automatic retry/duplicate provider call after an unknown charge."""
     if generation is None:
         raise ValueError("N4-only pilot requires a pinned generation")
-    return asyncio.run(_run_document_analysis_task_lifecycle(
-        tenant_id=require_tenant_id(tenant_id),
-        document_id=UUID(document_id),
-        route_rag_unavailable_to_dlq=True,
-        automatic_retry_available=False,
-        generation=generation,
-        authority=_authority_for_delivery(self, authority),
-        n4_only_pilot=True,
-    ))
+    normalized_tenant_id = require_tenant_id(tenant_id)
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
+    try:
+        return asyncio.run(_run_document_analysis_task_lifecycle(
+            tenant_id=normalized_tenant_id,
+            document_id=UUID(document_id),
+            route_rag_unavailable_to_dlq=True,
+            automatic_retry_available=False,
+            generation=generation,
+            authority=_authority_for_delivery(self, authority),
+            n4_only_pilot=True,
+        ))
+    except TIME_LIMIT_ERRORS:
+        return _finish_analysis_time_limit(
+            tenant_id=normalized_tenant_id, document_id=UUID(document_id), progress=progress
+        )
+    finally:
+        _TASK_PROGRESS.reset(token)
 
 
 @celery_app.task(
     name="documents.analyze_document",
     bind=True,
     task_track_started=True,
-    queue="document_parsing",
+    queue=QUEUE_ANALYSIS,
+    soft_time_limit=ANALYSIS_LIMITS.soft,
+    time_limit=ANALYSIS_LIMITS.hard,
     **ANALYSIS_TASK_RETRY_OPTIONS,
 )
 def process_document_analysis_async(
@@ -2894,6 +3137,8 @@ def process_document_analysis_async(
     normalized_tenant_id = require_tenant_id(tenant_id)
     retries = int(getattr(self.request, "retries", 0))
     authority = _authority_for_delivery(self, authority)
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
     try:
         return asyncio.run(
             _run_document_analysis_task_lifecycle(
@@ -2922,7 +3167,13 @@ def process_document_analysis_async(
             countdown=countdown,
             max_retries=RAG_READINESS_MAX_RETRIES,
         )
+    except TIME_LIMIT_ERRORS:
+        return _finish_analysis_time_limit(
+            tenant_id=normalized_tenant_id, document_id=UUID(document_id), progress=progress
+        )
+    finally:
+        _TASK_PROGRESS.reset(token)
 
 
-process_document_analysis_async.queue = "document_parsing"
+process_document_analysis_async.queue = QUEUE_ANALYSIS
 process_document_analysis_async.name = "documents.analyze_document"

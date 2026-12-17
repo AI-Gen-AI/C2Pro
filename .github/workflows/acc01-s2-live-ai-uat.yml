@@ -227,7 +227,7 @@ jobs:
         working-directory: apps/api
         run: |
           python -m celery -A src.core.tasks.celery_app worker \
-            --loglevel=info --queues=document_parsing --concurrency=2 \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
             > "$RUNNER_TEMP/c2pro-nightly-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/c2pro-nightly-worker.pid"
           sleep 10
@@ -782,7 +782,7 @@ jobs:
         working-directory: apps/api
         run: |
           python -m celery -A src.core.tasks.celery_app worker \
-            --loglevel=info --queues=document_parsing --concurrency=2 \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
             > "$RUNNER_TEMP/c2pro-integral-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/c2pro-integral-worker.pid"
           sleep 10

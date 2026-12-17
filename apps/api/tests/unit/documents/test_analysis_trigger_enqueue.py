@@ -36,7 +36,7 @@ class _TaskStub:
 
 
 @pytest.mark.asyncio
-async def test_trigger_enqueues_full_analysis_task_on_document_parsing_queue() -> None:
+async def test_trigger_enqueues_full_analysis_task_on_document_analysis_queue() -> None:
     tenant_id = uuid4()
     document_id = uuid4()
     document = Document(
@@ -60,7 +60,7 @@ async def test_trigger_enqueues_full_analysis_task_on_document_parsing_queue() -
         "status": "queued",
         "task_id": "analysis-task-123",
         "task_name": "documents.analyze_document",
-        "queue": "document_parsing",
+        "queue": "document_analysis",
     }
     assert task.calls == [
         {
@@ -68,7 +68,7 @@ async def test_trigger_enqueues_full_analysis_task_on_document_parsing_queue() -
                 "tenant_id": str(tenant_id),
                 "document_id": str(document_id),
             },
-            "queue": "document_parsing",
+            "queue": "document_analysis",
         }
     ]
 

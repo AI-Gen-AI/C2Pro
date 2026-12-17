@@ -20,6 +20,7 @@ from src.core.cache import get_cache_service
 from src.core.database import get_raw_session
 from src.core.resilience import CircuitBreakerRegistry
 from src.core.tasks.celery_app import celery_app
+from src.core.tasks.queues import QUEUE_INGESTION, QUEUE_LEGACY
 
 logger = structlog.get_logger()
 
@@ -37,7 +38,11 @@ router = APIRouter(
 
 # Timeout for dependency checks in seconds
 HEALTH_CHECK_TIMEOUT = 2
-DOCUMENT_PARSING_QUEUE = "document_parsing"
+# Ingestion is what the pilot cannot work without. The legacy ``document_parsing``
+# name is still accepted so a worker on the previous image (or an operator-pinned
+# CELERY_QUEUES) reports healthy while it drains.
+DOCUMENT_PARSING_QUEUE = QUEUE_INGESTION
+_ACCEPTED_DOCUMENT_QUEUES = (QUEUE_INGESTION, QUEUE_LEGACY)
 
 # ===========================================
 # LIVENESS PROBE
@@ -229,7 +234,16 @@ async def worker_health_check() -> dict[str, Any]:
         workers_consuming_queue = sorted(
             worker_name
             for worker_name, queues in queue_result.items()
-            if any(queue.get("name") == DOCUMENT_PARSING_QUEUE for queue in queues)
+            if any(queue.get("name") in _ACCEPTED_DOCUMENT_QUEUES for queue in queues)
+        )
+        consumed_names = {
+            queue.get("name")
+            for worker_name in workers_consuming_queue
+            for queue in queue_result.get(worker_name, [])
+        }
+        reported_queue = next(
+            (name for name in _ACCEPTED_DOCUMENT_QUEUES if name in consumed_names),
+            DOCUMENT_PARSING_QUEUE,
         )
     except Exception as exc:
         logger.error("health_check_worker_failed", error=str(exc))
@@ -246,7 +260,7 @@ async def worker_health_check() -> dict[str, Any]:
 
     result = {
         "status": "healthy" if workers_consuming_queue else "unhealthy",
-        "queue": DOCUMENT_PARSING_QUEUE,
+        "queue": reported_queue,
         "workers_online": workers_online,
         "workers_consuming_queue": workers_consuming_queue,
     }
