@@ -126,3 +126,15 @@ export const isRequestTimeoutError = (error: unknown): boolean => {
     name === "TimeoutError"
   );
 };
+
+/**
+ * Explicit credentials (caller-supplied token and/or tenant) are not bound to the global auth
+ * context the request key was taken from. They are never refreshed or replayed. A 401 may sign the
+ * user out only when each explicit value is provably the current session's own.
+ */
+export const explicitCredentialsMatchSession = (
+  explicit: { token?: string | null; tenantId?: string | null },
+  session: { token: string | null; tenantId: string | null },
+): boolean =>
+  (explicit.token == null || explicit.token === session.token) &&
+  (explicit.tenantId == null || explicit.tenantId === session.tenantId);

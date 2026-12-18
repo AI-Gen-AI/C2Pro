@@ -190,6 +190,29 @@ describe("auth context: axios apiClient (real interceptors, fake adapter)", () =
     expect(t.redirect).not.toHaveBeenCalled();
   });
 
+  it("explicit credentials for A while the session is B: 401 is not refreshed, replayed or logged out", async () => {
+    const t = await load();
+    t.signIn(B, "tok-B");
+    const refresherB = vi.fn().mockResolvedValue("tok-B2");
+    t.refresh.setAuthTokenRefresher(refresherB);
+    const seen = network(t, () => 401);
+
+    await expect(
+      t.client.apiClient.request({
+        url: "/x",
+        method: "post",
+        data: {},
+        headers: { Authorization: "Bearer tok-A", "X-Tenant-ID": "tenant-A" },
+      }),
+    ).rejects.toBeDefined();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ auth: "Bearer tok-A", tenant: "tenant-A" });
+    expect(refresherB).not.toHaveBeenCalled();
+    expect(t.useAuthStore.getState().token).toBe("tok-B");
+    expect(t.redirect).not.toHaveBeenCalled();
+  });
+
   it("the replay never re-reads token/tenant from the store", async () => {
     const t = await load();
     t.signIn(A, "tok-A");
@@ -292,6 +315,58 @@ describe("auth context: fetchApiJson", () => {
   });
 });
 
+describe("auth context: explicit credentials on fetchApiJson", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("explicit credentials for A while the session is B: no refresh, no replay, no logout, never B's token", async () => {
+    const t = await load();
+    t.signIn(B, "tok-B");
+    const refresherB = vi.fn().mockResolvedValue("tok-B2");
+    t.refresh.setAuthTokenRefresher(refresherB);
+    fetchMock.mockResolvedValue(json(401));
+
+    await expect(
+      t.http.fetchApiJson("projects", {
+        method: "POST",
+        body: "{}",
+        headers: { Authorization: "Bearer tok-A", "X-Tenant-ID": "tenant-A" },
+      }),
+    ).rejects.toBeDefined();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
+      authorization: "Bearer tok-A",
+      "x-tenant-id": "tenant-A",
+    });
+    expect(refresherB).not.toHaveBeenCalled();
+    expect(t.useAuthStore.getState().token).toBe("tok-B");
+    expect(t.redirect).not.toHaveBeenCalled();
+  });
+
+  it("explicit credentials that ARE the current session's may sign out, still without a replay", async () => {
+    const t = await load();
+    t.signIn(A, "tok-A");
+    const refresherA = vi.fn().mockResolvedValue("tok-A2");
+    t.refresh.setAuthTokenRefresher(refresherA);
+    fetchMock.mockResolvedValue(json(401));
+
+    await expect(
+      t.http.fetchApiJson("projects", {
+        headers: { Authorization: "Bearer tok-A", "X-Tenant-ID": "tenant-A" },
+      }),
+    ).rejects.toBeDefined();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(refresherA).not.toHaveBeenCalled();
+    expect(t.redirect).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("auth context: uploadDocument", () => {
   const fetchMock = vi.fn();
   let docResponses: Array<() => Response | Promise<Response>> = [];
@@ -368,6 +443,46 @@ describe("auth context: uploadDocument", () => {
     await expect(pending).rejects.toMatchObject({ code: "ERR_AUTH_CONTEXT_CHANGED" });
     expect(t.useAuthStore.getState().token).toBe("tok-A-new");
     expect(t.redirect).not.toHaveBeenCalled();
+  });
+
+  it("authOverride for A while the session is B: 401 is not refreshed, replayed or logged out; B's token is never sent", async () => {
+    const t = await load();
+    t.signIn(B, "tok-B");
+    const refresherB = vi.fn().mockResolvedValue("tok-B2");
+    t.refresh.setAuthTokenRefresher(refresherB);
+    docResponses.push(() => json(401), () => json(401));
+
+    await expect(
+      t.index.uploadDocument("proj-A", file(), "contract", { token: "tok-A", tenantId: "tenant-A" }),
+    ).rejects.toBeDefined();
+
+    expect(docCalls()).toHaveLength(1);
+    expect(docCalls()[0][1].headers).toEqual({
+      Authorization: "Bearer tok-A",
+      "X-Tenant-ID": "tenant-A",
+    });
+    for (const call of fetchMock.mock.calls) {
+      expect(JSON.stringify(call[1]?.headers ?? {})).not.toContain("tok-B");
+    }
+    expect(refresherB).not.toHaveBeenCalled();
+    expect(t.useAuthStore.getState().token).toBe("tok-B");
+    expect(t.redirect).not.toHaveBeenCalled();
+  });
+
+  it("authOverride that IS the current session may sign out, still without a replay", async () => {
+    const t = await load();
+    t.signIn(A, "tok-A");
+    const refresherA = vi.fn().mockResolvedValue("tok-A2");
+    t.refresh.setAuthTokenRefresher(refresherA);
+    docResponses.push(() => json(401));
+
+    await expect(
+      t.index.uploadDocument("proj-A", file(), "contract", { token: "tok-A", tenantId: "tenant-A" }),
+    ).rejects.toBeDefined();
+
+    expect(docCalls()).toHaveLength(1);
+    expect(refresherA).not.toHaveBeenCalled();
+    expect(t.redirect).toHaveBeenCalledTimes(1);
   });
 
   it("same context: re-sends ALL original identity headers with the fresh token; a double 401 redirects once", async () => {

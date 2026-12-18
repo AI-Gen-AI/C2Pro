@@ -12,6 +12,7 @@ import {
   REQUEST_TIMEOUT_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
   AuthContextChangedError,
+  explicitCredentialsMatchSession,
   getAuthContextKey,
   isAuthContextChangedError,
   isRequestTimeoutError,
@@ -71,6 +72,15 @@ type ContextConfig = InternalAxiosRequestConfig & {
   _authRetried?: boolean;
   /** Auth context under which this request's credentials were attached (set once, at send). */
   _authContextKey?: string;
+  /** Caller supplied Authorization and/or X-Tenant-ID: not bound to the session key. */
+  _explicitAuth?: { token: string | null; tenantId: string | null };
+};
+
+const headerValue = (headers: unknown, name: string): string | null => {
+  if (!headers) return null;
+  const h = headers as { get?: (n: string) => unknown } & Record<string, unknown>;
+  const raw = typeof h.get === "function" ? h.get(name) : h[name];
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
 };
 
 const attachAuthToken = (config: InternalAxiosRequestConfig) => {
@@ -81,11 +91,20 @@ const attachAuthToken = (config: InternalAxiosRequestConfig) => {
   // the response interceptor): never re-read token/tenant from whatever the store holds now.
   if (contextConfig._authContextKey === undefined) {
     contextConfig._authContextKey = getAuthContextKey();
+    const explicitAuth = headerValue(headers, "Authorization");
+    const explicitTenant = headerValue(headers, "X-Tenant-ID");
+    if (explicitAuth || explicitTenant) {
+      // Explicit credentials are kept exactly as given and never mixed with the global session.
+      contextConfig._explicitAuth = {
+        token: explicitAuth?.replace(/^Bearer\s+/i, "") ?? null,
+        tenantId: explicitTenant,
+      };
+    }
     const { token, tenantId } = useAuthStore.getState();
-    if (token) {
+    if (token && !explicitAuth) {
       headers.Authorization = `Bearer ${token}`;
     }
-    if (tenantId) {
+    if (tenantId && !explicitTenant) {
       headers["X-Tenant-ID"] = tenantId;
     }
   }
@@ -198,7 +217,7 @@ apiClient.interceptors.response.use(
     // A 401 is usually just an expired 60 s Clerk token (background tabs throttle the refresh
     // timer). Mint a fresh token for THIS request's context and replay it ONCE; only a second
     // failure means the session is really gone.
-    if (status === 401 && original && !original._authRetried) {
+    if (status === 401 && original && !original._authRetried && !original._explicitAuth) {
       original._authRetried = true;
       const outcome = await refreshAuthToken(requestKey);
       if (outcome.kind === "stale") {
@@ -209,6 +228,15 @@ apiClient.interceptors.response.use(
         original.headers.Authorization = `Bearer ${outcome.token}`;
         return apiClient.request(original);
       }
+    }
+
+    // A failing request with explicit credentials may only sign the user out if those credentials
+    // are provably the current session's own.
+    if (
+      original?._explicitAuth &&
+      !explicitCredentialsMatchSession(original._explicitAuth, useAuthStore.getState())
+    ) {
+      return Promise.reject(error);
     }
 
     handleAuthErrorStatus(status, requestKey);

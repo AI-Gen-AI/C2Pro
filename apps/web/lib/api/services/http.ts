@@ -6,6 +6,7 @@
 import { handleAuthErrorStatus } from "@/lib/api/client";
 import {
   AuthContextChangedError,
+  explicitCredentialsMatchSession,
   getAuthContextKey,
   DEFAULT_REQUEST_TIMEOUT_MS,
   REQUEST_TIMEOUT_MESSAGE,
@@ -60,11 +61,12 @@ function buildBrowserAuthHeaders(headersInit: HeadersInit | undefined): HeadersI
   const { token, tenantId } = useAuthStore.getState();
   const headers = new Headers(headersInit);
 
-  if (token) {
+  // Caller-supplied credentials win and are never mixed with the global session's.
+  if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  if (tenantId) {
+  if (tenantId && !headers.has("X-Tenant-ID")) {
     headers.set("X-Tenant-ID", tenantId);
   }
 
@@ -151,6 +153,17 @@ export async function fetchApiJson<T>(
     requestInit.headers = headers;
   }
 
+  // Caller-supplied credentials (browser path) are not bound to the session key: no refresh/replay.
+  const callerHeaders = new Headers(headers);
+  const explicit = {
+    token: callerHeaders.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null,
+    tenantId: callerHeaders.get("x-tenant-id"),
+  };
+  const hasExplicitCredentials = !server && (explicit.token !== null || explicit.tenantId !== null);
+  const explicitIsCurrentSession =
+    !hasExplicitCredentials ||
+    explicitCredentialsMatchSession(explicit, useAuthStore.getState());
+
   const url = buildApiUrl(path, { server, scope });
   // Identity this request is sent under; captured now, in this closure, never re-read later.
   const requestKey = getAuthContextKey();
@@ -159,7 +172,7 @@ export async function fetchApiJson<T>(
   // Expired Clerk token: refresh once for THIS request's context and replay with the original
   // identity headers (only the token is swapped). If the identity changed meanwhile, drop the
   // request quietly: never replay it under another user/org and never sign the new session out.
-  if (response.status === 401 && !server) {
+  if (response.status === 401 && !server && !hasExplicitCredentials) {
     const outcome = await refreshAuthToken(requestKey);
     if (outcome.kind === "stale") {
       throw new AuthContextChangedError();
@@ -180,7 +193,7 @@ export async function fetchApiJson<T>(
   }
 
   if (!response.ok) {
-    if (!server) {
+    if (!server && explicitIsCurrentSession) {
       handleAuthErrorStatus(response.status, requestKey);
     }
     throw new ApiRequestError(await parseError(response), response.status);

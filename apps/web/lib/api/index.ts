@@ -16,7 +16,12 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
-import { AuthContextChangedError, getAuthContextKey, refreshAuthToken } from "./auth-refresh";
+import {
+  AuthContextChangedError,
+  explicitCredentialsMatchSession,
+  getAuthContextKey,
+  refreshAuthToken,
+} from "./auth-refresh";
 
 /**
  * Processed entity type for document analysis
@@ -267,6 +272,11 @@ export async function uploadDocument(
   const storeAuth = useAuthStore.getState();
   const token = authOverride?.token ?? storeAuth.token;
   const tenantId = authOverride?.tenantId ?? storeAuth.tenantId;
+  // Explicit credentials are not bound to the session the key was taken from: never refresh or
+  // replay them, and only let a 401 sign out if they are provably the current session's own.
+  const hasExplicitCredentials = authOverride?.token != null || authOverride?.tenantId != null;
+  const explicitIsCurrentSession =
+    !hasExplicitCredentials || explicitCredentialsMatchSession(authOverride ?? {}, storeAuth);
 
   const headers: Record<string, string> = {};
   if (token) {
@@ -282,7 +292,7 @@ export async function uploadDocument(
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
-  if (response.status === 401) {
+  if (response.status === 401 && !hasExplicitCredentials) {
     const outcome = await refreshAuthToken(requestKey);
     if (outcome.kind === "stale") {
       // The user/org changed since this upload was sent: never replay it under another identity.
@@ -302,7 +312,9 @@ export async function uploadDocument(
   }
 
   if (!response.ok) {
-    handleAuthErrorStatus(response.status, requestKey);
+    if (explicitIsCurrentSession) {
+      handleAuthErrorStatus(response.status, requestKey);
+    }
     if (response.status === 413) {
       throw new Error(
         "File is too large to upload (413). Please use a smaller file.",
