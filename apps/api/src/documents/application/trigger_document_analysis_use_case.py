@@ -99,6 +99,10 @@ class TriggerDocumentAnalysisUseCase:
         # N1-N17 graph only when parsed_text + RAG chunks exist and otherwise marks
         # the document ANALYZED. Gating here stranded structured docs in
         # parsed_pending_analysis and flooded the DLQ ("parsed_text not available").
+        # Local import: ``src.core.tasks`` imports the ingestion task module, which
+        # imports this one; a module-level import here would be circular.
+        from src.core.tasks.queues import QUEUE_ANALYSIS
+
         task = self._get_analysis_task()
         # Only a dedicated server-issued, exact-scope pilot marker may route
         # this analysis to the N4-only worker. An ordinary reprocess retains
@@ -125,7 +129,7 @@ class TriggerDocumentAnalysisUseCase:
         # ingestion handed over to it.
         if generation is not None:
             task_kwargs["generation"] = generation
-        async_result = task.apply_async(kwargs=task_kwargs, queue="document_parsing")
+        async_result = task.apply_async(kwargs=task_kwargs, queue=QUEUE_ANALYSIS)
         task_id = async_result.id
         logger.info(
             "document_analysis_task_enqueued",
@@ -134,12 +138,12 @@ class TriggerDocumentAnalysisUseCase:
                 "tenant_id": str(effective_tenant_id),
                 "task_name": task.name,
                 "task_id": task_id,
-                "queue": "document_parsing",
+                "queue": QUEUE_ANALYSIS,
             },
         )
         return {
             "status": "queued",
             "task_id": task_id,
             "task_name": task.name,
-            "queue": "document_parsing",
+            "queue": QUEUE_ANALYSIS,
         }

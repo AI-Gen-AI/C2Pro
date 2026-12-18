@@ -1499,7 +1499,7 @@ jobs:
         working-directory: apps/api
         run: |
           python -m celery -A src.core.tasks.celery_app worker \
-            --loglevel=info --queues=document_parsing --concurrency=2 \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
             > "$RUNNER_TEMP/c2pro-p0b-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/c2pro-p0b-worker.pid"
           # A live PID is not proof that Celery connected to Redis or consumes

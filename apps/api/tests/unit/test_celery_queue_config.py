@@ -71,15 +71,15 @@ def test_celery_configures_tls_for_rediss_broker() -> None:
         assert token in content, f"Celery must configure TLS for rediss:// ({token} missing)"
 
 
-def test_document_ingestion_uses_document_parsing_default_queue() -> None:
-    """TS-OPS-CELERY-QUEUE-001 keeps worker health checks aligned with Celery routing."""
-    assert celery_app.conf.task_default_queue == "document_parsing"
+def test_unrouted_tasks_default_to_the_long_running_analysis_queue() -> None:
+    """TS-OPS-CELERY-QUEUE-001: a future unrouted task must not land on a 120 s queue."""
+    assert celery_app.conf.task_default_queue == "document_analysis"
 
 
 def test_document_analysis_task_routes_to_worker_queue() -> None:
     """TS-OPS-CELERY-QUEUE-001 keeps full analysis on the consumed worker queue."""
     assert process_document_analysis_async.name == "documents.analyze_document"
-    assert process_document_analysis_async.queue == "document_parsing"
+    assert process_document_analysis_async.queue == "document_analysis"
     assert celery_app.conf.task_default_queue == process_document_analysis_async.queue
 
 

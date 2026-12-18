@@ -209,7 +209,10 @@ async def test_worker_waits_then_starts_when_api_advances_schema(
     await _set_heads(engine, {repository_head})
 
     stdout_tail, stderr = await asyncio.wait_for(process.communicate(), timeout=5.0)
-    assert process.returncode == 0, stderr.decode("utf-8", errors="replace")
+    # The fake celery exits immediately. run_worker.sh supervises two worker
+    # processes and treats ANY worker exit as a container failure (non-zero) so
+    # the platform restarts it; what matters here is that the gate let it start.
+    assert process.returncode == 1, stderr.decode("utf-8", errors="replace")
     assert marker.read_text(encoding="utf-8") == "celery-started\n"
     assert "Starting Celery worker" in stdout_tail.decode("utf-8", errors="replace")
 
