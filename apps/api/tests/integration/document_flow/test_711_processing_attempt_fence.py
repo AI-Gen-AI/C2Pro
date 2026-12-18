@@ -889,17 +889,21 @@ async def test_real_60_page_ocr_renews_lease_and_commits(
         assert after.heartbeat_at > before.heartbeat_at
         assert after.lease_expires_at > after.heartbeat_at
         observed = {after.heartbeat_at}
+        expiries = [after.lease_expires_at]
         while not finished.is_set() and not task.done():
             row = (await db.execute(text("""
-                SELECT heartbeat_at, lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') AS valid
+                SELECT heartbeat_at, lease_expires_at, lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') AS valid
                 FROM document_processing_operations WHERE document_id = :d
             """), {"d": document.id})).one()
             if not finished.is_set():
                 assert row.valid
                 observed.add(row.heartbeat_at)
+                expiries.append(row.lease_expires_at)
             await asyncio.sleep(0.25)
         assert (await asyncio.wait_for(task, 60))["status"] == "success"
         assert len(observed) >= 2
+        # expires_at advanced through real renewals, never regressed.
+        assert expiries == sorted(expiries) and expiries[-1] > expiries[0]
         effects = await _effects(db, document.id, document.project_id)
         assert effects["status"] == "parsed_pending_analysis"
         assert effects["parsed_text"].count("PAYMENT DUE IN THIRTY DAYS") == 60

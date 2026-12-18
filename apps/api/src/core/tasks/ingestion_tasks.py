@@ -1653,6 +1653,7 @@ async def _run_document_analysis(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             await session.rollback()
@@ -2047,6 +2048,7 @@ async def _analyze_owned(
             current_metadata["analysis_last_attempt_incomplete"] = True
         else:
             current_metadata.pop("analysis_last_attempt_incomplete", None)
+            current_metadata.pop("processing_failure", None)
         metadata_changed = True
     # Persist only a vetted code (never a provider exception, contract text,
     # or sensitive tenant financial details) so polling can distinguish
@@ -2253,6 +2255,29 @@ async def _claim_processing(
         generation=generation,
     )
     return acquired.authority, acquired.outcome.value
+
+
+async def _record_authority_lost(
+    *, grant: ProcessingAuthority, error: ProcessingAuthorityLost
+) -> None:
+    """Best-effort, fenced, visible record of a lost authority (own session).
+
+    Never raises: the worker's outcome stays ``authority_lost`` whatever happens.
+    """
+    try:
+        async with get_raw_session() as session:
+            recorded = await processing_authority.record_authority_lost(
+                session, grant, error_class=type(error).__name__, message=str(error)
+            )
+            if recorded:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception:
+        logger.exception(
+            "document_processing_authority_lost_record_failed",
+            extra={"document_id": str(grant.document_id)},
+        )
 
 
 def _authority_lost_result(
@@ -2469,6 +2494,7 @@ async def _process(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             logger.error("Error processing document %s: %s", document_id, error, exc_info=True)
@@ -2493,6 +2519,7 @@ async def _process(
                 # The failure belongs to an attempt that no longer owns the
                 # document: never mark the new owner's document ERROR.
                 await session.rollback()
+                await _record_authority_lost(grant=grant, error=lost)
                 return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
             if raised is error:
                 raise
@@ -2550,6 +2577,8 @@ async def _ingest_owned(
     # survive a genuine re-upload/reprocess.
     metadata.pop("analysis_last_attempt_incomplete", None)
     metadata.pop("analysis_blocker_code", None)
+    # A successful fresh parse supersedes a recorded lost-authority failure.
+    metadata.pop("processing_failure", None)
     # Enum value only -- provider messages can carry credentials and
     # never belong in document metadata. Recorded so an operator (or a
     # retry) can tell "nothing to embed" from "provider misconfigured".
@@ -2862,7 +2891,7 @@ async def _record_ingestion_failure(
                 source_revision.revision_id,
                 projection_error,
             )
-    await repo.update_status(tenant_id, document_id, DocumentStatus.ERROR, parsing_error="No se ha podido procesar el documento. Comprueba el formato y vuelve a intentarlo.")
+    await repo.update_status(tenant_id, document_id, DocumentStatus.ERROR, parsing_error=str(error))
     # Release the lease (retryable), so Celery's retry can acquire a new fence.
     await processing_authority.settle(
         session, grant, phase=ProcessingPhase.PENDING, outcome="ingestion_failed", error=str(error)

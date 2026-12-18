@@ -124,6 +124,8 @@ class TestDocumentUpload:
         mock_upload_use_case.execute = AsyncMock(return_value=sample_document)
         created_revision_id = uuid4()
         mock_upload_use_case.created_revision_id = created_revision_id
+        mock_upload_use_case.reserve_processing_generation = AsyncMock(return_value=7)
+        mock_upload_use_case.mark_dispatch_unconfirmed = AsyncMock()
         app.dependency_overrides[get_upload_use_case] = lambda: mock_upload_use_case
 
         mock_task = MagicMock(id="task-123")
@@ -144,8 +146,10 @@ class TestDocumentUpload:
         assert "queued" in body["status_detail"].lower()
 
         task_delay.assert_called_once_with(
-            document_id=str(sample_document.id), revision_id=str(created_revision_id)
+            document_id=str(sample_document.id), revision_id=str(created_revision_id), generation=7
         )
+        mock_upload_use_case.reserve_processing_generation.assert_awaited_once()
+        mock_upload_use_case.mark_dispatch_unconfirmed.assert_not_awaited()
 
     def test_doc_http_000a_upload_rejects_oversized_file(self, client, sample_document):
         """

@@ -41,9 +41,11 @@ HITL resumes -- which carry their own V3 fence).
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
@@ -751,21 +753,116 @@ async def settle(
     )
 
 
+_FAIL_UNOWNED_SQL = text(
+    """
+    UPDATE document_processing_operations
+       SET phase = 'FAILED',
+           outcome = :outcome,
+           last_error = COALESCE(last_error, :error),
+           failure_count = failure_count + 1,
+           attempt_id = NULL, owner_token = NULL,
+           lease_expires_at = NULL, heartbeat_at = NULL,
+           updated_at = clock_timestamp() AT TIME ZONE 'UTC'
+     WHERE document_id = CAST(:document_id AS uuid)
+       AND tenant_id = CAST(:tenant_id AS uuid)
+    """
+)
+
+
 async def fail_unowned(
     session: Any, *, tenant_id: UUID, document_id: UUID, outcome: str, error: str
 ) -> None:
-    """Recovery-only: terminally fail a stage nobody owns (row already locked)."""
+    """Recovery-only: terminally fail a stage nobody owns (row already locked).
+
+    The original error recorded by the failing attempt is kept; ``error`` is
+    only stored when nothing was recorded before.
+    """
     await session.execute(
-        _SETTLE_SQL,
+        _FAIL_UNOWNED_SQL,
         {
             "document_id": str(document_id),
             "tenant_id": str(tenant_id),
-            "phase": ProcessingPhase.FAILED.value,
             "outcome": outcome,
             "error": error[:2000],
-            "failed": 1,
         },
     )
+
+
+async def last_recorded_error(session: Any, *, tenant_id: UUID, document_id: UUID) -> str | None:
+    """The last error an attempt recorded on the operation row, if any."""
+    return (
+        await session.execute(
+            text(
+                "SELECT last_error FROM document_processing_operations "
+                "WHERE document_id = CAST(:d AS uuid) AND tenant_id = CAST(:t AS uuid)"
+            ),
+            {"d": str(document_id), "t": str(tenant_id)},
+        )
+    ).scalar()
+
+
+_RECORD_LOST_OPERATION_SQL = text(
+    f"""
+    UPDATE document_processing_operations
+       SET outcome = 'authority_lost',
+           last_error = :error,
+           updated_at = clock_timestamp() AT TIME ZONE 'UTC'
+     WHERE {_EXACT_PREDICATE}
+       AND (lease_expires_at IS NULL
+            OR lease_expires_at <= (clock_timestamp() AT TIME ZONE 'UTC'))
+    RETURNING document_id
+    """
+)
+
+_RECORD_LOST_DOCUMENT_SQL = text(
+    """
+    UPDATE documents
+       SET document_metadata = COALESCE(document_metadata, '{}'::jsonb)
+                               || jsonb_build_object('processing_failure', CAST(:failure AS jsonb)),
+           updated_at = clock_timestamp()
+     WHERE id = CAST(:document_id AS uuid)
+       AND tenant_id = CAST(:tenant_id AS uuid)
+    """
+)
+
+
+async def record_authority_lost(
+    session: Any, authority: ProcessingAuthority, *, error_class: str, message: str
+) -> bool:
+    """Make a lost authority visible, without ever touching a newer owner.
+
+    Writes only while this exact attempt (attempt, owner token, fence,
+    generation, stage) is still the one on the operation row AND its lease has
+    expired. A takeover, recovery claim or newer generation changes that
+    identity, so a stale run records nothing. Status is left alone: the
+    reconciler recovers the expired attempt.
+    """
+    await _set_tenant(session, authority.tenant_id)
+    await _lock_document(session, tenant_id=authority.tenant_id, document_id=authority.document_id)
+    recorded = (
+        await session.execute(
+            _RECORD_LOST_OPERATION_SQL,
+            {**_exact_params(authority), "error": f"{error_class}: {message}"[:2000]},
+        )
+    ).first()
+    if recorded is None:
+        return False
+    failure = {
+        "failure_stage": authority.stage.value,
+        "error_class": error_class,
+        "generation": authority.generation,
+        "fencing_token": authority.fencing_token,
+        "recorded_at": datetime.now(UTC).isoformat(),
+    }
+    await session.execute(
+        _RECORD_LOST_DOCUMENT_SQL,
+        {
+            "document_id": str(authority.document_id),
+            "tenant_id": str(authority.tenant_id),
+            "failure": json.dumps(failure, sort_keys=True),
+        },
+    )
+    return True
 
 
 # ── ambient authority for graph nodes / hooks ────────────────────────────────

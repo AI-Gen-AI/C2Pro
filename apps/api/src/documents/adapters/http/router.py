@@ -283,7 +283,7 @@ def _document_status_detail_for_polling(status: DocumentStatus) -> str:
     if status == DocumentStatus.ANALYZED:
         return "Document analysis completed."
     if status == DocumentStatus.ERROR:
-        return "No se ha podido procesar el documento antes de iniciar el análisis."
+        return "Document processing failed before analysis could start."
     return "Document ingestion is still in progress. Analysis has not started."
 
 
@@ -704,20 +704,14 @@ async def upload_document_for_processing(
         return DocumentQueuedResponse(**response_data)
     created_revision_id = getattr(upload_use_case, "created_revision_id", None)
     revision_id = created_revision_id if isinstance(created_revision_id, UUID) else None
-    # Reserve a generation before publishing, so a PENDING ownerless row
-    # means a task may be queued even before a worker claims its lease.
-    repository = upload_use_case.document_repository
-    raw_generation = await repository.begin_processing_generation(
-        tenant_id, document.id, revision_id=revision_id,
-    )
-    generation = raw_generation if isinstance(raw_generation, int) else None
-    if generation is not None:
-        await repository.commit()
+    # Reserve a generation before publishing, so a PENDING ownerless row means
+    # a task may be queued even before a worker claims its lease.
+    generation = await upload_use_case.reserve_processing_generation(document.id, tenant_id)
     response_data["task_id"] = _enqueue_document_processing(
         document.id, revision_id, generation=generation,
     )
     if response_data["task_id"] is None and generation is not None:
-        await repository.mark_processing_dispatch_unconfirmed(tenant_id, document.id, generation)
+        await upload_use_case.mark_dispatch_unconfirmed(document.id, tenant_id, generation)
     response_data["processing_status"] = DocumentPollingStatus.QUEUED
     response_data["status_detail"] = (
         "Upload accepted. File stored successfully. Background processing will start when the worker is available."
@@ -1296,15 +1290,7 @@ async def parse_document_endpoint(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="No se ha podido procesar el documento. Comprueba el formato y vuelve a intentarlo.",
-        ) from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("document_parse_endpoint_failed", document_id=str(document_id))
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="No se ha podido procesar el documento. Vuelve a intentarlo.",
+            detail=str(exc),
         ) from exc
     return DocumentUploadResponse(
         document_id=document_id,

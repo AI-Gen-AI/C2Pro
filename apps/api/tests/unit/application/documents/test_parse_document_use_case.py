@@ -363,6 +363,6 @@ async def test_parse_document_handles_failure(
 
     # Verify status updated to ERROR
     mock_repository.update_status.assert_any_call(
-        tenant_id, document_id, DocumentStatus.ERROR, parsing_error="No se ha podido procesar el documento. Comprueba el formato y vuelve a intentarlo."
+        tenant_id, document_id, DocumentStatus.ERROR, parsing_error="Storage boom"
     )
     assert mock_repository.commit.call_count == 2

@@ -219,3 +219,25 @@ class UploadDocumentUseCase:
 
         await self.document_repository.refresh(new_document)
         return new_document
+
+    async def reserve_processing_generation(self, document_id: UUID, tenant_id: UUID) -> int | None:
+        """Reserve and commit a processing generation before the task is published.
+
+        A PENDING ownerless row then means a task may be queued even before a
+        worker claims its lease, so a failed publish stays recoverable.
+        Repositories without a processing-authority store return ``None``.
+        """
+        generation = await self.document_repository.begin_processing_generation(
+            require_tenant_id(tenant_id), document_id, self.created_revision_id
+        )
+        if generation is not None:
+            await self.document_repository.commit()
+        return generation
+
+    async def mark_dispatch_unconfirmed(
+        self, document_id: UUID, tenant_id: UUID, generation: int
+    ) -> None:
+        """Record that the publish of ``generation`` was not confirmed (retry stays possible)."""
+        await self.document_repository.mark_processing_dispatch_unconfirmed(
+            require_tenant_id(tenant_id), document_id, generation
+        )
