@@ -64,37 +64,12 @@ export function useTimelineDocuments(projectId: string, items: ChangeItem[]) {
   };
 }
 
-export const SUMMARY_LABEL = { added: "Añadidos", modified: "Modificados", removed: "Eliminados" } as const;
-export const SUMMARY_TYPES = ["added", "modified", "removed"] as const;
-
-type ComparisonDetail = { changes: { change_type?: string }[] };
-
-export function useTimelineSummary(projectId: string, items: ChangeItem[]) {
-  // Historical results remain visible in the log but do not add the same
-  // comparison's changes to the summary a second time.
-  const comparisons = items.filter((item) => isComparison(item) && item.effective !== false);
-  const withDetail = comparisons.filter((item) => item.document_id && item.provenance?.target_revision_id);
-  const details = useQueries({
-    queries: withDetail.map((item) => ({
-      queryKey: ["timeline-comparison", projectId, item.document_id, item.provenance?.target_revision_id, item.event_id],
-      queryFn: async ({ signal }: { signal: AbortSignal }) => (await apiClient.get<ComparisonDetail>(
-        `/projects/${projectId}/documents/${item.document_id}/changes/${item.provenance?.target_revision_id}`,
-        { signal, params: { event_id: item.event_id } },
-      )).data,
-      staleTime: Infinity,
-      retry: false,
-    })),
-  });
-  const counts = { added: 0, modified: 0, removed: 0 };
-  for (const detail of details) {
-    for (const { change_type } of detail.data?.changes ?? []) {
-      if (change_type === "added" || change_type === "modified" || change_type === "removed") counts[change_type]++;
-    }
-  }
-  return {
-    counts,
-    loading: details.some((detail) => detail.isPending),
-    incomplete: comparisons.length !== withDetail.length || details.some((detail) => detail.isError),
-    hasResults: details.some((detail) => detail.isSuccess),
-  };
+export function summarizeTimeline(items: ChangeItem[]) {
+  const current = items.filter((item) => item.effective !== false);
+  const changes = current.filter((item) => item.change_cause === "BUSINESS_STATE_CHANGED");
+  return [
+    { label: "Cambios", value: changes.length },
+    { label: "Documentos afectados", value: new Set(changes.flatMap((item) => item.document_id ? [item.document_id] : [])).size },
+    { label: "Requieren revisión", value: current.filter((item) => item.state === "needs_review").length },
+  ];
 }

@@ -382,7 +382,23 @@ describe("ChangeDetailPage — clause differences and alert changes", () => {
     expect(screen.getByTestId("change-page-1")).toHaveTextContent("Página 2");
     expect(screen.getByTestId("change-type-2")).toHaveTextContent("Cláusula modificada");
     expect(screen.getByTestId("change-page-2")).toHaveTextContent("Página 1 → 2");
-    expect(screen.getAllByText("No existe en esta versión", { selector: "pre" })).toHaveLength(2);
+    expect(within(screen.getByTestId("change-0")).getByText("No existía en la versión anterior")).toBeVisible();
+    expect(within(screen.getByTestId("change-1")).getByText("Eliminada en esta versión")).toBeVisible();
+  });
+
+  it("separates a missing text from a clause that was added or deleted", async () => {
+    detail([
+      { change_type: "added", after: {} },
+      { change_type: "removed", before: { full_text: "   " } },
+      { change_type: "modified", before: { full_text: "Texto original" }, after: null },
+      { change_type: "modified", before: null, after: null },
+    ]);
+    render(<ChangeDetailPage />);
+    const texts = async (index: number) => Array.from((await screen.findByTestId(`change-${index}`)).querySelectorAll("pre"), (side) => side.textContent);
+    expect(await texts(0)).toEqual(["No existía en la versión anterior", "Texto no disponible"]);
+    expect(await texts(1)).toEqual(["Texto no disponible", "Eliminada en esta versión"]);
+    expect(await texts(2)).toEqual(["Texto original", "Texto no disponible"]);
+    expect(await texts(3)).toEqual(["Texto no disponible en la versión anterior", "Texto no disponible en esta versión"]);
   });
 
   it("lists how each alert changed once the new version was approved", async () => {

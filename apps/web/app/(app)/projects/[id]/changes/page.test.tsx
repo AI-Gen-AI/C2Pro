@@ -11,7 +11,6 @@ const apiClientGetMock = vi.fn();
 const timelineMock = vi.fn();
 const documentListMock = vi.fn();
 const revisionsMock = vi.fn();
-const comparisonMock = vi.fn();
 
 const ENDPOINT = "/projects/proj_changes_001/timeline";
 
@@ -19,12 +18,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   documentListMock.mockResolvedValue({ data: { items: [] } });
   revisionsMock.mockResolvedValue({ data: [] });
-  comparisonMock.mockResolvedValue({ data: { changes: [] } });
   apiClientGetMock.mockImplementation((url: string, config?: { params?: { cursor?: string; event_id?: string } }) => {
     if (url === ENDPOINT) return timelineMock(url, config);
     if (url === "/projects/proj_changes_001/documents") return documentListMock(url, config);
     if (/^\/documents\/[^/]+\/revisions$/.test(url)) return revisionsMock(url, config);
-    if (url.includes("/changes/")) return comparisonMock(url, config);
     throw new Error(`Unexpected path: ${url}`);
   });
 });
@@ -303,44 +300,57 @@ describe("ProjectChangesPage — document metadata and change totals", () => {
     expect(revisionsMock.mock.calls.map(([url]) => url).sort()).toEqual(["/documents/doc-1/revisions", "/documents/doc-2/revisions"]);
   });
 
-  it("reuses revision cache across pages, filters cards and counts all loaded matching changes without double-counting history", async () => {
+  it("makes no detail requests for ten timeline cards with revision links", async () => {
     documents();
-    timelineMock.mockResolvedValueOnce(page([item({ event_id: "first", effective: true }),
-      item({ event_id: "history", effective: false })], "cursor"))
-      .mockResolvedValueOnce(page([item({ event_id: "second", document_id: "doc-2", effective: true }),
-        item({ event_id: "third", effective: true, provenance: { target_revision_id: "rev-3" } })]));
-    comparisonMock.mockImplementation((_url, config) => {
-      const kinds: Record<string, string[]> = {
-        first: ["added", "modified", "renumbered"],
-        second: ["removed"],
-        third: ["added"],
-      };
-      return Promise.resolve({ data: { changes: kinds[config.params.event_id].map((change_type) => ({ change_type })) } });
-    });
+    timeline(Array.from({ length: 10 }, (_, i) => item({
+      event_id: `test-${i}`,
+      document_id: i % 2 ? "doc-1" : "doc-2",
+      change_cause: "BUSINESS_STATE_CHANGED",
+    })));
     render(<ProjectChangesPage />);
-    const summary = () => Array.from(screen.queryByLabelText("Cambios por tipo")?.querySelectorAll("dd") ?? [], (element) => element.textContent);
+    expect(await screen.findAllByRole("link", { name: "Ver antes, después y alertas" })).toHaveLength(10);
+    await waitFor(() => expect(revisionsMock).toHaveBeenCalledTimes(2));
+    expect(apiClientGetMock.mock.calls.map(([url]) => url).sort()).toEqual([
+      "/documents/doc-1/revisions",
+      "/documents/doc-2/revisions",
+      "/projects/proj_changes_001/documents",
+      ENDPOINT,
+    ]);
+  });
+
+  it("summarizes loaded comparisons without counting history or newly discovered facts as changes", async () => {
+    documents();
+    const material = { effective: true, change_cause: "BUSINESS_STATE_CHANGED" } as const;
+    timelineMock.mockResolvedValueOnce(page([
+      item({ ...material, event_id: "first" }),
+      item({ ...material, event_id: "history", effective: false, state: "needs_review" }),
+      item({ event_id: "discovery", document_id: "doc-3", change_cause: "NEWLY_DISCOVERED" }),
+    ], "cursor")).mockResolvedValueOnce(page([
+      item({ ...material, event_id: "second", document_id: "doc-2", state: "needs_review" }),
+      item({ ...material, event_id: "third", provenance: { target_revision_id: "rev-3" } }),
+      item({ event_id: "review", state: "needs_review" }),
+    ]));
+    render(<ProjectChangesPage />);
+    const summary = () => Array.from(screen.queryByLabelText("Recuento de cambios y revisiones")?.querySelectorAll("dd") ?? [], (element) => element.textContent);
     await waitFor(() => expect(summary()).toEqual(["1", "1", "0"]));
     await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
-    await waitFor(() => expect(summary()).toEqual(["2", "1", "1"]));
+    await waitFor(() => expect(summary()).toEqual(["3", "2", "2"]));
     await userEvent.selectOptions(screen.getByLabelText("Documento"), "doc-2");
     expect(screen.queryByTestId("change-item-first")).not.toBeInTheDocument();
     expect(screen.getByTestId("change-item-second")).toBeVisible();
-    expect(summary()).toEqual(["0", "0", "1"]);
-    expect(comparisonMock.mock.calls.map(([, config]) => config.params.event_id).sort()).toEqual(["first", "second", "third"]);
-    expect(revisionsMock.mock.calls.map(([url]) => url)).toEqual(["/documents/doc-1/revisions", "/documents/doc-2/revisions"]);
+    expect(summary()).toEqual(["1", "1", "1"]);
+    expect(revisionsMock.mock.calls.map(([url]) => url).sort()).toEqual(["/documents/doc-1/revisions", "/documents/doc-2/revisions", "/documents/doc-3/revisions"]);
     expect(documentListMock).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the card and never renders a raw ID when documents or revisions cannot be read", async () => {
     documentListMock.mockRejectedValue(new Error("document not found"));
     revisionsMock.mockRejectedValue(new Error("revision not found"));
-    comparisonMock.mockRejectedValue(new Error("detail not found"));
     timeline([item({ event_id: "unavailable-result" })]);
     render(<ProjectChangesPage />);
     const card = await cardFor("change-item-unavailable-result");
     expect(card.getByRole("heading", { name: "Documento no disponible" })).toBeVisible();
     expect(card.getByText(/Versión no disponible/)).toBeVisible();
     expect(card.queryByText(/doc-1|rev-2|not found/)).not.toBeInTheDocument();
-    expect(await screen.findByText(/faltan detalles de algunas comparaciones/i)).toBeVisible();
   });
 });

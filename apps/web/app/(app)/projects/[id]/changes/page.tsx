@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiClient } from "@/lib/api/client";
 import { ChangeQualification } from "./change-qualification";
-import { DOCUMENT_TYPE_LABEL, revisionPairLabel, SUMMARY_LABEL, SUMMARY_TYPES, useTimelineDocuments, useTimelineSummary, type ChangeItem } from "./timeline-data";
+import { DOCUMENT_TYPE_LABEL, revisionPairLabel, summarizeTimeline, useTimelineDocuments, type ChangeItem } from "./timeline-data";
 
 const UNAVAILABLE = "unavailable";
 type Timeline = { items: ChangeItem[]; next_cursor: string | null };
@@ -75,7 +75,7 @@ function TimelineContent({ projectId }: { projectId: string }) {
   const visibleItems = items.filter((item) => !activeFilter || (activeFilter === UNAVAILABLE
     ? !item.document_id || !documents.has(item.document_id)
     : item.document_id === activeFilter));
-  const summary = useTimelineSummary(projectId, visibleItems);
+  const summary = summarizeTimeline(visibleItems);
 
   return (
     <div className="space-y-5" data-testid="project-changes-page">
@@ -98,7 +98,7 @@ function TimelineContent({ projectId }: { projectId: string }) {
           <CardHeader className="gap-4 sm:flex-row sm:items-start sm:justify-between sm:space-y-0">
             <div>
               <h2 className="text-base font-semibold">Resumen del periodo cargado</h2>
-              <p className="mt-1 text-sm text-muted-foreground">Cambios en las comparaciones vigentes de los documentos mostrados.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Cambios en el contenido y resultados pendientes de revisión, sin contar las comparaciones reemplazadas.</p>
             </div>
             <label className="flex min-w-0 flex-col gap-1 text-sm font-medium sm:max-w-[45%]">
               Documento
@@ -114,16 +114,13 @@ function TimelineContent({ projectId }: { projectId: string }) {
               </select>
             </label>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {summary.loading ? <p role="status" className="text-sm text-muted-foreground">Calculando el resumen…</p> : (
-              <dl className="grid grid-cols-3 gap-2" aria-label="Cambios por tipo">
-                {SUMMARY_TYPES.map((type) => <div key={type} className="min-w-0 rounded-md border px-2 py-2 text-center">
-                  <dt className="break-words text-xs text-muted-foreground sm:text-sm">{SUMMARY_LABEL[type]}</dt>
-                  <dd className="text-xl font-semibold tabular-nums">{summary.incomplete && !summary.hasResults ? <span className="text-xs font-medium">No disponible</span> : summary.counts[type]}</dd>
-                </div>)}
-              </dl>
-            )}
-            {summary.incomplete ? <p className="text-sm text-muted-foreground">Faltan detalles de algunas comparaciones. Los recuentos disponibles pueden estar incompletos.</p> : null}
+          <CardContent>
+            <dl className="grid grid-cols-3 gap-2" aria-label="Recuento de cambios y revisiones">
+              {summary.map(({ label, value }) => <div key={label} className="flex min-w-0 flex-col justify-between rounded-md border px-2 py-2 text-center">
+                <dt className="break-words text-xs text-muted-foreground sm:text-sm">{label}</dt>
+                <dd className="text-xl font-semibold tabular-nums">{value}</dd>
+              </div>)}
+            </dl>
           </CardContent>
         </Card>
       ) : null}

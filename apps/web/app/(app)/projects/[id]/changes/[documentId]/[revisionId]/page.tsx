@@ -80,7 +80,7 @@ export default function ChangeDetailPage() {
     <ProjectionNote projection={data.projection} />
     {data.changes.length === 0 ? <Card><CardContent className="pt-6 text-muted-foreground">{data.state === "ready" && !data.change_cause ? "La comparación terminó sin diferencias relevantes." : "No hay diferencias detalladas disponibles."}</CardContent></Card> : data.changes.map((change, index) => {
       const page = pageLabel(change);
-      return <Card key={`${change.anchor ?? "change"}-${index}`} data-testid={`change-${index}`}><CardHeader><CardTitle className="flex flex-wrap items-center gap-2 text-base">{change.anchor ? `Cláusula ${change.anchor}` : "Cambio de versión"}{change.change_type ? <Badge variant="secondary" data-testid={`change-type-${index}`}>{TYPE_LABEL[change.change_type]}</Badge> : null}{page ? <span className="text-sm font-normal text-muted-foreground" data-testid={`change-page-${index}`}>{page}</span> : null}</CardTitle>{change.needs_review ? <div className="space-y-1"><ReviewBadge /><p className="text-sm text-muted-foreground">No está claro qué cláusula de la versión anterior corresponde a esta; confírmalo antes de fiarte del cambio.</p></div> : null}</CardHeader><CardContent className="grid gap-4 md:grid-cols-2"><EvidenceSide title="Antes" value={change.before} /><EvidenceSide title="Después" value={change.after} /><ImpactPanel index={index} impact={data.impacts?.find((entry) => entry.change_index === index)} /><div className="md:col-span-2 text-sm text-muted-foreground"><FileSearch className="mr-1 inline h-4 w-4" />{(change.evidence_refs ?? data.evidence_refs ?? []).map((ref) => `${ref.source ?? "origen"}: ${ref.locator ?? "ubicación"}`).join(" · ") || "Evidencia de origen no disponible"}</div></CardContent></Card>;
+      return <Card key={`${change.anchor ?? "change"}-${index}`} data-testid={`change-${index}`}><CardHeader><CardTitle className="flex flex-wrap items-center gap-2 text-base">{change.anchor ? `Cláusula ${change.anchor}` : "Cambio de versión"}{change.change_type ? <Badge variant="secondary" data-testid={`change-type-${index}`}>{TYPE_LABEL[change.change_type]}</Badge> : null}{page ? <span className="text-sm font-normal text-muted-foreground" data-testid={`change-page-${index}`}>{page}</span> : null}</CardTitle>{change.needs_review ? <div className="space-y-1"><ReviewBadge /><p className="text-sm text-muted-foreground">No está claro qué cláusula de la versión anterior corresponde a esta; confírmalo antes de fiarte del cambio.</p></div> : null}</CardHeader><CardContent className="grid gap-4 md:grid-cols-2"><EvidenceComparison change={change} /><ImpactPanel index={index} impact={data.impacts?.find((entry) => entry.change_index === index)} /><div className="md:col-span-2 text-sm text-muted-foreground"><FileSearch className="mr-1 inline h-4 w-4" />{(change.evidence_refs ?? data.evidence_refs ?? []).map((ref) => `${ref.source ?? "origen"}: ${ref.locator ?? "ubicación"}`).join(" · ") || "Evidencia de origen no disponible"}</div></CardContent></Card>;
     })}
     <OutcomeHistory history={data.history} shown={data.event_id} base={base} />
   </div>;
@@ -198,8 +198,28 @@ function ReviewBadge({ testId }: { testId?: string }) {
   return <Badge variant="warning" data-testid={testId}><AlertTriangle className="mr-1 h-3 w-3" />Requiere revisión</Badge>;
 }
 
-function EvidenceSide({ title, value }: { title: string; value: ClauseSnapshot | null | undefined }) {
-  return <section className="rounded-md border p-3"><h2 className="mb-2 text-sm font-semibold">{title}</h2><pre className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{value ? String(value.full_text ?? "Sin texto") : "No existe en esta versión"}</pre></section>;
+function EvidenceComparison({ change }: { change: Change }) {
+  const before = change.before?.full_text;
+  const after = change.after?.full_text;
+  const hasBefore = before?.trim();
+  const hasAfter = after?.trim();
+  let beforeText = before && hasBefore ? before : "Texto no disponible";
+  let afterText = after && hasAfter ? after : "Texto no disponible";
+
+  if (change.change_type === "added") {
+    beforeText = "No existía en la versión anterior";
+  } else if (change.change_type === "removed") {
+    afterText = "Eliminada en esta versión";
+  } else if (!hasBefore && !hasAfter) {
+    beforeText = "Texto no disponible en la versión anterior";
+    afterText = "Texto no disponible en esta versión";
+  }
+
+  return <><EvidenceSide title="Antes" text={beforeText} /><EvidenceSide title="Después" text={afterText} /></>;
+}
+
+function EvidenceSide({ title, text }: { title: string; text: string }) {
+  return <section className="rounded-md border p-3"><h2 className="mb-2 text-sm font-semibold">{title}</h2><pre className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{text}</pre></section>;
 }
 
 const IMPACT_LABEL = { CONFIRMED: "Impacto confirmado", CANDIDATE: "Impacto posible", UNKNOWN: "Impacto desconocido" } as const;
