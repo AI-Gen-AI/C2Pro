@@ -11,11 +11,11 @@ def test_worker_default_queue_matches_deployed_worker_entrypoint() -> None:
     worker = (API_ROOT / "scripts" / "run_worker.sh").read_text(encoding="utf-8")
     # The worker consumes every queue the app can publish to (plus the legacy
     # document_parsing so in-flight messages from the previous release drain).
-    default_queues = (
-        'CELERY_QUEUES:-document_ingestion,document_analysis,maintenance,document_parsing'
-    )
-    assert default_queues in worker
-    consumed = set(default_queues.split(":-")[1].split(","))
+    all_queues = 'ALL_DEFAULT="document_ingestion,document_analysis,maintenance,document_parsing"'
+    assert all_queues in worker
+    # The dedicated maintenance process owns "maintenance"; main drains the rest.
+    assert 'MAIN_DEFAULT="document_ingestion,document_analysis,document_parsing"' in worker
+    consumed = set(all_queues.split('"')[1].split(","))
     assert celery_app.conf.task_default_queue in consumed
 
 

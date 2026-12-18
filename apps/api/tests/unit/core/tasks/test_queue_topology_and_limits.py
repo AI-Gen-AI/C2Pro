@@ -161,8 +161,9 @@ def test_default_worker_consumes_all_queues_including_legacy_drain() -> None:
         QUEUE_LEGACY,
     }
     worker = (TASKS_DIR.parents[2] / "scripts" / "run_worker.sh").read_text(encoding="utf-8")
-    assert ":-" + ",".join(DEFAULT_WORKER_QUEUES) in worker
+    assert 'ALL_DEFAULT="' + ",".join(DEFAULT_WORKER_QUEUES) + '"' in worker
     assert "CELERY_CONCURRENCY:-2" in worker
+    assert "CELERY_MAINTENANCE_CONCURRENCY:-1" in worker
 
 
 def test_document_tasks_declare_queue_limits_and_no_auto_retry_on_timeout() -> None:
