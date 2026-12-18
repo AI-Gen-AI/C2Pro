@@ -265,7 +265,7 @@ class ParseDocumentUseCase:
         except Exception as e:
             logger.error("document_parsing_failed", document_id=document_id, error=str(e))
             await self.document_repository.update_status(
-                scoped_tenant_id, document_id, DocumentStatus.ERROR, parsing_error=str(e)
+                scoped_tenant_id, document_id, DocumentStatus.ERROR, parsing_error="No se ha podido procesar el documento. Comprueba el formato y vuelve a intentarlo."
             )
             await self.document_repository.commit()
             raise # Re-raise to ensure error is propagated

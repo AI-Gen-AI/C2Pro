@@ -14,6 +14,7 @@ import contextvars
 import inspect
 import logging
 import re
+import threading
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from src.analysis.adapters.graph.workflow import close_checkpointer_resources
 from src.analysis.domain.n4_failure_kinds import N4_COVERAGE_SCHEMA_VERSION, N4FailureKind
 from src.analysis.factories.orchestrator_factory import AnalysisOrchestratorFactory
 from src.core import checkpoint_lineage, processing_authority
-from src.core.database import close_db, get_raw_session, init_db
+from src.core.database import close_db, get_raw_session, independent_raw_session, init_db
 from src.core.dlq.dlq_service import DLQService
 from src.core.processing_authority import (
     ProcessingAuthority,
@@ -137,6 +138,7 @@ async def _document_processing_heartbeat_loop(
     *,
     authority: ProcessingAuthority,
     interval_seconds: float = PROCESSING_HEARTBEAT_INTERVAL_SECONDS,
+    session_context: Any = None,
 ) -> None:
     """Renew this attempt's DB-clock lease while the worker is alive.
 
@@ -146,10 +148,11 @@ async def _document_processing_heartbeat_loop(
     fenced writes fail closed on their own; heartbeat freshness is never
     authority by itself.
     """
+    session_context = session_context or get_raw_session
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            async with get_raw_session() as heartbeat_session:
+            async with session_context() as heartbeat_session:
                 renewed = await processing_authority.heartbeat(heartbeat_session, authority)
                 if renewed:
                     await heartbeat_session.commit()
@@ -180,12 +183,52 @@ async def _document_processing_heartbeat_loop(
             return
 
 
-async def _stop_processing_heartbeat(task: asyncio.Task[None] | None) -> None:
-    if task is None:
-        return
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
+class _ProcessingHeartbeat:
+    """Independent event loop and DB connections; never borrow the worker pool."""
+
+    def __init__(self, authority: ProcessingAuthority) -> None:
+        self.authority = authority
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._thread = threading.Thread(target=self._run, name="processing-heartbeat")
+        self._thread.start()
+
+    def _run(self) -> None:
+        async def run() -> None:
+            with self._lock:
+                if self._stop.is_set():
+                    return
+                self._loop = asyncio.get_running_loop()
+                task = asyncio.create_task(_document_processing_heartbeat_loop(
+                    authority=self.authority, session_context=independent_raw_session,
+                ))
+                self._task = task
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            finally:
+                with self._lock:
+                    self._loop = None
+                    self._task = None
+
+        try:
+            asyncio.run(run())
+        except Exception:
+            logger.exception("document_processing_heartbeat_thread_failed")
+
+    async def stop(self) -> None:
+        with self._lock:
+            self._stop.set()
+            if self._loop is not None and self._task is not None:
+                self._loop.call_soon_threadsafe(self._task.cancel)
+        await asyncio.to_thread(self._thread.join)
+
+
+async def _stop_processing_heartbeat(heartbeat: _ProcessingHeartbeat) -> None:
+    await heartbeat.stop()
 
 
 def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1594,7 +1637,7 @@ async def _run_document_analysis(
         await session.commit()
         _note_progress(tenant_id=tenant_id, grant=grant)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             with processing_authority.bound_authority(grant):
                 outcome = await _analyze_owned(
@@ -2397,7 +2440,7 @@ async def _process(
         await session.commit()
         _note_progress(tenant_id=tenant_id, grant=grant, source_revision=source_revision)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             if resolution_error is not None:
                 raise resolution_error
@@ -2819,7 +2862,7 @@ async def _record_ingestion_failure(
                 source_revision.revision_id,
                 projection_error,
             )
-    await repo.update_status(tenant_id, document_id, DocumentStatus.ERROR, parsing_error=str(error))
+    await repo.update_status(tenant_id, document_id, DocumentStatus.ERROR, parsing_error="No se ha podido procesar el documento. Comprueba el formato y vuelve a intentarlo.")
     # Release the lease (retryable), so Celery's retry can acquire a new fence.
     await processing_authority.settle(
         session, grant, phase=ProcessingPhase.PENDING, outcome="ingestion_failed", error=str(error)
