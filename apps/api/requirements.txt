@@ -58,6 +58,7 @@ cryptography>=50.0.0
 presidio-analyzer==2.2.354  # Requires spacy
 presidio-anonymizer==2.2.354  # Requires spacy
 spacy==3.7.2
+numpy>=1.26,<2.0  # spacy==3.7.2 / thinc 8.2.x are built against the numpy 1.x ABI; numpy 2 breaks the spaCy import (N2 anonymizer)
 # The Spanish spaCy model is not pip-installable — it's a separate ~100MB
 # download, provisioned in the Docker image (see apps/api/Dockerfile) via:
 #   python -m spacy download es_core_news_md
