@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowLeft, BellRing, FileSearch, History, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiClient } from "@/lib/api/client";
+import { ChangeQualification } from "../../change-qualification";
 
 type ClauseSnapshot = { full_text?: string; extracted_entities?: { evidence_location?: { page_number?: number | null; page_numbers?: number[] } } } & Record<string, unknown>;
 type EvidenceRef = { locator?: string; source?: string };
@@ -14,7 +16,7 @@ type Change = { anchor?: string; evidence_refs?: EvidenceRef[]; change_type?: "a
 type ImpactItem = { target: { entity_type: string; potentially_stale?: boolean | null }; status: "CONFIRMED" | "CANDIDATE" };
 type ChangeImpact = { change_index: number; assessment: { status: "CONFIRMED" | "CANDIDATE" | "UNKNOWN"; items: ImpactItem[] } };
 type Projection = { status: "none" | "provisional" | "unavailable"; projected_score?: number | null; projected_delta?: number | null; qualification?: string | null };
-type Lineage = { matcher_status?: string | null; provenance?: { recomputed_from_engine?: string }; event_id?: string; occurred_at?: string; event_type?: string; state?: string; derivation?: "original" | "recomputed" | "reinterpreted" | null; effective?: boolean | null; superseded_by_event_id?: string | null };
+type Lineage = { matcher_status?: string | null; event_id?: string; occurred_at?: string; event_type?: string; state?: string; derivation?: "original" | "recomputed" | "reinterpreted" | null; effective?: boolean | null; superseded_by_event_id?: string | null };
 type AlertChange = { alert_id: string; title: string; outcome: "kept" | "resolved" | "reopened" | "dismissed_kept"; reason: string };
 type AlertReconciliation = { created?: number; changes?: AlertChange[] };
 type Materialization = { state: string; qualifications: string[]; alert_reconciliation?: AlertReconciliation | null };
@@ -43,23 +45,40 @@ export default function ChangeDetailPage() {
   // ?event=<id> reads one specific (possibly historical) comparison of this revision.
   const eventId = useSearchParams()?.get("event") ?? null;
   const base = `/projects/${projectId}/changes/${documentId}/${revisionId}`;
-  const { data, isLoading, error } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["revision-change", projectId, documentId, revisionId, eventId],
     // Approving the revision changes this detail (trust, alert changes): never serve a cached copy.
     staleTime: 0,
     refetchOnMount: "always",
     queryFn: async () => (await apiClient.get<Detail>(`/projects/${projectId}/documents/${documentId}/changes/${revisionId}`, eventId ? { params: { event_id: eventId } } : undefined)).data,
   });
-  if (isLoading) return <div className="py-24 text-center text-muted-foreground">Cargando la evidencia…</div>;
-  if (error || !data) return <div className="py-24 text-center text-destructive">No está disponible el detalle de este cambio.</div>;
+  const heading = (
+    <>
+      <Link className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground" href={`/projects/${projectId}/changes`}><ArrowLeft aria-hidden="true" className="mr-1 h-4 w-4" />Volver a ¿Qué cambió?</Link>
+      <h1 className="text-3xl font-bold tracking-tight">Detalle del cambio</h1>
+    </>
+  );
+  if (isPending || !data) return <div className="space-y-5" data-testid="change-detail-page">
+    {heading}
+    {isError ? <Card><CardContent className="space-y-4 pt-6 text-center">
+      <p role="alert" className="text-destructive">No está disponible el detalle de este cambio.</p>
+      <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>Reintentar</Button>
+    </CardContent></Card> : <p role="status" className="py-16 text-center text-muted-foreground">Cargando la evidencia…</p>}
+  </div>;
+  const stateLabel = data.state === "needs_review" ? "El cambio requiere revisión" :
+    data.state === "error" ? "Falló el análisis de la versión" :
+    data.state === "processing" ? "Comparando la nueva versión" : "Sin cambios relevantes";
   return <div className="space-y-5" data-testid="change-detail-page">
-    <Link className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground" href={`/projects/${projectId}/changes`}><ArrowLeft className="mr-1 h-4 w-4" />Volver a ¿Qué cambió?</Link>
-    <div><h1 className="text-3xl font-bold tracking-tight">Detalle del cambio</h1>{data.state === "needs_review" ? <ReviewBadge testId="change-detail-state" /> : null}<p className="text-muted-foreground">{(data.change_cause && CAUSE_LABEL[data.change_cause]) ?? "Sin cambios relevantes"} · {data.confidence == null ? "confianza no disponible" : `${Math.round(data.confidence * 100)}% de confianza`}</p>{data.qualification_reason ? <p className="text-sm text-muted-foreground" data-testid="change-detail-qualification">{data.matcher_status === "unsupported" ? "Se comparó con un motor no registrado: no es un resultado verificado." : "Se comparó con un comparador anterior: conviene revisar el resultado."}</p> : null}</div>
+    {heading}
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">{data.state === "needs_review" ? <ReviewBadge testId="change-detail-state" /> : null}<ChangeQualification status={data.matcher_status} testId="change-detail-qualification" /></div>
+      <p className="text-muted-foreground">{(data.change_cause && CAUSE_LABEL[data.change_cause]) || stateLabel} · {data.confidence == null ? "confianza no disponible" : `${Math.round(data.confidence * 100)}% de confianza`}</p>
+    </div>
     <LineageNote detail={data} currentHref={base} />
     <RevisionStatusCard status={data.revision_status} />
     <AlertChangesCard status={data.revision_status} />
     <ProjectionNote projection={data.projection} />
-    {data.changes.length === 0 ? <Card><CardContent className="pt-6 text-muted-foreground">La comparación terminó sin diferencias relevantes.</CardContent></Card> : data.changes.map((change, index) => {
+    {data.changes.length === 0 ? <Card><CardContent className="pt-6 text-muted-foreground">{data.state === "ready" && !data.change_cause ? "La comparación terminó sin diferencias relevantes." : "No hay diferencias detalladas disponibles."}</CardContent></Card> : data.changes.map((change, index) => {
       const page = pageLabel(change);
       return <Card key={`${change.anchor ?? "change"}-${index}`} data-testid={`change-${index}`}><CardHeader><CardTitle className="flex flex-wrap items-center gap-2 text-base">{change.anchor ? `Cláusula ${change.anchor}` : "Cambio de versión"}{change.change_type ? <Badge variant="secondary" data-testid={`change-type-${index}`}>{TYPE_LABEL[change.change_type]}</Badge> : null}{page ? <span className="text-sm font-normal text-muted-foreground" data-testid={`change-page-${index}`}>{page}</span> : null}</CardTitle>{change.needs_review ? <div className="space-y-1"><ReviewBadge /><p className="text-sm text-muted-foreground">No está claro qué cláusula de la versión anterior corresponde a esta; confírmalo antes de fiarte del cambio.</p></div> : null}</CardHeader><CardContent className="grid gap-4 md:grid-cols-2"><EvidenceSide title="Antes" value={change.before} /><EvidenceSide title="Después" value={change.after} /><ImpactPanel index={index} impact={data.impacts?.find((entry) => entry.change_index === index)} /><div className="md:col-span-2 text-sm text-muted-foreground"><FileSearch className="mr-1 inline h-4 w-4" />{(change.evidence_refs ?? data.evidence_refs ?? []).map((ref) => `${ref.source ?? "origen"}: ${ref.locator ?? "ubicación"}`).join(" · ") || "Evidencia de origen no disponible"}</div></CardContent></Card>;
     })}
@@ -82,8 +101,8 @@ function LineageNote({ detail, currentHref }: { detail: Detail; currentHref: str
   }
   if (detail.derivation === "recomputed") {
     return <Card data-testid="change-detail-recomputed"><CardContent className="flex flex-wrap items-center gap-2 pt-6 text-sm">
-      <Badge variant="secondary">Recalculado con el comparador actual</Badge>
-      <span className="text-muted-foreground">Recalculado a partir de una comparación anterior{detail.provenance?.recomputed_from_engine ? ` hecha con ${detail.provenance.recomputed_from_engine}` : ""}, sobre las mismas evidencias. El original queda en el historial.</span>
+      <Badge variant="secondary">Comparación actualizada</Badge>
+      <span className="text-muted-foreground">Se volvió a hacer la comparación con el método actual y las mismas evidencias. El resultado anterior se conserva en el historial.</span>
     </CardContent></Card>;
   }
   return null;
@@ -104,7 +123,7 @@ const MATERIALIZATION_LABEL: Record<string, string> = {
 };
 
 const QUALIFICATION_LABEL: Record<string, string> = {
-  WBS_GOVERNANCE_REQUIRED: "La propuesta de WBS espera su revisión; no forma parte del WBS oficial.",
+  WBS_GOVERNANCE_REQUIRED: "La propuesta de desglose del trabajo está pendiente de revisión; no forma parte del desglose oficial.",
   RISK_ALERT_RECONCILIATION_REQUIRED: "Las alertas de riesgo de esta versión no se compararon con las de la anterior.",
 };
 
@@ -123,7 +142,7 @@ function RevisionStatusCard({ status }: { status: RevisionStatus | null | undefi
   const authorityUnresolved = status.is_current && !trustedCurrent;
   return <Card data-testid="revision-status"><CardContent className="space-y-2 pt-6 text-sm">
     <div className="flex flex-wrap items-center gap-2">
-      <Badge variant={trustedCurrent ? "success" : "outline"} data-testid="revision-currency">{trustedCurrent ? <><ShieldCheck className="mr-1 h-3 w-3" />Versión vigente aprobada</> : authorityUnresolved ? "Versión vigente sin verificar" : "No es la versión vigente"}</Badge>
+      <Badge variant={trustedCurrent ? "success" : "outline"} data-testid="revision-currency">{trustedCurrent ? <><ShieldCheck className="mr-1 h-3 w-3" />Versión vigente aprobada</> : authorityUnresolved ? "No se ha confirmado qué versión está vigente" : "No es la versión vigente"}</Badge>
       <span className="text-muted-foreground" data-testid="revision-trust">{status.trust_state ? TRUST_LABEL[status.trust_state] : "Esta versión no tiene un resultado de análisis asociado."}</span>
       {authorityUnresolved ? <p className="w-full text-muted-foreground" data-testid="revision-authority-warning">No se ha verificado cuál es la versión vigente con una base aprobada, así que no se afirma ninguna.</p> : null}
     </div>
@@ -205,6 +224,6 @@ function ProjectionNote({ projection }: { projection: Projection | null | undefi
     {projection.status === "provisional" && projection.projected_score != null
       ? <>Coherencia proyectada (provisional): {projection.projected_score}{projection.projected_delta != null ? ` (${projection.projected_delta > 0 ? "+" : ""}${projection.projected_delta})` : ""} — si se aprueba esta versión.</>
       : <>Coherencia proyectada no disponible.</>}
-    {unverified ? <span> Basada en una identidad temporal sin verificar.</span> : null}
+    {unverified ? <span> No se ha confirmado que las cláusulas comparadas correspondan entre sí.</span> : null}
   </CardContent></Card>;
 }
