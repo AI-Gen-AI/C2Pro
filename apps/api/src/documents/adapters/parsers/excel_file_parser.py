@@ -175,6 +175,10 @@ _MATERIAL_UNIT_TOKENS = frozenset({
 })
 
 
+# Short schedule aliases that must match a header EXACTLY (see ``_match_canonical``).
+_EXACT_ONLY_ALIASES = frozenset({"start", "finish", "end"})
+
+
 class ExcelFileParser:
     """
     Adapter class for parsing Excel files.
@@ -903,6 +907,11 @@ class ExcelFileParser:
         for canonical, accepted in aliases.items():
             for alias in sorted(accepted):
                 alias_tokens = cls._normalize_header(alias).split()
+                if alias in _EXACT_ONLY_ALIASES and header_norm != alias:
+                    # B1's short aliases ("start"/"finish"/"end") are only the WHOLE header: as a token subset they
+                    # would also swallow day OFFSETS such as ``start_day`` / ``finish_day`` and collide with the
+                    # real date columns (the original Gate-0 schedule carries both).
+                    continue
                 if alias_tokens and all(tok in header_tokens for tok in alias_tokens):
                     score = (len(alias_tokens), len("".join(alias_tokens)))
                     if score > best_score:
