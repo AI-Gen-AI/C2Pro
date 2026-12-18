@@ -19,32 +19,100 @@ export const REQUEST_TIMEOUT_MESSAGE =
 
 type TokenRefresher = () => Promise<string | null>;
 
+/**
+ * Identity under which the credentials currently in the auth store were issued. Every request
+ * captures its key at send time; a 401 is only replayed (or allowed to sign the user out) while
+ * the key is still the current one, so a late response can never act under another identity.
+ */
+export interface AuthContext {
+  userId: string | null;
+  sessionId: string | null;
+  orgId: string | null;
+  tenantId: string | null;
+}
+
+const NO_CONTEXT = "none";
+let currentKey = NO_CONTEXT;
+/** Bumped whenever the context changes or the refresher is swapped; scopes in-flight refreshes. */
+let generation = 0;
 let tokenRefresher: TokenRefresher | null = null;
-let refreshInFlight: Promise<string | null> | null = null;
+const inFlight = new Map<string, Promise<RefreshOutcome>>();
+
+export const authContextKey = (context: AuthContext): string =>
+  JSON.stringify([context.userId, context.sessionId, context.orgId, context.tenantId]);
+
+/** AuthSync commits the context together with the token it just wrote to the store (null = signed out). */
+export const setAuthContext = (context: AuthContext | null) => {
+  const next = context ? authContextKey(context) : NO_CONTEXT;
+  if (next !== currentKey) {
+    currentKey = next;
+    generation += 1;
+  }
+};
+
+export const getAuthContextKey = (): string => currentKey;
 
 /** AuthSync registers how to mint a fresh Clerk token (`getToken({ skipCache: true })`). */
 export const setAuthTokenRefresher = (refresher: TokenRefresher | null) => {
   tokenRefresher = refresher;
-  refreshInFlight = null;
+  generation += 1;
 };
 
 export const hasAuthTokenRefresher = (): boolean => tokenRefresher !== null;
 
-/**
- * Forces a fresh token. Concurrent callers (several 401s landing together) share ONE refresh so
- * Clerk is not hit once per failed request. Resolves `null` when no refresher is registered or
- * the refresh fails; callers then fall back to the sign-in redirect.
- */
-export const refreshAuthToken = (): Promise<string | null> => {
-  if (!tokenRefresher) return Promise.resolve(null);
-  if (!refreshInFlight) {
-    refreshInFlight = tokenRefresher()
-      .catch(() => null)
-      .finally(() => {
-        refreshInFlight = null;
-      });
+/** Raised instead of replaying or signing out when the identity changed under a request. */
+export class AuthContextChangedError extends Error {
+  readonly code = "ERR_AUTH_CONTEXT_CHANGED";
+  constructor() {
+    super("La sesión ha cambiado; la petición se ha cancelado.");
+    this.name = "AuthContextChangedError";
   }
-  return refreshInFlight;
+}
+
+export const isAuthContextChangedError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as { code?: string }).code === "ERR_AUTH_CONTEXT_CHANGED";
+
+export type RefreshOutcome =
+  | { kind: "ok"; token: string }
+  | { kind: "failed" }
+  | { kind: "stale" };
+
+/**
+ * Forces a fresh token for the context a request was SENT under.
+ *  - `stale`: the context changed before or during the refresh; the caller must neither replay
+ *    nor sign out.
+ *  - `failed`: same context, but no token could be minted; the session is really gone.
+ * Concurrent callers in the same context + generation share ONE refresh. In-flight promises are
+ * keyed by context+generation and only remove their own entry, so an older refresh finishing
+ * late can never clear (or feed) a newer one.
+ */
+export const refreshAuthToken = (
+  requestKey: string = currentKey,
+): Promise<RefreshOutcome> => {
+  if (requestKey !== currentKey) return Promise.resolve({ kind: "stale" });
+  if (!tokenRefresher) return Promise.resolve({ kind: "failed" });
+
+  const startedGeneration = generation;
+  const flightKey = `${requestKey}#${startedGeneration}`;
+  const existing = inFlight.get(flightKey);
+  if (existing) return existing;
+
+  const refresher = tokenRefresher;
+  const promise: Promise<RefreshOutcome> = refresher()
+    .catch(() => null)
+    .then((token): RefreshOutcome => {
+      if (requestKey !== currentKey || startedGeneration !== generation) {
+        return { kind: "stale" };
+      }
+      return token ? { kind: "ok", token } : { kind: "failed" };
+    })
+    .finally(() => {
+      if (inFlight.get(flightKey) === promise) inFlight.delete(flightKey);
+    });
+  inFlight.set(flightKey, promise);
+  return promise;
 };
 
 /** True when an error is a request timeout (axios ECONNABORTED/ETIMEDOUT or our fetch timeout). */

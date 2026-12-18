@@ -5,6 +5,8 @@
 
 import { handleAuthErrorStatus } from "@/lib/api/client";
 import {
+  AuthContextChangedError,
+  getAuthContextKey,
   DEFAULT_REQUEST_TIMEOUT_MS,
   REQUEST_TIMEOUT_MESSAGE,
   refreshAuthToken,
@@ -150,23 +152,36 @@ export async function fetchApiJson<T>(
   }
 
   const url = buildApiUrl(path, { server, scope });
+  // Identity this request is sent under; captured now, in this closure, never re-read later.
+  const requestKey = getAuthContextKey();
   let response = await fetchWithTimeout(url, requestInit, DEFAULT_REQUEST_TIMEOUT_MS);
 
-  // Expired Clerk token: refresh once and replay before treating the session as lost.
+  // Expired Clerk token: refresh once for THIS request's context and replay with the original
+  // identity headers (only the token is swapped). If the identity changed meanwhile, drop the
+  // request quietly: never replay it under another user/org and never sign the new session out.
   if (response.status === 401 && !server) {
-    const freshToken = await refreshAuthToken();
-    if (freshToken) {
+    const outcome = await refreshAuthToken(requestKey);
+    if (outcome.kind === "stale") {
+      throw new AuthContextChangedError();
+    }
+    if (outcome.kind === "ok") {
+      const replayHeaders = new Headers(requestInit.headers);
+      replayHeaders.set("Authorization", `Bearer ${outcome.token}`);
       response = await fetchWithTimeout(
         url,
-        { ...requestInit, headers: buildBrowserAuthHeaders(headers) },
+        { ...requestInit, headers: Object.fromEntries(replayHeaders.entries()) },
         DEFAULT_REQUEST_TIMEOUT_MS,
       );
+      // The identity may have changed while the replay was in flight.
+      if (response.status === 401 && requestKey !== getAuthContextKey()) {
+        throw new AuthContextChangedError();
+      }
     }
   }
 
   if (!response.ok) {
     if (!server) {
-      handleAuthErrorStatus(response.status);
+      handleAuthErrorStatus(response.status, requestKey);
     }
     throw new ApiRequestError(await parseError(response), response.status);
   }

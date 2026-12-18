@@ -5,13 +5,15 @@ import { useAuth, useOrganization, useOrganizationList } from "@clerk/nextjs";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { handleAuthErrorStatus } from "@/lib/api/client";
-import { setAuthTokenRefresher } from "@/lib/api/auth-refresh";
+import { setAuthContext, setAuthTokenRefresher } from "@/lib/api/auth-refresh";
 import { useAuthStore } from "@/stores/auth";
 import { getTenantIdFromOrganizationMetadata } from "@/lib/clerk-tenant";
 
 type ClerkGetToken = ReturnType<typeof useAuth>["getToken"];
 
 interface SignedInOrganizationEffectsProps {
+  userId: string | null | undefined;
+  sessionId: string | null | undefined;
   getToken: ClerkGetToken;
   isLoaded: boolean;
   organization: ReturnType<typeof useOrganization>["organization"];
@@ -20,6 +22,8 @@ interface SignedInOrganizationEffectsProps {
 }
 
 function SignedInOrganizationEffects({
+  userId,
+  sessionId,
   getToken,
   isLoaded,
   organization,
@@ -119,6 +123,14 @@ function SignedInOrganizationEffects({
           return null;
         }
 
+        // Commit the identity together with the token it belongs to: requests capture this key
+        // when sent, and a 401 is only replayed/acted on while it is still the current one.
+        setAuthContext({
+          userId: userId ?? null,
+          sessionId: sessionId ?? null,
+          orgId: organization?.id ?? null,
+          tenantId,
+        });
         setAuth({ token, tenantId });
         onTokenSynchronized();
         return token;
@@ -161,6 +173,8 @@ function SignedInOrganizationEffects({
     isLoaded,
     organization,
     organizationMemberships.length,
+    userId,
+    sessionId,
     getToken,
     onTokenSynchronized,
     setAuth,
@@ -170,6 +184,8 @@ function SignedInOrganizationEffects({
 }
 
 interface SignedInAuthSyncProps {
+  userId: string | null | undefined;
+  sessionId: string | null | undefined;
   getToken: ClerkGetToken;
   isLoaded: boolean;
   queryClient: ReturnType<typeof useQueryClient>;
@@ -179,6 +195,8 @@ interface SignedInAuthSyncProps {
 }
 
 function SignedInAuthSync({
+  userId,
+  sessionId,
   getToken,
   isLoaded,
   queryClient,
@@ -198,6 +216,8 @@ function SignedInAuthSync({
 
   return (
     <SignedInOrganizationEffects
+      userId={userId}
+      sessionId={sessionId}
       getToken={getToken}
       isLoaded={isLoaded}
       organization={organization}
@@ -208,7 +228,7 @@ function SignedInAuthSync({
 }
  
 export function AuthSync({ children }: { children: React.ReactNode }) {
-  const { getToken, isSignedIn, isLoaded } = useAuth();
+  const { getToken, isSignedIn, isLoaded, userId, sessionId } = useAuth();
   const queryClient = useQueryClient();
   const setAuth = useAuthStore((s) => s.setAuth);
   const clearAuth = useAuthStore((s) => s.clear);
@@ -227,6 +247,7 @@ export function AuthSync({ children }: { children: React.ReactNode }) {
     }
 
     if (!isSignedIn) {
+      setAuthContext(null);
       clearAuth();
       setIsTokenSynchronized(true);
       return;
@@ -239,6 +260,8 @@ export function AuthSync({ children }: { children: React.ReactNode }) {
     <>
       {isSignedIn ? (
         <SignedInAuthSync
+          userId={userId}
+          sessionId={sessionId}
           getToken={getToken}
           isLoaded={isLoaded}
           queryClient={queryClient}

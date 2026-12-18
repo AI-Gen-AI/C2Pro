@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
 import { AuthSync } from "./AuthSync";
-import { refreshAuthToken, setAuthTokenRefresher } from "@/lib/api/auth-refresh";
+import {
+  authContextKey,
+  getAuthContextKey,
+  refreshAuthToken,
+  setAuthTokenRefresher,
+} from "@/lib/api/auth-refresh";
 import { act } from "@testing-library/react";
 
 const setAuth = vi.fn();
@@ -24,6 +29,8 @@ vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({
     isSignedIn,
     isLoaded,
+    userId: "user-1",
+    sessionId: "sess-1",
     getToken: getTokenMock,
   }),
   useOrganization: () =>
@@ -357,6 +364,23 @@ describe("AuthSync", () => {
   });
 
   describe("token freshness", () => {
+    it("commits the user/session/org/tenant context together with the token", async () => {
+      renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalled());
+      expect(getAuthContextKey()).toBe(
+        authContextKey({
+          userId: "user-1",
+          sessionId: "sess-1",
+          orgId: "org-1",
+          tenantId: "tenant-uuid-1",
+        }),
+      );
+    });
+
     it("refreshes with skipCache when the window regains focus", async () => {
       renderWithProviders(
         <AuthSync>
@@ -433,7 +457,10 @@ describe("AuthSync", () => {
       await waitFor(() => expect(setAuth).toHaveBeenCalledTimes(1));
       getTokenMock.mockResolvedValue("rotated-token");
 
-      await expect(refreshAuthToken()).resolves.toBe("rotated-token");
+      await expect(refreshAuthToken()).resolves.toEqual({
+        kind: "ok",
+        token: "rotated-token",
+      });
       expect(getTokenMock).toHaveBeenLastCalledWith({
         organizationId: "org-1",
         skipCache: true,
@@ -444,7 +471,7 @@ describe("AuthSync", () => {
       });
 
       view.unmount();
-      await expect(refreshAuthToken()).resolves.toBeNull();
+      await expect(refreshAuthToken()).resolves.toEqual({ kind: "failed" });
       setAuthTokenRefresher(null);
     });
   });

@@ -11,9 +11,12 @@ import {
   LONG_REQUEST_TIMEOUT_MS,
   REQUEST_TIMEOUT_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
-  hasAuthTokenRefresher,
+  AuthContextChangedError,
+  getAuthContextKey,
+  isAuthContextChangedError,
   isRequestTimeoutError,
   refreshAuthToken,
+  setAuthContext,
   setAuthTokenRefresher,
 } from "@/lib/api/auth-refresh";
 import { showToast } from "@/lib/ui/toast";
@@ -25,6 +28,7 @@ export {
   LONG_REQUEST_TIMEOUT_MS,
   REQUEST_TIMEOUT_MESSAGE,
   SESSION_EXPIRED_MESSAGE,
+  isAuthContextChangedError,
   isRequestTimeoutError,
   refreshAuthToken,
   setAuthTokenRefresher,
@@ -63,15 +67,27 @@ export async function orvalApiClient<T>(
 
 let authRedirectInFlight = false;
 
+type ContextConfig = InternalAxiosRequestConfig & {
+  _authRetried?: boolean;
+  /** Auth context under which this request's credentials were attached (set once, at send). */
+  _authContextKey?: string;
+};
+
 const attachAuthToken = (config: InternalAxiosRequestConfig) => {
-  const { token, tenantId } = useAuthStore.getState();
+  const contextConfig = config as ContextConfig;
   const headers = config.headers ?? {};
 
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  if (tenantId) {
-    headers["X-Tenant-ID"] = tenantId;
+  // A replay keeps the identity headers it was first sent with (plus the refreshed token set by
+  // the response interceptor): never re-read token/tenant from whatever the store holds now.
+  if (contextConfig._authContextKey === undefined) {
+    contextConfig._authContextKey = getAuthContextKey();
+    const { token, tenantId } = useAuthStore.getState();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (tenantId) {
+      headers["X-Tenant-ID"] = tenantId;
+    }
   }
 
   config.headers = headers;
@@ -90,8 +106,9 @@ const attachAuthToken = (config: InternalAxiosRequestConfig) => {
 };
 
 const handleAuthFailure = () => {
-  // Clear local store
+  // Clear local store; late responses of the ended session must not act again.
   useAuthStore.getState().clear();
+  setAuthContext(null);
 
   if (typeof window === "undefined") return;
 
@@ -127,7 +144,16 @@ export const setBrowserLocationAdapterForTests = (
   browserLocationAdapter = adapter ?? defaultBrowserLocationAdapter;
 };
 
-export const handleAuthErrorStatus = (status: number | undefined) => {
+/**
+ * `requestKey` is the auth context the failing request was sent under. When given and it is no
+ * longer the current one, the response belongs to a session that is gone: ignore it entirely so
+ * a late 401/403 can neither sign out nor toast over the new session.
+ */
+export const handleAuthErrorStatus = (status: number | undefined, requestKey?: string) => {
+  if (requestKey !== undefined && requestKey !== getAuthContextKey()) {
+    return;
+  }
+
   if (status === 401) {
     handleAuthFailure();
   }
@@ -155,28 +181,37 @@ export function normalizeGeneratedApiUrl(
 
 apiClient.interceptors.request.use(attachAuthToken);
 
-type RetriableConfig = InternalAxiosRequestConfig & { _authRetried?: boolean };
-
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => response,
   async (error: AxiosError) => {
     const status = error.response?.status;
-    const original = error.config as RetriableConfig | undefined;
+    const original = error.config as ContextConfig | undefined;
+    // Unstamped configs only occur outside the real request pipeline; treat them as current.
+    const requestKey = original?._authContextKey ?? getAuthContextKey();
+
+    // The identity changed while the request was in flight (org switch, logout/login): its
+    // response is for a session that no longer exists. No replay, no sign-out, no toast.
+    if ((status === 401 || status === 403) && requestKey !== getAuthContextKey()) {
+      return Promise.reject(new AuthContextChangedError());
+    }
 
     // A 401 is usually just an expired 60 s Clerk token (background tabs throttle the refresh
-    // timer). Mint a fresh token and replay the request ONCE; only a second failure means the
-    // session is really gone.
-    if (status === 401 && original && !original._authRetried && hasAuthTokenRefresher()) {
+    // timer). Mint a fresh token for THIS request's context and replay it ONCE; only a second
+    // failure means the session is really gone.
+    if (status === 401 && original && !original._authRetried) {
       original._authRetried = true;
-      const freshToken = await refreshAuthToken();
-      if (freshToken) {
-        original.headers = original.headers ?? ({} as RetriableConfig["headers"]);
-        original.headers.Authorization = `Bearer ${freshToken}`;
+      const outcome = await refreshAuthToken(requestKey);
+      if (outcome.kind === "stale") {
+        return Promise.reject(new AuthContextChangedError());
+      }
+      if (outcome.kind === "ok") {
+        original.headers = original.headers ?? ({} as ContextConfig["headers"]);
+        original.headers.Authorization = `Bearer ${outcome.token}`;
         return apiClient.request(original);
       }
     }
 
-    handleAuthErrorStatus(status);
+    handleAuthErrorStatus(status, requestKey);
 
     return Promise.reject(error);
   },

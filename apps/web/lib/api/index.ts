@@ -16,7 +16,7 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
-import { refreshAuthToken } from "./auth-refresh";
+import { AuthContextChangedError, getAuthContextKey, refreshAuthToken } from "./auth-refresh";
 
 /**
  * Processed entity type for document analysis
@@ -261,6 +261,9 @@ export async function uploadDocument(
   formData.append("document_type", documentType);
 
   const { useAuthStore } = await import("@/stores/auth");
+  // Capture the identity key and the credentials in ONE synchronous block, so the key always
+  // describes the token/tenant that are actually sent. Nothing below re-reads the store.
+  const requestKey = getAuthContextKey();
   const storeAuth = useAuthStore.getState();
   const token = authOverride?.token ?? storeAuth.token;
   const tenantId = authOverride?.tenantId ?? storeAuth.tenantId;
@@ -280,18 +283,26 @@ export async function uploadDocument(
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
   if (response.status === 401) {
-    const freshToken = await refreshAuthToken();
-    if (freshToken) {
+    const outcome = await refreshAuthToken(requestKey);
+    if (outcome.kind === "stale") {
+      // The user/org changed since this upload was sent: never replay it under another identity.
+      throw new AuthContextChangedError();
+    }
+    if (outcome.kind === "ok") {
+      // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
       response = await fetch(uploadUrl, {
         method: "POST",
-        headers: { ...headers, Authorization: `Bearer ${freshToken}` },
+        headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
         body: formData,
       });
+      if (response.status === 401 && requestKey !== getAuthContextKey()) {
+        throw new AuthContextChangedError();
+      }
     }
   }
 
   if (!response.ok) {
-    handleAuthErrorStatus(response.status);
+    handleAuthErrorStatus(response.status, requestKey);
     if (response.status === 413) {
       throw new Error(
         "File is too large to upload (413). Please use a smaller file.",
