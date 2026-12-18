@@ -20,6 +20,7 @@ import {
 } from "@/components/features/projects/ProjectListTable";
 import { ProjectKanbanBoard } from "@/components/features/projects/ProjectKanbanBoard";
 import { useAuthStore } from "@/stores/auth";
+import { RequestError } from "@/components/ui/RequestError";
 import { alertStatusLabelEs, friendlyError, severityLabelEs, statusLabelEs } from "@/lib/ui/user-messages";
 import { Button } from "@/components/ui/button";
 import {
@@ -244,7 +245,7 @@ export default function ProjectsPage() {
     }
   };
   const token = useAuthStore((s) => s.token);
-  const { data, isLoading, error } = useProjects(!!token);
+  const { data, isLoading, error, refetch: refetchProjects } = useProjects(!!token);
   const {
     mutateAsync: updateProject,
     isPending: isSavingProject,
@@ -290,8 +291,6 @@ export default function ProjectsPage() {
   const inlineEditErrorMessage =
     editError ??
     (updateProjectError ? friendlyError(updateProjectError, "No se pudo actualizar el proyecto") : null);
-  const loadError =
-    error ? friendlyError(error, "No se pudo cargar el listado") : null;
   const {
     data: quickViewSummary,
     isLoading: isQuickViewLoading,
@@ -729,10 +728,12 @@ export default function ProjectsPage() {
         </div>
       </section>
 
-      {loadError ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {loadError}
-        </div>
+      {error ? (
+        <RequestError
+          error={error}
+          fallback="No se pudo cargar el listado"
+          onRetry={refetchProjects ? () => void refetchProjects() : undefined}
+        />
       ) : null}
 
       {inlineEditErrorMessage ? (

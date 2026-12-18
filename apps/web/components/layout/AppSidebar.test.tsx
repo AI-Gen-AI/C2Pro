@@ -156,7 +156,7 @@ describe("AppSidebar", () => {
     expect(screen.queryByText(/^7$/)).not.toBeInTheDocument();
   });
 
-  it("prunes stakeholders, ai-analytics, observability and evidence sidebar links when feature flags are off", () => {
+  it("prunes stakeholders, ai-analytics and observability sidebar links when feature flags are off", () => {
     pathnameState.value = "/projects";
     mockEnv.FEATURE_INTERNAL_DASHBOARDS = false;
     mockEnv.FEATURE_PHASE2_MODULES = false;
@@ -171,13 +171,13 @@ describe("AppSidebar", () => {
     expect(screen.getByRole("link", { name: /alertas/i })).toBeInTheDocument();
   });
 
-  it("shows stakeholders and evidence sidebar links when FEATURE_PHASE2_MODULES is on", () => {
+  it("shows the stakeholders sidebar link when FEATURE_PHASE2_MODULES is on, and never a global evidence link", () => {
     pathnameState.value = "/projects";
     mockEnv.FEATURE_PHASE2_MODULES = true;
     renderWithProviders(<AppSidebar />);
 
     expect(screen.getByRole("link", { name: /partes interesadas/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^evidencia$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^evidencia$/i })).not.toBeInTheDocument();
   });
 
   it("shows ai-analytics sidebar link when FEATURE_INTERNAL_DASHBOARDS is on", () => {

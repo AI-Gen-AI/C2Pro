@@ -195,7 +195,7 @@ describe("uploadDocument", () => {
       uploadDocument("proj_live_001", file, "contract"),
     ).rejects.toThrow("Unauthorized");
 
-    expect(mockedHandleAuthErrorStatus).toHaveBeenCalledWith(401);
+    expect(mockedHandleAuthErrorStatus).toHaveBeenCalledWith(401, expect.any(String));
   });
 
   it("prefers an explicit fresh auth token override for direct uploads", async () => {

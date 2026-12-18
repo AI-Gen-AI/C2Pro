@@ -11,7 +11,6 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
-  Gauge,
   Grid3X3,
   LineChart,
   Settings,
@@ -31,7 +30,6 @@ type NavItem = {
 const navItems: NavItem[] = [
   { href: '/dashboard', label: 'Panel', icon: LayoutDashboard },
   { href: '/projects', label: 'Proyectos', icon: FolderKanban },
-  { href: '/evidence', label: 'Evidencia', icon: Gauge },
   { href: '/alerts', label: 'Alertas', icon: AlertTriangle },
   { href: '/stakeholders', label: 'Partes interesadas', icon: Users },
   { href: '/ai-analytics', label: 'Analítica de IA', icon: LineChart },
@@ -57,7 +55,7 @@ export function AppSidebar() {
     if (item.href === '/ai-analytics' || item.href === '/observability') {
       return env.FEATURE_INTERNAL_DASHBOARDS;
     }
-    if (item.href === '/stakeholders' || item.href === '/evidence') {
+    if (item.href === '/stakeholders') {
       return env.FEATURE_PHASE2_MODULES;
     }
     return true;

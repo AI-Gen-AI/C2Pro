@@ -17,6 +17,12 @@ vi.mock("@/lib/api/generated/authentication/authentication", () => ({
   }),
 }));
 
+const openUserProfileMock = vi.fn();
+
+vi.mock("@clerk/nextjs", () => ({
+  useClerk: () => ({ openUserProfile: openUserProfileMock }),
+}));
+
 vi.mock("@/components/ui/tabs", () => ({
   Tabs: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   TabsList: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -28,6 +34,7 @@ describe("SettingsPage", () => {
   beforeEach(() => {
     getMeMock.mockReset();
     updateMeMutateAsyncMock.mockReset();
+    openUserProfileMock.mockReset();
   });
 
   it("loads the current user profile from the backend and saves profile updates", async () => {
@@ -81,10 +88,10 @@ describe("SettingsPage", () => {
     expect(screen.getByDisplayValue("ana@example.com")).toBeInTheDocument();
     expect(screen.getByDisplayValue("+34 600 000 000")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/first name/i), {
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Ana Maria" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /save profile changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar cambios del perfil/i }));
 
     await waitFor(() => {
       expect(updateMeMutateAsyncMock).toHaveBeenCalledWith({
@@ -96,9 +103,6 @@ describe("SettingsPage", () => {
             email_notifications: true,
             critical_alerts: true,
             weekly_reports: false,
-            language: "en",
-            timezone: "utc",
-            date_format: "mdy",
           },
         },
       });
@@ -129,12 +133,12 @@ describe("SettingsPage", () => {
       expect(screen.getByDisplayValue("Ana")).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText(/first name/i), {
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /save profile changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar cambios del perfil/i }));
 
-    expect(screen.getByText(/first name is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/el nombre es obligatorio/i)).toBeInTheDocument();
     expect(updateMeMutateAsyncMock).not.toHaveBeenCalled();
   });
 
@@ -162,12 +166,25 @@ describe("SettingsPage", () => {
       expect(screen.getByDisplayValue("+34 600 000 000")).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText(/phone/i), {
+    fireEvent.change(screen.getByLabelText(/teléfono/i), {
       target: { value: "abc" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /save profile changes/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar cambios del perfil/i }));
 
-    expect(screen.getByText(/enter a valid phone number/i)).toBeInTheDocument();
+    expect(screen.getByText(/introduce un teléfono válido/i)).toBeInTheDocument();
     expect(updateMeMutateAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it("replaces the dead password/2FA controls with a link to account management", async () => {
+    getMeMock.mockReturnValue({ data: undefined, isLoading: false, error: null });
+
+    render(<SettingsPage />);
+
+    expect(screen.queryByRole("button", { name: /update password/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enable 2fa/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/timezone|date format|language/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /gestionar mi cuenta/i }));
+    expect(openUserProfileMock).toHaveBeenCalledTimes(1);
   });
 });
