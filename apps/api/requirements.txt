@@ -68,7 +68,7 @@ numpy>=1.26,<2.0  # spacy==3.7.2 / thinc 8.2.x are built against the numpy 1.x A
 # anonymization silently.
 
 # Observability
-sentry-sdk[fastapi]>=2.0.0
+sentry-sdk[fastapi]>=2.0.0,<3  # monitoring.py uses 2.x kwargs (init profiles_sample_rate/send_default_pii, FastApiIntegration transaction_style) removed in 3.x
 structlog==24.1.0
 prometheus-client==0.26.0
 

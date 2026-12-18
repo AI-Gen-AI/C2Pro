@@ -143,7 +143,7 @@ s3transfer==0.19.4
 schedula==1.6.15
 schemathesis==4.36.3
 scipy==1.17.1
-sentry-sdk==3.1.0
+sentry-sdk==2.78.0
 setuptools==84.2.1
 six==1.17.0
 smart-open==6.4.0
