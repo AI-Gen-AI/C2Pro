@@ -11,7 +11,7 @@ import pathlib
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -642,6 +642,30 @@ def get_document_relationship_explanation_use_case(
     return GetDocumentRelationshipExplanationUseCase(
         document_repository=repo,
         explanation_service=explanation_service,
+    )
+
+
+def get_n4_initial_upload_use_case(
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+    storage: IStorageService = Depends(get_storage_service),
+    project_repo: ProjectRepository = Depends(get_project_repository),
+    rev_repo: SqlAlchemyDocumentRevisionRepository = Depends(get_document_revision_repository),
+    event_repo: SqlAlchemyProjectEventRepository = Depends(get_project_event_repository),
+) -> UploadDocumentUseCase:
+    """INITIAL N4-only intake wiring. The claim owner shares the request transaction (one session) with the document,
+    revision and event writers; if they do not share it the wiring fails closed instead of claiming elsewhere."""
+    from src.documents.application.n4_initial_claim import AdvisoryLockInitialClaim
+
+    session = repo.session
+    if getattr(rev_repo, "_session", None) is not session or getattr(event_repo, "_session", None) is not session:
+        raise RuntimeError("N4-only initial intake requires one shared transaction session; refusing to wire")
+    return UploadDocumentUseCase(
+        document_repository=repo,
+        storage_service=storage,
+        project_repository=project_repo,
+        revision_repository=rev_repo,
+        event_repository=event_repo,
+        initial_claim=AdvisoryLockInitialClaim(session),
     )
 
 
@@ -1532,6 +1556,69 @@ async def reprocess_n4_only_pilot_endpoint(
 
 
 @router.post(
+    "/projects/{project_id}/n4-only-pilot/initial-upload",
+    response_model=DocumentQueuedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Initial N4-only intake of the one approved contract PDF (no snapshot, no general analysis)",
+)
+async def initial_upload_n4_only_pilot_endpoint(
+    project_id: UUID,
+    user_id: CurrentUserId,
+    tenant_id: CurrentTenantId,
+    file: UploadFile = File(...),
+    upload_use_case: UploadDocumentUseCase = Depends(get_n4_initial_upload_use_case),
+) -> DocumentQueuedResponse:
+    """FIRST upload of one exact PDF, authorized only by the server-provisioned, expiring INITIAL scope.
+
+    Not a retry: no predecessor/error state is required or fabricated. The client cannot choose N4-only, the
+    document type, or any identity. The marker commits with the genesis revision; only after that commit is the
+    ordinary ingestion task enqueued (the worker reads the committed marker). No snapshot task is enqueued.
+    """
+    from src.analysis.application.n4_only_pilot_policy import (
+        N4OnlyInitialAlreadyConsumed,
+        N4OnlyInitialHold,
+        N4OnlyInitialScope,
+        N4OnlyPilotDenied,
+    )
+
+    try:
+        scope = N4OnlyInitialScope.from_environment()
+        scope.check_actor(tenant_id=tenant_id, project_id=project_id, user_id=user_id)
+    except N4OnlyPilotDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="N4-only initial intake not authorized") from exc
+    if not file.filename:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Filename is required.")
+    try:
+        document = await upload_use_case.execute(
+            project_id=project_id, file=file, document_type=DocumentType.CONTRACT,
+            user_id=user_id, tenant_id=tenant_id, n4_only_initial=scope,
+        )
+    except N4OnlyInitialAlreadyConsumed as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="N4-only initial scope already consumed") from exc
+    except N4OnlyInitialHold as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="HOLD: N4-only initial intake awaits an accredited durable one-shot claim owner") from exc
+    except N4OnlyPilotDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="N4-only initial intake not authorized") from exc
+    revision_id = getattr(upload_use_case, "created_revision_id", None)
+    if not isinstance(revision_id, UUID):  # the use case guarantees a genesis revision for an INITIAL intake
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail="N4-only initial intake lost its genesis revision")
+    payload = DocumentResponse.model_validate(document).model_dump()
+    payload["task_id"] = _enqueue_document_processing(document.id, revision_id)
+    payload["processing_status"] = DocumentPollingStatus.QUEUED
+    payload["status_detail"] = (
+        "N4-only initial intake queued; snapshot, general analysis and N12 will not run."
+        if payload["task_id"] else
+        "N4-only initial intake stored and marked, but worker enqueue unavailable; manual recovery needed."
+    )
+    return DocumentQueuedResponse(**payload)
+
+
+@router.post(
     "/projects/{project_id}/documents/{document_id}/n4-only-pilot/recover-enqueue",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Manual recovery of a stranded N4-only enqueue, under a new fenced claim",
@@ -1883,6 +1970,173 @@ async def read_n4_partial_findings(
     }
 
 
+async def _n4_findings_page(
+    repo: SqlAlchemyDocumentRepository, *, tenant_id: UUID, run_id: object, offset: int, limit: int,
+) -> tuple[int, list[dict[str, object]]]:
+    """Exact-run, owner-scoped page of PROPOSED findings (shared by the RETRY and INITIAL readbacks)."""
+    count = (await repo.session.execute(text("""
+        SELECT count(*) FROM public.n4_candidate_findings
+         WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+    """), {"tenant": str(tenant_id), "run": str(run_id)})).scalar_one()
+    rows = (await repo.session.execute(text("""
+        SELECT f.finding_key, f.window_ordinal, f.claim, f.source_refs
+          FROM public.n4_candidate_findings f
+         WHERE f.tenant_id = CAST(:tenant AS uuid)
+           AND f.run_id = CAST(:run AS uuid)
+         ORDER BY f.window_ordinal, f.finding_key
+         LIMIT :limit OFFSET :offset
+    """), {
+        "tenant": str(tenant_id), "run": str(run_id),
+        "limit": limit, "offset": offset,
+    })).mappings().all()
+    items: list[dict[str, object]] = []
+    for row in rows:
+        claim = row["claim"] if isinstance(row["claim"], dict) else {}
+        refs = row["source_refs"] if isinstance(row["source_refs"], list) else []
+        exact = any(
+            isinstance(ref, dict)
+            and ref.get("source_kind") == "MODEL_SAFE_PROJECTION"
+            and ref.get("evidence_status") == "EXACT_MODEL_SAFE_MATCH"
+            and isinstance(ref.get("analysis_span"), list)
+            for ref in refs
+        )
+        items.append({
+            "finding_key": row["finding_key"],
+            "window_ordinal": row["window_ordinal"],
+            "claim": claim,
+            "n2_source_refs": refs,
+            "n2_quote_status": "VERIFIED_IN_N2" if exact else "UNVERIFIED_IN_N2",
+            "pdf_quote_status": "UNVERIFIED",
+            "review_state": "PROPOSED",
+        })
+    return count, items
+
+
+_INITIAL_RUN_SQL = """
+    SELECT r.run_id, r.status, r.fencing_token, r.total_windows, r.source_sha256
+      FROM public.n4_extraction_runs r
+      JOIN public.document_processing_operations op
+        ON op.tenant_id = r.tenant_id
+       AND op.document_id = r.document_id
+       AND op.revision_id = r.document_revision_id
+       AND op.generation = r.generation
+       AND op.fencing_token = r.fencing_token
+     WHERE r.run_id = CAST(:run_id AS uuid)
+       AND r.tenant_id = CAST(:tenant AS uuid)
+       AND r.project_id = CAST(:project AS uuid)
+       AND r.document_id = CAST(:document AS uuid)
+       AND r.document_revision_id = CAST(:revision AS uuid)
+       AND r.generation = :generation
+       AND r.fencing_token = :fence
+       AND EXISTS (
+           SELECT 1 FROM public.document_revisions dr
+            WHERE dr.document_id = r.document_id
+              AND dr.tenant_id = r.tenant_id
+              AND dr.revision_id = r.document_revision_id
+              AND dr.valid_to IS NULL
+       )
+"""
+
+
+async def _read_initial_pilot_findings(
+    *, repo: SqlAlchemyDocumentRepository, doc: Any, marker: dict[str, object], project_id: UUID,
+    document_id: UUID, tenant_id: UUID, user_id: UUID, offset: int, limit: int,
+) -> dict[str, object]:
+    """Readback of an INITIAL intake: the EXACT run (run_id + fence) recorded by the worker owner, never "latest".
+
+    The raw PDF SHA (approved scope) and the N2 projection digest / window count (credited by the run itself)
+    are reported separately; no expected window count is inherited. Without a recorded run binding a QUEUED
+    marker is NOT_RUN and any later state is an explicit HOLD (the run is not inferred).
+    """
+    from src.analysis.application.n4_only_pilot_policy import (
+        INITIAL_GENERATION,
+        N4OnlyPilotDenied,
+        initial_n2_pin,
+        initial_run_binding,
+        require_readable_initial,
+    )
+
+    try:
+        generation = marker.get("generation")
+        if type(generation) is not int:
+            raise N4OnlyPilotDenied("N4-only initial generation invalid")
+        scope = require_readable_initial(
+            marker, tenant_id=tenant_id, project_id=project_id, document_id=document_id,
+            revision_id=marker.get("revision_id"), generation=generation, user_id=user_id,
+        )
+        binding = initial_run_binding(marker)
+        pin = initial_n2_pin(
+            marker, scope=scope, tenant_id=tenant_id, project_id=project_id, document_id=document_id,
+            binding=binding,
+        )
+        revision = str(marker["revision_id"])
+        parsed = (doc.document_metadata or {}).get("parsed_text_revision_id")
+        if (parsed is not None and parsed != revision) or (binding is not None and parsed is None):
+            raise N4OnlyPilotDenied("N4 initial document revision has been superseded")
+    except N4OnlyPilotDenied as exc:
+        raise HTTPException(status_code=404, detail="pilot findings unavailable") from exc
+
+    base: dict[str, object] = {
+        "raw_source_sha256": scope.source_sha256, "document_revision_id": revision,
+        "generation": INITIAL_GENERATION, "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
+        "trusted": False,
+    }
+    if pin is not None:  # the pin exists BEFORE any run; it describes the plan, it does not prove a result
+        base["n2_pin"] = {
+            "attempt_id": pin.attempt_id, "fencing_token": pin.fencing_token, "parsed_text_sha256": pin.parsed_text_sha256,
+            "projection_sha256": pin.projection_sha256, "window_plan_sha256": pin.window_plan_sha256,
+            "total_windows": pin.total_windows, "max_context_chars": pin.max_context_chars,
+            "overlap_chars": pin.overlap_chars,
+        }
+    if binding is None:
+        if marker["state"] == "QUEUED":  # a pin (or nothing) without a run is NOT_RUN: not terminal, never COMPLETED
+            return {**base, "status": "NOT_RUN", "terminal": False, "findings": [], "total_findings": 0}
+        raise HTTPException(
+            status_code=409,
+            detail="HOLD: the worker owner has not recorded the N4 run binding (run_id, fencing_token); refusing to infer it",
+        )
+    if pin is None:
+        raise HTTPException(
+            status_code=409,
+            detail="HOLD: the worker owner has not written the N2 pin for this run; refusing to corroborate without it",
+        )
+    run = (await repo.session.execute(text(_INITIAL_RUN_SQL), {
+        "tenant": str(tenant_id), "project": str(project_id), "document": str(document_id),
+        "revision": revision, "run_id": str(binding.run_id), "fence": binding.fencing_token,
+        "generation": INITIAL_GENERATION,
+    })).mappings().one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="pilot run unavailable or superseded")
+    if marker["state"] in ("PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED") and run["status"] != "COMPLETE":
+        raise HTTPException(status_code=409, detail="Terminal N4 marker contradicts incomplete ledger")
+    if (
+        str(run["source_sha256"]) != pin.projection_sha256
+        or int(run["total_windows"]) != pin.total_windows
+        or int(run["fencing_token"]) != pin.fencing_token
+    ):
+        # The ledger run and the pinned N2 projection disagree: never COMPLETED, no findings, no "latest" fallback.
+        raise HTTPException(
+            status_code=409,
+            detail="CONTRADICTION: the run's N2 digest/window count/fence differ from the pinned N2 projection",
+        )
+    count, items = await _n4_findings_page(
+        repo, tenant_id=tenant_id, run_id=run["run_id"], offset=offset, limit=limit,
+    )
+    return {
+        **base,
+        "status": "PARTIAL_UNASSESSED" if marker["state"] == "PARTIAL_UNASSESSED" else str(run["status"]),
+        "pilot_status": marker["state"],
+        "ledger_status": str(run["status"]),
+        "run_id": str(run["run_id"]),
+        "fencing_token": int(run["fencing_token"]),
+        "n2_projection_sha256": pin.projection_sha256,
+        "n2_window_count": pin.total_windows,
+        "total_windows": int(run["total_windows"]),
+        "total_findings": count, "offset": offset, "limit": limit,
+        "findings": items,
+    }
+
+
 @router.get(
     "/projects/{project_id}/documents/{document_id}/n4-only-pilot/findings",
     summary="Read the authorized N4 pilot ledger; N2 citations are NOT PDF-verified",
@@ -1908,6 +2162,11 @@ async def read_n4_only_pilot_findings(
     marker = (doc.document_metadata or {}).get("n4_only_pilot")
     if not isinstance(marker, dict):
         raise HTTPException(status_code=404, detail="pilot findings unavailable")
+    if marker.get("scope_kind") == "INITIAL":
+        return await _read_initial_pilot_findings(
+            repo=repo, doc=doc, marker=marker, project_id=project_id, document_id=document_id,
+            tenant_id=tenant_id, user_id=user_id, offset=offset, limit=limit,
+        )
     generation = marker.get("generation")
     if not isinstance(generation, int) or isinstance(generation, bool):
         raise HTTPException(status_code=404, detail="pilot findings unavailable")
@@ -1980,41 +2239,9 @@ async def read_n4_only_pilot_findings(
         raise HTTPException(status_code=404, detail="pilot run unavailable or superseded")
     if marker["state"] in ("PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED") and run["status"] != "COMPLETE":
         raise HTTPException(status_code=409, detail="Terminal N4 marker contradicts incomplete ledger")
-    count = (await repo.session.execute(text("""
-        SELECT count(*) FROM public.n4_candidate_findings
-         WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
-    """), {"tenant": str(tenant_id), "run": str(run["run_id"])})).scalar_one()
-    rows = (await repo.session.execute(text("""
-        SELECT f.finding_key, f.window_ordinal, f.claim, f.source_refs
-          FROM public.n4_candidate_findings f
-         WHERE f.tenant_id = CAST(:tenant AS uuid)
-           AND f.run_id = CAST(:run AS uuid)
-         ORDER BY f.window_ordinal, f.finding_key
-         LIMIT :limit OFFSET :offset
-    """), {
-        "tenant": str(tenant_id), "run": str(run["run_id"]),
-        "limit": limit, "offset": offset,
-    })).mappings().all()
-    items: list[dict[str, object]] = []
-    for row in rows:
-        claim = row["claim"] if isinstance(row["claim"], dict) else {}
-        refs = row["source_refs"] if isinstance(row["source_refs"], list) else []
-        exact = any(
-            isinstance(ref, dict)
-            and ref.get("source_kind") == "MODEL_SAFE_PROJECTION"
-            and ref.get("evidence_status") == "EXACT_MODEL_SAFE_MATCH"
-            and isinstance(ref.get("analysis_span"), list)
-            for ref in refs
-        )
-        items.append({
-            "finding_key": row["finding_key"],
-            "window_ordinal": row["window_ordinal"],
-            "claim": claim,
-            "n2_source_refs": refs,
-            "n2_quote_status": "VERIFIED_IN_N2" if exact else "UNVERIFIED_IN_N2",
-            "pdf_quote_status": "UNVERIFIED",
-            "review_state": "PROPOSED",
-        })
+    count, items = await _n4_findings_page(
+        repo, tenant_id=tenant_id, run_id=run["run_id"], offset=offset, limit=limit,
+    )
     return {
         "status": (
             "PARTIAL_UNASSESSED" if marker["state"] == "PARTIAL_UNASSESSED"

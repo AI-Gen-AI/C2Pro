@@ -103,19 +103,38 @@ class TriggerDocumentAnalysisUseCase:
         # Only a dedicated server-issued, exact-scope pilot marker may route
         # this analysis to the N4-only worker. An ordinary reprocess retains
         # the complete N4 -> N12 workflow.
-        marker = (getattr(document, "document_metadata", None) or {}).get("n4_only_pilot")
+        metadata = getattr(document, "document_metadata", None) or {}
+        marker = metadata.get("n4_only_pilot")
         if marker is not None:
-            from src.analysis.application.n4_only_pilot_policy import require_marked_pilot
+            from src.analysis.application.n4_only_pilot_policy import (
+                INITIAL_KIND,
+                require_marked_initial,
+                require_marked_pilot,
+            )
             from src.core.tasks.ingestion_tasks import process_document_n4_only_pilot_async
 
             if generation is None:
                 raise ValueError("N4-only requires a pinned processing generation")
-            require_marked_pilot(
-                marker, tenant_id=effective_tenant_id,
-                project_id=document.project_id, document_id=document_id,
-                revision_id=marker.get("revision_id") if isinstance(marker, dict) else None,
-                generation=generation,
-            )
+            revision_id = marker.get("revision_id") if isinstance(marker, dict) else None
+            if isinstance(marker, dict) and marker.get("scope_kind") == INITIAL_KIND:
+                # INITIAL: genesis generation, the approved creator and the approved RAW pdf hash are bound
+                # to the committed marker. A denial raises: there is NO fallback to the general task.
+                column_hash = getattr(document, "file_hash", None)
+                require_marked_initial(
+                    marker, tenant_id=effective_tenant_id,
+                    project_id=document.project_id, document_id=document_id,
+                    revision_id=revision_id, generation=generation,
+                    actor_id=getattr(document, "created_by", None),
+                    raw_sha256=column_hash,  # the REAL Document.file_hash column, never a copy of metadata
+                )
+                if metadata.get("file_hash") != column_hash:
+                    raise ValueError("N4-only initial raw hash differs between the document column and its metadata")
+            else:
+                require_marked_pilot(
+                    marker, tenant_id=effective_tenant_id,
+                    project_id=document.project_id, document_id=document_id,
+                    revision_id=revision_id, generation=generation,
+                )
             task = cast(AnalysisTask, process_document_n4_only_pilot_async)
         task_kwargs: dict[str, str | int] = {
             "tenant_id": str(effective_tenant_id),

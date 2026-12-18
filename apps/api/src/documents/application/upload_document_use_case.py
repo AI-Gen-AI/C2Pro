@@ -13,10 +13,18 @@ from uuid import UUID, uuid4
 import structlog
 from fastapi import HTTPException, UploadFile, status
 
+from src.analysis.application.n4_only_pilot_policy import (
+    InitialClaimOwner,
+    N4OnlyInitialAlreadyConsumed,
+    N4OnlyInitialHold,
+    N4OnlyInitialScope,
+    N4OnlyPilotDenied,
+    initial_marker,
+)
 from src.config import settings
 from src.core.json_types import JsonDict
 from src.core.tasks.snapshot_tasks import enqueue_project_snapshot
-from src.core.tenants.types import require_tenant_id
+from src.core.tenants.types import TenantId, require_tenant_id
 from src.documents.domain.models import Document, DocumentStatus, DocumentType
 from src.documents.domain.storage_keys import revision_object_key
 from src.documents.domain.upload_policy import (
@@ -51,12 +59,16 @@ class UploadDocumentUseCase:
         project_repository: ProjectRepository,
         revision_repository: IDocumentRevisionRepository | None = None,
         event_repository: IProjectEventRepository | None = None,
+        initial_claim: InitialClaimOwner | None = None,
     ):
         self.document_repository = document_repository
         self.storage_service = storage_service
         self.project_repository = project_repository
         self.revision_repository = revision_repository
         self.event_repository = event_repository
+        # Durable one-shot claim owner for N4-only INITIAL intakes (see n4_initial_claim.py). Absent => HOLD before
+        # any effect. Never used by the normal upload.
+        self.initial_claim = initial_claim
         # HTTP dispatch pins the worker to this revision after a successful execute. It is
         # reset per execution so a reused instance can never enqueue a stale revision.
         self.created_revision_id: UUID | None = None
@@ -77,12 +89,18 @@ class UploadDocumentUseCase:
         user_id: UUID,
         tenant_id: UUID,
         metadata: JsonDict | None = None,
+        n4_only_initial: N4OnlyInitialScope | None = None,
     ) -> Document:
-        self.created_revision_id = None
-        if not metadata:
-            metadata = {}
+        """Upload a document. ``n4_only_initial`` (server-provisioned, never client-supplied) selects the dedicated
+        single-transaction INITIAL N4-only intake; without it this is exactly the normal upload."""
+        if n4_only_initial is not None:
+            return await self._execute_n4_only_initial(
+                project_id, file, document_type, user_id, tenant_id, n4_only_initial
+            )
+        return await self._execute_normal(project_id, file, document_type, user_id, tenant_id, metadata)
 
-        scoped_tenant_id = require_tenant_id(tenant_id)
+    @staticmethod
+    def _validate_file_request(file: UploadFile, document_type: DocumentType) -> tuple[str, int, str]:
         filename = cast(str, file.filename)
         file_size = getattr(file, "size", None)
         if not isinstance(file_size, int):
@@ -115,6 +133,23 @@ class UploadDocumentUseCase:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=STRUCTURED_DOCX_ERROR,
             )
+        return filename, file_size, file_extension
+
+    async def _execute_normal(
+        self,
+        project_id: UUID,
+        file: UploadFile,
+        document_type: DocumentType,
+        user_id: UUID,
+        tenant_id: UUID,
+        metadata: JsonDict | None,
+    ) -> Document:
+        self.created_revision_id = None
+        if not metadata:
+            metadata = {}
+
+        scoped_tenant_id = require_tenant_id(tenant_id)
+        filename, file_size, file_extension = self._validate_file_request(file, document_type)
 
         project_exists = await self.project_repository.exists_by_id(project_id, scoped_tenant_id)
         if not project_exists:
@@ -219,3 +254,109 @@ class UploadDocumentUseCase:
 
         await self.document_repository.refresh(new_document)
         return new_document
+
+    async def _execute_n4_only_initial(
+        self,
+        project_id: UUID,
+        file: UploadFile,
+        document_type: DocumentType,
+        user_id: UUID,
+        tenant_id: UUID,
+        scope: N4OnlyInitialScope,
+    ) -> Document:
+        """INITIAL N4-only intake in ONE transaction: claim -> storage -> complete document -> genesis -> event -> ONE commit.
+
+        There is deliberately no intermediate commit: the tenant context (``SET LOCAL``) and the transaction-scoped
+        claim lock both live until the single final commit, which also makes the marker durable. The Document is built
+        complete (status, storage URL, raw hash, marker) before the only ``add``: the repository's select-then-update
+        helpers would silently skip a row that is not flushed yet. Nothing is dispatched or enqueued here.
+        """
+        self.created_revision_id = None
+        _filename, file_size, file_extension = self._validate_file_request(file, document_type)
+        filename = cast(str, file.filename)
+        scoped_tenant_id = require_tenant_id(tenant_id)
+        content = await self._authorize_n4_only_initial(
+            scope, project_id=project_id, user_id=user_id, tenant_id=scoped_tenant_id,
+            document_type=document_type, file_extension=file_extension, file=file,
+        )
+        if not await self.project_repository.exists_by_id(project_id, scoped_tenant_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+
+        raw_sha256 = hashlib.sha256(content).hexdigest()
+        document_id, revision_id = uuid4(), uuid4()
+        blob_key = revision_object_key(
+            tenant_id=scoped_tenant_id, project_id=project_id, document_id=document_id,
+            blob_hash=raw_sha256, filename=filename,
+        )
+        if not await self.storage_service.file_exists(blob_key):
+            await self.storage_service.upload_bytes(content, blob_key)  # content-addressed: an orphan on rollback is inert
+
+        now = _now_naive()
+        document = Document(
+            id=document_id, project_id=project_id, tenant_id=scoped_tenant_id, document_type=document_type,
+            filename=filename, upload_status=DocumentStatus.UPLOADED, parsed_at=None, parsing_error=None,
+            created_by=user_id, file_format=file_extension, file_size_bytes=file_size, storage_url=blob_key,
+            file_hash=raw_sha256,  # the REAL column, set from the verified bytes
+            created_at=now, updated_at=now,
+            document_metadata={
+                "file_hash": raw_sha256,
+                "n4_only_pilot": initial_marker(scope, document_id=document_id, revision_id=revision_id),
+            },
+        )
+        genesis = DocumentRevision(
+            revision_id=revision_id, document_id=document_id, project_id=project_id, tenant_id=scoped_tenant_id,
+            rev_no=1, parent_revision_id=None, blob_hash=raw_sha256, blob_key=blob_key, valid_from=now, created_at=now,
+        )
+        if not (document.file_hash == genesis.blob_hash == raw_sha256 == scope.source_sha256):
+            raise N4OnlyPilotDenied("N4-only initial raw hash is not coherent across document and revision")
+        await self.document_repository.add(scoped_tenant_id, document)
+        assert self.revision_repository is not None and self.event_repository is not None  # checked in authorize
+        await self.revision_repository.append_revision(genesis)
+        await self.event_repository.append(build_revision_ingested_event(
+            document_id=document_id, project_id=project_id, tenant_id=scoped_tenant_id,
+            revision=genesis, filename=filename, actor=str(user_id),
+            n4_only_initial_scope_digest=scope.digest,  # retained consumption evidence in the SAME event
+        ))
+        await self.document_repository.commit()  # the ONLY commit: marker + genesis + event + claim become durable together
+        self.created_revision_id = revision_id
+        # No refresh and no other DB access after the commit: the tenant context (SET LOCAL) is gone by now and the
+        # complete in-memory Document is already authoritative (timestamps included).
+        return document
+
+    async def _authorize_n4_only_initial(
+        self,
+        scope: N4OnlyInitialScope,
+        *,
+        project_id: UUID,
+        user_id: UUID,
+        tenant_id: TenantId,
+        document_type: DocumentType,
+        file_extension: str,
+        file: UploadFile,
+    ) -> bytes:
+        """Deny BEFORE any write: actor, contract PDF, genesis owners, exact PDF hash, then the durable claim LAST.
+
+        Returns the uploaded bytes whose sha256 was verified against the approved one.
+        """
+        scope.check_actor(tenant_id=tenant_id, project_id=project_id, user_id=user_id)
+        if self.initial_claim is None:
+            raise N4OnlyInitialHold("HOLD: no accredited durable atomic one-shot claim owner is wired")
+        if document_type is not DocumentType.CONTRACT or file_extension != ".pdf":
+            raise N4OnlyPilotDenied("N4-only initial intake accepts only the approved contract PDF")
+        if self.revision_repository is None or self.event_repository is None:
+            raise N4OnlyPilotDenied("N4-only initial intake requires the genesis revision owners")
+        file.file.seek(0)
+        content = await file.read()
+        file.file.seek(0)
+        scope.check_source(hashlib.sha256(content).hexdigest())
+        try:
+            claimed = await self.initial_claim.claim(
+                tenant_id=tenant_id, project_id=project_id, scope_digest=scope.digest,
+            )
+        except N4OnlyInitialHold:
+            raise
+        except Exception as exc:  # the claim owner is unavailable: nothing may proceed
+            raise N4OnlyInitialHold("HOLD: the durable one-shot claim owner is unavailable") from exc
+        if claimed is not True:
+            raise N4OnlyInitialAlreadyConsumed("N4-only initial scope already claimed")
+        return content
