@@ -186,7 +186,9 @@ async def test_conflicting_currency_warns_and_never_rejects_the_file(tmp_path, h
     path = _budget_file(tmp_path, *headers, row_currency=row_currency)
     result = await ExcelFileParser().parse_budget(path, include_evidence=True)  # must NOT raise ExcelParsingError
     assert {"EUR", "USD"} <= set(result.currencies)  # both currencies are surfaced, none silently dropped
-    assert len(result) == 1 and result[0]["item"] == "Works" and result[0]["total"] == 200  # line data preserved
+    assert len(result) == 1  # line data preserved
+    assert result[0]["item"] == "Works"
+    assert result[0]["total"] == 200
     [declared] = result.declared_total_rows
     assert declared["warnings"] == ["mixed_budget_currencies"]  # the mix is flagged
     assert declared["currency"] is None  # the aggregate is NOT comparable across currencies

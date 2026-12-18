@@ -906,18 +906,31 @@ class ExcelFileParser:
         best_canonical: str | None = None
         for canonical, accepted in aliases.items():
             for alias in sorted(accepted):
-                alias_tokens = cls._normalize_header(alias).split()
-                if alias in _EXACT_ONLY_ALIASES and header_norm != alias:
-                    # B1's short aliases ("start"/"finish"/"end") are only the WHOLE header: as a token subset they
-                    # would also swallow day OFFSETS such as ``start_day`` / ``finish_day`` and collide with the
-                    # real date columns (the original Gate-0 schedule carries both).
+                alias_tokens = cls._alias_tokens_if_matching(alias, header_norm, header_tokens)
+                if alias_tokens is None:
                     continue
-                if alias_tokens and all(tok in header_tokens for tok in alias_tokens):
-                    score = (len(alias_tokens), len("".join(alias_tokens)))
-                    if score > best_score:
-                        best_score = score
-                        best_canonical = canonical
+                score = (len(alias_tokens), len("".join(alias_tokens)))
+                if score > best_score:
+                    best_score = score
+                    best_canonical = canonical
         return best_canonical
+
+    @classmethod
+    def _alias_tokens_if_matching(
+        cls, alias: str, header_norm: str, header_tokens: set[str]
+    ) -> list[str] | None:
+        """Tokens of ``alias`` when it matches the header, else ``None``.
+
+        B1's short aliases ("start"/"finish"/"end") only match the WHOLE header: as a token subset they would also
+        swallow day OFFSETS such as ``start_day`` / ``finish_day`` and collide with the real date columns (the
+        original Gate-0 schedule carries both).
+        """
+        if alias in _EXACT_ONLY_ALIASES and header_norm != alias:
+            return None
+        alias_tokens = cls._normalize_header(alias).split()
+        if alias_tokens and all(tok in header_tokens for tok in alias_tokens):
+            return alias_tokens
+        return None
 
     @classmethod
     def _canonicalize_headers(cls, row: Any, aliases: dict[str, set[str]]) -> list[str]:

@@ -51,7 +51,8 @@ async def test_day_offset_columns_are_not_read_as_dates(tmp_path):
 async def test_the_short_b1_aliases_still_work_when_the_header_is_exactly_that_word(tmp_path, start, end):
     path = _schedule(tmp_path, ["Task", start, end], ["Works", "2027-03-01", "2027-04-30"])
     [row] = await ExcelFileParser().parse_schedule(path, include_evidence=True)
-    assert str(row["start_date"])[:10] == "2027-03-01" and str(row["end_date"])[:10] == "2027-04-30"
+    assert str(row["start_date"])[:10] == "2027-03-01"
+    assert str(row["end_date"])[:10] == "2027-04-30"
 
 
 @pytest.mark.asyncio
