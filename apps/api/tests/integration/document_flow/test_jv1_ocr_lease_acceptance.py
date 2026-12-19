@@ -439,6 +439,17 @@ async def test_a08_lease_stays_valid_for_several_ttls_while_the_event_loop_is_bl
         await real_heartbeat(interval_seconds=0.25, **kwargs)
 
     monkeypatch.setattr(ingestion_tasks, "_document_processing_heartbeat_loop", fast_heartbeat)
+    renewals: list[bool] = []
+    real_renew = pa.heartbeat
+
+    async def counted_heartbeat(session: Any, authority: Any) -> bool:
+        # True only when PostgreSQL matched the exact attempt with a still-valid
+        # lease and extended lease_expires_at (UPDATE ... RETURNING).
+        renewed = await real_renew(session, authority)
+        renewals.append(renewed)
+        return renewed
+
+    monkeypatch.setattr(pa, "heartbeat", counted_heartbeat)
     entered = asyncio.Event()
 
     async def blocking_parse(_document: Any, _path: Any) -> dict[str, Any]:
@@ -488,9 +499,9 @@ async def test_a08_lease_stays_valid_for_several_ttls_while_the_event_loop_is_bl
     expiries = [e for _, e in samples]
     assert result["status"] == "success"
     assert not sampler_errors, sampler_errors
-    assert len(set(heartbeats)) >= 4, f"too few distinct renewals: {samples}"
+    assert renewals.count(True) >= 4, f"PostgreSQL-confirmed renewals: {renewals}"
+    assert False not in renewals, "a renewal was refused: lease authority was lost"
     assert heartbeats == sorted(heartbeats) and expiries == sorted(expiries)
-    assert expiries[-1] - expiries[0] >= timedelta(seconds=ttl * 3), "expires_at kept advancing"
     assert result["status"] == "success"
     assert time.monotonic() - started >= ttl * 4, "the run outlived four lease periods"
     # The renewals happened on the independent heartbeat thread: the run
