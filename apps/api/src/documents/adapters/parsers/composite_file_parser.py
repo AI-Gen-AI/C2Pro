@@ -109,7 +109,7 @@ class CompositeFileParser(IFileParserService):
                     return {
                         "file_format": file_format,
                         "schedule": schedule,
-                        "document_coverage": await self.excel_parser.inspect_coverage(file_path),
+                        "document_coverage": getattr(schedule, "coverage", None) or await self.excel_parser.inspect_coverage(file_path),
                     }
                 except ExcelParsingError as e:
                     raise ValueError(f"Excel schedule parsing failed: {e}")
@@ -119,7 +119,7 @@ class CompositeFileParser(IFileParserService):
                     return {
                         "file_format": file_format,
                         "budget": budget,
-                        "document_coverage": await self.excel_parser.inspect_coverage(file_path),
+                        "document_coverage": getattr(budget, "coverage", None) or await self.excel_parser.inspect_coverage(file_path),
                     }
                 except ExcelParsingError as e:
                     raise ValueError(f"Excel budget parsing failed: {e}")

@@ -1,0 +1,21 @@
+# Synthetic B1 acceptance cases. Numbering reconstructed from the B1/G3 brief;
+# reconcile with the original 22-case manifest when that is available.
+cases:
+  - id: 11
+    file: b1_budget_formulas.xlsx
+    expected: {family: budget, lines: 1, total: 120, recalculated: true}
+  - id: 12
+    file: b1_budget_merged.xlsx
+    expected: {family: budget, selected_sheet: Budget, lines: 2, merged_item: Cable}
+  - id: 13
+    file: b1_budget_concept_amount.xlsx
+    expected: {family: budget, lines: 2, total: 120, quantity: null, unit_price: null}
+  - id: 14
+    file: b1_budget_mixed_currency.xlsx
+    expected: {family: budget, lines: 2, currencies: [EUR, USD], warning: mixed_budget_currencies, comparable_total: null}
+  - id: 15
+    file: b1_schedule_formulas.xlsx
+    expected: {family: schedule, activities: 1, finish: '2026-01-08', recalculated: true}
+  - id: 16
+    file: b1_schedule_text_dates.xlsx
+    expected: {family: schedule, activities: 1, start: '2026-01-01', finish: '2026-01-08'}
