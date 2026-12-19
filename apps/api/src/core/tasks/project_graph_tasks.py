@@ -316,12 +316,12 @@ async def run_project_graph_once(
             else None
         ),
         "structured_source_revision_count": len(structured_source_refs or []),
-        "structured_source_comparison": result.get("structured_source_comparison"),
+        "structured_source_comparison": _json_safe(result.get("structured_source_comparison")),
         "snapshot_id": str(result["snapshot_id"]) if result.get("snapshot_id") else None,
         "knowledge_graph_materialization": graph_materialization,
         "node_result_count": len(result.get("node_results", [])),
-        "coherence_result": _serializable(result.get("coherence_result")),
-        "node_results": result.get("node_results", []),
+        "coherence_result": _json_safe(_serializable(result.get("coherence_result"))),
+        "node_results": _summarize_node_results(result.get("node_results", [])),
     }
 
 
@@ -329,6 +329,34 @@ def _serializable(value: object) -> object:
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="json")
     return value
+
+
+def _json_safe(value: object) -> object:
+    """Coerce to plain JSON types (Celery's json result backend)."""
+    from pydantic_core import to_jsonable_python
+
+    return to_jsonable_python(value, fallback=str)
+
+
+def _summarize_node_results(node_results: object) -> list[dict[str, object]]:
+    """Small JSON summary of ``NodeResult`` envelopes -- never the models.
+
+    The Celery result must stay JSON-serializable; node ``data`` payloads are
+    domain objects and are deliberately excluded.
+    """
+    summaries: list[dict[str, object]] = []
+    for node in node_results or []:  # type: ignore[union-attr]
+        status = getattr(node, "status", None)
+        error = getattr(node, "error", None)
+        summaries.append(
+            {
+                "node": getattr(node, "node", None),
+                "status": getattr(status, "value", status),
+                "error_type": getattr(error, "error_type", None),
+                "degradation_reason": getattr(node, "degradation_reason", None),
+            }
+        )
+    return summaries
 
 
 async def _run_project_graph_async(
