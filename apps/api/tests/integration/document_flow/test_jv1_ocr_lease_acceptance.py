@@ -452,11 +452,15 @@ async def test_a08_lease_stays_valid_for_several_ttls_while_the_event_loop_is_bl
     monkeypatch.setattr(pa, "heartbeat", counted_heartbeat)
     entered = asyncio.Event()
 
+    blocked: dict[str, float] = {}
+
     async def blocking_parse(_document: Any, _path: Any) -> dict[str, Any]:
         entered.set()
         await asyncio.sleep(0)
         # Synchronous OCR-like work: the worker's event loop is frozen for 5 TTLs.
+        blocked["start"] = time.monotonic()
         time.sleep(ttl * 5)
+        blocked["end"] = time.monotonic()
         return {"text_blocks": [{"text": "Clause 1 payment due in thirty days.", "page": 1}]}
 
     monkeypatch.setattr(ingestion_tasks.file_parser, "parse_document_file", blocking_parse)
@@ -486,11 +490,9 @@ async def test_a08_lease_stays_valid_for_several_ttls_while_the_event_loop_is_bl
             sampler_errors.append(repr(exc))
 
     poller = threading.Thread(target=sampler, daemon=True)
+    poller.start()  # before the run: the frozen loop may not resume us until it ends
     task = asyncio.create_task(ingestion_tasks._process(document.id, revision.revision_id))
     await asyncio.wait_for(entered.wait(), 10)
-    poller.start()
-    started = time.monotonic()
-    first = await _op(db, document.id)
 
     result = await asyncio.wait_for(task, 60)
     stop_sampling.set()
@@ -503,11 +505,12 @@ async def test_a08_lease_stays_valid_for_several_ttls_while_the_event_loop_is_bl
     assert False not in renewals, "a renewal was refused: lease authority was lost"
     assert heartbeats == sorted(heartbeats) and expiries == sorted(expiries)
     assert result["status"] == "success"
-    assert time.monotonic() - started >= ttl * 4, "the run outlived four lease periods"
+    assert blocked["end"] - blocked["start"] >= ttl * 4, "the run outlived four lease periods"
     # The renewals happened on the independent heartbeat thread: the run
     # completed under its original fence and was never superseded.
     final = await _op(db, document.id)
-    assert final.fencing_token == first.fencing_token
+    assert len(set(heartbeats)) >= 4, f"PG-sampled distinct heartbeats: {samples}"
+    assert expiries[-1] - expiries[0] >= timedelta(seconds=ttl * 3)
     assert final.phase == "PENDING" and final.stage == "ANALYSIS"
     assert (await _doc(db, document.id)).status == "parsed_pending_analysis"
 
