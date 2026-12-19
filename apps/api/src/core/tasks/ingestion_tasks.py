@@ -206,9 +206,9 @@ class _ProcessingHeartbeat:
                 ))
                 self._task = task
             try:
-                await task
-            except asyncio.CancelledError:
-                pass
+                # The child's cancellation (stop()) is the normal exit and is
+                # collected here; cancellation of this coroutine still propagates.
+                await asyncio.gather(task, return_exceptions=True)
             finally:
                 with self._lock:
                     self._loop = None

@@ -790,7 +790,7 @@ async def fail_unowned(
 
 async def last_recorded_error(session: Any, *, tenant_id: UUID, document_id: UUID) -> str | None:
     """The last error an attempt recorded on the operation row, if any."""
-    return (
+    value = (
         await session.execute(
             text(
                 "SELECT last_error FROM document_processing_operations "
@@ -799,6 +799,7 @@ async def last_recorded_error(session: Any, *, tenant_id: UUID, document_id: UUI
             {"d": str(document_id), "t": str(tenant_id)},
         )
     ).scalar()
+    return str(value) if value is not None else None
 
 
 _RECORD_LOST_OPERATION_SQL = text(
