@@ -4,9 +4,27 @@
  * presented as "no material change", and no-change is only shown for a completed comparison.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@/src/tests/test-utils";
+import userEvent from "@testing-library/user-event";
+import { render, screen, waitFor, within } from "@/src/tests/test-utils";
 
 const apiClientGetMock = vi.fn();
+const timelineMock = vi.fn();
+const documentListMock = vi.fn();
+const revisionsMock = vi.fn();
+
+const ENDPOINT = "/projects/proj_changes_001/timeline";
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  documentListMock.mockResolvedValue({ data: { items: [] } });
+  revisionsMock.mockResolvedValue({ data: [] });
+  apiClientGetMock.mockImplementation((url: string, config?: { params?: { cursor?: string; event_id?: string } }) => {
+    if (url === ENDPOINT) return timelineMock(url, config);
+    if (url === "/projects/proj_changes_001/documents") return documentListMock(url, config);
+    if (/^\/documents\/[^/]+\/revisions$/.test(url)) return revisionsMock(url, config);
+    throw new Error(`Unexpected path: ${url}`);
+  });
+});
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj_changes_001" }),
@@ -28,7 +46,7 @@ type Item = {
   change_cause: "BUSINESS_STATE_CHANGED" | "NEWLY_DISCOVERED" | null;
   confidence: number | null;
   document_id: string | null;
-  provenance: { target_revision_id?: string; diff_engine_version?: string };
+  provenance: { source_revision_id?: string; target_revision_id?: string; diff_engine_version?: string };
   matcher_status?: "current" | "legacy" | "unsupported" | null;
   legacy_matcher?: boolean;
   qualification_reason?: string | null;
@@ -52,8 +70,12 @@ function item(overrides: Partial<Item>): Item {
   };
 }
 
+function page(items: Item[], nextCursor: string | null = null) {
+  return { data: { items, next_cursor: nextCursor } };
+}
+
 function timeline(items: Item[]) {
-  apiClientGetMock.mockResolvedValue({ data: { items, next_cursor: null } });
+  timelineMock.mockResolvedValue(page(items));
 }
 
 async function cardFor(testId: string) {
@@ -61,10 +83,6 @@ async function cardFor(testId: string) {
 }
 
 describe("ProjectChangesPage — honest revision states", () => {
-  beforeEach(() => {
-    apiClientGetMock.mockReset();
-  });
-
   it("never presents a failed revision analysis as no material change", async () => {
     timeline([item({ event_id: "evt-error", event_type: "revision.analysis_failed", state: "error", confidence: null })]);
 
@@ -115,12 +133,12 @@ describe("ProjectChangesPage — honest revision states", () => {
   });
 
   it("states that history could not be loaded instead of showing an empty history", async () => {
-    apiClientGetMock.mockRejectedValue(new Error("network down"));
+    timelineMock.mockRejectedValue(new Error("network down"));
 
     render(<ProjectChangesPage />);
 
     expect(await screen.findByText(/no pudimos cargar el historial de cambios/i)).toBeInTheDocument();
-    expect(screen.queryByText("Todavía no hay historial")).not.toBeInTheDocument();
+    expect(screen.queryByText("Todavía no hay versiones nuevas de ningún documento")).not.toBeInTheDocument();
   });
 
   it("labels a legacy-matcher comparison as needing review with its reason", async () => {
@@ -139,8 +157,8 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-legacy");
-    expect(card.getByText("Comparador anterior")).toBeInTheDocument();
-    expect(card.getByText(/se comparó con un comparador anterior/i)).toBeInTheDocument();
+    await userEvent.hover(card.getByText("Comparación con un método anterior"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/revisa los documentos antes de tomar una decisión/i);
     expect(card.getByText("El cambio requiere revisión")).toBeInTheDocument();
   });
 
@@ -159,8 +177,8 @@ describe("ProjectChangesPage — honest revision states", () => {
     render(<ProjectChangesPage />);
 
     const card = await cardFor("change-item-evt-unsupported");
-    expect(card.getByText("Comparador sin verificar")).toBeInTheDocument();
-    expect(card.queryByText("Comparador anterior")).not.toBeInTheDocument();
+    expect(card.getByText("Resultado pendiente de validación")).toBeInTheDocument();
+    expect(card.queryByText("Comparación con un método anterior")).not.toBeInTheDocument();
   });
 
   it("keeps a superseded legacy result visible as history and links to it exactly", async () => {
@@ -189,14 +207,150 @@ describe("ProjectChangesPage — honest revision states", () => {
 
     const original = await cardFor("change-item-evt-legacy-original");
     expect(original.getByText(/histórico: reemplazado/i)).toBeInTheDocument();
-    expect(original.getByText("Comparador anterior")).toBeInTheDocument();
+    expect(original.getByText("Comparación con un método anterior")).toBeInTheDocument();
     expect(original.getByRole("link")).toHaveAttribute(
       "href",
       "/projects/proj_changes_001/changes/doc-1/rev-2?event=evt-legacy-original",
     );
     const recomputed = await cardFor("change-item-evt-recomputed");
-    expect(recomputed.getByText(/recalculado con el comparador actual/i)).toBeInTheDocument();
+    expect(recomputed.getByText(/comparación actualizada/i)).toBeInTheDocument();
     expect(recomputed.queryByText(/histórico/i)).not.toBeInTheDocument();
     expect(recomputed.getByRole("link")).toHaveAttribute("href", "/projects/proj_changes_001/changes/doc-1/rev-2");
+  });
+});
+
+
+describe("ProjectChangesPage — cursor and feedback", () => {
+  it("preserves cards and requests the opaque cursor for the next page", async () => {
+    const first = item({ event_id: "evt-first" });
+    const second = item({ event_id: "evt-second" });
+    timelineMock.mockResolvedValueOnce(page([first], "opaque.+="))
+      .mockResolvedValueOnce(page([first, second]));
+
+    render(<ProjectChangesPage />);
+    expect(await screen.findByTestId("change-item-evt-first")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+
+    expect(await screen.findByTestId("change-item-evt-second")).toBeVisible();
+    expect(screen.getAllByTestId("change-item-evt-first")).toHaveLength(1);
+    expect(timelineMock).toHaveBeenNthCalledWith(2, ENDPOINT, expect.objectContaining({ params: { cursor: "opaque.+=" } }));
+    expect(screen.queryByRole("button", { name: "Cargar más" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the first page and lets the user retry if the next page fails", async () => {
+    timelineMock.mockResolvedValueOnce(page([item({ event_id: "evt-first" })], "next"))
+      .mockRejectedValueOnce(new Error("failed"))
+      .mockResolvedValueOnce(page([item({ event_id: "evt-second" })]));
+
+    render(<ProjectChangesPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cargar más" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar más cambios");
+    expect(screen.getByTestId("change-item-evt-first")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    expect(await screen.findByTestId("change-item-evt-second")).toBeVisible();
+  });
+
+  it("shows loading rather than a false empty state before the first request completes", () => {
+    timelineMock.mockImplementation(() => new Promise(() => {}));
+    render(<ProjectChangesPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando el historial de cambios");
+    expect(screen.queryByText(/todavía no hay versiones nuevas/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the requested empty state for an empty timeline", async () => {
+    timeline([]);
+    render(<ProjectChangesPage />);
+    expect(await screen.findByText("Todavía no hay versiones nuevas de ningún documento")).toBeVisible();
+  });
+});
+
+
+describe("ProjectChangesPage — document metadata and change totals", () => {
+  function documents() {
+    documentListMock.mockResolvedValue({ data: { items: [
+      { id: "doc-1", filename: "Contrato de ejemplo.pdf", document_type: "contract" },
+      { id: "doc-2", filename: "Presupuesto de ejemplo.xlsx", document_type: "budget" },
+      { id: "doc-3", filename: "Cronograma de ejemplo.xlsx", document_type: "schedule" },
+    ] } });
+    revisionsMock.mockResolvedValue({ data: [
+      { revision_id: "rev-1", rev_no: 1 }, { revision_id: "rev-2", rev_no: 2 }, { revision_id: "rev-3", rev_no: 3 },
+    ] });
+  }
+
+  it("shows the API name, translated type, actual comparison versions and a neutral badge", async () => {
+    documents();
+    timeline([item({ event_id: "test-contract", change_cause: "BUSINESS_STATE_CHANGED", provenance: { source_revision_id: "rev-1", target_revision_id: "rev-3" } }),
+      item({ event_id: "test-budget", document_id: "doc-2" }),
+      item({ event_id: "test-schedule", document_id: "doc-3" })]);
+    render(<ProjectChangesPage />);
+    const card = await cardFor("change-item-test-contract");
+    expect(await card.findByRole("heading", { name: "Contrato de ejemplo.pdf" })).toBeVisible();
+    expect(await card.findByText("Contrato · v3 frente a v1")).toBeVisible();
+    expect(card.getByText("Hay cambios")).toHaveClass("bg-secondary");
+    expect((await cardFor("change-item-test-budget")).getByText(/Presupuesto ·/)).toBeVisible();
+    expect((await cardFor("change-item-test-schedule")).getByText(/Cronograma ·/)).toBeVisible();
+  });
+
+  it("requests revisions exactly twice for ten cards about two documents and only reads the document list once", async () => {
+    documents();
+    timeline(Array.from({ length: 10 }, (_, i) => item({ event_id: `test-${i}`, document_id: i % 2 ? "doc-1" : "doc-2" })));
+    render(<ProjectChangesPage />);
+    expect(await screen.findAllByText(/frente a la versión anterior/)).toHaveLength(10);
+    expect(documentListMock).toHaveBeenCalledExactlyOnceWith("/projects/proj_changes_001/documents", expect.objectContaining({ params: { limit: 100 } }));
+    expect(revisionsMock.mock.calls.map(([url]) => url).sort()).toEqual(["/documents/doc-1/revisions", "/documents/doc-2/revisions"]);
+  });
+
+  it("makes no detail requests for ten timeline cards with revision links", async () => {
+    documents();
+    timeline(Array.from({ length: 10 }, (_, i) => item({
+      event_id: `test-${i}`,
+      document_id: i % 2 ? "doc-1" : "doc-2",
+      change_cause: "BUSINESS_STATE_CHANGED",
+    })));
+    render(<ProjectChangesPage />);
+    expect(await screen.findAllByRole("link", { name: "Ver antes, después y alertas" })).toHaveLength(10);
+    await waitFor(() => expect(revisionsMock).toHaveBeenCalledTimes(2));
+    expect(apiClientGetMock.mock.calls.map(([url]) => url).sort()).toEqual([
+      "/documents/doc-1/revisions",
+      "/documents/doc-2/revisions",
+      "/projects/proj_changes_001/documents",
+      ENDPOINT,
+    ]);
+  });
+
+  it("summarizes loaded comparisons without counting history or newly discovered facts as changes", async () => {
+    documents();
+    const material = { effective: true, change_cause: "BUSINESS_STATE_CHANGED" } as const;
+    timelineMock.mockResolvedValueOnce(page([
+      item({ ...material, event_id: "first" }),
+      item({ ...material, event_id: "history", effective: false, state: "needs_review" }),
+      item({ event_id: "discovery", document_id: "doc-3", change_cause: "NEWLY_DISCOVERED" }),
+    ], "cursor")).mockResolvedValueOnce(page([
+      item({ ...material, event_id: "second", document_id: "doc-2", state: "needs_review" }),
+      item({ ...material, event_id: "third", provenance: { target_revision_id: "rev-3" } }),
+      item({ event_id: "review", state: "needs_review" }),
+    ]));
+    render(<ProjectChangesPage />);
+    const summary = () => Array.from(screen.queryByLabelText("Recuento de cambios y revisiones")?.querySelectorAll("dd") ?? [], (element) => element.textContent);
+    await waitFor(() => expect(summary()).toEqual(["1", "1", "0"]));
+    await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    await waitFor(() => expect(summary()).toEqual(["3", "2", "2"]));
+    await userEvent.selectOptions(screen.getByLabelText("Documento"), "doc-2");
+    expect(screen.queryByTestId("change-item-first")).not.toBeInTheDocument();
+    expect(screen.getByTestId("change-item-second")).toBeVisible();
+    expect(summary()).toEqual(["1", "1", "1"]);
+    expect(revisionsMock.mock.calls.map(([url]) => url).sort()).toEqual(["/documents/doc-1/revisions", "/documents/doc-2/revisions", "/documents/doc-3/revisions"]);
+    expect(documentListMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the card and never renders a raw ID when documents or revisions cannot be read", async () => {
+    documentListMock.mockRejectedValue(new Error("document not found"));
+    revisionsMock.mockRejectedValue(new Error("revision not found"));
+    timeline([item({ event_id: "unavailable-result" })]);
+    render(<ProjectChangesPage />);
+    const card = await cardFor("change-item-unavailable-result");
+    expect(card.getByRole("heading", { name: "Documento no disponible" })).toBeVisible();
+    expect(card.getByText(/Versión no disponible/)).toBeVisible();
+    expect(card.queryByText(/doc-1|rev-2|not found/)).not.toBeInTheDocument();
   });
 });
