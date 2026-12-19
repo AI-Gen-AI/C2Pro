@@ -43,6 +43,7 @@ import type { HealthBand } from "./healthBand";
 import type { HealthSignal } from "./healthSignal";
 import type { HealthTrend } from "./healthTrend";
 import type { HealthVectorSingleDocumentClassificationMethodVersion } from "./healthVectorSingleDocumentClassificationMethodVersion";
+import type { RiskCoverage } from "./riskCoverage";
 import type { SingleDocumentCoverage } from "./singleDocumentCoverage";
 
 /**
@@ -60,4 +61,5 @@ export interface HealthVector {
   single_document_coverage?: SingleDocumentCoverage | null;
   single_document_evidence_granularity?: EvidenceGranularity | null;
   single_document_classification_method_version?: HealthVectorSingleDocumentClassificationMethodVersion;
+  risk_coverage?: RiskCoverage | null;
 }

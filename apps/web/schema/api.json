@@ -15121,6 +15121,45 @@
         "title": "EvidenceTier",
         "description": "Evidence confidence tier used by Runtime Trust and downstream health."
       },
+      "ExcludedRisk": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["unverified_quote", "ambiguous_anchor", "no_anchor"],
+            "title": "Reason"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "clause_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reason", "document_id", "revision_id", "title"],
+        "title": "ExcludedRisk",
+        "description": "A risk proposal kept out of the canonical state, pending verification."
+      },
       "ExecuteDecisionRequestDTO": {
         "properties": {
           "project_id": {
@@ -16289,6 +16328,16 @@
               }
             ],
             "title": "Single Document Classification Method Version"
+          },
+          "risk_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -19433,6 +19482,49 @@
         "type": "object",
         "required": ["revision_id"],
         "title": "RevisionStatus"
+      },
+      "RiskCoverage": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["complete", "partial", "insufficient"],
+            "title": "Status"
+          },
+          "extracted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Extracted"
+          },
+          "included": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Included"
+          },
+          "excluded": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Excluded"
+          },
+          "excluded_by_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded By Reason"
+          },
+          "excluded_risks": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedRisk"
+            },
+            "type": "array",
+            "title": "Excluded Risks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["status", "extracted", "included", "excluded"],
+        "title": "RiskCoverage",
+        "description": "How much of the extracted risk set the canonical state stands on.\n\n``complete``     every extracted risk is verified and anchored (and >= 1).\n``partial``      some verified risks are scored; the rest are excluded.\n``insufficient`` no verified risk: Health must not claim \"no risk\"."
       },
       "RouteForReviewRequest": {
         "properties": {
