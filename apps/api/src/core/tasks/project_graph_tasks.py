@@ -331,21 +331,21 @@ def _serializable(value: object) -> object:
     return value
 
 
-def _json_safe(value: object) -> object:
+def _json_safe(value: object) -> Any:
     """Coerce to plain JSON types (Celery's json result backend)."""
     from pydantic_core import to_jsonable_python
 
     return to_jsonable_python(value, fallback=str)
 
 
-def _summarize_node_results(node_results: object) -> list[dict[str, object]]:
+def _summarize_node_results(node_results: Any) -> list[dict[str, object]]:
     """Small JSON summary of ``NodeResult`` envelopes -- never the models.
 
     The Celery result must stay JSON-serializable; node ``data`` payloads are
     domain objects and are deliberately excluded.
     """
     summaries: list[dict[str, object]] = []
-    for node in node_results or []:  # type: ignore[union-attr]
+    for node in node_results or []:
         status = getattr(node, "status", None)
         error = getattr(node, "error", None)
         summaries.append(
