@@ -860,7 +860,7 @@ async def record_authority_lost(
     ).first()
     if recorded is None:
         return False
-    failure = {
+    failure: dict[str, Any] = {
         "failure_stage": authority.stage.value,
         "error_class": error_class,
         "generation": authority.generation,
