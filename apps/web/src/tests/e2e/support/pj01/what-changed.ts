@@ -72,7 +72,7 @@ export async function assertWhatChangedThroughNavigation(
 
   try {
     await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-    await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+    await page.waitForURL(new RegExp(`/projects/${projectId}/(?:schedule/)?changes(?:[/?#]|$)`), { timeout: 30_000 });
 
     // The page polls while a revision is being compared; wait for revision B's outcome without reloading.
     const budget = Date.now() + (options.budgetMs ?? 180_000);
@@ -164,7 +164,7 @@ export async function assertNoDuplicateChangeEvent(
     { timeout: 60_000 },
   );
   await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  await page.waitForURL(new RegExp(`/projects/${projectId}/(?:schedule/)?changes(?:[/?#]|$)`), { timeout: 30_000 });
   const items = ((await (await timeline).json()) as { items: TimelineItem[] }).items;
 
   const changes = items.filter((item) => item.event_type === "revision.changed" && item.document_id === documentId);
@@ -195,7 +195,7 @@ export async function assertAlertsFollowRevision(
   const read = async (response: Response): Promise<Status> => ((await response.json()) as { revision_status?: Status }).revision_status;
 
   await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-  await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+  await page.waitForURL(new RegExp(`/projects/${projectId}/(?:schedule/)?changes(?:[/?#]|$)`), { timeout: 30_000 });
   const first = page.waitForResponse(isDetail, { timeout: 60_000 });
   await page.getByRole("link", { name: /ver antes, después y alertas/i }).first().click();
   let status = await read(await first);
