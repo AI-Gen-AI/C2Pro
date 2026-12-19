@@ -2258,16 +2258,31 @@ async def _claim_processing(
 
 
 async def _record_authority_lost(
-    *, grant: ProcessingAuthority, error: ProcessingAuthorityLost
+    *,
+    grant: ProcessingAuthority,
+    error: ProcessingAuthorityLost,
+    original_error: BaseException | None = None,
 ) -> None:
     """Best-effort, fenced, visible record of a lost authority (own session).
 
+    ``original_error`` is the failure that coincided with the lost authority.
+    It is stored with the authority-lost record under the same fence; when the
+    fence refuses the write (a newer owner exists) it is logged with the
+    generation and fencing token instead, so the cause is never silently lost.
     Never raises: the worker's outcome stays ``authority_lost`` whatever happens.
     """
+    cause = (
+        (type(original_error).__name__, str(original_error)) if original_error is not None else None
+    )
+    recorded = False
     try:
         async with get_raw_session() as session:
             recorded = await processing_authority.record_authority_lost(
-                session, grant, error_class=type(error).__name__, message=str(error)
+                session,
+                grant,
+                error_class=type(error).__name__,
+                message=str(error),
+                original_error=cause,
             )
             if recorded:
                 await session.commit()
@@ -2277,6 +2292,18 @@ async def _record_authority_lost(
         logger.exception(
             "document_processing_authority_lost_record_failed",
             extra={"document_id": str(grant.document_id)},
+        )
+    if cause is not None and not recorded:
+        logger.warning(
+            "document_processing_original_error_fenced_out",
+            extra={
+                "document_id": str(grant.document_id),
+                "stage": grant.stage.value,
+                "generation": grant.generation,
+                "fencing_token": grant.fencing_token,
+                "original_error_class": cause[0],
+                "original_error": cause[1][:500],
+            },
         )
 
 
@@ -2519,7 +2546,7 @@ async def _process(
                 # The failure belongs to an attempt that no longer owns the
                 # document: never mark the new owner's document ERROR.
                 await session.rollback()
-                await _record_authority_lost(grant=grant, error=lost)
+                await _record_authority_lost(grant=grant, error=lost, original_error=raised)
                 return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
             if raised is error:
                 raise

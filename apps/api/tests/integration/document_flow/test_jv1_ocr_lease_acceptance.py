@@ -631,3 +631,105 @@ async def test_idempotency_recovery_never_replays_analysis_with_provider_history
         document_recovery._has_n4_history = monkey_history  # type: ignore[assignment]
     assert _Count.calls == 0
     assert sweep["failed_retryable"] == 1, sweep
+
+
+# ── double failure: the ingestion error AND a lost authority coincide ────────
+
+
+async def _double_failure_run(
+    db: AsyncSession, worker: Any, document: Any, revision: Any, monkeypatch: pytest.MonkeyPatch
+) -> tuple[asyncio.Task, asyncio.Event, asyncio.Event]:
+    """Start a run whose parser raises an OCR error only after its lease expired."""
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def failing_parse(_document: Any, _path: Any) -> Any:
+        entered.set()
+        await release.wait()
+        raise RuntimeError("OCRTimeout: page 12 exceeded 120 s")
+
+    monkeypatch.setattr(ingestion_tasks.file_parser, "parse_document_file", failing_parse)
+    monkeypatch.setattr(pa, "LEASE_TTL_SECONDS", 1)
+    run = asyncio.create_task(ingestion_tasks._process(document.id, revision.revision_id))
+    await asyncio.wait_for(entered.wait(), 10)
+    await _expire_lease()
+    return run, entered, release
+
+
+async def test_double_failure_persists_both_authority_lost_and_the_original_error(
+    db: AsyncSession, test_user: Any, worker: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document, revision = await _upload(db, worker, test_user)
+    run, _entered, release = await _double_failure_run(db, worker, document, revision, monkeypatch)
+    release.set()
+    assert (await asyncio.wait_for(run, 20))["status"] == "authority_lost"
+
+    failure = (await _doc(db, document.id)).document_metadata["processing_failure"]
+    assert failure["failure_stage"] == "INGESTION"
+    assert failure["error_class"] == "ProcessingAuthorityLost"
+    assert failure["original_error"] == {
+        "error_class": "RuntimeError",
+        "message": "OCRTimeout: page 12 exceeded 120 s",
+    }
+    op = await _op(db, document.id)
+    assert op.outcome == "authority_lost"
+    assert "OCRTimeout: page 12 exceeded 120 s" in op.last_error
+
+    # Recovery exhaustion keeps the original error end to end.
+    version = (await db.execute(text("SELECT version FROM documents WHERE id = :d"), {"d": document.id})).scalar_one()
+    await db.execute(
+        text(
+            "UPDATE documents SET document_metadata = document_metadata || CAST(:m AS jsonb) "
+            "WHERE id = :d"
+        ),
+        {
+            "d": document.id,
+            "m": json.dumps({"processing_recovery": {
+                "stage": DocumentStatus.PARSING.value,
+                "generation": document_recovery._generation(
+                    version=int(version), revision_id=revision.revision_id
+                ),
+                "attempts": document_recovery.MAX_RECOVERY_ATTEMPTS,
+                "outcome": "requeue_ingestion",
+            }}),
+        },
+    )
+    await db.commit()
+    await _make_stale(db, document.id)
+    assert (await _sweep(worker))["failed_retryable"] == 1
+    row = await _doc(db, document.id)
+    assert row.status == "error"
+    assert "OCRTimeout: page 12 exceeded 120 s" in row.parsing_error
+    assert "OCRTimeout: page 12 exceeded 120 s" in row.document_metadata["processing_recovery"]["original_error"]
+
+
+async def test_double_failure_of_a_stale_generation_never_overwrites_the_newer_one(
+    db: AsyncSession, test_user: Any, worker: Any, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _ensure_n4_ledger(db)
+    document, revision = await _upload(db, worker, test_user)
+    run, _entered, release = await _double_failure_run(db, worker, document, revision, monkeypatch)
+    stale_op = await _op(db, document.id)
+    monkeypatch.setattr(pa, "LEASE_TTL_SECONDS", 60)
+    enqueued = await _reprocess(worker, test_user, document, monkeypatch)
+    newer = await _op(db, document.id)
+    assert enqueued == [int(newer.generation)]
+    before = await _doc(db, document.id)
+
+    with caplog.at_level("WARNING", logger=ingestion_tasks.logger.name):
+        release.set()
+        assert (await asyncio.wait_for(run, 20))["status"] == "authority_lost"
+
+    after = await _doc(db, document.id)
+    assert after.document_metadata == before.document_metadata, "newer generation metadata untouched"
+    assert after.parsing_error == before.parsing_error
+    op = await _op(db, document.id)
+    assert (op.generation, op.fencing_token, op.outcome, op.last_error) == (
+        newer.generation, newer.fencing_token, newer.outcome, newer.last_error,
+    )
+    # Fenced out: the original error must at least be logged with generation/token.
+    [record] = [r for r in caplog.records if r.getMessage() == "document_processing_original_error_fenced_out"]
+    assert record.generation == int(stale_op.generation)
+    assert record.fencing_token == int(stale_op.fencing_token)
+    assert record.original_error_class == "RuntimeError"
+    assert record.original_error == "OCRTimeout: page 12 exceeded 120 s"

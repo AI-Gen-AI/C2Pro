@@ -828,7 +828,12 @@ _RECORD_LOST_DOCUMENT_SQL = text(
 
 
 async def record_authority_lost(
-    session: Any, authority: ProcessingAuthority, *, error_class: str, message: str
+    session: Any,
+    authority: ProcessingAuthority,
+    *,
+    error_class: str,
+    message: str,
+    original_error: tuple[str, str] | None = None,
 ) -> bool:
     """Make a lost authority visible, without ever touching a newer owner.
 
@@ -837,13 +842,20 @@ async def record_authority_lost(
     expired. A takeover, recovery claim or newer generation changes that
     identity, so a stale run records nothing. Status is left alone: the
     reconciler recovers the expired attempt.
+
+    ``original_error`` is the (class, message) of an ingestion/analysis error
+    that coincided with the lost authority; it is persisted under the same
+    fence, next to the authority-lost record, so recovery can keep the cause.
     """
+    error_text = f"{error_class}: {message}"
+    if original_error is not None:
+        error_text += f"; original error: {original_error[0]}: {original_error[1]}"
     await _set_tenant(session, authority.tenant_id)
     await _lock_document(session, tenant_id=authority.tenant_id, document_id=authority.document_id)
     recorded = (
         await session.execute(
             _RECORD_LOST_OPERATION_SQL,
-            {**_exact_params(authority), "error": f"{error_class}: {message}"[:2000]},
+            {**_exact_params(authority), "error": error_text[:2000]},
         )
     ).first()
     if recorded is None:
@@ -855,6 +867,11 @@ async def record_authority_lost(
         "fencing_token": authority.fencing_token,
         "recorded_at": datetime.now(UTC).isoformat(),
     }
+    if original_error is not None:
+        failure["original_error"] = {
+            "error_class": original_error[0],
+            "message": original_error[1][:500],
+        }
     await session.execute(
         _RECORD_LOST_DOCUMENT_SQL,
         {
