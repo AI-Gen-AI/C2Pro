@@ -1102,7 +1102,7 @@ export async function readWhatChanged(
   page.on("response", onTimeline);
   try {
     await clickProjectTab(page, recorder, projectId, "changes", "WHAT_CHANGED_TAB_NOT_NAVIGABLE");
-    await page.waitForURL(new RegExp(`/projects/${projectId}/changes`), { timeout: 30_000 });
+    await page.waitForURL(new RegExp(`/projects/${projectId}/(?:schedule/)?changes(?:[/?#]|$)`), { timeout: 30_000 });
     const latest = (): TimelineItem | undefined =>
       timelines.at(-1)?.find((item) => item.event_type === "revision.changed" && item.document_id === documentId);
     await waitFor(page, "the revision change appears on What Changed", async () => latest() ?? null, { timeoutMs: 180_000, intervalMs: 2_000 });
