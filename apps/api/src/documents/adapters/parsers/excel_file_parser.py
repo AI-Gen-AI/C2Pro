@@ -175,6 +175,10 @@ _MATERIAL_UNIT_TOKENS = frozenset({
 })
 
 
+# Short schedule aliases that must match a header EXACTLY (see ``_match_canonical``).
+_EXACT_ONLY_ALIASES = frozenset({"start", "finish", "end"})
+
+
 class ExcelFileParser:
     """
     Adapter class for parsing Excel files.
@@ -688,6 +692,7 @@ class ExcelFileParser:
                     ),
                 }
                 if include_evidence:
+                    budget_row.update(self._row_currency_warning(header_currency, row_data.get("currency")))
                     budget_row.update(
                         {
                             "currency": row_data.get("currency"),
@@ -737,6 +742,19 @@ class ExcelFileParser:
             formula_to_close = locals().get("formula_workbook")
             if formula_to_close is not None and hasattr(formula_to_close, "close"):
                 formula_to_close.close()
+
+    @staticmethod
+    def _row_currency_warning(header_currency: str | None, row_currency: Any) -> dict[str, list[str]]:
+        """Visible, row-level warning when a row states a currency other than the single header currency.
+
+        Mixed currencies WARN (the file is never rejected): the row keeps its own currency and its amounts untouched
+        (no conversion); the aggregate is handled separately as "not comparable". Clean rows get no key at all.
+        """
+        if not header_currency or not isinstance(row_currency, str) or not row_currency.strip():
+            return {}
+        if row_currency.strip().upper() == header_currency.strip().upper():
+            return {}
+        return {"warnings": ["row_currency_differs_from_header"]}
 
     @staticmethod
     def _budget_header_currencies(headers: list[str], originals: list[Any]) -> set[str]:
@@ -902,13 +920,31 @@ class ExcelFileParser:
         best_canonical: str | None = None
         for canonical, accepted in aliases.items():
             for alias in sorted(accepted):
-                alias_tokens = cls._normalize_header(alias).split()
-                if alias_tokens and all(tok in header_tokens for tok in alias_tokens):
-                    score = (len(alias_tokens), len("".join(alias_tokens)))
-                    if score > best_score:
-                        best_score = score
-                        best_canonical = canonical
+                alias_tokens = cls._alias_tokens_if_matching(alias, header_norm, header_tokens)
+                if alias_tokens is None:
+                    continue
+                score = (len(alias_tokens), len("".join(alias_tokens)))
+                if score > best_score:
+                    best_score = score
+                    best_canonical = canonical
         return best_canonical
+
+    @classmethod
+    def _alias_tokens_if_matching(
+        cls, alias: str, header_norm: str, header_tokens: set[str]
+    ) -> list[str] | None:
+        """Tokens of ``alias`` when it matches the header, else ``None``.
+
+        B1's short aliases ("start"/"finish"/"end") only match the WHOLE header: as a token subset they would also
+        swallow day OFFSETS such as ``start_day`` / ``finish_day`` and collide with the real date columns (the
+        original Gate-0 schedule carries both).
+        """
+        if alias in _EXACT_ONLY_ALIASES and header_norm != alias:
+            return None
+        alias_tokens = cls._normalize_header(alias).split()
+        if alias_tokens and all(tok in header_tokens for tok in alias_tokens):
+            return alias_tokens
+        return None
 
     @classmethod
     def _canonicalize_headers(cls, row: Any, aliases: dict[str, set[str]]) -> list[str]:
