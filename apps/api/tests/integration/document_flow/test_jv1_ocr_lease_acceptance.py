@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -703,8 +704,7 @@ async def test_double_failure_persists_both_authority_lost_and_the_original_erro
 
 
 async def test_double_failure_of_a_stale_generation_never_overwrites_the_newer_one(
-    db: AsyncSession, test_user: Any, worker: Any, monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    db: AsyncSession, test_user: Any, worker: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _ensure_n4_ledger(db)
     document, revision = await _upload(db, worker, test_user)
@@ -716,9 +716,23 @@ async def test_double_failure_of_a_stale_generation_never_overwrites_the_newer_o
     assert enqueued == [int(newer.generation)]
     before = await _doc(db, document.id)
 
-    with caplog.at_level("WARNING", logger=ingestion_tasks.logger.name):
+    # Attach directly to the module logger: other suites may have reconfigured
+    # or disabled logging, which caplog's root handler cannot see through.
+    records: list[logging.LogRecord] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    capture, module_logger = _Capture(level=logging.WARNING), ingestion_tasks.logger
+    monkeypatch.setattr(module_logger, "disabled", False)
+    monkeypatch.setattr(module_logger, "level", logging.WARNING)
+    module_logger.addHandler(capture)
+    try:
         release.set()
         assert (await asyncio.wait_for(run, 20))["status"] == "authority_lost"
+    finally:
+        module_logger.removeHandler(capture)
 
     after = await _doc(db, document.id)
     assert after.document_metadata == before.document_metadata, "newer generation metadata untouched"
@@ -728,7 +742,7 @@ async def test_double_failure_of_a_stale_generation_never_overwrites_the_newer_o
         newer.generation, newer.fencing_token, newer.outcome, newer.last_error,
     )
     # Fenced out: the original error must at least be logged with generation/token.
-    [record] = [r for r in caplog.records if r.getMessage() == "document_processing_original_error_fenced_out"]
+    [record] = [r for r in records if r.getMessage() == "document_processing_original_error_fenced_out"]
     assert record.generation == int(stale_op.generation)
     assert record.fencing_token == int(stale_op.fencing_token)
     assert record.original_error_class == "RuntimeError"
