@@ -900,6 +900,9 @@ def health(state: ProjectGraphState) -> dict[str, object]:
             coherence_result = ProjectCoherenceResult.model_validate(coherence)
         else:
             coherence_result = coherence
+        # Verified-subset coverage only applies to a projected canonical state;
+        # a true block (no usable source) keeps the withheld semantics below.
+        risk_coverage = state.get("canonical_risk_coverage") if canonical is not None else None
         risk_signal = score_risk_dimension(
             risks,
             assessment_ran=bool(artifacts) and not blocked_canonical,
@@ -909,6 +912,7 @@ def health(state: ProjectGraphState) -> dict[str, object]:
             ) if canonical is not None else 0,
             critique_assessed=bool(artifacts)
             and all(a.confidence_score is not None for a in artifacts),
+            coverage=risk_coverage,
         )
         contract_signal = score_contract_dimension(
             clauses,
@@ -929,6 +933,7 @@ def health(state: ProjectGraphState) -> dict[str, object]:
                 score_governance_dimension(None),
             ],
             prior_composite=None,
+            risk_coverage=risk_coverage,
         )
         return {
             "health_result": vector.model_dump(mode="json"),

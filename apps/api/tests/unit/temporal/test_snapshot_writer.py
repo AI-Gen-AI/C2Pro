@@ -305,3 +305,65 @@ async def test_present_empty_canonical_state_keeps_its_distinct_null_explanation
     assert dimensions["risk"]["missing_data"] != [
         "canonical project state not materialized; risk assessment availability unverified"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("carried_status", ["partial", "insufficient"])
+async def test_snapshot_writer_carries_risk_coverage_so_excluded_risks_are_not_absent(
+    carried_status: str,
+) -> None:
+    """JV1: a persisted verified-subset state does not store what was excluded."""
+    from src.project_state.domain.coverage import ExcludedRisk, build_risk_coverage
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    excluded = [
+        ExcludedRisk(reason="unverified_quote", document_id=uuid4(), revision_id=uuid4(), title="t")
+    ]
+    included = 1 if carried_status == "partial" else 0
+    state = _state(project_id, tenant_id)
+    if included == 0:
+        state = state.model_copy(update={"risks": []})
+    coverage = build_risk_coverage(included=included, excluded=excluded)
+    prior = ProjectSnapshot(
+        snapshot_id=uuid4(),
+        project_id=project_id,
+        tenant_id=tenant_id,
+        captured_at=datetime(2026, 6, 15, 9, 0, 0),
+        trigger=SnapshotTrigger.GRAPH_COMPLETED,
+        health_vector={"composite_score": 10.0, "risk_coverage": coverage.model_dump(mode="json")},
+        created_at=datetime(2026, 6, 15, 9, 0, 0),
+    )
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(state),
+        snapshot_repository=_SnapshotRepo([prior]),
+        clock=_now,
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.SCHEDULED
+    )
+
+    risk = next(d for d in snapshot.health_vector["dimensions"] if d["dimension"] == "risk")
+    assert snapshot.health_vector["risk_coverage"]["status"] == carried_status
+    if carried_status == "insufficient":
+        assert risk["score"] is None  # never the clean 90 for "no verified risks"
+        assert risk["missing_data"][0].startswith("insufficient risk coverage")
+    else:
+        assert risk["missing_data"][0].startswith("partial risk coverage")
+
+
+@pytest.mark.asyncio
+async def test_snapshot_writer_without_prior_coverage_is_unchanged_legacy_behaviour() -> None:
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=_SnapshotRepo(),
+        clock=_now,
+    )
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.REVISION_INGESTED
+    )
+    assert snapshot.health_vector["risk_coverage"] is None
