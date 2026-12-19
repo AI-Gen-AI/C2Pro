@@ -53,6 +53,7 @@ DEFAULT_BATCH_SIZE = 20
 DEFAULT_STALE_AFTER_SECONDS = 900
 MAX_RECOVERY_ATTEMPTS = 3
 RECOVERY_METADATA_KEY = "processing_recovery"
+ORIGINAL_ERROR_MAX_CHARS = 500
 N4_PILOT_MARKER_KEY = "n4_only_pilot"
 #: Marker ``state`` of a pilot that has not produced its N4 result yet.
 N4_PILOT_QUEUED_STATE = "QUEUED"
@@ -272,6 +273,20 @@ def recovery_attempts_for(
     return attempts if isinstance(attempts, int) and attempts >= 0 else 0
 
 
+def _carried_original_error(metadata: dict[str, Any]) -> str | None:
+    raw = metadata.get(RECOVERY_METADATA_KEY)
+    value = raw.get("original_error") if isinstance(raw, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def _metadata_error(metadata: dict[str, Any]) -> str | None:
+    failure = metadata.get("processing_failure")
+    if isinstance(failure, dict) and failure.get("error_class"):
+        return str(failure["error_class"])
+    message = metadata.get("analysis_failure_message")
+    return message if isinstance(message, str) and message else None
+
+
 def _generation(*, version: int, revision_id: UUID | None) -> str:
     return f"v{version}:{revision_id if revision_id is not None else 'legacy'}"
 
@@ -283,6 +298,7 @@ def _recovery_payload(
     attempts: int,
     outcome: str,
     reason: str | None = None,
+    original_error: str | None = None,
 ) -> str:
     payload: dict[str, object] = {
         "stage": stage.value,
@@ -292,6 +308,8 @@ def _recovery_payload(
     }
     if reason is not None:
         payload["reason"] = reason
+    if original_error:
+        payload["original_error"] = original_error[:ORIGINAL_ERROR_MAX_CHARS]
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -452,6 +470,15 @@ async def _sweep_async(
                     if rag_outcome == RagIngestionOutcome.MISCONFIGURED.value
                     else "attempts_exhausted"
                 )
+                # Keep the cause: the error an attempt recorded before recovery
+                # gave up is never replaced by the generic exhaustion message.
+                original_error = (
+                    _carried_original_error(metadata)
+                    or await processing_authority.last_recorded_error(
+                        session, tenant_id=tenant_id, document_id=document_id
+                    )
+                    or _metadata_error(metadata)
+                )
                 error_message = (
                     N4_MANUAL_REVIEW_MESSAGE
                     if pilot_manual_review
@@ -459,6 +486,11 @@ async def _sweep_async(
                     if reason == "configuration_required"
                     else "Automatic processing recovery exhausted; retry is available."
                 )
+                if original_error and reason == "attempts_exhausted":
+                    error_message = (
+                        f"{error_message} Original error: "
+                        f"{original_error[:ORIGINAL_ERROR_MAX_CHARS]}"
+                    )
                 await session.execute(
                     _MARK_RETRYABLE_FAILURE_SQL,
                     {
@@ -471,6 +503,7 @@ async def _sweep_async(
                             attempts=attempts,
                             outcome=RecoveryAction.FAIL_RETRYABLE.value,
                             reason=reason,
+                            original_error=original_error,
                         ),
                     },
                 )
@@ -512,6 +545,10 @@ async def _sweep_async(
                         generation=generation,
                         attempts=next_attempt,
                         outcome=action.value,
+                        original_error=_carried_original_error(metadata)
+                        or await processing_authority.last_recorded_error(
+                            session, tenant_id=tenant_id, document_id=document_id
+                        ),
                     ),
                 },
             )

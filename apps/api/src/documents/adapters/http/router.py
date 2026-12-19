@@ -25,7 +25,7 @@ from starlette.types import Receive, Scope, Send
 from src.config import settings
 from src.core.database import get_session
 from src.core.json_types import JsonDict
-from src.core.processing_authority import ProcessingAuthorityLost
+from src.core.processing_authority import ProcessingAuthorityLost, ProcessingPhase, lock_retry_state
 from src.core.repositories import get_project_repository
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
@@ -703,9 +703,15 @@ async def upload_document_for_processing(
         response_data["status_detail"] = _wbs_source_status_detail(DocumentStatus.UPLOADED)
         return DocumentQueuedResponse(**response_data)
     created_revision_id = getattr(upload_use_case, "created_revision_id", None)
+    revision_id = created_revision_id if isinstance(created_revision_id, UUID) else None
+    # Reserve a generation before publishing, so a PENDING ownerless row means
+    # a task may be queued even before a worker claims its lease.
+    generation = await upload_use_case.reserve_processing_generation(document.id, tenant_id)
     response_data["task_id"] = _enqueue_document_processing(
-        document.id, created_revision_id if isinstance(created_revision_id, UUID) else None
+        document.id, revision_id, generation=generation,
     )
+    if response_data["task_id"] is None and generation is not None:
+        await upload_use_case.mark_dispatch_unconfirmed(document.id, tenant_id, generation)
     response_data["processing_status"] = DocumentPollingStatus.QUEUED
     response_data["status_detail"] = (
         "Upload accepted. File stored successfully. Background processing will start when the worker is available."
@@ -1374,7 +1380,31 @@ async def reprocess_document_endpoint(
             )
         ),
     )
-    if not document_is_retryable(lifecycle):
+    retryable = document_is_retryable(lifecycle)
+    if document.upload_status in {
+        DocumentStatus.PARSING, DocumentStatus.PARSED_PENDING_ANALYSIS, DocumentStatus.UPLOADED,
+    } and review_count == 0:
+        row = await lock_retry_state(
+            repo.session, tenant_id=tenant_id, document_id=document_id,
+        )
+        # Re-read while holding the document and operation locks.
+        current = await repo.get_by_id(tenant_id, document_id)
+        if current is None or current.upload_status != document.upload_status:
+            retryable = False
+        elif row is None:
+            # Legacy uploads had no durable dispatch receipt. The new
+            # generation still fences all competing durable writes.
+            retryable = retryable or document.upload_status == DocumentStatus.UPLOADED
+        else:
+            phase = ProcessingPhase(str(row.phase))
+            if phase in {ProcessingPhase.RUNNING, ProcessingPhase.CLAIMED}:
+                retryable = not row.lease_valid
+            elif document.upload_status == DocumentStatus.UPLOADED:
+                retryable = phase == ProcessingPhase.PENDING and row.outcome == "dispatch_unconfirmed"
+            else:
+                # Preserve the existing explicitly failed-analysis retry.
+                retryable = retryable and phase != ProcessingPhase.COMPLETED
+    if not retryable:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -1444,6 +1474,8 @@ async def reprocess_document_endpoint(
 
     response_data = DocumentResponse.model_validate(document).model_dump()
     response_data["task_id"] = _enqueue_document_processing(document_id, generation=generation)
+    if response_data["task_id"] is None and generation is not None:
+        await repo.mark_processing_dispatch_unconfirmed(tenant_id, document_id, generation)
     response_data["processing_status"] = DocumentPollingStatus.QUEUED
     response_data["status_detail"] = (
         "Document status reset successfully. Background reprocessing will start when the worker is available."

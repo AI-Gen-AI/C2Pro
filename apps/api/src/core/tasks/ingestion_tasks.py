@@ -14,6 +14,7 @@ import contextvars
 import inspect
 import logging
 import re
+import threading
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from src.analysis.adapters.graph.workflow import close_checkpointer_resources
 from src.analysis.domain.n4_failure_kinds import N4_COVERAGE_SCHEMA_VERSION, N4FailureKind
 from src.analysis.factories.orchestrator_factory import AnalysisOrchestratorFactory
 from src.core import checkpoint_lineage, processing_authority
-from src.core.database import close_db, get_raw_session, init_db
+from src.core.database import close_db, get_raw_session, independent_raw_session, init_db
 from src.core.dlq.dlq_service import DLQService
 from src.core.processing_authority import (
     ProcessingAuthority,
@@ -137,6 +138,7 @@ async def _document_processing_heartbeat_loop(
     *,
     authority: ProcessingAuthority,
     interval_seconds: float = PROCESSING_HEARTBEAT_INTERVAL_SECONDS,
+    session_context: Any = None,
 ) -> None:
     """Renew this attempt's DB-clock lease while the worker is alive.
 
@@ -146,10 +148,11 @@ async def _document_processing_heartbeat_loop(
     fenced writes fail closed on their own; heartbeat freshness is never
     authority by itself.
     """
+    session_context = session_context or get_raw_session
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            async with get_raw_session() as heartbeat_session:
+            async with session_context() as heartbeat_session:
                 renewed = await processing_authority.heartbeat(heartbeat_session, authority)
                 if renewed:
                     await heartbeat_session.commit()
@@ -180,12 +183,52 @@ async def _document_processing_heartbeat_loop(
             return
 
 
-async def _stop_processing_heartbeat(task: asyncio.Task[None] | None) -> None:
-    if task is None:
-        return
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
+class _ProcessingHeartbeat:
+    """Independent event loop and DB connections; never borrow the worker pool."""
+
+    def __init__(self, authority: ProcessingAuthority) -> None:
+        self.authority = authority
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._thread = threading.Thread(target=self._run, name="processing-heartbeat")
+        self._thread.start()
+
+    def _run(self) -> None:
+        async def run() -> None:
+            with self._lock:
+                if self._stop.is_set():
+                    return
+                self._loop = asyncio.get_running_loop()
+                task = asyncio.create_task(_document_processing_heartbeat_loop(
+                    authority=self.authority, session_context=independent_raw_session,
+                ))
+                self._task = task
+            try:
+                # The child's cancellation (stop()) is the normal exit and is
+                # collected here; cancellation of this coroutine still propagates.
+                await asyncio.gather(task, return_exceptions=True)
+            finally:
+                with self._lock:
+                    self._loop = None
+                    self._task = None
+
+        try:
+            asyncio.run(run())
+        except Exception:
+            logger.exception("document_processing_heartbeat_thread_failed")
+
+    async def stop(self) -> None:
+        with self._lock:
+            self._stop.set()
+            if self._loop is not None and self._task is not None:
+                self._loop.call_soon_threadsafe(self._task.cancel)
+        await asyncio.to_thread(self._thread.join)
+
+
+async def _stop_processing_heartbeat(heartbeat: _ProcessingHeartbeat) -> None:
+    await heartbeat.stop()
 
 
 def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1594,7 +1637,7 @@ async def _run_document_analysis(
         await session.commit()
         _note_progress(tenant_id=tenant_id, grant=grant)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             with processing_authority.bound_authority(grant):
                 outcome = await _analyze_owned(
@@ -1610,6 +1653,7 @@ async def _run_document_analysis(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             await session.rollback()
@@ -2004,6 +2048,7 @@ async def _analyze_owned(
             current_metadata["analysis_last_attempt_incomplete"] = True
         else:
             current_metadata.pop("analysis_last_attempt_incomplete", None)
+            current_metadata.pop("processing_failure", None)
         metadata_changed = True
     # Persist only a vetted code (never a provider exception, contract text,
     # or sensitive tenant financial details) so polling can distinguish
@@ -2212,6 +2257,56 @@ async def _claim_processing(
     return acquired.authority, acquired.outcome.value
 
 
+async def _record_authority_lost(
+    *,
+    grant: ProcessingAuthority,
+    error: ProcessingAuthorityLost,
+    original_error: BaseException | None = None,
+) -> None:
+    """Best-effort, fenced, visible record of a lost authority (own session).
+
+    ``original_error`` is the failure that coincided with the lost authority.
+    It is stored with the authority-lost record under the same fence; when the
+    fence refuses the write (a newer owner exists) it is logged with the
+    generation and fencing token instead, so the cause is never silently lost.
+    Never raises: the worker's outcome stays ``authority_lost`` whatever happens.
+    """
+    cause = (
+        (type(original_error).__name__, str(original_error)) if original_error is not None else None
+    )
+    recorded = False
+    try:
+        async with get_raw_session() as session:
+            recorded = await processing_authority.record_authority_lost(
+                session,
+                grant,
+                error_class=type(error).__name__,
+                message=str(error),
+                original_error=cause,
+            )
+            if recorded:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception:
+        logger.exception(
+            "document_processing_authority_lost_record_failed",
+            extra={"document_id": str(grant.document_id)},
+        )
+    if cause is not None and not recorded:
+        logger.warning(
+            "document_processing_original_error_fenced_out",
+            extra={
+                "document_id": str(grant.document_id),
+                "stage": grant.stage.value,
+                "generation": grant.generation,
+                "fencing_token": grant.fencing_token,
+                "original_error_class": cause[0],
+                "original_error": cause[1][:500],
+            },
+        )
+
+
 def _authority_lost_result(
     *, document_id: UUID, grant: ProcessingAuthority, error: ProcessingAuthorityLost
 ) -> dict[str, Any]:
@@ -2397,7 +2492,7 @@ async def _process(
         await session.commit()
         _note_progress(tenant_id=tenant_id, grant=grant, source_revision=source_revision)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             if resolution_error is not None:
                 raise resolution_error
@@ -2426,6 +2521,7 @@ async def _process(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             logger.error("Error processing document %s: %s", document_id, error, exc_info=True)
@@ -2450,6 +2546,7 @@ async def _process(
                 # The failure belongs to an attempt that no longer owns the
                 # document: never mark the new owner's document ERROR.
                 await session.rollback()
+                await _record_authority_lost(grant=grant, error=lost, original_error=raised)
                 return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
             if raised is error:
                 raise
@@ -2507,6 +2604,8 @@ async def _ingest_owned(
     # survive a genuine re-upload/reprocess.
     metadata.pop("analysis_last_attempt_incomplete", None)
     metadata.pop("analysis_blocker_code", None)
+    # A successful fresh parse supersedes a recorded lost-authority failure.
+    metadata.pop("processing_failure", None)
     # Enum value only -- provider messages can carry credentials and
     # never belong in document metadata. Recorded so an operator (or a
     # retry) can tell "nothing to embed" from "provider misconfigured".

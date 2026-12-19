@@ -28,7 +28,7 @@ async def test_upload_response_exposes_non_terminal_processing_state(
     # threads the immutable revision id through to task enqueueing; the double must
     # accept it too or a real call at the router's call site (line ~484) raises.
     monkeypatch.setattr(
-        document_router, "_enqueue_document_processing", lambda _document_id, _revision_id=None: None
+        document_router, "_enqueue_document_processing", lambda _document_id, _revision_id=None, generation=None: None
     )
 
     project = ProjectORM(

@@ -352,6 +352,29 @@ async def get_raw_session() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+@asynccontextmanager
+async def independent_raw_session() -> AsyncGenerator[AsyncSession, None]:
+    """A session for a heartbeat thread, with no cross-loop pooled connections."""
+    from sqlalchemy.pool import NullPool
+
+    from src.config import settings
+
+    url = settings.database_url
+    if url.startswith(POSTGRESQL_URL_PREFIX):
+        url = url.replace(POSTGRESQL_URL_PREFIX, ASYNC_POSTGRESQL_URL_PREFIX, 1)
+    engine = create_async_engine(
+        url, poolclass=NullPool,
+        **({} if url.startswith("sqlite") else {
+            "connect_args": {"statement_cache_size": 0, "timeout": 10, "command_timeout": 15},
+        }),
+    )
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
 # =============================================================================
 # C2.5 — Cross-Tenant Admin Operations Session
 # =============================================================================

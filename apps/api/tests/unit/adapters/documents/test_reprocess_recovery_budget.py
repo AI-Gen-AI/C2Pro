@@ -119,6 +119,7 @@ async def test_failed_retryable_analysis_is_allowed_to_reprocess(
         lambda _document_id, generation=None: "retry-analysis",
     )
 
+    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(return_value=None))
     response = await router.reprocess_document_endpoint(
         project_id=project_id,
         document_id=document_id,
@@ -155,6 +156,7 @@ async def test_failed_retryable_analysis_is_allowed_to_reprocess(
     ],
 )
 async def test_reprocess_rejects_every_non_retryable_lifecycle_without_mutation(
+    monkeypatch: pytest.MonkeyPatch,
     stored_status: DocumentStatus,
     metadata: dict,
     pending_reviews: object,
@@ -179,6 +181,9 @@ async def test_reprocess_rejects_every_non_retryable_lifecycle_without_mutation(
     repo.commit = AsyncMock()
     repo.refresh = AsyncMock()
 
+    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(
+        return_value=Mock(phase="RUNNING", lease_valid=True),
+    ))
     pending_lookup = (
         {document_id: (1, uuid4())} if pending_reviews == "pending" else {}
     )
@@ -350,3 +355,51 @@ async def test_reprocess_rejects_partial_expected_authority_without_mutation() -
     repo.update_status.assert_not_awaited()
     repo.begin_processing_generation.assert_not_awaited()
     repo.commit.assert_not_awaited()
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("stored_status", "phase", "lease_valid", "allowed"), [
+    (DocumentStatus.PARSING, "RUNNING", False, True),
+    (DocumentStatus.PARSED_PENDING_ANALYSIS, "RUNNING", False, True),
+    (DocumentStatus.PARSING, "CLAIMED", True, False),
+    (DocumentStatus.PARSED_PENDING_ANALYSIS, "RUNNING", True, False),
+    (DocumentStatus.UPLOADED, None, False, True),
+    (DocumentStatus.UPLOADED, "PENDING", False, False),
+    (DocumentStatus.UPLOADED, "CLAIMED", True, False),
+])
+async def test_reprocess_expired_authority_or_unqueued_upload(
+    monkeypatch, stored_status, phase, lease_valid, allowed,
+):
+    document = Document(
+        id=uuid4(), project_id=uuid4(), tenant_id=uuid4(),
+        document_type=DocumentType.CONTRACT, filename="synthetic.pdf",
+        upload_status=stored_status, document_metadata={},
+    )
+    repo = _repo_without_prior_n4_receipts()
+    repo.get_by_id = AsyncMock(return_value=document)
+    repo.update_status = AsyncMock()
+    repo.begin_processing_generation = AsyncMock(return_value=4)
+    repo.commit = AsyncMock()
+    repo.refresh = AsyncMock()
+    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(
+        return_value=None if phase is None else Mock(phase=phase, lease_valid=lease_valid, outcome=None),
+    ))
+    enqueue = Mock(return_value="task")
+    monkeypatch.setattr(router, "_enqueue_document_processing", enqueue)
+    kwargs = {
+        "project_id": document.project_id, "document_id": document.id, "user_id": uuid4(),
+        "tenant_id": document.tenant_id, "repo": repo,
+        "pending_review_lookup": lambda *_: {},
+    }
+    if allowed:
+        response = await router.reprocess_document_endpoint(**kwargs)
+        assert response.task_id == "task"
+        enqueue.assert_called_once_with(document.id, generation=4)
+        repo.commit.assert_awaited_once()
+    else:
+        with pytest.raises(router.HTTPException) as exc:
+            await router.reprocess_document_endpoint(**kwargs)
+        assert exc.value.status_code == 409
+        enqueue.assert_not_called()
+        repo.commit.assert_not_awaited()
