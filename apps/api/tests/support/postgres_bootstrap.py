@@ -165,6 +165,9 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
         "20261004_0002_trusted_artifact_materialization.py",
         "fixture_trusted_materialization",
     )
+    projection_blocked = load_migration(
+        "20261219_0001_projection_blocked_state.py", "fixture_projection_blocked_state"
+    )
 
     def apply(sync_conn):
         operations = Operations(MigrationContext.configure(sync_conn))
@@ -184,6 +187,11 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
             materialization.ADD_MATERIALIZATION_STATE_CHECK_SQL,
             materialization.ADD_PENDING_MATERIALIZATION_INDEX_SQL,
         ):
+            operations.execute(statement)
+
+        # JV1: terminal 'blocked' projection state + projection_detail (the
+        # repository writes both; same migration-owned DDL, not a copy).
+        for statement in projection_blocked.UPGRADE_STATEMENTS:
             operations.execute(statement)
 
     await conn.run_sync(apply)

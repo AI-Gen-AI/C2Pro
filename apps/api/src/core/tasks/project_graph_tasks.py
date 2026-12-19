@@ -55,17 +55,23 @@ async def enqueue_project_graph(
     tenant_id: UUID,
     trigger_event_id: UUID | None = None,
     governance: ProjectGraphGovernance | None = None,
-) -> None:
+) -> bool:
+    """Publish a ProjectGraph run. Returns True only if a task was really queued.
+
+    ``False`` = flag disabled or debounced: callers (the reconciler) must not
+    count that as an attempt.
+    """
     if not await is_project_graph_enabled(tenant_id):
-        return
+        return False
     active_governance = governance or ProjectGraphGovernance()
     if not await active_governance.should_enqueue_project(project_id):
-        return
+        return False
     run_project_graph.delay(
         project_id=str(project_id),
         tenant_id=str(tenant_id),
         trigger_event_id=str(trigger_event_id) if trigger_event_id else None,
     )
+    return True
 
 
 def summarize_canonical_source_revisions(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -241,6 +247,8 @@ async def run_project_graph_once(
         graph_input["canonical_materialization_status"] = canonical_outcome.status
     if canonical_state is not None:
         graph_input["canonical_project_state"] = canonical_state
+        if canonical_outcome is not None and canonical_outcome.coverage is not None:
+            graph_input["canonical_risk_coverage"] = canonical_outcome.coverage
     if artifacts:
         # An empty successful lookup is different from a failed lookup.
         # Neither is permission to score a persisted VERIFIED claim.
@@ -284,25 +292,49 @@ async def run_project_graph_once(
             "edge_count": materialized.edge_count,
         }
     # #714: a successful graph is NOT sufficient to acknowledge that the
-    # canonical ProjectState has been materialized. Otherwise a source-
-    # incomplete revision is removed from the recovery queue and never retried.
-    # Keep the existing trusted_projection_index obligation pending; retries
-    # remain bounded by MAX_RECONCILE_ENQUEUES. Legacy callers without a
-    # canonical dependency retain their original acknowledgement behavior.
+    # canonical ProjectState has been materialized. JV1 verified-subset: a state
+    # projected from the verified subset (possibly partial risk coverage) IS a
+    # projected state and is acknowledged; unverified risks are carried as
+    # coverage metadata instead of blocking. Only a TRUE block (no usable
+    # source: no physical clauses, missing clause revisions, reconciliation
+    # required) leaves the obligation unacked -- and it is recorded as a
+    # terminal ``blocked`` row with a reason so it does not burn retries.
+    # Legacy callers without a canonical dependency retain their original
+    # acknowledgement behavior.
     canonical_blocked = canonical_outcome is not None and canonical_outcome.status in {
         "no_trusted_artifacts",
         "source_provenance_unavailable",
         "reconciliation_required",
     }
     mark_projected = getattr(artifact_repository, "mark_loaded_projected", None)
-    projected = (
-        await mark_projected(project_id=project_id, tenant_id=tenant_id)
-        if mark_projected is not None and not canonical_blocked
-        else 0
-    )
+    mark_blocked = getattr(artifact_repository, "mark_loaded_blocked", None)
+    projected = 0
+    blocked_obligations = 0
+    if not canonical_blocked:
+        if mark_projected is not None:
+            projected = await mark_projected(project_id=project_id, tenant_id=tenant_id)
+    elif (
+        mark_blocked is not None
+        and canonical_outcome is not None
+        and canonical_outcome.status != "no_trusted_artifacts"
+    ):
+        blocked_obligations = await mark_blocked(
+            project_id=project_id,
+            tenant_id=tenant_id,
+            reason=canonical_outcome.block_reason or canonical_outcome.status,
+            detail={
+                "status": canonical_outcome.status,
+                "coverage": (
+                    canonical_outcome.coverage.model_dump(mode="json")
+                    if canonical_outcome.coverage is not None
+                    else None
+                ),
+            },
+        )
     return {
         "status": "partial_canonical_state" if canonical_blocked else "ok",
         "projected_obligations": projected,
+        "blocked_obligations": blocked_obligations,
         "artifact_count": len(artifacts),
         "canonical_state_materialization": (
             {
@@ -311,6 +343,12 @@ async def run_project_graph_once(
                 "risk_count": canonical_outcome.risk_count,
                 "trusted_revisions": canonical_outcome.trusted_revisions,
                 "rejected_unverified_risks": canonical_outcome.rejected_unverified_risks,
+                "block_reason": canonical_outcome.block_reason,
+                "coverage": (
+                    canonical_outcome.coverage.model_dump(mode="json")
+                    if canonical_outcome.coverage is not None
+                    else None
+                ),
             }
             if canonical_outcome is not None
             else None
@@ -616,6 +654,7 @@ def run_project_graph(
 
 __all__ = [
     "enqueue_project_graph",
+    "reevaluate_exhausted_projections",
     "record_project_graph_dead_letter",
     "run_project_graph",
     "run_project_graph_once",
@@ -631,7 +670,7 @@ MAX_RECONCILE_ENQUEUES = 12
 _PENDING_PROJECTIONS_SQL = text(
     """
     SELECT tenant_id, project_id,
-           max(enqueue_attempts) AS attempts,
+           min(enqueue_attempts) AS attempts,
            min(coalesce(last_checked_at, created_at)) AS oldest
       FROM system_recovery.trusted_projection_index
      WHERE projection_state = 'pending'
@@ -643,11 +682,15 @@ _PENDING_PROJECTIONS_SQL = text(
     """
 )
 
+# Attempts are counted PER ARTIFACT row. The project is dispatched while any
+# pending row still has budget (``min``), so an old exhausted row can never
+# starve a newer obligation; only rows with budget left are incremented.
 _TOUCH_PENDING_SQL = text(
     """
     UPDATE system_recovery.trusted_projection_index
        SET last_checked_at = (clock_timestamp() AT TIME ZONE 'UTC'),
-           enqueue_attempts = enqueue_attempts + :increment
+           enqueue_attempts = enqueue_attempts
+               + CASE WHEN enqueue_attempts < :max_attempts THEN :increment ELSE 0 END
      WHERE tenant_id = cast(:tenant_id as uuid)
        AND project_id = cast(:project_id as uuid)
        AND projection_state = 'pending'
@@ -666,12 +709,18 @@ async def reconcile_trusted_projections(
     no RLS bypass). A pending obligation older than the fast-path grace is
     re-enqueued through the normal ``enqueue_project_graph``; it is only
     ever cleared by a completed ProjectGraph run (``mark_loaded_projected``).
-    Flag-disabled tenants are skipped without being marked projected, and
-    repeated failures stop after ``MAX_RECONCILE_ENQUEUES`` so a broken
-    project cannot turn into a retry storm -- the obligation stays pending
-    as durable operator evidence.
+    Flag-disabled tenants are skipped without being marked projected.
+
+    Hardening (JV1): a deterministic block is recorded by the run itself as
+    terminal ``blocked`` (never scanned here); attempts are per artifact; an
+    attempt is counted only when a task was really queued (a debounced or
+    flag-disabled enqueue is not an attempt); repeated failures stop after
+    ``MAX_RECONCILE_ENQUEUES`` and the row stays pending as operator evidence,
+    recoverable with ``project_graph.reevaluate_exhausted``.
     """
-    counts = {"scanned": 0, "enqueued": 0, "flag_disabled": 0, "exhausted": 0}
+    counts = {
+        "scanned": 0, "enqueued": 0, "flag_disabled": 0, "exhausted": 0, "debounced": 0,
+    }
     await _maybe_await(init_db())
     async with get_raw_session() as session:
         rows = (
@@ -692,16 +741,18 @@ async def reconcile_trusted_projections(
                 )
             elif not await is_project_graph_enabled(tenant_id):
                 counts["flag_disabled"] += 1
-            else:
-                await enqueue_project_graph(project_id=project_id, tenant_id=tenant_id)
+            elif await enqueue_project_graph(project_id=project_id, tenant_id=tenant_id):
                 counts["enqueued"] += 1
                 increment = 1
+            else:
+                counts["debounced"] += 1
             await session.execute(
                 _TOUCH_PENDING_SQL,
                 {
                     "tenant_id": str(tenant_id),
                     "project_id": str(project_id),
                     "increment": increment,
+                    "max_attempts": MAX_RECONCILE_ENQUEUES,
                 },
             )
         await session.commit()
@@ -712,3 +763,83 @@ async def reconcile_trusted_projections(
 @celery_app.task(name="project_graph.reconcile_trusted_projections")
 def reconcile_trusted_projections_task() -> dict[str, int]:
     return run_async_db_task(reconcile_trusted_projections())
+
+
+# -- JV1 operator recovery for rows stuck before the verified-subset fix --------
+
+_REEVALUATE_ROWS_SQL = text(
+    """
+    UPDATE system_recovery.trusted_projection_index
+       SET projection_state = 'pending',
+           enqueue_attempts = 0,
+           last_checked_at = NULL,
+           projection_detail = jsonb_build_object(
+               'reevaluation', jsonb_build_object(
+                   'requested_at', to_jsonb(clock_timestamp() AT TIME ZONE 'UTC'),
+                   'previous_state', projection_state,
+                   'previous_attempts', enqueue_attempts,
+                   'previous_detail', projection_detail)),
+           updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
+     WHERE tenant_id = cast(:tenant_id as uuid)
+       AND (cast(:project_id as uuid) IS NULL OR project_id = cast(:project_id as uuid))
+       AND (projection_state = 'blocked'
+            OR (projection_state = 'pending' AND enqueue_attempts >= :max_attempts))
+    RETURNING project_id
+    """
+)
+
+
+async def reevaluate_exhausted_projections(
+    *, tenant_id: UUID, project_id: UUID | None = None
+) -> dict[str, int]:
+    """Operator recovery: re-open exhausted/blocked obligations for ONE re-run.
+
+    Tenant-scoped (optionally one project), idempotent (a second call finds
+    nothing left to re-open), and free of hand-written SQL. Resets the
+    per-artifact attempt budget, keeps the previous state/attempts in
+    ``projection_detail.reevaluation`` as audit evidence, and enqueues ONE
+    ProjectGraph run per affected project under the new verified-subset rules.
+    The run itself records the outcome: acknowledged (``projected``) or
+    terminally ``blocked`` again with its reason. Not scheduled; trigger with
+    ``celery call project_graph.reevaluate_exhausted --kwargs
+    '{"tenant_id": "<uuid>"}'``.
+    """
+    counts = {"reopened": 0, "projects": 0, "enqueued": 0, "debounced": 0}
+    await _maybe_await(init_db())
+    tenant = require_tenant_id(str(tenant_id))
+    async with get_raw_session() as session:
+        rows = (
+            await session.execute(
+                _REEVALUATE_ROWS_SQL,
+                {
+                    "tenant_id": str(tenant),
+                    "project_id": str(project_id) if project_id else None,
+                    "max_attempts": MAX_RECONCILE_ENQUEUES,
+                },
+            )
+        ).all()
+        await session.commit()
+    projects = sorted({UUID(str(row.project_id)) for row in rows}, key=str)
+    counts["reopened"] = len(rows)
+    counts["projects"] = len(projects)
+    for project in projects:
+        if await enqueue_project_graph(project_id=project, tenant_id=tenant):
+            counts["enqueued"] += 1
+        else:
+            # Debounced/flag-off: the row is pending with a full budget, so the
+            # regular reconciler dispatches it; nothing is lost.
+            counts["debounced"] += 1
+    logger.info("trusted_projection_reevaluate", extra=counts)
+    return counts
+
+
+@celery_app.task(name="project_graph.reevaluate_exhausted")
+def reevaluate_exhausted_task(
+    tenant_id: str, project_id: str | None = None
+) -> dict[str, int]:
+    return run_async_db_task(
+        reevaluate_exhausted_projections(
+            tenant_id=UUID(tenant_id),
+            project_id=UUID(project_id) if project_id else None,
+        )
+    )
