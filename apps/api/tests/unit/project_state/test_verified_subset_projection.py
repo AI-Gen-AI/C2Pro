@@ -325,3 +325,41 @@ def test_coverage_binding_detects_stale_and_missing_coverage() -> None:
     )
     transplanted = other.state.model_copy(update={"risk_coverage": candidate.state.risk_coverage})
     assert resolve_coverage(transplanted).status == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_unchanged_state_without_bound_coverage_is_healed_not_rewritten() -> None:
+    class Repo(_FakeCanonicalRepository):
+        healed = None
+
+        async def set_risk_coverage(self, project_id, tenant_id, coverage):
+            self.healed = coverage
+
+    bundle = _bundle(MIXED)
+    candidate = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[bundle]
+    )
+    legacy = candidate.state.model_copy(update={"risk_coverage": None})
+    repo = Repo(state=legacy)
+    outcome = await materialize_trusted_state_if_absent(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[bundle], repository=repo
+    )
+    assert outcome.status == "unchanged"
+    assert repo.healed == candidate.state.risk_coverage
+    assert repo.state is legacy and repo.saves == 0  # entities never rewritten
+
+
+def test_orm_round_trip_preserves_bound_coverage() -> None:
+    from src.project_state.adapters.persistence.project_state_repository import (
+        SqlAlchemyProjectStateRepository,
+    )
+    from src.project_state.domain.coverage_binding import resolve_coverage
+
+    candidate = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(MIXED)]
+    )
+    repo = SqlAlchemyProjectStateRepository(None)  # type: ignore[arg-type]
+    state_orm, entities = repo._to_orm_rows(candidate.state)
+    assert state_orm.risk_coverage["status"] == "partial"
+    restored = repo._from_orm_rows((state_orm, entities))
+    assert resolve_coverage(restored).status == "partial"
