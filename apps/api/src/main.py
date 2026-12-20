@@ -19,6 +19,7 @@ from sentry_sdk.utils import BadDsn
 import src.analysis.adapters.ai.tools  # noqa: F401
 from src.admin.adapters.http.router import router as dlq_admin_router
 from src.ai_feedback.router import router as ai_feedback_router
+from src.alerts.adapters.http.deadline_router import router as deadline_router
 from src.alerts.adapters.http.router import project_alerts_router
 from src.alerts.adapters.http.router import router as alerts_router
 from src.analysis.adapters.graph.workflow import (
@@ -328,6 +329,7 @@ def create_application() -> FastAPI:
     app.include_router(wbs_intelligence_router, prefix=api_v1_prefix)  # PC-2b.2 intelligence store + human decisions
     app.include_router(wbs_import_router, prefix=api_v1_prefix)  # PC-2b.3 WBS import + explicit human candidate
     app.include_router(alerts_router, prefix=api_v1_prefix)
+    app.include_router(deadline_router, prefix=api_v1_prefix)
     app.include_router(project_alerts_router, prefix=api_v1_prefix)
     # COMPATIBILITY: Register project alerts without v1 prefix for legacy frontend calls
     app.include_router(project_alerts_router, prefix="/api")

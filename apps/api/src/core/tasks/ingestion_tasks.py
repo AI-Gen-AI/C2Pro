@@ -1930,6 +1930,7 @@ async def _analyze_owned(
     graph_n4_source_sha256: str | None = None
     graph_n4_coverage: dict[str, Any] | None = None
     n4_pilot_status: str | None = None
+    source_revision = None
     if n4_only_pilot and not requires_text_analysis(document.document_type, parsed_text):
         raise ValueError("N4-only pilot requires an extractable text contract")
     if isinstance(parsed_text, str) and requires_text_analysis(document.document_type, parsed_text):
@@ -2127,6 +2128,16 @@ async def _analyze_owned(
         ),
         outcome=result_status,
     )
+    if parsed_text and document.document_type == DocumentType.CONTRACT and (completed or n4_pilot_complete):
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date, persist_revision_deadlines,
+        )
+
+        await persist_revision_deadlines(
+            session, document=document, revision=source_revision, parsed_text=parsed_text,
+            tenant_id=tenant_id, project_id=document.project_id, document_id=document_id,
+            as_of=current_date(),
+        )
     await session.commit()
     logger.info(
         "document_analysis_task_finished",

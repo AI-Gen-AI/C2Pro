@@ -72,6 +72,7 @@ TIME_FOR_COMPLETION_DAYS = 300  # Clause 5.1
 TABLE_TAKING_OVER_DAY = 365  # P7: Schedule of Milestones table
 SCHEDULE_TAKING_OVER_DAY = 340  # B3: baseline schedule
 COMMENCEMENT = dt.date(2027, 3, 1)
+TEMPORAL_DEADLINES = False
 FIXED_TIMESTAMP = dt.datetime(2027, 2, 15, 9, 0, 0)  # noqa: DTZ001 - naive by design; used for xlsx metadata / zip entries
 
 EMPLOYER = "Northwind Renewables S.L."
@@ -278,7 +279,7 @@ def contract_story() -> list:
          "Works."),
         ("Commencement Date", "the date on which the Employer issues written notice to the "
          "Contractor to commence the Works, which the Parties have agreed shall be "
-         "1 March 2027."),
+         f"{COMMENCEMENT.day} {COMMENCEMENT.strftime('%B %Y')}."),
         ("Contract", "this agreement, including its Schedule of Milestones and the Employer's "
          "Requirements, as amended from time to time in accordance with its terms."),
         ("Contract Price", "the lump sum price stated in Clause 3.1, as adjusted in accordance "
@@ -586,6 +587,11 @@ def contract_story() -> list:
     H("SCHEDULE OF MILESTONES")
     P("Days are counted from the Commencement Date. Payment percentages are percentages of "
       "the Contract Price and are subject to the Retention Money under Clause 4.3.")
+    if TEMPORAL_DEADLINES:
+        for index, (_, description, day, _) in enumerate(MILESTONES, 1):
+            due = COMMENCEMENT + dt.timedelta(days=day)
+            C(f"20.{index}", f"Deadline for {description} is {due.isoformat()}.")
+        C("20.7", "The Contractor shall deliver the acceptance record within 30 days from the Taking-Over Certificate.")
     data = [[Paragraph(h, cellb) for h in
              ("Milestone", "Description", "Target day", "Payment (% of Contract Price)")]]
     for mid, desc, day, pct in MILESTONES:
@@ -922,7 +928,7 @@ def verify(outdir: Path) -> None:
         crows = list(csv.reader(fh))[1:]
     assert [["" if v is None else str(v) for v in r] for r in xrows] == crows, "xlsx/csv schedule differ"
     to = next(r for r in xrows if r[1] == "Taking-Over")
-    assert to[5] == SCHEDULE_TAKING_OVER_DAY and to[7] == "2028-02-04", to
+    assert to[5] == SCHEDULE_TAKING_OVER_DAY and to[7] == (COMMENCEMENT + dt.timedelta(days=SCHEDULE_TAKING_OVER_DAY)).isoformat(), to
     boq_wbs = {r[0] for r in items}
     assert all(r[2] in boq_wbs for r in xrows), "schedule WBS not in BoQ"
     ms = {m[0]: m[2] for m in MILESTONES}
@@ -948,9 +954,19 @@ def sha256s(d: Path) -> dict[str, str]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=HERE)
+    ap.add_argument("--commencement", type=dt.date.fromisoformat,
+                    help="ISO date; adds absolute temporal-deadline pilot clauses")
+
     ap.add_argument("--check", action="store_true",
                     help="generate twice in temp dirs and assert identical SHA-256")
     args = ap.parse_args()
+    if args.commencement is not None:
+        global COMMENCEMENT, SCHEDULE, SCHED_BY_ID, TEMPORAL_DEADLINES
+        COMMENCEMENT = args.commencement
+        TEMPORAL_DEADLINES = True
+        SCHEDULE = compute_schedule()
+        SCHED_BY_ID = {row["id"]: row for row in SCHEDULE}
+
     if args.check:
         tmp = Path(tempfile.mkdtemp())
         try:

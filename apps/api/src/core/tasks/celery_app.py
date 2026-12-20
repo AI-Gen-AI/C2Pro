@@ -54,6 +54,7 @@ celery_app = Celery(
         "src.analysis.adapters.ai.tools",
         "src.core.tasks.ingestion_tasks",
         "src.core.tasks.budget_alerts",
+        "src.core.tasks.deadline_alerts",
         "src.core.tasks.project_graph_tasks",
         "src.core.tasks.approved_evaluation",
         "src.core.tasks.materialization_tasks",
@@ -100,6 +101,10 @@ celery_app.conf.update(
         "budget-alerts-every-10-mins": {
             "task": "budget_alerts.run",
             "schedule": 600.0,
+        },
+        "deadline-alerts-daily": {
+            "task": "alerts.reevaluate_deadlines",
+            "schedule": 86400.0,
         },
         "project-snapshots-daily": {
             "task": "project_snapshots.enqueue_daily",

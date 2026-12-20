@@ -144,6 +144,7 @@ TASK_QUEUES: dict[str, str] = {
     # maintenance (beat reconcilers, snapshots, HITL reconcile)
     "handle_failed_task": QUEUE_MAINTENANCE,
     "budget_alerts.run": QUEUE_MAINTENANCE,
+    "alerts.reevaluate_deadlines": QUEUE_MAINTENANCE,
     "project_snapshots.enqueue_daily": QUEUE_MAINTENANCE,
     "project_snapshots.write": QUEUE_MAINTENANCE,
     "project_snapshots.retention": QUEUE_MAINTENANCE,
