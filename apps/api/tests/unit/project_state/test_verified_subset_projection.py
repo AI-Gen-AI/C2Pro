@@ -204,9 +204,7 @@ def test_scorer_partial_scores_subset_and_states_partial_coverage() -> None:
 
 
 def test_scorer_zero_verified_is_insufficient_not_clean() -> None:
-    sig = score_risk_dimension(
-        [], assessment_ran=True, coverage=_coverage(0, ["unverified_quote"])
-    )
+    sig = score_risk_dimension([], assessment_ran=True, coverage=_coverage(0, ["unverified_quote"]))
     assert sig.score is None and sig.null_reason is not None
     assert sig.missing_data[0].startswith("insufficient risk coverage")
     # zero extracted risks is not a clean assessment either under coverage
@@ -242,7 +240,8 @@ def test_health_node_exposes_partial_coverage_additively() -> None:
     assert vector["risk_coverage"]["status"] == "partial"
     assert vector["risk_coverage"]["excluded"] == 2
     assert {e["reason"] for e in vector["risk_coverage"]["excluded_risks"]} == {
-        "no_anchor", "unverified_quote",
+        "no_anchor",
+        "unverified_quote",
     }
     risk = next(d for d in vector["dimensions"] if d["dimension"] == "risk")
     assert risk["score"] is not None
@@ -315,12 +314,16 @@ def test_coverage_binding_detects_stale_and_missing_coverage() -> None:
     )
     assert candidate is not None
     assert resolve_coverage(candidate.state).status == "partial"
-    assert resolve_coverage(candidate.state.model_copy(update={"risk_coverage": None})).status == "unknown"
+    assert (
+        resolve_coverage(candidate.state.model_copy(update={"risk_coverage": None})).status
+        == "unknown"
+    )
     moved = candidate.state.model_copy(update={"risks": []})
     assert resolve_coverage(moved).status == "unknown"
     # cross-state transplant of a (valid-looking) coverage is rejected
     other = build_trusted_state_candidate(
-        project_id=_PROJECT, tenant_id=_TENANT,
+        project_id=_PROJECT,
+        tenant_id=_TENANT,
         bundles=[_bundle([_risk("ok", _QUOTE, "VERIFIED")])],
     )
     transplanted = other.state.model_copy(update={"risk_coverage": candidate.state.risk_coverage})
@@ -363,3 +366,91 @@ def test_orm_round_trip_preserves_bound_coverage() -> None:
     assert state_orm.risk_coverage["status"] == "partial"
     restored = repo._from_orm_rows((state_orm, entities))
     assert resolve_coverage(restored).status == "partial"
+
+
+# -- G5 round 2: corrupt coverage and content-bound fingerprint ----------------
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"status": "bogus"},
+        {"status": "partial"},  # required counts missing
+        {"status": "partial", "extracted": "x", "included": 1, "excluded": 0},
+        {"status": "partial", "extracted": -1, "included": 1, "excluded": 0},
+        {"unexpected": 1},
+        ["not", "a", "dict"],
+        "garbage",
+        5,
+    ],
+)
+def test_corrupt_stored_coverage_resolves_unknown_and_never_raises(stored) -> None:
+    from src.project_state.adapters.persistence.project_state_repository import (
+        SqlAlchemyProjectStateRepository,
+    )
+    from src.project_state.domain.coverage_binding import resolve_coverage
+
+    candidate = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(MIXED)]
+    )
+    repo = SqlAlchemyProjectStateRepository(None)  # type: ignore[arg-type]
+    state_orm, entities = repo._to_orm_rows(candidate.state)
+    state_orm.risk_coverage = stored
+    restored = repo._from_orm_rows((state_orm, entities))  # must not raise
+    assert restored.risk_coverage is None
+    assert resolve_coverage(restored).status == "unknown"
+
+
+def _flip(state, *, status=None, quote=None, clause_text=None, anchor=None):
+    risk = state.risks[0]
+    payload = risk.payload.model_copy(
+        update={
+            **({"source_quote_status": status} if status else {}),
+            **({"source_quote": quote} if quote else {}),
+        }
+    )
+    changes = {"risks": [risk.model_copy(update={"payload": payload}), *state.risks[1:]]}
+    if anchor:
+        evidence = [risk.evidence[0].model_copy(update={"ref_id": anchor})]
+        changes["risks"][0] = changes["risks"][0].model_copy(update={"evidence": evidence})
+    if clause_text:
+        changes["clauses"] = [
+            state.clauses[0].model_copy(update={"text": clause_text}),
+            *state.clauses[1:],
+        ]
+    return state.model_copy(update=changes)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        {"status": "NOT_FOUND_IN_DOCUMENT"},
+        {"quote": "a different quote with identical ids"},
+        {"clause_text": "same clause id but its content changed"},
+        {"anchor": "00000000-0000-0000-0000-000000000001"},
+    ],
+    ids=["status_flipped", "quote_changed", "clause_content_changed", "anchor_changed"],
+)
+def test_same_ids_but_changed_evidence_makes_coverage_unknown(mutation) -> None:
+    from src.project_state.domain.coverage_binding import resolve_coverage
+
+    candidate = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(MIXED)]
+    )
+    state = candidate.state
+    assert resolve_coverage(state).status == "partial"
+    tampered = _flip(state, **mutation)
+    assert [r.entity_id for r in tampered.risks] == [r.entity_id for r in state.risks]
+    assert resolve_coverage(tampered).status == "unknown"
+
+
+def test_whitespace_only_quote_difference_does_not_change_the_fingerprint() -> None:
+    from src.project_state.domain.coverage_binding import state_fingerprint
+
+    state = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(MIXED)]
+    ).state
+    spaced = _flip(
+        state, quote="  " + state.risks[0].payload.source_quote.replace(" ", "   ") + " "
+    )
+    assert state_fingerprint(spaced) == state_fingerprint(state)

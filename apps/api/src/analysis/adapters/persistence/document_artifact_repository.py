@@ -25,6 +25,11 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence.models import DocumentArtifactORM
+from src.analysis.adapters.persistence.projection_detail import (  # noqa: F401
+    PROJECTION_DETAIL_ALLOWED_KEYS,
+    REEVALUATION_ALLOWED_KEYS,
+    validate_projection_detail,
+)
 from src.analysis.domain.contracts import DocumentArtifact
 from src.analysis.domain.trust import (
     REVIEW_BINDING_KEY,
@@ -300,37 +305,6 @@ _MARK_BLOCKED_SQL = text(
     RETURNING artifact_id
     """
 )
-
-# system_recovery is an internal routing table WITHOUT RLS: it may hold only
-# operational data (codes, counts, ids, fingerprints, timestamps). Never risk
-# titles, quotes or any free text. Enforced by ``validate_projection_detail``.
-PROJECTION_DETAIL_ALLOWED_KEYS = frozenset(
-    {
-        "reason", "status", "coverage_status", "extracted", "included", "excluded",
-        "excluded_by_reason", "artifact_ids", "revision_ids", "evidence", "evidence_fp",
-        "blocked_at", "reevaluation",
-    }
-)
-REEVALUATION_ALLOWED_KEYS = frozenset(
-    {
-        "requested_at", "previous_state", "previous_attempts", "previous_reason",
-        "artifact_fp", "evidence_fp_at_reopen", "force",
-    }
-)
-_EXCLUSION_CODES = frozenset({"unverified_quote", "no_anchor", "ambiguous_anchor"})
-
-
-def validate_projection_detail(detail: dict[str, Any]) -> None:
-    """Fail closed if ``detail`` could carry business text into system_recovery."""
-    unknown = set(detail) - PROJECTION_DETAIL_ALLOWED_KEYS
-    if unknown:
-        raise ValueError(f"PROJECTION_DETAIL_KEYS_NOT_ALLOWED:{sorted(unknown)}")
-    if set(detail.get("excluded_by_reason") or {}) - _EXCLUSION_CODES:
-        raise ValueError("PROJECTION_DETAIL_EXCLUSION_CODE_NOT_ALLOWED")
-    nested = detail.get("reevaluation")
-    if isinstance(nested, dict) and set(nested) - REEVALUATION_ALLOWED_KEYS:
-        raise ValueError("PROJECTION_DETAIL_REEVALUATION_KEYS_NOT_ALLOWED")
-
 
 # ADR-032: structured-source candidates are never ProjectGraph / Coherence / analytic input.
 _NOT_STRUCTURED = ~DocumentArtifactORM.payload.has_key(STRUCTURED_SOURCE_KEY)

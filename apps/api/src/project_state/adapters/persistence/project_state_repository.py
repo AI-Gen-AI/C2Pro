@@ -8,7 +8,7 @@ Enforced by tests/unit/project_state/test_no_commit_in_repository.py.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -23,6 +23,7 @@ from src.project_state.adapters.persistence.models import (
 )
 from src.project_state.domain.aggregate import ProjectState
 from src.project_state.domain.coverage import RiskCoverage
+from src.project_state.domain.coverage_binding import state_fingerprint
 from src.project_state.domain.entities import (
     Clause,
     Obligation,
@@ -137,7 +138,7 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
             collection_key = _ENTITY_TYPE_TO_COLLECTION[eorm.entity_type]
             collection_buckets[collection_key].append(entity)
 
-        return ProjectState(
+        state = ProjectState(
             project_id=state_orm.project_id,
             tenant_id=state_orm.tenant_id,
             lifecycle_status=LifecycleStatus(state_orm.lifecycle_status),
@@ -148,13 +149,25 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
             procurement_refs=[
                 UUID(ref) if isinstance(ref, str) else ref for ref in state_orm.procurement_refs
             ],
-            risk_coverage=(
-                RiskCoverage.model_validate(state_orm.risk_coverage)
-                if state_orm.risk_coverage
-                else None
-            ),
-            **collection_buckets,
+            **cast("dict[str, Any]", collection_buckets),
         )
+        coverage = self._load_coverage(state_orm.risk_coverage, state)
+        return state.model_copy(update={"risk_coverage": coverage}) if coverage else state
+
+    @staticmethod
+    def _load_coverage(stored: Any, state: ProjectState) -> RiskCoverage | None:
+        """Corrupt stored coverage never raises: it reads as None => unknown."""
+        if not stored:
+            return None
+        try:
+            return RiskCoverage.model_validate(stored)
+        except (ValueError, TypeError):
+            logger.warning(
+                "project_state.risk_coverage_invalid",
+                project_id=str(state.project_id),
+                state_fingerprint=state_fingerprint(state),
+            )
+            return None
 
     async def get(self, project_id: UUID, tenant_id: TenantId) -> ProjectState | None:
         result = await self._session.execute(

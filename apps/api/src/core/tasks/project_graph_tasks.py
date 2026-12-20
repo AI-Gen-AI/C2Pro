@@ -27,6 +27,7 @@ from src.analysis.adapters.persistence.coherence_alert_correlation import (
 from src.analysis.adapters.persistence.document_artifact_repository import (
     SqlAlchemyDocumentArtifactRepository,
 )
+from src.analysis.adapters.persistence.projection_detail import validate_projection_detail
 from src.analysis.adapters.persistence.trusted_artifact_graph_materializer import (
     SqlAlchemyTrustedArtifactGraphMaterializer,
 )
@@ -882,6 +883,7 @@ async def reevaluate_exhausted_projections(
                     "force": bool(force),
                 }
             }
+            validate_projection_detail(detail)  # operational data only (no RLS table)
             await session.execute(
                 _REEVALUATE_REOPEN_SQL,
                 {

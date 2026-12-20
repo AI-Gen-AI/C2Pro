@@ -59,10 +59,18 @@ class _Ctx:
         return False
 
 
+E1 = "1" * 64
+E2 = "2" * 64
+
+
 def _row(state="blocked", detail=None, attempts=0):
     return SimpleNamespace(
-        artifact_id=uuid4(), project_id=uuid4(), projection_state=state,
-        enqueue_attempts=attempts, artifact_version=1, artifact_hash="h" * 64,
+        artifact_id=uuid4(),
+        project_id=uuid4(),
+        projection_state=state,
+        enqueue_attempts=attempts,
+        artifact_version=1,
+        artifact_hash="h" * 64,
         projection_detail=detail,
     )
 
@@ -94,8 +102,8 @@ async def test_reevaluate_skips_unchanged_blocked_and_force_overrides(monkeypatc
     row = _row()
     fp = tasks._artifact_fingerprint(row)
     row.projection_detail = {
-        "evidence_fp": "e1",
-        "reevaluation": {"artifact_fp": fp, "evidence_fp_at_reopen": "e1"},
+        "evidence_fp": E1,
+        "reevaluation": {"artifact_fp": fp, "evidence_fp_at_reopen": E1},
     }
     session = _Session([row])
     enqueue = AsyncMock(return_value=False)
@@ -110,7 +118,7 @@ async def test_reevaluate_skips_unchanged_blocked_and_force_overrides(monkeypatc
     assert json.loads(session.reopened[-1]["detail"])["reevaluation"]["force"] is True
 
     # evidence changed since the last re-open => eligible again without force
-    row.projection_detail["evidence_fp"] = "e2"
+    row.projection_detail["evidence_fp"] = E2
     changed = await tasks.reevaluate_exhausted_projections(tenant_id=uuid4())
     assert changed["reopened"] == 1
 
@@ -143,18 +151,29 @@ def test_operational_block_detail_has_no_business_text() -> None:
         included=0,
         excluded=[
             ExcludedRisk(
-                reason="no_anchor", document_id=uuid4(), revision_id=uuid4(),
-                title="SECRET TITLE", clause_ref="8.2",
+                reason="no_anchor",
+                document_id=uuid4(),
+                revision_id=uuid4(),
+                title="SECRET TITLE",
+                clause_ref="8.2",
             )
         ],
     )
     outcome = MaterializationOutcome(
-        "source_provenance_unavailable", 0, 0, 1, 1, coverage=coverage,
-        block_reason="no_revision_bound_clauses", source_evidence={"bound_clauses": 0},
+        "source_provenance_unavailable",
+        0,
+        0,
+        1,
+        1,
+        coverage=coverage,
+        block_reason="no_revision_bound_clauses",
+        source_evidence={"bound_clauses": 0},
     )
     artifact = SimpleNamespace(document_revision_id=uuid4())
     detail = tasks._operational_block_detail(outcome, [artifact])
-    validate_projection_detail({**detail, "reason": "r", "artifact_ids": []})
+    validate_projection_detail(
+        {**detail, "reason": "no_revision_bound_clauses", "artifact_ids": []}
+    )
     assert set(detail) <= PROJECTION_DETAIL_ALLOWED_KEYS
     assert "SECRET" not in json.dumps(detail) and "8.2" not in json.dumps(detail)
     assert detail["excluded_by_reason"] == {"no_anchor": 1}
@@ -173,18 +192,32 @@ class _RepoSession:
 async def test_repository_mark_loaded_blocked_validates_and_adds_artifact_ids() -> None:
     session = _RepoSession()
     repo = SqlAlchemyDocumentArtifactRepository(session)  # type: ignore[arg-type]
-    assert await repo.mark_loaded_blocked(project_id=uuid4(), tenant_id=uuid4(), reason="r") == 0
+    assert (
+        await repo.mark_loaded_blocked(
+            project_id=uuid4(), tenant_id=uuid4(), reason="no_revision_bound_clauses"
+        )
+        == 0
+    )
     artifact = uuid4()
     repo._loaded_trusted_ids = [artifact]
     count = await repo.mark_loaded_blocked(
-        project_id=uuid4(), tenant_id=uuid4(), reason="r", detail={"status": "s"}
+        project_id=uuid4(),
+        tenant_id=uuid4(),
+        reason="no_revision_bound_clauses",
+        detail={"status": "source_provenance_unavailable"},
     )
     assert count == 1
     payload = json.loads(session.calls[-1][1]["detail"])
-    assert payload["artifact_ids"] == [str(artifact)] and payload["reason"] == "r"
+    assert (
+        payload["artifact_ids"] == [str(artifact)]
+        and payload["reason"] == "no_revision_bound_clauses"
+    )
     with pytest.raises(ValueError):
         await repo.mark_loaded_blocked(
-            project_id=uuid4(), tenant_id=uuid4(), reason="r", detail={"title": "free text"}
+            project_id=uuid4(),
+            tenant_id=uuid4(),
+            reason="no_revision_bound_clauses",
+            detail={"title": "free text"},
         )
 
 

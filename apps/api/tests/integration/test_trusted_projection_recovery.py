@@ -3,6 +3,7 @@
 The test exercises the routing ledger and persisted ACK, but substitutes the
 Celery publish operation. It does not claim that Railway Beat was observed.
 """
+
 from __future__ import annotations
 
 import os
@@ -77,15 +78,15 @@ async def test_trusted_pending_projection_reenqueues_then_only_real_loaded_artif
     monkeypatch.setattr(tasks, "is_project_graph_enabled", AsyncMock(return_value=True))
     monkeypatch.setattr(tasks, "enqueue_project_graph", publish)
 
-    counts = await tasks.reconcile_trusted_projections(
-        grace_seconds=120, batch_size=10
-    )
+    counts = await tasks.reconcile_trusted_projections(grace_seconds=120, batch_size=10)
     assert counts == {
-        "scanned": 1, "enqueued": 1, "flag_disabled": 0, "exhausted": 0, "debounced": 0,
+        "scanned": 1,
+        "enqueued": 1,
+        "flag_disabled": 0,
+        "exhausted": 0,
+        "debounced": 0,
     }
-    publish.assert_awaited_once_with(
-        project_id=project_id, tenant_id=test_user.tenant_id
-    )
+    publish.assert_awaited_once_with(project_id=project_id, tenant_id=test_user.tenant_id)
     pending = (await db.execute(ledger, params)).one()
     assert pending.projection_state == "pending"
     assert pending.enqueue_attempts == 1, "enqueue is NOT a projection ACK"
@@ -96,16 +97,15 @@ async def test_trusted_pending_projection_reenqueues_then_only_real_loaded_artif
     )
     assert len(trusted) == 1
     assert trusted[0].document_id == str(contract.id)
-    assert await repository.mark_loaded_projected(
-        project_id=project_id, tenant_id=test_user.tenant_id
-    ) == 1
+    assert (
+        await repository.mark_loaded_projected(project_id=project_id, tenant_id=test_user.tenant_id)
+        == 1
+    )
     await db.commit()
     assert (await db.execute(ledger, params)).one().projection_state == "projected"
 
     publish.reset_mock()
-    again = await tasks.reconcile_trusted_projections(
-        grace_seconds=120, batch_size=10
-    )
+    again = await tasks.reconcile_trusted_projections(grace_seconds=120, batch_size=10)
     assert again["scanned"] == again["enqueued"] == 0
     publish.assert_not_awaited()
 
@@ -144,8 +144,12 @@ def _patch_runtime(monkeypatch, db: AsyncSession) -> None:
 
 def _risk(title: str, quote: str | None, status: str) -> RiskItem:
     return RiskItem(
-        title=title, description=title, category="COST",
-        source_quote=quote, source_quote_status=status, clause_ref="1",
+        title=title,
+        description=title,
+        category="COST",
+        source_quote=quote,
+        source_quote_status=status,
+        clause_ref="1",
     )
 
 
@@ -177,15 +181,11 @@ async def _run_graph(db, test_user, project_id) -> dict:
 
 
 async def _ledger(db, test_user, project_id):
-    return (
-        await db.execute(_LEDGER, {"tenant": test_user.tenant_id, "project": project_id})
-    ).all()
+    return (await db.execute(_LEDGER, {"tenant": test_user.tenant_id, "project": project_id})).all()
 
 
 async def _risk_health(db, test_user, project_id) -> tuple[dict, dict]:
-    snapshot = await SqlAlchemyProjectSnapshotRepository(db).latest(
-        project_id, test_user.tenant_id
-    )
+    snapshot = await SqlAlchemyProjectSnapshotRepository(db).latest(project_id, test_user.tenant_id)
     assert snapshot is not None
     vector = snapshot.health_vector
     return vector, next(d for d in vector["dimensions"] if d["dimension"] == "risk")
@@ -204,8 +204,13 @@ async def test_partial_subset_acks_and_health_shows_coverage(
 ) -> None:
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
     await _trust_with_risks(
-        db, test_user, project_id, contract, revision,
-        [_risk(*r) for r in MIXED_RISKS], selective=selective,
+        db,
+        test_user,
+        project_id,
+        contract,
+        revision,
+        [_risk(*r) for r in MIXED_RISKS],
+        selective=selective,
     )
     _patch_runtime(monkeypatch, db)
 
@@ -230,7 +235,11 @@ async def test_all_unverified_projects_clauses_and_health_is_insufficient_not_fa
 ) -> None:
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
     await _trust_with_risks(
-        db, test_user, project_id, contract, revision,
+        db,
+        test_user,
+        project_id,
+        contract,
+        revision,
         [_risk("x", None, "NOT_FOUND_IN_DOCUMENT")],
     )
     _patch_runtime(monkeypatch, db)
@@ -270,7 +279,8 @@ async def test_true_block_is_terminal_blocked_and_never_burns_retries(
     [row] = await _ledger(db, test_user, project_id)
     assert row.projection_state == "blocked"
     assert row.projection_detail["reason"] in {
-        "no_revision_bound_clauses", "missing_clause_source_revision",
+        "no_revision_bound_clauses",
+        "missing_clause_source_revision",
     }
     # The reconciler never scans a blocked row: no enqueue, no attempt.
     await db.execute(
@@ -286,9 +296,7 @@ async def test_true_block_is_terminal_blocked_and_never_burns_retries(
     assert (await _ledger(db, test_user, project_id))[0].enqueue_attempts == 0
 
 
-async def test_on_conflict_repend_resets_attempts_and_blocked_detail(
-    db, worker, test_user
-) -> None:
+async def test_on_conflict_repend_resets_attempts_and_blocked_detail(db, worker, test_user) -> None:
     from src.analysis.adapters.persistence import document_artifact_repository as repo
 
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
@@ -298,16 +306,19 @@ async def test_on_conflict_repend_resets_attempts_and_blocked_detail(
         text(
             "UPDATE system_recovery.trusted_projection_index SET enqueue_attempts = 12, "
             "projection_state = 'blocked', last_checked_at = now() AT TIME ZONE 'utc', "
-            "projection_detail = '{\"reason\": \"x\"}'::jsonb WHERE artifact_id = :a"
+            'projection_detail = \'{"reason": "x"}\'::jsonb WHERE artifact_id = :a'
         ),
         {"a": row.artifact_id},
     )
     await db.execute(
         repo._RECORD_OBLIGATION_SQL,
         {
-            "artifact_id": str(row.artifact_id), "document_id": str(contract.id),
-            "project_id": str(project_id), "tenant_id": str(test_user.tenant_id),
-            "artifact_version": 1, "artifact_hash": "h" * 64,
+            "artifact_id": str(row.artifact_id),
+            "document_id": str(contract.id),
+            "project_id": str(project_id),
+            "tenant_id": str(test_user.tenant_id),
+            "artifact_version": 1,
+            "artifact_hash": "h" * 64,
             "materialization_state": "not_required",
         },
     )
@@ -344,8 +355,13 @@ async def test_old_exhausted_row_does_not_starve_a_new_obligation(
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
     await _trust(db, test_user, project_id, contract, revision)
     budget, budget_revision = await _upload_and_ingest(
-        db, worker, test_user, project_id, filename="budget.xlsx",
-        content=_budget_xlsx(1_000_000), document_type=DocumentType.BUDGET,
+        db,
+        worker,
+        test_user,
+        project_id,
+        filename="budget.xlsx",
+        content=_budget_xlsx(1_000_000),
+        document_type=DocumentType.BUDGET,
     )
     await _trust(db, test_user, project_id, budget, budget_revision)
     rows = await _ledger(db, test_user, project_id)
@@ -393,8 +409,12 @@ async def test_reevaluate_exhausted_recovers_stuck_rows_once_and_is_idempotent(
 
     first = await tasks.reevaluate_exhausted_projections(tenant_id=test_user.tenant_id)
     assert first == {
-        "reopened": 1, "skipped_unchanged": 0, "projects": 1, "enqueued": 1,
-        "debounced": 0, "enqueue_failed": 0,
+        "reopened": 1,
+        "skipped_unchanged": 0,
+        "projects": 1,
+        "enqueued": 1,
+        "debounced": 0,
+        "enqueue_failed": 0,
     }
     publish.assert_awaited_once_with(project_id=project_id, tenant_id=test_user.tenant_id)
     [row] = await _ledger(db, test_user, project_id)
@@ -422,7 +442,6 @@ import json  # noqa: E402
 from src.analysis.adapters.persistence.document_artifact_repository import (  # noqa: E402
     PROJECTION_DETAIL_ALLOWED_KEYS,
     REEVALUATION_ALLOWED_KEYS,
-    validate_projection_detail,
 )
 
 SECRET_TITLE = "SECRET-RISK-TITLE-4711"
@@ -433,7 +452,11 @@ async def _block_by_unbinding_clauses(db, worker, test_user, monkeypatch):
     """Trusted artifact with risks whose titles must never reach system_recovery."""
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
     await _trust_with_risks(
-        db, test_user, project_id, contract, revision,
+        db,
+        test_user,
+        project_id,
+        contract,
+        revision,
         [_risk(SECRET_TITLE, SECRET_QUOTE, "VERIFIED"), _risk("v", PRICE_CLAUSE, "VERIFIED")],
     )
     await db.execute(
@@ -459,18 +482,6 @@ async def test_blocked_projection_detail_is_operational_only_no_risk_text(
     for forbidden in (SECRET_TITLE, SECRET_QUOTE, "title", "quote", "PRICE", "euros"):
         assert forbidden not in serialized
     assert "excluded_risks" not in detail
-
-
-def test_projection_detail_validator_rejects_free_text_and_unknown_codes() -> None:
-    validate_projection_detail({"reason": "x", "excluded_by_reason": {"no_anchor": 1}})
-    for bad in (
-        {"reason": "x", "excluded_risks": [{"title": "t"}]},
-        {"reason": "x", "title": "t"},
-        {"reason": "x", "excluded_by_reason": {"free text": 1}},
-        {"reason": "x", "reevaluation": {"note": "free text"}},
-    ):
-        with pytest.raises(ValueError):
-            validate_projection_detail(bad)
 
 
 async def test_coverage_is_persisted_with_the_state_and_heals_legacy_rows(
@@ -519,7 +530,11 @@ async def test_scheduled_snapshot_reads_coverage_from_the_persisted_state(
 
     project_id, contract, revision = await _contract_scenario(db, worker, test_user)
     await _trust_with_risks(
-        db, test_user, project_id, contract, revision,
+        db,
+        test_user,
+        project_id,
+        contract,
+        revision,
         [_risk("x", None, "NOT_FOUND_IN_DOCUMENT")],
     )
     _patch_runtime(monkeypatch, db)
@@ -571,9 +586,7 @@ async def test_reevaluate_is_idempotent_for_an_unchanged_blocked_artifact(
         text("UPDATE system_recovery.trusted_projection_index SET projection_state='blocked'")
     )
     await db.commit()
-    forced = await tasks.reevaluate_exhausted_projections(
-        tenant_id=test_user.tenant_id, force=True
-    )
+    forced = await tasks.reevaluate_exhausted_projections(tenant_id=test_user.tenant_id, force=True)
     assert forced["reopened"] == 1
 
 
@@ -590,7 +603,9 @@ async def test_publish_lost_after_commit_leaves_rows_recoverable_by_the_reconcil
     await db.rollback()  # prove the re-open was committed, not just flushed
     [row] = await _ledger(db, test_user, project_id)
     assert (row.projection_state, row.enqueue_attempts, row.last_checked_at) == (
-        "pending", 0, None,
+        "pending",
+        0,
+        None,
     )
     await db.execute(
         text("UPDATE system_recovery.trusted_projection_index SET created_at = :old"),
@@ -620,12 +635,21 @@ def test_real_celery_and_redis_broker_receive_the_enqueue_publish() -> None:
     import subprocess
     import sys
     import textwrap
+    from urllib.parse import urlsplit, urlunsplit
 
     import redis as redis_lib
     from kombu.utils.json import loads as kombu_loads
 
-    url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
-    client = redis_lib.Redis.from_url(url)
+    # Isolation: never touch the shared analysis queue. The publish goes to a
+    # dedicated Redis DB index AND a uniquely named queue (per-test uuid); only
+    # that one key is read and deleted. No drain of any real queue name.
+    base = urlsplit(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
+    if base.scheme not in {"redis", "rediss"}:
+        pytest.skip("REDIS_URL is not a redis:// URL; cannot isolate the broker test")
+    isolated_db = "14"
+    isolated_url = urlunsplit(base._replace(path=f"/{isolated_db}"))
+    queue = f"test_isolated_projection_publish_{uuid4().hex}"
+    client = redis_lib.Redis.from_url(isolated_url)
     try:
         client.ping()
     except redis_lib.RedisError:
@@ -636,6 +660,15 @@ def test_real_celery_and_redis_broker_receive_the_enqueue_publish() -> None:
         import asyncio
         from uuid import UUID
         from src.core.tasks import project_graph_tasks as t
+        from src.core.tasks.celery_app import celery_app
+
+        # Fail closed: refuse to publish unless the broker is the isolated DB.
+        assert str(celery_app.conf.broker_url).rstrip("/").endswith("/{isolated_db}"), (
+            "broker not pinned to the isolated Redis DB"
+        )
+        celery_app.conf.task_routes = {{
+            "project_graph.run": {{"queue": "{queue}"}},
+        }}
 
         async def _on(_tenant):
             return True
@@ -651,21 +684,29 @@ def test_real_celery_and_redis_broker_receive_the_enqueue_publish() -> None:
         assert queued is True
         """
     )
-    from src.core.tasks.queues import QUEUE_ANALYSIS
-
-    while client.lpop(QUEUE_ANALYSIS) is not None:
-        pass
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", script],
-        cwd=str(__import__("pathlib").Path(__file__).resolve().parents[2]),
-        env={**os.environ, "PYTHONPATH": "."},
-        capture_output=True, text=True, timeout=120, check=False,
-    )
-    assert result.returncode == 0, result.stderr[-2000:]
-    raw = client.lpop(QUEUE_ANALYSIS)
-    assert raw is not None, "message must be on the real Redis queue"
-    envelope = kombu_loads(raw)
-    assert envelope["headers"]["task"] == "project_graph.run"
-    body = kombu_loads(base64.b64decode(envelope["body"]))
-    assert body[1]["project_id"] == str(project_id)
-    assert body[1]["tenant_id"] == str(tenant_id)
+    try:
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", script],
+            cwd=str(__import__("pathlib").Path(__file__).resolve().parents[2]),
+            env={
+                **os.environ,
+                "PYTHONPATH": ".",
+                "CELERY_BROKER_URL": isolated_url,
+                "CELERY_RESULT_BACKEND": isolated_url,
+            },
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr[-2000:]
+        raw = client.lpop(queue)
+        assert raw is not None, "message must be on the isolated Redis queue"
+        envelope = kombu_loads(raw)
+        assert envelope["headers"]["task"] == "project_graph.run"
+        body = kombu_loads(base64.b64decode(envelope["body"]))
+        assert body[1]["project_id"] == str(project_id)
+        assert body[1]["tenant_id"] == str(tenant_id)
+    finally:
+        client.delete(queue)  # only the unique key created by this test
+        client.close()

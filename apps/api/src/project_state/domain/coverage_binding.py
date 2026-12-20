@@ -15,13 +15,34 @@ from src.project_state.domain.aggregate import ProjectState
 from src.project_state.domain.coverage import RiskCoverage, unknown_coverage
 
 
+def _digest(text: str | None) -> str:
+    normalized = " ".join((text or "").split())
+    return sha256(normalized.encode("utf-8")).hexdigest()
+
+
 def state_fingerprint(state: ProjectState) -> str:
+    """Hash of the evidence that determines inclusion, not just entity ids.
+
+    Per clause: id, source revision and a content hash. Per risk: id, the
+    verification status, a hash of the normalized quote and the anchored clause
+    id. Changing any of those while keeping the ids changes the fingerprint.
+    """
     material = {
         "project": str(state.project_id),
         "tenant": str(state.tenant_id),
         "revisions": sorted(str(r) for r in state.document_revision_ids),
-        "clauses": sorted(str(c.entity_id) for c in state.clauses),
-        "risks": sorted(str(r.entity_id) for r in state.risks),
+        "clauses": sorted(
+            (str(c.entity_id), str(c.source_revision_id), _digest(c.text)) for c in state.clauses
+        ),
+        "risks": sorted(
+            (
+                str(r.entity_id),
+                str(r.payload.source_quote_status),
+                _digest(r.payload.source_quote),
+                str(r.evidence[0].ref_id) if r.evidence else "",
+            )
+            for r in state.risks
+        ),
     }
     return sha256(json.dumps(material, sort_keys=True).encode("utf-8")).hexdigest()
 
