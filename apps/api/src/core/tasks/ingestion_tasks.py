@@ -31,6 +31,7 @@ from src.analysis.adapters.graph.review_lineage import (
 from src.analysis.adapters.graph.workflow import close_checkpointer_resources
 from src.analysis.domain.n4_failure_kinds import N4_COVERAGE_SCHEMA_VERSION, N4FailureKind
 from src.analysis.factories.orchestrator_factory import AnalysisOrchestratorFactory
+from src.budget_forecast.bc3_ingestion import stage_parsed_bc3_budget
 from src.core import checkpoint_lineage, processing_authority
 from src.core.database import close_db, get_raw_session, independent_raw_session, init_db
 from src.core.dlq.dlq_service import DLQService
@@ -2651,6 +2652,12 @@ async def _ingest_owned(
         else:
             metadata["source_units_unassessed"] = unit_summary
     if document.document_type == DocumentType.BUDGET:
+        if source_revision is not None and Path(source_revision.blob_key).suffix.lower() == ".bc3":
+            reason = await stage_parsed_bc3_budget(session, source_revision, parsed_payload.get("budget"))
+            if reason is not None:
+                logger.info(
+                    "budget_forecast_bc3_unavailable document_id=%s reason=%s", document_id, reason
+                )
         # The declared budget total (and its denominations) is what coherence
         # reconciles against the contract total (DET-CRS-CONBUD / NEGMARGIN). It is
         # recorded for THIS pinned revision only: a proposed (or later rejected)

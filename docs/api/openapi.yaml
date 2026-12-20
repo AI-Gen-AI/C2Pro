@@ -5983,6 +5983,96 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/budget/summary:
+    get:
+      tags:
+      - budget
+      summary: Get Project Budget Forecast Summary
+      description: Read contracted cost, latest selected forecast, and the ten largest
+        deviations.
+      operationId: get_project_budget_forecast_summary
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetForecastSummary'
+        '404':
+          description: Project not found or not in the authenticated tenant.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/budget/sources/{role}:
+    put:
+      tags:
+      - budget
+      summary: Select Project Budget Forecast Source
+      description: Replace one input with the full snapshot of an existing budget document
+        revision.
+      operationId: select_project_budget_forecast_source
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: role
+        in: path
+        required: true
+        schema:
+          enum:
+          - contracted
+          - forecast
+          type: string
+          title: Role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetSourceSelection'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetForecastSummary'
+        '403':
+          description: Active editor required.
+        '404':
+          description: Project or exact budget revision not found in the authenticated
+            scope.
+        '409':
+          description: Revision has no usable budget source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetSourceErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/budget:
     get:
       tags:
@@ -6943,6 +7033,44 @@ components:
       - document_type
       - file
       title: Body_upload_document_for_processing_api_v1_projects__project_id__documents_post
+    BudgetComparedItem:
+      properties:
+        item_code:
+          type: string
+          title: Item Code
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        contracted:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetMoney'
+          - type: 'null'
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetMoney'
+          - type: 'null'
+        deviation:
+          $ref: '#/components/schemas/BudgetDeviation'
+        contracted_evidence:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetLineEvidence'
+          - type: 'null'
+        forecast_evidence:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetLineEvidence'
+          - type: 'null'
+      type: object
+      required:
+      - item_code
+      - description
+      - contracted
+      - forecast
+      - deviation
+      - contracted_evidence
+      - forecast_evidence
+      title: BudgetComparedItem
     BudgetData:
       properties:
         item_count:
@@ -7049,6 +7177,79 @@ components:
       - unit_sha256
       title: BudgetDeclaredTotalResponse
       description: A declared total observed in a canonical budget document revision.
+    BudgetDeviation:
+      properties:
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Amount
+        currency:
+          type: string
+          title: Currency
+        percentage:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Percentage
+          description: Null when the contracted amount is zero.
+      type: object
+      required:
+      - amount
+      - currency
+      - percentage
+      title: BudgetDeviation
+    BudgetForecastSummary:
+      properties:
+        project_id:
+          type: string
+          format: uuid
+          title: Project Id
+        status:
+          type: string
+          enum:
+          - comparable
+          - not_comparable
+          - incomplete
+          title: Status
+        reason:
+          anyOf:
+          - type: string
+            enum:
+            - missing_contracted
+            - missing_forecast
+            - mixed_currencies
+            - currency_mismatch
+          - type: 'null'
+          title: Reason
+        contracted:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetSourceTotal'
+          - type: 'null'
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetSourceTotal'
+          - type: 'null'
+        deviation:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetDeviation'
+          - type: 'null'
+        top_deviations:
+          items:
+            $ref: '#/components/schemas/BudgetComparedItem'
+          type: array
+          maxItems: 10
+          title: Top Deviations
+      type: object
+      required:
+      - project_id
+      - status
+      - reason
+      - contracted
+      - forecast
+      - deviation
+      - top_deviations
+      title: BudgetForecastSummary
     BudgetItemCreate:
       properties:
         name:
@@ -7135,6 +7336,49 @@ components:
       type: object
       title: BudgetItemUpdate
       description: DTO for updating a budget item.
+    BudgetLineEvidence:
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        file:
+          type: string
+          title: File
+        format:
+          type: string
+          enum:
+          - xlsx
+          - bc3
+          title: Format
+        sheet:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sheet
+        cell:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Cell
+        locator:
+          type: string
+          title: Locator
+      additionalProperties: false
+      type: object
+      required:
+      - document_id
+      - revision_id
+      - file
+      - format
+      - sheet
+      - cell
+      - locator
+      title: BudgetLineEvidence
     BudgetLineItem:
       properties:
         id:
@@ -7159,6 +7403,20 @@ components:
       - code
       - amount
       title: BudgetLineItem
+    BudgetMoney:
+      properties:
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Amount
+        currency:
+          type: string
+          title: Currency
+      type: object
+      required:
+      - amount
+      - currency
+      title: BudgetMoney
     BudgetReconciliation:
       properties:
         items_sum:
@@ -7304,6 +7562,28 @@ components:
       - source_domain
       - evidence_tier
       title: BudgetSection
+    BudgetSourceErrorResponse:
+      properties:
+        detail:
+          $ref: '#/components/schemas/BudgetSourceIssue'
+      type: object
+      required:
+      - detail
+      title: BudgetSourceErrorResponse
+    BudgetSourceIssue:
+      properties:
+        code:
+          type: string
+          title: Code
+        locator:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Locator
+      type: object
+      required:
+      - code
+      title: BudgetSourceIssue
     BudgetSourceLineItemResponse:
       properties:
         document_id:
@@ -7348,6 +7628,73 @@ components:
       - name
       title: BudgetSourceLineItemResponse
       description: An original line observed in the project's canonical budget document.
+    BudgetSourceRef:
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        file:
+          type: string
+          title: File
+        format:
+          type: string
+          enum:
+          - xlsx
+          - bc3
+          title: Format
+      additionalProperties: false
+      type: object
+      required:
+      - document_id
+      - revision_id
+      - file
+      - format
+      title: BudgetSourceRef
+    BudgetSourceSelection:
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+      additionalProperties: false
+      type: object
+      required:
+      - document_id
+      - revision_id
+      title: BudgetSourceSelection
+    BudgetSourceTotal:
+      properties:
+        source:
+          $ref: '#/components/schemas/BudgetSourceRef'
+        total:
+          anyOf:
+          - $ref: '#/components/schemas/BudgetMoney'
+          - type: 'null'
+          description: Null when the source contains multiple currencies.
+        totals_by_currency:
+          items:
+            $ref: '#/components/schemas/BudgetMoney'
+          type: array
+          title: Totals By Currency
+        line_count:
+          type: integer
+          title: Line Count
+      type: object
+      required:
+      - source
+      - total
+      - totals_by_currency
+      - line_count
+      title: BudgetSourceTotal
     BulkDocumentItem:
       properties:
         filename:

@@ -4,9 +4,11 @@ Composite File Parser Adapter.
 This adapter implements the IFileParserService port, delegating parsing
 to specific parsers based on document type and format.
 """
+import asyncio
 from pathlib import Path
 from typing import Any
 
+from src.budget_forecast.source import BudgetSourceError, parse_xlsx_budget
 from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser, BC3ParsingError
 from src.documents.adapters.parsers.docx_file_parser import DocxFileParser, DocxParsingError
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
@@ -122,6 +124,32 @@ class CompositeFileParser(IFileParserService):
                         "document_coverage": await self.excel_parser.inspect_coverage(file_path),
                     }
                 except ExcelParsingError as e:
+                    # The existing budget reader expects quantity and unit price.
+                    # A forecast workbook is allowed to contain extended amounts only.
+                    # It must still pass the strict item/amount/currency parser.
+                    if file_format == ".xlsx" and "Missing one or more required headers" in str(e):
+                        try:
+                            source = await asyncio.to_thread(file_path.read_bytes)
+                            rows = await asyncio.to_thread(parse_xlsx_budget, source)
+                        except (BudgetSourceError, OSError):
+                            pass  # Keep the original ingestion error if this is not an amount-only budget.
+                        else:
+                            return {
+                                "file_format": file_format,
+                                "budget": [
+                                    {
+                                        "item": row.item_code,
+                                        "total": str(row.amount),
+                                        "currency": row.currency,
+                                    }
+                                    for row in rows
+                                ],
+                                "document_coverage": {
+                                    "status": "UNVERIFIED",
+                                    "origin": "budget_forecast_amount_only_parser",
+                                    "limitations": ["amount_only_no_quantity_or_unit_price"],
+                                },
+                            }
                     raise ValueError(f"Excel budget parsing failed: {e}")
             raise ValueError(
                 f"Excel parsing for document type {document.document_type.value} is not supported."

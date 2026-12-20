@@ -853,6 +853,13 @@ jobs:
         working-directory: apps/api
         run: python -m pytest tests/unit/test_alembic_single_head.py -q
 
+      - name: Budget forecast API, migrations and RLS on PostgreSQL
+        working-directory: apps/api
+        env:
+          C2PRO_BUDGET_FORECAST_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          C2PRO_REQUIRE_BUDGET_FORECAST_TEST_DSN: "1"
+        run: python -m pytest tests/integration/budget_forecast -q
+
       # The default pytest `db` fixture builds its schema with ORM create_all, which
       # hides Alembic drift (IR-5 FK target, IR-6 enum labels, ADR-025 canonical WBS).
       # These suites run against the database the previous step migrated, plus a
