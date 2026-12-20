@@ -1,0 +1,19 @@
+{
+  "title": "Fallowglass Solar Park | Synthetic EPC Contract",
+  "clauses": [
+    ["Scope", "The Contractor shall design, procure, install and commission the solar park for the Employer. Operation after handover is outside the scope of the Works."],
+    ["Contract Price", "The lump sum Contract Price is EUR 1,200,000.00, excluding sales tax."],
+    ["Customs Reimbursement", "The Employer shall reimburse verified customs charges up to USD 25,000.00. That reimbursement is separate from the lump sum."],
+    ["Notice to Proceed", "The Employer shall issue the notice to proceed once access to the site is available."],
+    ["Design Milestone", "The Contractor shall submit the approved drawings no later than 15th March 2027."],
+    ["Delivery Milestone", "The Contractor shall deliver all inverters by April 21, 2027."],
+    ["Completion", "The contractual completion date is June 30, 2027."],
+    ["Delay Damages", "The Contractor shall pay liquidated damages of 0.2% per day of delay, capped at 15% of the Contract Price."],
+    ["Performance Tests", "The Contractor shall deliver the test report within 30 days after the acceptance certificate."],
+    ["Defects Warranty", "The Contractor shall rectify defects during the warranty period of 24 months after taking over."],
+    ["Insurance", "The Contractor shall maintain insurance for the Works until final acceptance by the Employer."],
+    ["Disputes and Notices", "The parties shall send notices to their appointed representatives before referring a dispute to arbitration."]
+  ],
+  "budget": {"currency": "EUR", "stated_total": 1500000},
+  "schedule": {"planned_finish": "2027-07-15"}
+}
