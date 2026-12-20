@@ -47,6 +47,7 @@ import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
 import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
 import { AiNotice } from "@/components/features/pilot/AiNotice";
 import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
+import { useDeadlineEvidence } from "@/lib/alerts/deadline-evidence";
 import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
@@ -114,6 +115,7 @@ export default function EvidencePage() {
   const requestedDocumentId = searchParams.get("documentId");
   const requestedHighlightId = searchParams.get("highlightId");
   const requestedRevisionId = searchParams.get("revisionId");
+  const requestedDeadlineId = searchParams.get("deadline");
   // S4: a Budget row / Schedule activity reference (exact locator + the SHA-256 the finding was raised on).
   const requestedLocator = searchParams.get("locator");
   const requestedExpectedHash = searchParams.get("expectedHash");
@@ -121,8 +123,13 @@ export default function EvidencePage() {
   // never from a user-supplied full URL (no open redirects or cross-project jump).
   const returnReviewItemId = searchParams.get("returnReviewItemId");
   // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
-  const evidenceTarget = useMemo(() => readEvidenceTarget(searchParams), [searchParams]);
-  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = useRequestedQuote(id, evidenceTarget);
+  const evidenceTarget = useMemo(() => requestedDeadlineId ? null : readEvidenceTarget(searchParams), [searchParams, requestedDeadlineId]);
+  const findingEvidence = useRequestedQuote(id, evidenceTarget);
+  const deadlineEvidence = useDeadlineEvidence(id, requestedDeadlineId ? {
+    deadlineId: requestedDeadlineId, documentId: requestedDocumentId,
+    revisionId: requestedRevisionId, clauseId: requestedHighlightId,
+  } : null);
+  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = requestedDeadlineId ? deadlineEvidence : findingEvidence;
   // Health links cite the persisted source clause, not a semantic/alert alias.
   const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);
@@ -1011,7 +1018,7 @@ export default function EvidencePage() {
         onRelationshipViewModeChange={setRelationshipViewMode}
         onReviewAlert={requestReviewAlert}
         onResolveAlert={handleResolveAlertClick}
-        quote={requestedRevisionUnavailable ? null : requestedQuote}
+        quote={requestedRevisionUnavailable || (requestedDeadlineId && selectedDocumentId !== requestedDocumentId) ? null : requestedQuote}
         minimal={pilotEvidence ? true : undefined}
         sidePanel={pilotEvidence && selectedDocumentId ? (
           <DocumentQuotesList projectId={id} documentId={selectedDocumentId}

@@ -7,7 +7,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
-import { DeadlineAlertsPreview } from "@/components/features/alerts/DeadlineAlertsPreview";
+import { ProjectDeadlines } from "@/components/features/alerts/ProjectDeadlines";
 import { TechnicalDetail } from "@/components/ui/technical-detail";
 import { friendlyError } from "@/lib/ui/user-messages";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
@@ -138,7 +138,7 @@ export default function AlertsPage() {
 
   const gatingAlert = (data?.items ?? []).some((item) => isSystemGatingAlert(item));
   const alerts = useMemo(() =>
-    (data?.items ?? []).filter((item) => !isSystemGatingAlert(item)).map(mapAlertToReviewAlert),
+    (data?.items ?? []).filter((item) => !isSystemGatingAlert(item) && item.rule_code !== "contract_deadline").map(mapAlertToReviewAlert),
     [data?.items]
   );
 
@@ -186,26 +186,23 @@ export default function AlertsPage() {
     [refreshProjectState],
   );
 
-  if (isLoading) {
+  const deadlines = <ProjectDeadlines projectId={id} mode="alerts" />;
+
+  if (isLoading || error) {
     return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Cargando las alertas…
+      <div className="space-y-6">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-24 text-muted-foreground">Cargando las alertas…</div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
+            {friendlyError(error, "No se pudieron cargar las alertas")}
+            <TechnicalDetail error={error} />
+          </div>
+        )}
+        {deadlines}
       </div>
     );
   }
-
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
-        {friendlyError(error, "No se pudieron cargar las alertas")}
-        <TechnicalDetail error={error} />
-      </div>
-    );
-  }
-
-  // Development opt-in only until G1 publishes the deadline-alert contract.
-  const deadlinePreview = process.env.NODE_ENV === "development" &&
-    process.env.NEXT_PUBLIC_PREVIEW_DEADLINE_ALERTS === "1" ? <DeadlineAlertsPreview key={id} /> : null;
 
   if (pilot.report?.selective || pilot.needsDocumentChoice) {
     return (
@@ -213,7 +210,7 @@ export default function AlertsPage() {
         <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
           required={pilot.needsDocumentChoice ?? false} />
         {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
-        {deadlinePreview}
+        {deadlines}
       </div>
     );
   }
@@ -232,7 +229,7 @@ export default function AlertsPage() {
         onReject={rejectAlert}
         onResolve={resolveAlert}
       />
-      {deadlinePreview}
+      {deadlines}
     </div>
   );
 }

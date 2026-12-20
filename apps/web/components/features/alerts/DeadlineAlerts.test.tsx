@@ -61,7 +61,7 @@ describe("Alertas de plazo", () => {
     render(
       <DeadlineAlerts
         alerts={alerts}
-        today="2026-10-27"
+        today="2026-10-24"
         onStatusChange={vi.fn()}
       />,
     );

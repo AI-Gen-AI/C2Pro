@@ -74,9 +74,25 @@ const FIXTURES: readonly DeadlineAlert[] = [
       quote: "El plan de seguridad se entregará el 15 de diciembre de 2026.",
     },
   },
+  {
+    id: "mock-relativo",
+    title: "Entrega del programa de pruebas",
+    dueDate: null,
+    severity: null,
+    status: { source: "unvalidated" },
+    unresolvedReason: "relative_to_event",
+    evidence: {
+      clause: "11.4",
+      page: 21,
+      quote:
+        "El programa se entregará en los 30 días siguientes a la firma del acta.",
+    },
+  },
 ];
 
-export function DeadlineAlertsPreview() {
+export function DeadlineAlertsPreview({
+  mode = "alerts",
+}: { mode?: "alerts" | "milestones" } = {}) {
   const [alerts, setAlerts] = useState(FIXTURES);
 
   async function updateStatus(id: string, change: DeadlineStatusChange) {
@@ -101,7 +117,8 @@ export function DeadlineAlertsPreview() {
       <DeadlineAlerts
         alerts={alerts}
         today={AS_OF}
-        onStatusChange={updateStatus}
+        mode={mode}
+        onStatusChange={mode === "alerts" ? updateStatus : undefined}
       />
     </div>
   );

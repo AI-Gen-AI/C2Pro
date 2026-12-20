@@ -1,6 +1,7 @@
 /** Test Suite ID: JV1-DEADLINE-ALERTS-UI */
 "use client";
 
+import Link from "next/link";
 import { CalendarClock, FileText } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -9,99 +10,47 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { severityToToken } from "@/lib/ui/severity-tokens";
 
-// UI model only; do not use these fields or enums as the G1 wire contract.
-type Severity = "low" | "medium" | "high" | "critical";
-const USER_STATES = {
-  unvalidated: "Sin validar",
-  atRisk: "En riesgo",
-  fulfilled: "Cumplido",
-} as const;
-type UserState = keyof typeof USER_STATES;
-export type DeadlineStatusChange = { value: UserState; comment: string | null };
-type DeadlineStatus =
-  | { source: "c2pro" | "schedule" | "unvalidated" }
-  | ({ source: "user" } & DeadlineStatusChange);
+import { friendlyError } from "@/lib/ui/user-messages";
+import { DeadlineHistory } from "./DeadlineHistory";
+import {
+  DateLabel,
+  daysLabel,
+  daysRemainingFor,
+  FILTER_LABELS,
+  SEVERITY_LABELS,
+  statusKey,
+  UNRESOLVED_LABELS,
+  USER_STATES,
+  type DeadlineAlert,
+  type DeadlineStatusChange,
+  type StatusKey,
+  type UserState,
+} from "./deadline-presentation";
 
-export type DeadlineAlert = {
-  id: string;
-  title: string;
-  dueDate: string;
-  severity: Severity;
-  status: DeadlineStatus;
-  escalations: readonly {
-    id: string;
-    date: string;
-    from: Severity;
-    to: Severity;
-  }[];
-  evidence?: { clause: string; page: number; quote: string };
-};
+export type {
+  DeadlineAlert,
+  DeadlineStatusChange,
+} from "./deadline-presentation";
 
 type Props = {
   alerts: readonly DeadlineAlert[];
-  // Calendar date supplied by the adapter; never infer a project timezone from the browser.
-  today: string;
-  onStatusChange: (
+  // Fixture calendar date only. Live alerts use days_remaining from G1.
+  today?: string;
+  mode?: "alerts" | "milestones";
+  onStatusChange?: (
     alertId: string,
     change: DeadlineStatusChange,
   ) => Promise<void>;
 };
 
-const SEVERITY_LABELS: Record<Severity, string> = {
-  low: "baja",
-  medium: "media",
-  high: "alta",
-  critical: "crítica",
-};
-const SOURCE_LABELS = {
-  c2pro: "Validado por C2Pro",
-  schedule: "En riesgo según cronograma",
-  unvalidated: "Sin validar",
-};
-const dateFormatter = new Intl.DateTimeFormat("es-ES", {
-  dateStyle: "long",
-  timeZone: "UTC",
-});
-
-function calendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ||
-    date.toISOString().slice(0, 10) !== value
-    ? null
-    : date;
-}
-
-function DateLabel({ value }: { value: string }) {
-  const date = calendarDate(value);
-  return date ? (
-    <time dateTime={value}>{dateFormatter.format(date)}</time>
-  ) : (
-    "Fecha no disponible"
-  );
-}
-
-function daysLabel(dueDate: string, today: string, fulfilled: boolean) {
-  const due = calendarDate(dueDate);
-  const now = calendarDate(today);
-  if (!due || !now) return null;
-  const days = (due.getTime() - now.getTime()) / 86_400_000;
-  const duration = Math.abs(days) === 1 ? "1 día" : `${Math.abs(days)} días`;
-  if (fulfilled)
-    return days < 0 ? `Hace ${duration}` : days > 0 ? `En ${duration}` : "Hoy";
-  return days < 0
-    ? `Venció hace ${duration}`
-    : days === 0
-      ? "Vence hoy"
-      : days === 1
-        ? "Queda 1 día"
-        : `Quedan ${duration}`;
-}
+const evidenceClass =
+  "inline-flex items-center gap-1.5 text-sm font-medium text-primary-text underline underline-offset-4";
 
 function DeadlineAlertCard({
   alert,
   today,
   onStatusChange,
+  mode,
 }: Omit<Props, "alerts"> & { alert: DeadlineAlert }) {
   const uid = useId();
   const evidenceId = `${uid}-evidencia`;
@@ -116,16 +65,16 @@ function DeadlineAlertCard({
     null,
   );
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const { status, evidence } = alert;
   const required = value === "atRisk" || value === "fulfilled";
-  const remaining = daysLabel(
-    alert.dueDate,
-    today,
-    status.source === "user" && status.value === "fulfilled",
-  );
-  const history = [...alert.escalations].sort((a, b) =>
-    b.date.localeCompare(a.date),
-  );
+  const days = daysRemainingFor(alert, today);
+  const displayStatus = statusKey(alert, days);
+  const remaining = daysLabel(days, displayStatus === "fulfilled");
+  const fixed = alert.dueDate !== null;
+  const manualSource = status.source === "user" && displayStatus !== "overdue";
+  const live = Boolean(alert.alertId);
+  const Heading = fixed ? "h3" : "h4";
 
   useEffect(() => {
     if (editing) select.current?.focus();
@@ -146,7 +95,7 @@ function DeadlineAlertCard({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || !onStatusChange) return;
     if (!value) {
       setError("status");
       select.current?.focus();
@@ -164,7 +113,8 @@ function DeadlineAlertCard({
     try {
       await onStatusChange(alert.id, { value, comment: text || null });
       closeEditor();
-    } catch {
+    } catch (failure) {
+      setSaveError(friendlyError(failure, "No se pudo guardar el estado"));
       setError("save");
     } finally {
       inFlight.current = false;
@@ -177,46 +127,65 @@ function DeadlineAlertCard({
       <Card className="h-full overflow-hidden p-0">
         <div className="space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-            <h3
+            <Heading
               id={`${uid}-title`}
               className="min-w-0 break-words text-base font-semibold"
             >
               {alert.title}
-            </h3>
-            <Badge
-              variant="outline"
-              className={severityToToken(alert.severity)}
-            >
-              Gravedad {SEVERITY_LABELS[alert.severity]}
-            </Badge>
+            </Heading>
+            {fixed && alert.severity && displayStatus !== "fulfilled" ? (
+              <Badge
+                variant="outline"
+                className={severityToToken(alert.severity)}
+              >
+                Gravedad {SEVERITY_LABELS[alert.severity]}
+              </Badge>
+            ) : null}
           </div>
           <dl className="grid items-start gap-3 rounded-md bg-muted/60 p-3 sm:grid-cols-2 sm:gap-4">
-            <div>
-              <dt className="text-xs font-medium text-muted-foreground">
-                Fecha contractual
-              </dt>
-              <dd className="text-sm font-semibold">
-                <DateLabel value={alert.dueDate} />
-              </dd>
-              {remaining ? (
-                <dd className="text-xs text-muted-foreground">{remaining}</dd>
-              ) : null}
-            </div>
+            {alert.dueDate ? (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Fecha contractual
+                </dt>
+                <dd className="text-sm font-semibold">
+                  <DateLabel value={alert.dueDate} />
+                </dd>
+                {remaining ? (
+                  <dd className="text-xs text-muted-foreground">{remaining}</dd>
+                ) : null}
+              </div>
+            ) : (
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Fecha contractual
+                </dt>
+                <dd className="text-sm">
+                  {UNRESOLVED_LABELS.get(alert.unresolvedReason ?? "") ??
+                    "No hay una fecha fija confirmada."}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs font-medium text-muted-foreground">
                 Estado del plazo
               </dt>
-              <dd className="text-sm font-semibold" aria-live="polite">
-                {status.source === "user"
-                  ? USER_STATES[status.value]
-                  : SOURCE_LABELS[status.source]}
-                {status.source === "user" ? (
+              <dd
+                className={
+                  displayStatus === "overdue"
+                    ? "text-sm font-semibold text-destructive"
+                    : "text-sm font-semibold"
+                }
+                aria-live="polite"
+              >
+                {FILTER_LABELS[displayStatus]}
+                {manualSource ? (
                   <span className="block text-xs font-normal text-muted-foreground">
                     Indicado por el usuario
                   </span>
                 ) : null}
               </dd>
-              {status.source === "user" && status.comment ? (
+              {manualSource && status.comment ? (
                 <dd className="mt-1 break-words text-xs text-muted-foreground">
                   {status.comment}
                 </dd>
@@ -224,22 +193,25 @@ function DeadlineAlertCard({
             </div>
           </dl>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              ref={trigger}
-              onClick={openEditor}
-              aria-expanded={editing}
-              aria-controls={editing ? `${uid}-form` : undefined}
-            >
-              Cambiar estado
-            </Button>
-            {evidence ? (
-              <a
-                href={`#${evidenceId}`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-text underline underline-offset-4"
+            {onStatusChange ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                ref={trigger}
+                onClick={openEditor}
+                aria-expanded={editing}
+                aria-controls={editing ? `${uid}-form` : undefined}
               >
+                Cambiar estado
+              </Button>
+            ) : null}
+            {evidence?.href ? (
+              <Link href={evidence.href} className={evidenceClass}>
+                <FileText className="size-4" aria-hidden="true" /> Ver evidencia
+              </Link>
+            ) : evidence ? (
+              <a href={`#${evidenceId}`} className={evidenceClass}>
                 <FileText className="size-4" aria-hidden="true" /> Ver evidencia
               </a>
             ) : (
@@ -283,7 +255,9 @@ function DeadlineAlertCard({
                   </option>
                   {Object.entries(USER_STATES).map(([key, label]) => (
                     <option key={key} value={key}>
-                      {label}
+                      {live && key === "unvalidated"
+                        ? "Sin confirmar (usar propuesta automática)"
+                        : label}
                     </option>
                   ))}
                 </select>
@@ -304,6 +278,7 @@ function DeadlineAlertCard({
                   required={required}
                   disabled={saving}
                   rows={2}
+                  maxLength={2000}
                   aria-invalid={error === "comment" || undefined}
                   aria-describedby={
                     error === "comment" ? `${uid}-error` : undefined
@@ -324,7 +299,7 @@ function DeadlineAlertCard({
                     ? "Selecciona un estado."
                     : error === "comment" && value
                       ? `Escribe un comentario para marcar el plazo como «${USER_STATES[value]}».`
-                      : "No se pudo guardar el estado. Inténtalo de nuevo."}
+                      : saveError}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -350,66 +325,142 @@ function DeadlineAlertCard({
               className="scroll-mt-4 space-y-1 border-l-2 border-primary/30 pl-3 target:rounded-sm target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
             >
               <figcaption className="text-xs font-semibold">
-                Cláusula {evidence.clause} · Página {evidence.page}
+                {evidence.clause
+                  ? `Cláusula ${evidence.clause}`
+                  : "Cláusula contractual"}{" "}
+                ·{" "}
+                {evidence.pageEnd && evidence.pageEnd > evidence.page
+                  ? `Páginas ${evidence.page} a ${evidence.pageEnd}`
+                  : `Página ${evidence.page}`}
               </figcaption>
-              <blockquote className="break-words text-sm text-muted-foreground">
+              <blockquote className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
                 «{evidence.quote}»
               </blockquote>
             </figure>
           ) : null}
         </div>
-        <details className="border-t px-4 py-3 text-sm sm:px-5">
-          <summary className="cursor-pointer font-medium">
-            Historial de escalado
-          </summary>
-          {history.length ? (
-            <ol className="mt-3 space-y-2 border-l pl-3 text-xs text-muted-foreground">
-              {history.map((event) => (
-                <li key={event.id} className="flex flex-wrap gap-x-3 gap-y-0.5">
-                  <DateLabel value={event.date} />
-                  <span>
-                    De {SEVERITY_LABELS[event.from]} a{" "}
-                    {SEVERITY_LABELS[event.to]}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="mt-2 text-xs text-muted-foreground">
-              No hay cambios de gravedad registrados.
-            </p>
-          )}
-        </details>
+        {fixed && mode !== "milestones" ? (
+          <DeadlineHistory
+            alertId={alert.alertId}
+            escalations={alert.escalations}
+          />
+        ) : null}
       </Card>
     </article>
   );
 }
 
-export function DeadlineAlerts({ alerts, today, onStatusChange }: Props) {
+export function DeadlineAlerts({
+  alerts,
+  today,
+  onStatusChange,
+  mode = "alerts",
+}: Props) {
   const titleId = useId();
+  const filterId = useId();
+  const [filter, setFilter] = useState<StatusKey | "all">("all");
   if (!alerts.length) return null;
+  const milestones = mode === "milestones";
+  const visible =
+    milestones && filter !== "all"
+      ? alerts.filter(
+          (alert) =>
+            statusKey(alert, daysRemainingFor(alert, today)) === filter,
+        )
+      : alerts;
+  const fixed = visible.filter((alert) => alert.dueDate !== null);
+  if (milestones)
+    fixed.sort(
+      (a, b) =>
+        a.dueDate!.localeCompare(b.dueDate!) ||
+        a.title.localeCompare(b.title, "es"),
+    );
+  const unresolved = visible.filter((alert) => alert.dueDate === null);
+  const card = (alert: DeadlineAlert) => (
+    <DeadlineAlertCard
+      key={alert.id}
+      alert={alert}
+      today={today}
+      onStatusChange={onStatusChange}
+      mode={mode}
+    />
+  );
+
   return (
     <section aria-labelledby={titleId} className="space-y-3">
       <h2
         id={titleId}
-        className="flex items-center gap-2 text-lg font-semibold tracking-tight"
+        className={
+          milestones
+            ? "sr-only"
+            : "flex items-center gap-2 text-lg font-semibold tracking-tight"
+        }
       >
-        <CalendarClock
-          className="size-5 text-primary-text"
-          aria-hidden="true"
-        />{" "}
-        Alertas de plazo
+        {milestones ? (
+          "Plazos del proyecto"
+        ) : (
+          <>
+            <CalendarClock
+              className="size-5 text-primary-text"
+              aria-hidden="true"
+            />{" "}
+            Alertas de plazo
+          </>
+        )}
       </h2>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {alerts.map((alert) => (
-          <DeadlineAlertCard
-            key={alert.id}
-            alert={alert}
-            today={today}
-            onStatusChange={onStatusChange}
-          />
-        ))}
-      </div>
+      {milestones ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={filterId} className="text-sm font-medium">
+            Filtrar por estado
+          </label>
+          <select
+            id={filterId}
+            value={filter}
+            onChange={(event) =>
+              setFilter(event.target.value as StatusKey | "all")
+            }
+            className="max-w-full rounded-md border border-input bg-background px-2 py-2 text-sm"
+          >
+            <option value="all">Todos los estados</option>
+            {Object.entries(FILTER_LABELS).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      {!visible.length ? (
+        <p className="rounded-md border px-4 py-3 text-sm text-muted-foreground">
+          No hay plazos con este estado.
+        </p>
+      ) : null}
+      {fixed.length ? (
+        milestones ? (
+          <ol aria-label="Plazos en orden cronológico" className="space-y-3">
+            {fixed.map((alert) => (
+              <li key={alert.id}>{card(alert)}</li>
+            ))}
+          </ol>
+        ) : (
+          <div className="grid gap-3 lg:grid-cols-2">{fixed.map(card)}</div>
+        )
+      ) : null}
+      {unresolved.length ? (
+        <section
+          aria-labelledby={`${titleId}-unresolved`}
+          className="space-y-3 pt-2"
+        >
+          <h3 id={`${titleId}-unresolved`} className="text-base font-semibold">
+            Plazos sin fecha fija
+          </h3>
+          <div
+            className={milestones ? "space-y-3" : "grid gap-3 lg:grid-cols-2"}
+          >
+            {unresolved.map(card)}
+          </div>
+        </section>
+      ) : null}
     </section>
   );
 }
