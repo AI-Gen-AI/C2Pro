@@ -127,6 +127,7 @@ async def test_a_real_activity_originates_a_pointer_that_the_endpoint_verifies_a
 
     clauses = _contract(uuid4(), uuid4())
     [provisional] = cross_document_assessment(clauses, schedule_planned_finish=loaded).provisional
+    assert provisional.rule_id == "DET-CRS-SCHDEAD", f"Expected DET-CRS-SCHDEAD, got {provisional.rule_id}"
     alert = _provisional_deviation_alert(
         provisional,
         clauses,
