@@ -20,7 +20,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 ExclusionReason = Literal["unverified_quote", "ambiguous_anchor", "no_anchor"]
-CoverageStatus = Literal["complete", "partial", "insufficient"]
+CoverageStatus = Literal["complete", "partial", "insufficient", "unknown"]
 
 _FROZEN = ConfigDict(extra="forbid", frozen=True)
 _TITLE_LIMIT = 200
@@ -44,10 +44,16 @@ class RiskCoverage(BaseModel):
     ``complete``     every extracted risk is verified and anchored (and >= 1).
     ``partial``      some verified risks are scored; the rest are excluded.
     ``insufficient`` no verified risk: Health must not claim "no risk".
+    ``unknown``      no coverage bound to the state being scored (missing or
+                     stale): Health must not claim anything about risk.
+
+    ``state_fingerprint`` binds the coverage to the exact canonical state it
+    was computed for (project, tenant, revisions, clause and risk entities).
     """
 
     model_config = _FROZEN
 
+    state_fingerprint: str | None = None
     status: CoverageStatus
     extracted: int = Field(ge=0)
     included: int = Field(ge=0)
@@ -82,9 +88,17 @@ def build_risk_coverage(
     )
 
 
+def unknown_coverage(state_fingerprint: str | None = None) -> RiskCoverage:
+    return RiskCoverage(
+        status="unknown", extracted=0, included=0, excluded=0, state_fingerprint=state_fingerprint
+    )
+
+
 def describe_coverage(coverage: RiskCoverage) -> str:
     """Single factual sentence for ``missing_data`` (never implies absence of risk)."""
     reasons = ", ".join(f"{key}={value}" for key, value in coverage.excluded_by_reason.items())
+    if coverage.status == "unknown":
+        return "risk coverage unknown: no coverage is bound to this canonical state"
     if coverage.status == "insufficient":
         return (
             f"insufficient risk coverage: {coverage.included} of {coverage.extracted} "
@@ -105,4 +119,5 @@ __all__ = [
     "RiskCoverage",
     "build_risk_coverage",
     "describe_coverage",
+    "unknown_coverage",
 ]

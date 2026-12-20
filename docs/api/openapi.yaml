@@ -13523,12 +13523,18 @@ components:
       title: RevisionStatus
     RiskCoverage:
       properties:
+        state_fingerprint:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: State Fingerprint
         status:
           type: string
           enum:
           - complete
           - partial
           - insufficient
+          - unknown
           title: Status
         extracted:
           type: integer
@@ -13560,15 +13566,14 @@ components:
       - included
       - excluded
       title: RiskCoverage
-      description: 'How much of the extracted risk set the canonical state stands
-        on.
-
-
-        ``complete``     every extracted risk is verified and anchored (and >= 1).
-
-        ``partial``      some verified risks are scored; the rest are excluded.
-
-        ``insufficient`` no verified risk: Health must not claim "no risk".'
+      description: "How much of the extracted risk set the canonical state stands\
+        \ on.\n\n``complete``     every extracted risk is verified and anchored (and\
+        \ >= 1).\n``partial``      some verified risks are scored; the rest are excluded.\n\
+        ``insufficient`` no verified risk: Health must not claim \"no risk\".\n``unknown``\
+        \      no coverage bound to the state being scored (missing or\n         \
+        \        stale): Health must not claim anything about risk.\n\n``state_fingerprint``\
+        \ binds the coverage to the exact canonical state it\nwas computed for (project,\
+        \ tenant, revisions, clause and risk entities)."
     RouteForReviewRequest:
       properties:
         item_id:

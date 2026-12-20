@@ -45,4 +45,5 @@ export const RiskCoverageStatus = {
   complete: "complete",
   partial: "partial",
   insufficient: "insufficient",
+  unknown: "unknown",
 } as const;

@@ -16,7 +16,6 @@ from src.analysis.domain.node_result import NodeResult, merge_node_results
 from src.change_intelligence.domain.change_impact_report import ChangeImpactReport
 from src.core.tenants.types import TenantId
 from src.project_state.domain.aggregate import ProjectState
-from src.project_state.domain.coverage import RiskCoverage
 
 
 class ProjectGraphArtifactRepository(Protocol):
@@ -81,9 +80,6 @@ class ProjectGraphState(TypedDict):
     canonical_project_state: NotRequired[ProjectState | None]
     # Distinguish a blocked provenance bootstrap from a completed risk review.
     canonical_materialization_status: NotRequired[str]
-    # Verified-subset coverage of the canonical risks (JV1): what was projected
-    # and what is excluded pending verification. Absent => legacy/unavailable.
-    canonical_risk_coverage: NotRequired[RiskCoverage | None]
     # Read-only references to canonical XLSX source rows, not approved baselines
     # and not extra trusted DocumentArtifact records.
     structured_source_refs: NotRequired[list[dict[str, Any]]]

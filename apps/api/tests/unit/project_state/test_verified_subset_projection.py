@@ -295,3 +295,33 @@ def test_blocked_state_migration_chain_and_supabase_parity() -> None:
     sql = " ".join(module.UPGRADE_STATEMENTS)
     assert "'blocked'" in sql and "projection_detail jsonb" in sql
     assert "UPDATE" not in sql.upper()
+
+
+def test_coverage_persistence_migration_chain_and_supabase_parity() -> None:
+    path = _VERSIONS / "20261220_0001_project_state_risk_coverage.py"
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert (module.revision, module.down_revision) == ("20261220_0001", "20261219_0001")
+    assert (_SUPABASE / module.SUPABASE_MIRROR).read_text(encoding="utf-8") == module.supabase_sql()
+    assert "risk_coverage jsonb NULL" in " ".join(module.UPGRADE_STATEMENTS)
+
+
+def test_coverage_binding_detects_stale_and_missing_coverage() -> None:
+    from src.project_state.domain.coverage_binding import resolve_coverage
+
+    candidate = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(MIXED)]
+    )
+    assert candidate is not None
+    assert resolve_coverage(candidate.state).status == "partial"
+    assert resolve_coverage(candidate.state.model_copy(update={"risk_coverage": None})).status == "unknown"
+    moved = candidate.state.model_copy(update={"risks": []})
+    assert resolve_coverage(moved).status == "unknown"
+    # cross-state transplant of a (valid-looking) coverage is rejected
+    other = build_trusted_state_candidate(
+        project_id=_PROJECT, tenant_id=_TENANT,
+        bundles=[_bundle([_risk("ok", _QUOTE, "VERIFIED")])],
+    )
+    transplanted = other.state.model_copy(update={"risk_coverage": candidate.state.risk_coverage})
+    assert resolve_coverage(transplanted).status == "unknown"

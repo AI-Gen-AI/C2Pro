@@ -43,6 +43,8 @@ class MaterializationOutcome:
     coverage: RiskCoverage | None = None
     # Why a block is terminal (``source_provenance_unavailable`` only).
     block_reason: str | None = None
+    # Operational counts behind a block (no text): used as its evidence fingerprint.
+    source_evidence: dict[str, int] | None = None
 
 
 def _source_guard(
@@ -75,6 +77,12 @@ def _source_guard(
         diagnostics.rejected_unverified_risks,
         coverage=candidate.coverage,
         block_reason=reason,
+        source_evidence={
+            "input_bundles": diagnostics.input_bundles,
+            "bound_clauses": diagnostics.revision_bound_clauses,
+            "missing_clause_revisions": diagnostics.missing_clause_source_revisions,
+            "bundles_without_clauses": sum(1 for b in bundles if not b.source_clauses),
+        },
     )
 
 
@@ -148,7 +156,17 @@ async def materialize_trusted_state_if_absent(
     if existing is None:
         # Example: conflicting row exists for a different tenant under RLS.
         raise RuntimeError("TRUSTED_STATE_ATOMIC_CONFLICT_NOT_VISIBLE")
-    if existing.model_dump(mode="json") == state.model_dump(mode="json"):
+    ignore = {"risk_coverage"}
+    if existing.model_dump(mode="json", exclude=ignore) == state.model_dump(
+        mode="json", exclude=ignore
+    ):
+        # Same entities. A state persisted before coverage was bound (or with a
+        # stale binding) is healed from the candidate computed for these exact
+        # entities; never from anything older.
+        if existing.risk_coverage != state.risk_coverage:
+            set_coverage = getattr(repository, "set_risk_coverage", None)
+            if callable(set_coverage) and state.risk_coverage is not None:
+                await set_coverage(project_id, require_tenant_id(tenant_id), state.risk_coverage)
         return MaterializationOutcome(
             "unchanged",
             len(state.clauses),

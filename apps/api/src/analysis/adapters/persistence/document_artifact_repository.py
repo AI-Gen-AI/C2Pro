@@ -286,7 +286,12 @@ _MARK_BLOCKED_SQL = text(
     """
     UPDATE system_recovery.trusted_projection_index
        SET projection_state = 'blocked',
-           projection_detail = cast(:detail as jsonb),
+           -- keep the operator re-evaluation record across a re-block
+           projection_detail = cast(:detail as jsonb)
+               || CASE WHEN jsonb_exists(projection_detail, 'reevaluation')
+                       THEN jsonb_build_object(
+                           'reevaluation', projection_detail -> 'reevaluation')
+                       ELSE '{}'::jsonb END,
            updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
      WHERE tenant_id = cast(:tenant_id as uuid)
        AND project_id = cast(:project_id as uuid)
@@ -295,6 +300,36 @@ _MARK_BLOCKED_SQL = text(
     RETURNING artifact_id
     """
 )
+
+# system_recovery is an internal routing table WITHOUT RLS: it may hold only
+# operational data (codes, counts, ids, fingerprints, timestamps). Never risk
+# titles, quotes or any free text. Enforced by ``validate_projection_detail``.
+PROJECTION_DETAIL_ALLOWED_KEYS = frozenset(
+    {
+        "reason", "status", "coverage_status", "extracted", "included", "excluded",
+        "excluded_by_reason", "artifact_ids", "revision_ids", "evidence", "evidence_fp",
+        "blocked_at", "reevaluation",
+    }
+)
+REEVALUATION_ALLOWED_KEYS = frozenset(
+    {
+        "requested_at", "previous_state", "previous_attempts", "previous_reason",
+        "artifact_fp", "evidence_fp_at_reopen", "force",
+    }
+)
+_EXCLUSION_CODES = frozenset({"unverified_quote", "no_anchor", "ambiguous_anchor"})
+
+
+def validate_projection_detail(detail: dict[str, Any]) -> None:
+    """Fail closed if ``detail`` could carry business text into system_recovery."""
+    unknown = set(detail) - PROJECTION_DETAIL_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"PROJECTION_DETAIL_KEYS_NOT_ALLOWED:{sorted(unknown)}")
+    if set(detail.get("excluded_by_reason") or {}) - _EXCLUSION_CODES:
+        raise ValueError("PROJECTION_DETAIL_EXCLUSION_CODE_NOT_ALLOWED")
+    nested = detail.get("reevaluation")
+    if isinstance(nested, dict) and set(nested) - REEVALUATION_ALLOWED_KEYS:
+        raise ValueError("PROJECTION_DETAIL_REEVALUATION_KEYS_NOT_ALLOWED")
 
 
 # ADR-032: structured-source candidates are never ProjectGraph / Coherence / analytic input.
@@ -635,7 +670,12 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         loaded = self._loaded_trusted_ids
         if not loaded:
             return 0
-        payload = {"reason": reason, **(detail or {})}
+        payload = {
+            "reason": reason,
+            **(detail or {}),
+            "artifact_ids": sorted(str(a) for a in loaded),
+        }
+        validate_projection_detail(payload)
         result = await self._session.execute(
             _MARK_BLOCKED_SQL,
             {

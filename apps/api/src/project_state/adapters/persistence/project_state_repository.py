@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,7 @@ from src.project_state.adapters.persistence.models import (
     ProjectStateORM,
 )
 from src.project_state.domain.aggregate import ProjectState
+from src.project_state.domain.coverage import RiskCoverage
 from src.project_state.domain.entities import (
     Clause,
     Obligation,
@@ -89,6 +90,9 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
             lifecycle_status=state.lifecycle_status.value,
             document_revision_ids=[str(rid) for rid in state.document_revision_ids],
             procurement_refs=[str(ref) for ref in state.procurement_refs],
+            risk_coverage=(
+                state.risk_coverage.model_dump(mode="json") if state.risk_coverage else None
+            ),
         )
 
         entity_orms: list[ProjectStateEntityORM] = []
@@ -144,6 +148,11 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
             procurement_refs=[
                 UUID(ref) if isinstance(ref, str) else ref for ref in state_orm.procurement_refs
             ],
+            risk_coverage=(
+                RiskCoverage.model_validate(state_orm.risk_coverage)
+                if state_orm.risk_coverage
+                else None
+            ),
             **collection_buckets,
         )
 
@@ -185,6 +194,7 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
                 lifecycle_status=state_orm.lifecycle_status,
                 document_revision_ids=state_orm.document_revision_ids,
                 procurement_refs=state_orm.procurement_refs,
+                risk_coverage=state_orm.risk_coverage,
             )
             .on_conflict_do_nothing(index_elements=[ProjectStateORM.project_id])
             .returning(ProjectStateORM.project_id)
@@ -195,6 +205,20 @@ class SqlAlchemyProjectStateRepository(ProjectStateRepository):
         # Preserve read-your-own-writes even if AsyncSession.autoflush=False.
         await self._session.flush()
         return True
+
+    async def set_risk_coverage(
+        self, project_id: UUID, tenant_id: TenantId, coverage: RiskCoverage
+    ) -> None:
+        """Bind coverage to the persisted state (entities are never touched)."""
+        await self._session.execute(
+            update(ProjectStateORM)
+            .where(
+                ProjectStateORM.project_id == project_id,
+                ProjectStateORM.tenant_id == tenant_id,
+            )
+            .values(risk_coverage=coverage.model_dump(mode="json"))
+        )
+        await self._session.flush()
 
     async def save(self, state: ProjectState) -> ProjectState:
         state_orm, entity_orms = self._to_orm_rows(state)

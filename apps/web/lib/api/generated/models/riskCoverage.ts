@@ -47,8 +47,14 @@ import type { RiskCoverageStatus } from "./riskCoverageStatus";
  * ``complete``     every extracted risk is verified and anchored (and >= 1).
  * ``partial``      some verified risks are scored; the rest are excluded.
  * ``insufficient`` no verified risk: Health must not claim "no risk".
+ * ``unknown``      no coverage bound to the state being scored (missing or
+ *                  stale): Health must not claim anything about risk.
+ *
+ * ``state_fingerprint`` binds the coverage to the exact canonical state it
+ * was computed for (project, tenant, revisions, clause and risk entities).
  */
 export interface RiskCoverage {
+  state_fingerprint?: string | null;
   status: RiskCoverageStatus;
   /** @minimum 0 */
   extracted: number;

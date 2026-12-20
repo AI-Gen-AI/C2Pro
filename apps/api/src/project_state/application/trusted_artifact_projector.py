@@ -27,6 +27,7 @@ from src.project_state.domain.coverage import (
     RiskCoverage,
     build_risk_coverage,
 )
+from src.project_state.domain.coverage_binding import bind_coverage
 from src.project_state.domain.entities import Clause, ProjectRisk
 
 
@@ -200,14 +201,18 @@ def build_trusted_state_candidate(
                 )
             )
 
+    unbound = ProjectState(
+        project_id=project_id,
+        tenant_id=tenant_id,
+        document_revision_ids=sorted(revisions, key=str),
+        clauses=sorted(clauses, key=lambda item: str(item.entity_id)),
+        risks=sorted(risks, key=lambda item: str(item.entity_id)),
+    )
+    # Coverage travels WITH the state it describes (bound by fingerprint).
+    state = bind_coverage(unbound, build_risk_coverage(included=len(risks), excluded=excluded_risks))
+    assert state.risk_coverage is not None
     return TrustedStateCandidate(
-        state=ProjectState(
-            project_id=project_id,
-            tenant_id=tenant_id,
-            document_revision_ids=sorted(revisions, key=str),
-            clauses=sorted(clauses, key=lambda item: str(item.entity_id)),
-            risks=sorted(risks, key=lambda item: str(item.entity_id)),
-        ),
+        state=state,
         diagnostics=ProjectionDiagnostics(
             input_bundles=len(bundles),
             revision_bound_clauses=len(clauses),
@@ -215,7 +220,7 @@ def build_trusted_state_candidate(
             rejected_unverified_risks=len(excluded_risks),
             missing_clause_source_revisions=missing_clause_revisions,
         ),
-        coverage=build_risk_coverage(included=len(risks), excluded=excluded_risks),
+        coverage=state.risk_coverage,
     )
 
 

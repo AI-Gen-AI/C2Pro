@@ -58,6 +58,7 @@ from src.health.application.documentation_scorer import score_documentation_dime
 from src.health.application.governance_scorer import score_governance_dimension
 from src.health.application.health_engine import assemble_health_vector
 from src.health.application.risk_scorer import score_risk_dimension
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.domain.entities import ProjectRisk
 
 logger = structlog.get_logger(__name__)
@@ -900,9 +901,10 @@ def health(state: ProjectGraphState) -> dict[str, object]:
             coherence_result = ProjectCoherenceResult.model_validate(coherence)
         else:
             coherence_result = coherence
-        # Verified-subset coverage only applies to a projected canonical state;
-        # a true block (no usable source) keeps the withheld semantics below.
-        risk_coverage = state.get("canonical_risk_coverage") if canonical is not None else None
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # missing/stale => unknown => null risk dimension. A true block
+        # (no usable source) has no state and keeps the withheld text below.
+        risk_coverage = resolve_coverage(canonical) if canonical is not None else None
         risk_signal = score_risk_dimension(
             risks,
             assessment_ran=bool(artifacts) and not blocked_canonical,

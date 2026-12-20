@@ -29,7 +29,7 @@ from src.health.domain.single_document_coverage import (
     SingleDocumentCoverage,
 )
 from src.project_state.domain.aggregate import ProjectState
-from src.project_state.domain.coverage import RiskCoverage
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.ports.project_state_repository import ProjectStateRepository
 from src.temporal.domain.project_snapshot import ProjectSnapshot, SnapshotTrigger
 from src.temporal.ports.project_event_repository import IProjectEventRepository
@@ -140,12 +140,9 @@ class SnapshotWriter:
             source_event_id=source_event_id,
             prior_snapshot=prior_snapshot,
         )
-        # A persisted verified-subset state does not store what was excluded, so
-        # the last snapshot's coverage is carried forward: excluded risks must
-        # never be read as absent risk. No prior coverage => legacy/complete.
-        risk_coverage = (
-            self._carry_forward_risk_coverage(prior_snapshot) if state is not None else None
-        )
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # absent/stale => 'unknown' => null risk dimension, never a clean score.
+        risk_coverage = resolve_coverage(state) if state is not None else None
         risk_signal = score_risk_dimension(
             state.risks if state is not None else [],
             assessment_ran=state is not None,
@@ -275,18 +272,6 @@ class SnapshotWriter:
             assessment.evidence_granularity,
             assessment.classification_method_version,
         )
-
-    @staticmethod
-    def _carry_forward_risk_coverage(snapshot: ProjectSnapshot | None) -> RiskCoverage | None:
-        if snapshot is None:
-            return None
-        stored = snapshot.health_vector.get("risk_coverage")
-        if not isinstance(stored, dict):
-            return None
-        try:
-            return RiskCoverage.model_validate(stored)
-        except ValueError:
-            return None
 
     @staticmethod
     def _carry_forward_coverage(
