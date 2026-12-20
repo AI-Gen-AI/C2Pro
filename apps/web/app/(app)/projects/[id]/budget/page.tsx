@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Loader2 } from "lucide-react";
@@ -17,7 +17,7 @@ import {
   useGetProjectBudgetForecastSummary,
   useSelectProjectBudgetForecastSource,
 } from "@/lib/api/generated/budget/budget";
-import LegacyBudgetPage from "./legacy-budget";
+const LegacyBudgetPage = lazy(() => import("./legacy-budget"));
 
 function ProjectBudget({
   projectId,
@@ -161,7 +161,15 @@ function ProjectBudget({
           </summary>
           {showLegacy && (
             <div className="mt-4">
-              <LegacyBudgetPage />
+              <Suspense
+                fallback={
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Cargando presupuesto anterior…
+                  </p>
+                }
+              >
+                <LegacyBudgetPage />
+              </Suspense>
             </div>
           )}
         </details>

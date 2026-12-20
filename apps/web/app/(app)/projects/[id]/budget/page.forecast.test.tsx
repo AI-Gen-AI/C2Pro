@@ -1,20 +1,46 @@
 import {
+  render,
   fireEvent,
-  renderWithProviders,
   screen,
   waitFor,
   within,
-} from "@/src/tests/test-utils";
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement, ReactNode } from "react";
 import { AxiosError, type AxiosRequestConfig } from "axios";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import type {
   BudgetForecastSummary,
   BudgetLineEvidence,
   BudgetSourceTotal,
 } from "@/lib/api/generated/models";
+import { apiClient } from "@/lib/api/client";
 import { formatBudgetDecimal } from "@/components/features/budget/BudgetForecastView";
 import ProjectBudgetPage from "./page";
 
+function renderWithProviders(ui: ReactElement) {
+  // This screen uses CSS theme tokens, not the system-theme context. Keep the
+  // UI tests independent of matchMedia mocks used by unrelated suites.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+  return render(ui, { wrapper: Wrapper });
+}
+
+vi.hoisted(() => vi.resetModules());
 const { api, auth, params } = vi.hoisted(() => ({
   api: vi.fn<(request: AxiosRequestConfig) => Promise<unknown>>(),
   auth: vi.fn(),
@@ -22,10 +48,10 @@ const { api, auth, params } = vi.hoisted(() => ({
 }));
 vi.mock("@clerk/nextjs", () => ({ useAuth: auth }));
 vi.mock("next/navigation", () => ({ useParams: params }));
-vi.mock("@/lib/api/client", () => ({ orvalApiClient: api }));
-vi.mock("./legacy-budget", () => ({
-  default: () => <p>Vista anterior aislada</p>,
-}));
+const originalAdapter = apiClient.defaults.adapter;
+afterAll(() => {
+  vi.resetModules();
+});
 
 const baseline: BudgetSourceTotal = {
   source: {
@@ -101,6 +127,21 @@ const docs = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Intercept HTTP locally without mocking the shared client module. This
+  // exercises the same URL and body serialization as the app.
+  apiClient.defaults.adapter = async (config) => ({
+    data: await api({
+      url: config.url,
+      method: config.method?.toUpperCase(),
+      params: config.params,
+      data:
+        typeof config.data === "string" ? JSON.parse(config.data) : config.data,
+    }),
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    config,
+  });
   summary = comparable;
   writable = true;
   auth.mockReturnValue({ userId: "user-a", orgId: "org-a", isLoaded: true });
@@ -122,6 +163,10 @@ beforeEach(() => {
       ];
     throw new Error(`Unexpected route ${request.url}`);
   });
+});
+
+afterEach(() => {
+  apiClient.defaults.adapter = originalAdapter;
 });
 
 async function chooseForecast() {
@@ -292,7 +337,7 @@ describe("Presupuesto contratado frente a previsión", () => {
       expect(api).toHaveBeenCalledWith(
         expect.objectContaining({
           method: "PUT",
-          url: "/api/v1/projects/project-budget/budget/sources/forecast",
+          url: "/projects/project-budget/budget/sources/forecast",
           data: { document_id: "doc-forecast", revision_id: "rev-02" },
         }),
       ),
@@ -344,9 +389,7 @@ describe("Presupuesto contratado frente a previsión", () => {
     expect(
       screen.queryByRole("button", { name: /Cambiar contratado/ }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Vista anterior aislada"),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("legacy-budget-page")).not.toBeInTheDocument();
   });
 
   it("renders query failure as a retryable error, not an empty budget", async () => {
@@ -398,6 +441,113 @@ describe("Presupuesto contratado frente a previsión", () => {
       contracted: null,
     });
     await screen.findByText(/Selecciona las dos revisiones/);
+  });
+
+  it("pages documents past non-budget files and retries a revision lookup", async () => {
+    summary = incomplete;
+    const standard = api.getMockImplementation()!;
+    let revisionAttempts = 0;
+    api.mockImplementation(async (request) => {
+      if (request.url?.endsWith("/documents")) {
+        if (request.params?.skip === 0)
+          return {
+            items: [docs.items[1]],
+            skip: 0,
+            limit: 100,
+            total_count: 2,
+          };
+        return { items: [docs.items[0]], skip: 1, limit: 100, total_count: 2 };
+      }
+      if (request.url?.endsWith("/revisions") && ++revisionAttempts === 1)
+        throw new Error("offline");
+      return standard(request);
+    });
+    renderWithProviders(<ProjectBudgetPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Seleccionar previsión" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Cargar más archivos",
+      }),
+    );
+    await within(dialog).findByRole("option", { name: "prevision.xlsx" });
+    expect(api).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { skip: 1, limit: 100 } }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Archivo de presupuesto"), {
+      target: { value: "doc-forecast" },
+    });
+    const retry = await within(dialog).findByRole("button", {
+      name: "Reintentar revisiones",
+    });
+    fireEvent.click(retry);
+    expect(
+      await within(dialog).findByRole("option", { name: /Revisión 2/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("withholds editor controls until permission is successfully rechecked", async () => {
+    const standard = api.getMockImplementation()!;
+    api.mockImplementation((request) =>
+      request.url?.endsWith("/auth/me")
+        ? Promise.reject(new Error("offline"))
+        : standard(request),
+    );
+    renderWithProviders(<ProjectBudgetPage />);
+    const retry = await screen.findByRole("button", {
+      name: "Comprobar de nuevo",
+    });
+    expect(
+      screen.queryByRole("button", { name: "Cambiar contratado" }),
+    ).not.toBeInTheDocument();
+    api.mockImplementation(standard);
+    fireEvent.click(retry);
+    expect(
+      await screen.findByRole("button", { name: "Cambiar contratado" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the source dialog open during save and reports the source formula location on failure", async () => {
+    summary = incomplete;
+    const standard = api.getMockImplementation()!;
+    let reject: ((error: Error) => void) | undefined;
+    api.mockImplementation((request) =>
+      request.method === "PUT"
+        ? new Promise((_, fail) => {
+            reject = fail;
+          })
+        : standard(request),
+    );
+    renderWithProviders(<ProjectBudgetPage />);
+    const dialog = await chooseForecast();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Usar esta revisión" }),
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Guardando…" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancelar" }),
+    ).toBeDisabled();
+    await waitFor(() => expect(reject).toBeTypeOf("function"));
+    reject?.(
+      Object.assign(new AxiosError(), {
+        response: {
+          status: 409,
+          data: {
+            detail: { code: "unverified_xlsx_cell", locator: "Hoja!D2" },
+          },
+        },
+      }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Ubicación: Hoja!D2",
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Usar esta revisión" }),
+    ).toBeEnabled();
   });
 
   it("never coerces precision-sensitive amounts through Number", () => {
