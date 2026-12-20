@@ -5,7 +5,7 @@ import {
   waitFor,
 } from "@/src/tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ProjectBudgetPage from "./page";
+import ProjectBudgetPage from "./legacy-budget";
 
 const useParamsMock = vi.fn();
 const useBudgetMock = vi.fn();
