@@ -29,7 +29,6 @@ import datetime as dt
 import hashlib
 import io
 import re
-import shutil
 import sys
 import tempfile
 import zipfile
@@ -951,6 +950,32 @@ def sha256s(d: Path) -> dict[str, str]:
     return {n: hashlib.sha256((d / n).read_bytes()).hexdigest() for n in OUTPUTS}
 
 
+def configure_commencement(value: dt.date) -> None:
+    global COMMENCEMENT, SCHEDULE, SCHED_BY_ID, TEMPORAL_DEADLINES
+    COMMENCEMENT = value
+    TEMPORAL_DEADLINES = True
+    SCHEDULE = compute_schedule()
+    SCHED_BY_ID = {row["id"]: row for row in SCHEDULE}
+
+
+def check_reproducibility(outdir: Path) -> int:
+    with tempfile.TemporaryDirectory() as root:
+        tmp = Path(root)
+        generate(tmp / "a")
+        generate(tmp / "b")
+        a, b = sha256s(tmp / "a"), sha256s(tmp / "b")
+        if a != b:
+            print("NON-DETERMINISTIC:", {k for k in a if a[k] != b[k]})
+            return 1
+        cur = sha256s(outdir) if all((outdir / n).exists() for n in OUTPUTS) else {}
+        for name, digest in a.items():
+            flag = ""
+            if cur:
+                flag = " (matches committed)" if cur[name] == digest else " (DIFFERS from committed)"
+            print(f"{digest}  {name}{flag}")
+        return 0 if not cur or cur == a else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=HERE)
@@ -961,29 +986,9 @@ def main() -> int:
                     help="generate twice in temp dirs and assert identical SHA-256")
     args = ap.parse_args()
     if args.commencement is not None:
-        global COMMENCEMENT, SCHEDULE, SCHED_BY_ID, TEMPORAL_DEADLINES
-        COMMENCEMENT = args.commencement
-        TEMPORAL_DEADLINES = True
-        SCHEDULE = compute_schedule()
-        SCHED_BY_ID = {row["id"]: row for row in SCHEDULE}
-
+        configure_commencement(args.commencement)
     if args.check:
-        tmp = Path(tempfile.mkdtemp())
-        try:
-            generate(tmp / "a")
-            generate(tmp / "b")
-            a, b = sha256s(tmp / "a"), sha256s(tmp / "b")
-            if a != b:
-                print("NON-DETERMINISTIC:", {k for k in a if a[k] != b[k]})
-                return 1
-            cur = sha256s(args.out) if all((args.out / n).exists() for n in OUTPUTS) else {}
-            for n in OUTPUTS:
-                flag = "" if not cur else (" (matches committed)" if cur[n] == a[n]
-                                           else " (DIFFERS from committed)")
-                print(f"{a[n]}  {n}{flag}")
-            return 0 if not cur or cur == a else 1
-        finally:
-            shutil.rmtree(tmp)
+        return check_reproducibility(args.out)
     generate(args.out)
     for n, h in sha256s(args.out).items():
         print(f"{h}  {n}")

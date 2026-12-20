@@ -127,7 +127,7 @@ def _response(row: DeadlineRow, today: date) -> ContractDeadlineResponse:
     )
 
 
-@router.get("/{project_id}/deadlines", response_model=ContractDeadlineListResponse)
+@router.get("/{project_id}/deadlines")
 async def get_project_deadlines(
     project_id: UUID,
     tenant_id: CurrentTenantId,
@@ -142,9 +142,7 @@ async def get_project_deadlines(
     )
 
 
-@router.patch(
-    "/{project_id}/deadlines/{deadline_id}/status", response_model=ContractDeadlineResponse
-)
+@router.patch("/{project_id}/deadlines/{deadline_id}/status")
 async def patch_deadline_status(
     project_id: UUID,
     deadline_id: UUID,

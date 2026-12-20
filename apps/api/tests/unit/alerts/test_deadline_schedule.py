@@ -33,7 +33,9 @@ def test_name_dates_order_and_confidence():
         activity(4, "Entrega de ramales hidráulicos", 0),
     ]
     match = match_schedule_activity(title, quote, DUE, alternatives)
-    assert match and match.activity_id == UUID(int=1) and 0.9 < match.confidence < 1
+    assert match is not None
+    assert match.activity_id == UUID(int=1)
+    assert 0.9 < match.confidence < 1
     assert match_schedule_activity(title, quote, DUE, reversed(alternatives)) == match
     assert (
         schedule_proposal(DUE, DUE - timedelta(days=1), match.planned_date)
@@ -52,7 +54,8 @@ def test_quote_can_disambiguate_a_generic_title_but_not_invent_relative_dates():
     candidate = activity(1, "Commissioning pumps", 200)
     quote = "The subcontractor shall complete commissioning pumps no later than 2027-06-01."
     match = match_schedule_activity("Technical obligations", quote, DUE, [candidate])
-    assert match and match.planned_date > DUE
+    assert match is not None
+    assert match.planned_date > DUE
     assert match_schedule_activity("Technical obligations", quote, None, [candidate]) is None
     assert (
         match_schedule_activity(

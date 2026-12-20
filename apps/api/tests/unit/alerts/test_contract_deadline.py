@@ -73,7 +73,8 @@ def test_bilingual_explicit_date(clause):
 def test_contractual_completion_declaration(declaration, expected):
     source = f"Introducción.  {declaration}  \n"
     (candidate,) = extract_deadline_candidates(source)
-    assert candidate.due == expected and candidate.unresolved_reason is None
+    assert candidate.due == expected
+    assert candidate.unresolved_reason is None
     assert source[candidate.start : candidate.end] == candidate.quote == declaration
 
 
@@ -103,7 +104,8 @@ def test_completion_mentions_or_unlocalized_dates_do_not_create_deadlines(clause
 )
 def test_completion_date_does_not_guess(clause, reason):
     (candidate,) = extract_deadline_candidates(clause)
-    assert candidate.due is None and candidate.unresolved_reason == reason
+    assert candidate.due is None
+    assert candidate.unresolved_reason == reason
 
 
 @pytest.mark.parametrize(

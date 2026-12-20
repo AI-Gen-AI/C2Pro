@@ -42,7 +42,8 @@ pytestmark = [
 def _migration(name):
     file = Path(__file__).resolve().parents[3] / "alembic/versions" / (name + ".py")
     spec = util.spec_from_file_location(name, file)
-    assert spec and spec.loader
+    assert spec is not None
+    assert spec.loader is not None
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -181,7 +182,8 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                             == 1
                         )
                     extracted = await get_deadline(session, tenant, project, deadline)
-                    assert extracted["quote"] == quote and extracted["page"] == 1
+                    assert extracted["quote"] == quote
+                    assert extracted["page"] == 1
                     assert extracted["due_date"] == due
                     assert (
                         await session.scalar(text("SELECT count(*) FROM contract_deadlines")) == 1
@@ -227,7 +229,8 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                     )
                     await reevaluate_project(session, tenant, project, due + timedelta(days=30))
                     row = await get_deadline(session, tenant, project, deadline)
-                    assert row["user_status"] == "completed" and row["severity"] is None
+                    assert row["user_status"] == "completed"
+                    assert row["severity"] is None
                     assert (
                         await session.scalar(text("SELECT status::text FROM alerts")) == "resolved"
                     )
@@ -240,6 +243,25 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         == actor
                     )
                     await _exercise_schedule_projection(session, tmp_path, ids, deadline)
+                    await session.execute(
+                        text(
+                            "UPDATE document_revisions SET valid_to=now() WHERE revision_id=:revision"
+                        ),
+                        ids,
+                    )
+                    await reevaluate_project(session, tenant, project, due + timedelta(days=1))
+                    assert await get_deadline(session, tenant, project, deadline) is None
+                    assert (
+                        await session.scalar(text("SELECT retired FROM contract_deadlines")) is True
+                    )
+                    assert (
+                        await session.scalar(
+                            text(
+                                "SELECT reason FROM contract_deadline_history WHERE event_type='retired'"
+                            )
+                        )
+                        == "revision_superseded"
+                    )
                     await session.execute(
                         text("SELECT set_config('app.current_tenant', :tenant, true)"),
                         {"tenant": str(foreign)},
@@ -352,8 +374,10 @@ async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
     assert (await response()).display_status == "on_track"
     assert (await response()).proposal == "at_risk_by_schedule"
     due_today = await response(due)
-    assert due_today.days_remaining == 0 and due_today.display_status == "on_track"
-    assert due_today.severity == "critical" and due_today.schedule_match is not None
+    assert due_today.days_remaining == 0
+    assert due_today.display_status == "on_track"
+    assert due_today.severity == "critical"
+    assert due_today.schedule_match is not None
     assert (await response(tomorrow)).display_status == "vencido_sin_confirmar"  # no daily run yet
     assert (await response(tomorrow)).schedule_match is None
     await override(DeadlineStatus.COMPLETED)
@@ -363,7 +387,8 @@ async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
     await stage([("Delivery", 0), ("Delivery", 3)], document=schedule_document, revision=second)
     await reevaluate_project(session, tenant, project, before)
     ambiguous = await response()
-    assert ambiguous.display_status == "unvalidated" and ambiguous.schedule_match is None
+    assert ambiguous.display_status == "unvalidated"
+    assert ambiguous.schedule_match is None
     await reevaluate_project(session, tenant, project, due)
     assert (await response(due)).display_status == "unvalidated"
     assert (
@@ -372,7 +397,8 @@ async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
     )
     await reevaluate_project(session, tenant, project, tomorrow)
     overdue = await response(tomorrow)
-    assert overdue.display_status == "vencido_sin_confirmar" and overdue.severity == "critical"
+    assert overdue.display_status == "vencido_sin_confirmar"
+    assert overdue.severity == "critical"
     assert (
         await session.scalar(text("SELECT alert_metadata->>'display_status' FROM alerts"))
         == "vencido_sin_confirmar"

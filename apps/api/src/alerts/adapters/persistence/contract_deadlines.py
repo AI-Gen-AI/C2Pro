@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid5
@@ -161,6 +161,40 @@ async def _history(
     }
 
 
+async def _record_alert_changes(
+    session: AsyncSession,
+    row: DeadlineRow,
+    as_of: date,
+    reason: str,
+    actor_id: UUID | None,
+    new_status: DeadlineStatus | None,
+    value: str | None,
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    if row["retired"]:
+        events.append(await _history(session, row, "retired", "active", "retired", as_of, reason))
+    if new_status is not None:
+        events.append(
+            await _history(
+                session,
+                row,
+                "status",
+                row["user_status"],
+                new_status.value,
+                as_of,
+                reason,
+                actor_id,
+            )
+        )
+    if row["severity"] != value or row["evaluated_as_of"] is None:
+        events.append(
+            await _history(
+                session, row, "severity", row["severity"], value, as_of, reason, actor_id
+            )
+        )
+    return events
+
+
 async def _sync_alert(
     session: AsyncSession,
     row: DeadlineRow,
@@ -170,7 +204,6 @@ async def _sync_alert(
     actor_id: UUID | None = None,
     new_status: DeadlineStatus | None = None,
 ) -> None:
-    previous = row["severity"]
     old_status = row["user_status"]
     status = DeadlineStatus(new_status if new_status is not None else old_status)
     severity = deadline_severity(
@@ -179,28 +212,10 @@ async def _sync_alert(
     value = severity.value if severity is not None else None
     if row["retired"]:
         value = None
-    events = []
-    if row["retired"]:
-        events.append(await _history(session, row, "retired", "active", "retired", as_of, reason))
-    if new_status is not None:
-        events.append(
-            await _history(
-                session, row, "status", old_status, status.value, as_of, reason, actor_id
-            )
-        )
-    if previous != value or row["evaluated_as_of"] is None:
-        events.append(
-            await _history(session, row, "severity", previous, value, as_of, reason, actor_id)
-        )
+    events = await _record_alert_changes(session, row, as_of, reason, actor_id, new_status, value)
     match = row["schedule_match"]
     if row["retired"] or not accepts_schedule_proposal(row["due_date"], as_of):
         match = None
-    proposal = schedule_proposal(
-        row["due_date"],
-        as_of,
-        date.fromisoformat(match["planned_date"]) if match else None,
-    )
-    display_status = deadline_display_status(row["due_date"], as_of, status, proposal)
     await session.execute(
         text("""
         UPDATE contract_deadlines SET user_status = :status, severity = :severity,
@@ -216,6 +231,16 @@ async def _sync_alert(
         },
     )
 
+    alert = await _get_or_create_alert(session, row, value)
+    _apply_alert_projection(alert, row, as_of, status, value, match, events)
+    await session.flush()
+
+
+async def _get_or_create_alert(
+    session: AsyncSession,
+    row: DeadlineRow,
+    value: str | None,
+) -> Alert:
     alert = (
         await session.execute(
             select(Alert)
@@ -243,6 +268,24 @@ async def _sync_alert(
             status="open",
         )
         session.add(alert)
+    return alert
+
+
+def _apply_alert_projection(
+    alert: Alert,
+    row: DeadlineRow,
+    as_of: date,
+    status: DeadlineStatus,
+    value: str | None,
+    match: dict[str, Any] | None,
+    events: list[dict[str, Any]],
+) -> None:
+    proposal = schedule_proposal(
+        row["due_date"],
+        as_of,
+        date.fromisoformat(match["planned_date"]) if match else None,
+    )
+    display_status = deadline_display_status(row["due_date"], as_of, status, proposal)
     metadata = dict(alert.alert_metadata or {})
     metadata.update(
         {
@@ -273,7 +316,6 @@ async def _sync_alert(
         alert.resolved_at = datetime.now(UTC).replace(tzinfo=None)
     elif not resolved:
         alert.resolved_at = None
-    await session.flush()
 
 
 def _scope(
@@ -439,68 +481,98 @@ async def persist_revision_deadlines(
         .all()
     )
     count = 0
+    scope = _scope(tenant_id, project_id, document_id, revision_id)
     activities: tuple[ScheduleActivity, ...] | None = None
-    for clause in clauses:
-        start, end = clause["text_start_offset"], clause["text_end_offset"]
-        if start is None or end is None or parsed_text[start:end] != clause["full_text"]:
-            continue
-        for candidate in extract_deadline_candidates(clause["full_text"]):
-            first, last = start + candidate.start, start + candidate.end
-            spans = [
-                s for s in page_map["spans"] if s["start_offset"] < last and s["end_offset"] > first
-            ]
-            if not spans or spans[0]["start_offset"] > first or spans[-1]["end_offset"] < last:
+    for result in clauses:
+        for deadline in _clause_deadlines(
+            dict(result), parsed_text, page_map["spans"], revision_id
+        ):
+            await _insert_deadline(session, scope, deadline)
+            row = await get_deadline(session, tenant_id, project_id, deadline.id, lock=True)
+            if row is None:
                 continue
-            cursor = first
-            for span in spans:
-                if parsed_text[cursor : max(cursor, span["start_offset"])].strip():
-                    break
-                cursor = max(cursor, span["end_offset"])
-            else:
-                if cursor < last:
-                    continue
-                deadline = ContractDeadline(
-                    id=deadline_identity(revision_id, clause["id"], candidate.start),
-                    revision_id=revision_id,
-                    clause_id=clause["id"],
-                    title=clause["title"] or "Plazo contractual",
-                    quote=candidate.quote,
-                    page=spans[0]["page"],
-                    page_end=spans[-1]["page"],
-                    due=candidate.due,
-                    unresolved_reason=candidate.unresolved_reason,
-                )
-                params = {
-                    **_scope(tenant_id, project_id, document_id, revision_id),
-                    "id": deadline.id,
-                    "clause_id": deadline.clause_id,
-                    "title": deadline.title,
-                    "quote": deadline.quote,
-                    "page": deadline.page,
-                    "page_end": deadline.page_end,
-                    "due_date": deadline.due,
-                    "unresolved_reason": deadline.unresolved_reason,
-                }
-                await session.execute(
-                    text("""
-                    INSERT INTO contract_deadlines
-                        (id, tenant_id, project_id, document_id, revision_id, clause_id, title,
-                         quote, page, page_end, due_date, unresolved_reason)
-                    VALUES (:id, :tenant_id, :project_id, :document_id, :revision_id, :clause_id,
-                            :title, :quote, :page, :page_end, :due_date, :unresolved_reason)
-                    ON CONFLICT (id) DO NOTHING
-                """),
-                    params,
-                )
-                row = await get_deadline(session, tenant_id, project_id, deadline.id, lock=True)
-                if row is not None:
-                    if activities is None and accepts_schedule_proposal(deadline.due, as_of):
-                        activities = await _schedule_activities(session, tenant_id, project_id)
-                    await _sync_alert(
-                        session,
-                        {**row, "schedule_match": _schedule_match(row, as_of, activities or ())},
-                        as_of,
-                        reason="contract_analysis",
-                    )
-                    count += 1
+            if activities is None and accepts_schedule_proposal(deadline.due, as_of):
+                activities = await _schedule_activities(session, tenant_id, project_id)
+            await _sync_alert(
+                session,
+                {**row, "schedule_match": _schedule_match(row, as_of, activities or ())},
+                as_of,
+                reason="contract_analysis",
+            )
+            count += 1
     return count
+
+
+def _citation_pages(
+    parsed_text: str,
+    first: int,
+    last: int,
+    page_spans: list[dict[str, Any]],
+) -> tuple[int, int] | None:
+    spans = [s for s in page_spans if s["start_offset"] < last and s["end_offset"] > first]
+    if not spans or spans[0]["start_offset"] > first or spans[-1]["end_offset"] < last:
+        return None
+    cursor = first
+    for span in spans:
+        if parsed_text[cursor : max(cursor, span["start_offset"])].strip():
+            return None
+        cursor = max(cursor, span["end_offset"])
+    if cursor < last:
+        return None
+    return spans[0]["page"], spans[-1]["page"]
+
+
+def _clause_deadlines(
+    clause: DeadlineRow,
+    parsed_text: str,
+    page_spans: list[dict[str, Any]],
+    revision_id: UUID,
+) -> Iterator[ContractDeadline]:
+    start, end = clause["text_start_offset"], clause["text_end_offset"]
+    if start is None or end is None or parsed_text[start:end] != clause["full_text"]:
+        return
+    for candidate in extract_deadline_candidates(clause["full_text"]):
+        pages = _citation_pages(
+            parsed_text, start + candidate.start, start + candidate.end, page_spans
+        )
+        if pages is None:
+            continue
+        yield ContractDeadline(
+            id=deadline_identity(revision_id, clause["id"], candidate.start),
+            revision_id=revision_id,
+            clause_id=clause["id"],
+            title=clause["title"] or "Plazo contractual",
+            quote=candidate.quote,
+            page=pages[0],
+            page_end=pages[1],
+            due=candidate.due,
+            unresolved_reason=candidate.unresolved_reason,
+        )
+
+
+async def _insert_deadline(
+    session: AsyncSession,
+    scope: dict[str, UUID],
+    deadline: ContractDeadline,
+) -> None:
+    await session.execute(
+        text("""
+            INSERT INTO contract_deadlines
+                (id, tenant_id, project_id, document_id, revision_id, clause_id, title,
+                 quote, page, page_end, due_date, unresolved_reason)
+            VALUES (:id, :tenant_id, :project_id, :document_id, :revision_id, :clause_id,
+                    :title, :quote, :page, :page_end, :due_date, :unresolved_reason)
+            ON CONFLICT (id) DO NOTHING
+        """),
+        {
+            **scope,
+            "id": deadline.id,
+            "clause_id": deadline.clause_id,
+            "title": deadline.title,
+            "quote": deadline.quote,
+            "page": deadline.page,
+            "page_end": deadline.page_end,
+            "due_date": deadline.due,
+            "unresolved_reason": deadline.unresolved_reason,
+        },
+    )
