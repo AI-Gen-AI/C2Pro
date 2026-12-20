@@ -132,7 +132,7 @@ async def reset_test_schemas(conn: AsyncConnection) -> None:
 
 
 async def provision_recovery_schema(conn: AsyncConnection) -> None:
-    """Restore SQL-only recovery obligations on the metadata test fixture.
+    """Restore migration-owned objects on the metadata test fixture.
 
     SQLAlchemy create_all cannot recreate the Alembic-owned tables. Import the
     checked-out migration DDL rather than duplicating it in test scaffolding.
@@ -168,6 +168,12 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
     projection_blocked = load_migration(
         "20261219_0001_projection_blocked_state.py", "fixture_projection_blocked_state"
     )
+    deadlines = load_migration(
+        "20261220_0002_contract_deadlines.py", "fixture_contract_deadlines"
+    )
+    schedule_match = load_migration(
+        "20261220_0003_deadline_schedule_match.py", "fixture_deadline_schedule_match"
+    )
 
     def apply(sync_conn):
         operations = Operations(MigrationContext.configure(sync_conn))
@@ -192,6 +198,11 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
         # JV1: terminal 'blocked' projection state + projection_detail (the
         # repository writes both; same migration-owned DDL, not a copy).
         for statement in projection_blocked.UPGRADE_STATEMENTS:
+            operations.execute(statement)
+
+        # Upload/analysis workers now touch deadline tables; create_all cannot
+        # reproduce their migration-owned history, constraints and RLS.
+        for statement in (*deadlines.UPGRADE_STATEMENTS, *schedule_match.UPGRADE_STATEMENTS):
             operations.execute(statement)
 
     await conn.run_sync(apply)
