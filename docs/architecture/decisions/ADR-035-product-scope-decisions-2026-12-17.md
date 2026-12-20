@@ -70,3 +70,50 @@ This ADR is accepted when all of the following hold:
 ## Open items
 
 - Navigation tab structure (Decision 9): pending the founder's choice between the two mock-up options.
+
+## Amendment 1 — Health computed on the verified risk subset (2026-12-20)
+
+**Status:** Accepted (founder decision, 2026-12-19).
+**Amends:** Decision 1 (Health components) and the contractual-risk component of Health.
+**Supersedes:** the behaviour in which any unverified risk withheld the whole canonical state (Health null).
+**Implemented by:** PR #1433 (backend) and PR #1434 (frontend). Reviewed by G5 (CUMPLE).
+
+### Decision
+
+1. **Risk subset.** When a contract has verified and unverified risks, Health is computed only from risks with a **verified** source quote anchored to exactly one physical clause.
+   - Unverified or unanchored risks are excluded from the score, each with a reason code: `unverified_quote`, `no_anchor` or `ambiguous_anchor`.
+   - Excluded risks are shown to the user as "pendientes de verificar".
+   - The anchoring rule for included risks is unchanged.
+2. **Coverage states.** Each canonical state carries one of four coverage states:
+
+   | State | Meaning | Risk dimension |
+   |---|---|---|
+   | `complete` | All risks verified and anchored | Scored normally |
+   | `partial` | Some risks verified; score from the verified subset, confidence scaled down; UI shows "Calculado con X de Y riesgos verificados" | Scored on the subset |
+   | `insufficient` | No verified risks | Null. Never a clean score |
+   | `unknown` | Coverage missing, invalid, or not bound to the current canonical state | Null |
+
+3. **Persistence and binding.** Coverage is persisted with the canonical ProjectState (`project_states.risk_coverage`). It is bound to the state by a content-aware state fingerprint. It is never inherited from previous snapshots.
+4. **Blocking.** The canonical state is blocked only for unusable sources:
+   - `no_revision_bound_clauses`;
+   - `missing_clause_source_revision`;
+   - `bundle_without_physical_clauses`.
+   A block is terminal: the projection state becomes `blocked` with its reason. Blocks do not enter retry loops.
+5. **Operator recovery.** Recovery is performed by `project_graph.reevaluate_exhausted`. It is tenant-scoped, idempotent by fingerprint, and accepts a `force` flag.
+6. **Operational data only.** `system_recovery.trusted_projection_index.projection_detail` holds operational data only, under a strict schema. It holds no business text.
+
+### Consequences
+
+- A contract with partial verification gets a Health score, but the score and its confidence state the verified coverage. No screen may present a partial score as complete.
+- `insufficient` and `unknown` never show a clean risk score. The risk dimension is null, and the UI explains why.
+- Coverage bindings change when canonical content changes. A stale coverage record is treated as `unknown`, not reused.
+- Terminal blocks remove the retry loop. Operators recover through the tenant-scoped reevaluation path, not by manual state edits.
+- The UI and the API must keep the excluded-risk reason codes visible to the user, labelled in Spanish.
+
+### Validation
+
+- Coverage persists with the canonical state and is never copied from a previous snapshot.
+- An unverified risk does not change the score when the verified subset is unchanged.
+- Each block reason moves the projection to `blocked` once, with no retry.
+- `reevaluate_exhausted` run twice with the same fingerprint produces one result.
+- `projection_detail` rejects any free text in its values and nested structures.
