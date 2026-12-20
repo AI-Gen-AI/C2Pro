@@ -3,7 +3,7 @@
  * Route Coverage: Project alerts page uses generated backend alerts client
  */
 import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AlertsPage from "./page";
 
 vi.mock('@/lib/pilot-review/use-selective-run', () => ({
@@ -102,6 +102,28 @@ describe("Project alerts route", () => {
     reviewAlertMock.mockResolvedValue({});
     resolveAlertMock.mockResolvedValue({});
     invalidateQueriesMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["development", "1", true],
+    ["development", "0", false],
+    ["production", "1", false],
+  ] as const)("only shows the mock in opted-in development (%s, flag %s)", (nodeEnv, flag, visible) => {
+    vi.stubEnv("NODE_ENV", nodeEnv);
+    vi.stubEnv("NEXT_PUBLIC_PREVIEW_DEADLINE_ALERTS", flag);
+    useProjectAlertsQueryMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    renderWithProviders(<AlertsPage />);
+    expect(screen.getByText("Alert review for proj-real-42")).toBeVisible();
+    if (visible) {
+      expect(screen.getByRole("region", { name: "Alertas de plazo" })).toBeVisible();
+      expect(screen.getByText(/Los cambios son simulados y no se guardan/)).toBeVisible();
+    } else {
+      expect(screen.queryByRole("region", { name: "Alertas de plazo" })).not.toBeInTheDocument();
+    }
+    expect(reviewAlertMock).not.toHaveBeenCalled();
+    expect(resolveAlertMock).not.toHaveBeenCalled();
   });
 
   it("loads project alerts through the generated backend query", async () => {

@@ -7,6 +7,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import { DeadlineAlertsPreview } from "@/components/features/alerts/DeadlineAlertsPreview";
 import { TechnicalDetail } from "@/components/ui/technical-detail";
 import { friendlyError } from "@/lib/ui/user-messages";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
@@ -202,12 +203,17 @@ export default function AlertsPage() {
     );
   }
 
+  // Development opt-in only until G1 publishes the deadline-alert contract.
+  const deadlinePreview = process.env.NODE_ENV === "development" &&
+    process.env.NEXT_PUBLIC_PREVIEW_DEADLINE_ALERTS === "1" ? <DeadlineAlertsPreview key={id} /> : null;
+
   if (pilot.report?.selective || pilot.needsDocumentChoice) {
     return (
       <div className="space-y-4">
         <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
           required={pilot.needsDocumentChoice ?? false} />
         {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
+        {deadlinePreview}
       </div>
     );
   }
@@ -226,6 +232,7 @@ export default function AlertsPage() {
         onReject={rejectAlert}
         onResolve={resolveAlert}
       />
+      {deadlinePreview}
     </div>
   );
 }
