@@ -24,6 +24,7 @@ from src.health.domain.single_document_coverage import (
     EvidenceGranularity,
     SingleDocumentCoverage,
 )
+from src.project_state.domain.coverage import RiskCoverage
 
 _FROZEN_CONTRACT = ConfigDict(extra="forbid", frozen=True)
 
@@ -133,6 +134,11 @@ class HealthVector(BaseModel):
     # Method provenance is part of the evidence contract: historical snapshots
     # lacking the field remain explicitly unknown, not silently upgraded to v2.
     single_document_classification_method_version: HealthMethodVersion | None = None
+    # Verified-subset coverage of the risk dimension (additive, JV1). ``None`` =
+    # not applicable / legacy snapshot (treated as complete). When present and
+    # not ``complete``, excluded risks are listed as pending verification and
+    # must never be read as absent risk.
+    risk_coverage: RiskCoverage | None = None
 
     @model_validator(mode="after")
     def _enforce_granularity_pairing(self) -> HealthVector:

@@ -67,7 +67,7 @@ async def test_reconcile_pending_obligations_fail_closed(
     )
     initialize = AsyncMock()
     enabled_check = AsyncMock(return_value=enabled)
-    enqueue = AsyncMock()
+    enqueue = AsyncMock(return_value=True)
     monkeypatch.setattr(tasks, "init_db", initialize)
     monkeypatch.setattr(tasks, "get_raw_session", lambda: _DbContext(session))
     monkeypatch.setattr(tasks, "is_project_graph_enabled", enabled_check)
@@ -83,6 +83,7 @@ async def test_reconcile_pending_obligations_fail_closed(
         "tenant_id": str(tenant_id),
         "project_id": str(project_id),
         "increment": expected_increment,
+        "max_attempts": tasks.MAX_RECONCILE_ENQUEUES,
     }]
     assert session.commits == 1
     initialize.assert_awaited_once()

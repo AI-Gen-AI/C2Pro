@@ -151,6 +151,7 @@ TASK_QUEUES: dict[str, str] = {
     "hitl_resume.reconcile_health_projection": QUEUE_MAINTENANCE,
     "documents.reconcile_stale_processing": QUEUE_MAINTENANCE,
     "project_graph.reconcile_trusted_projections": QUEUE_MAINTENANCE,
+    "project_graph.reevaluate_exhausted": QUEUE_MAINTENANCE,
     "materialization.reconcile_pending": QUEUE_MAINTENANCE,
 }
 

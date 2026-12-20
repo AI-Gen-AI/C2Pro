@@ -13,6 +13,7 @@ its review, and becomes canonical only through :meth:`commit_candidate`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,6 +25,11 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence.models import DocumentArtifactORM
+from src.analysis.adapters.persistence.projection_detail import (  # noqa: F401
+    PROJECTION_DETAIL_ALLOWED_KEYS,
+    REEVALUATION_ALLOWED_KEYS,
+    validate_projection_detail,
+)
 from src.analysis.domain.contracts import DocumentArtifact
 from src.analysis.domain.trust import (
     REVIEW_BINDING_KEY,
@@ -221,7 +227,7 @@ _OBSOLETE_OBLIGATIONS_SQL = text(
      WHERE document_id = cast(:document_id as uuid)
        AND tenant_id = cast(:tenant_id as uuid)
        AND artifact_id <> cast(:artifact_id as uuid)
-       AND projection_state = 'pending'
+       AND projection_state IN ('pending', 'blocked')
     """
 )
 
@@ -238,6 +244,11 @@ _RECORD_OBLIGATION_SQL = text(
     )
     ON CONFLICT (artifact_id) DO UPDATE
        SET projection_state = 'pending',
+           -- A re-pended obligation is a fresh obligation: an exhausted or
+           -- blocked history must not starve it (JV1 reconciler hardening).
+           enqueue_attempts = 0,
+           last_checked_at = NULL,
+           projection_detail = NULL,
            updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
     """
 )
@@ -269,11 +280,31 @@ _MARK_PROJECTED_SQL = text(
      WHERE tenant_id = cast(:tenant_id as uuid)
        AND project_id = cast(:project_id as uuid)
        AND artifact_id = ANY(cast(:artifact_ids as uuid[]))
-       AND projection_state = 'pending'
+       AND projection_state IN ('pending', 'blocked')
     RETURNING artifact_id
     """
 )
 
+# Deterministic block (no usable source): terminal, with a reason, so the
+# reconciler stops re-enqueueing it. Only a 'pending' row can become blocked.
+_MARK_BLOCKED_SQL = text(
+    """
+    UPDATE system_recovery.trusted_projection_index
+       SET projection_state = 'blocked',
+           -- keep the operator re-evaluation record across a re-block
+           projection_detail = cast(:detail as jsonb)
+               || CASE WHEN jsonb_exists(projection_detail, 'reevaluation')
+                       THEN jsonb_build_object(
+                           'reevaluation', projection_detail -> 'reevaluation')
+                       ELSE '{}'::jsonb END,
+           updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
+     WHERE tenant_id = cast(:tenant_id as uuid)
+       AND project_id = cast(:project_id as uuid)
+       AND artifact_id = ANY(cast(:artifact_ids as uuid[]))
+       AND projection_state = 'pending'
+    RETURNING artifact_id
+    """
+)
 
 # ADR-032: structured-source candidates are never ProjectGraph / Coherence / analytic input.
 _NOT_STRUCTURED = ~DocumentArtifactORM.payload.has_key(STRUCTURED_SOURCE_KEY)
@@ -592,6 +623,40 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "project_id": str(project_id),
                 "tenant_id": str(tenant_id),
                 "artifact_ids": [str(a) for a in loaded],
+            },
+        )
+        return len(result.all())
+
+    async def mark_loaded_blocked(
+        self,
+        *,
+        project_id: UUID,
+        tenant_id: TenantId,
+        reason: str,
+        detail: dict[str, object] | None = None,
+    ) -> int:
+        """Terminally block the obligations of the artifacts last loaded.
+
+        For a deterministic canonical-state block only: the reason is stored
+        and the reconciler stops re-enqueueing. An operator or a new trusted
+        artifact re-opens it (see ``project_graph.reevaluate_exhausted``).
+        """
+        loaded = self._loaded_trusted_ids
+        if not loaded:
+            return 0
+        payload = {
+            "reason": reason,
+            **(detail or {}),
+            "artifact_ids": sorted(str(a) for a in loaded),
+        }
+        validate_projection_detail(payload)
+        result = await self._session.execute(
+            _MARK_BLOCKED_SQL,
+            {
+                "project_id": str(project_id),
+                "tenant_id": str(tenant_id),
+                "artifact_ids": [str(a) for a in loaded],
+                "detail": json.dumps(payload, sort_keys=True, default=str),
             },
         )
         return len(result.all())

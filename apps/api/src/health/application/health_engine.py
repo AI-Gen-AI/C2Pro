@@ -18,6 +18,7 @@ from src.health.domain.single_document_coverage import (
     EvidenceGranularity,
     SingleDocumentCoverage,
 )
+from src.project_state.domain.coverage import RiskCoverage
 
 _TREND_EPSILON = 0.01
 
@@ -32,6 +33,7 @@ def assemble_health_vector(
     single_document_coverage: SingleDocumentCoverage | None = None,
     single_document_evidence_granularity: EvidenceGranularity | None = None,
     single_document_classification_method_version: HealthMethodVersion | None = None,
+    risk_coverage: RiskCoverage | None = None,
 ) -> HealthVector:
     """Assemble a project HealthVector from already honest-null dimension signals.
 
@@ -77,6 +79,7 @@ def assemble_health_vector(
         single_document_coverage=single_document_coverage,
         single_document_evidence_granularity=single_document_evidence_granularity,
         single_document_classification_method_version=single_document_classification_method_version,
+        risk_coverage=risk_coverage,
         computed_at=datetime.now(UTC).replace(tzinfo=None),
     )
 

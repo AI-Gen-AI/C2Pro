@@ -58,6 +58,7 @@ from src.health.application.documentation_scorer import score_documentation_dime
 from src.health.application.governance_scorer import score_governance_dimension
 from src.health.application.health_engine import assemble_health_vector
 from src.health.application.risk_scorer import score_risk_dimension
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.domain.entities import ProjectRisk
 
 logger = structlog.get_logger(__name__)
@@ -900,6 +901,10 @@ def health(state: ProjectGraphState) -> dict[str, object]:
             coherence_result = ProjectCoherenceResult.model_validate(coherence)
         else:
             coherence_result = coherence
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # missing/stale => unknown => null risk dimension. A true block
+        # (no usable source) has no state and keeps the withheld text below.
+        risk_coverage = resolve_coverage(canonical) if canonical is not None else None
         risk_signal = score_risk_dimension(
             risks,
             assessment_ran=bool(artifacts) and not blocked_canonical,
@@ -909,6 +914,7 @@ def health(state: ProjectGraphState) -> dict[str, object]:
             ) if canonical is not None else 0,
             critique_assessed=bool(artifacts)
             and all(a.confidence_score is not None for a in artifacts),
+            coverage=risk_coverage,
         )
         contract_signal = score_contract_dimension(
             clauses,
@@ -929,6 +935,7 @@ def health(state: ProjectGraphState) -> dict[str, object]:
                 score_governance_dimension(None),
             ],
             prior_composite=None,
+            risk_coverage=risk_coverage,
         )
         return {
             "health_result": vector.model_dump(mode="json"),

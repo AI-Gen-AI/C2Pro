@@ -148,6 +148,10 @@ def test_trusted_canonical_state_supplies_contract_and_source_bound_risk_health(
             )
         ],
     )
+    from src.project_state.domain.coverage import build_risk_coverage
+    from src.project_state.domain.coverage_binding import bind_coverage
+
+    state = bind_coverage(state, build_risk_coverage(included=1, excluded=[]))
     result = health(
         {
             "project_id": project_id,
