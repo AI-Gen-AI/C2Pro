@@ -107,6 +107,20 @@ _OBLIGATION = re.compile(
 )
 
 
+# A declaration is itself an obligation. Require a date directly after the
+# label's separator, not a mention in prose about a past or estimated date.
+_COMPLETION_DECLARATION = re.compile(
+    r"^\s*(?:(?:the\s+)?(?:contract(?:ual)?\s+)?"
+    r"(?:completion date|date of (?:contract(?:ual)?\s+)?completion)"
+    r"\s*(?::|=|(?:is|shall\s+be|will\s+be)\b)"
+    r"|(?P<spanish>(?:la\s+)?fecha\s+(?:contractual\s+)?de\s+"
+    r"finalizaci[oó]n(?:\s+contractual)?)"
+    r"\s*(?::|=|(?:es|ser[aá]|se\s+fija\s+en)\b)\s*(?:el\s+)?)\s*",
+    re.IGNORECASE,
+)
+_ES_NUMERIC_DATE = re.compile(r"(?<![\d/])(?P<dd>\d{2})/(?P<mm>\d{2})/(?P<yyyy>\d{4})(?![\d/])")
+
+
 @dataclass(frozen=True, slots=True)
 class DeadlineCandidate:
     due: date | None
@@ -121,20 +135,34 @@ def extract_deadline_candidates(clause_text: str) -> tuple[DeadlineCandidate, ..
 
     Each candidate is scoped to the sentence containing a deadline cue. Relative
     expressions remain unresolved even if another date appears in that sentence.
-    Ambiguous numeric dates and invalid calendar dates are not inferred.
+    Only an explicit Spanish completion-date label permits DD/MM/YYYY;
+    other slash dates have no presumed locale or date order.
     """
     result = []
     for sentence in re.finditer(r"[^;\n.!?]+(?:[;.!?]|$)?", clause_text):
         raw = sentence.group()
         quote = raw.strip()
-        if not quote or not (_OBLIGATION.search(quote) or _RELATIVE.search(quote)):
+        declaration = _COMPLETION_DECLARATION.match(quote)
+        obligation = _OBLIGATION.search(quote)
+        relative = _RELATIVE.search(quote)
+        if not (declaration or obligation or relative):
             continue
         start = sentence.start() + len(raw) - len(raw.lstrip())
         end = start + len(quote)
-        if _RELATIVE.search(quote):
+        if relative:
             result.append(DeadlineCandidate(None, quote, start, end, "relative_to_event"))
             continue
         matches = list(_DATE.finditer(quote))
+        if declaration and declaration["spanish"]:
+            numeric = list(_ES_NUMERIC_DATE.finditer(quote))
+            if any(match.start() == declaration.end() for match in numeric):
+                matches.extend(numeric)
+        if (
+            declaration
+            and not obligation
+            and not any(match.start() == declaration.end() for match in matches)
+        ):
+            continue
         if len(matches) > 1:
             result.append(DeadlineCandidate(None, quote, start, end, "ambiguous_multiple_dates"))
             continue
@@ -142,7 +170,9 @@ def extract_deadline_candidates(clause_text: str) -> tuple[DeadlineCandidate, ..
             continue
         match = matches[0]
         try:
-            if match["iso"]:
+            if match.re is _ES_NUMERIC_DATE:
+                due = date(int(match["yyyy"]), int(match["mm"]), int(match["dd"]))
+            elif match["iso"]:
                 due = date.fromisoformat(match["iso"])
             else:
                 month = _MONTHS[(match["month"] or match["month_first"]).lower()]

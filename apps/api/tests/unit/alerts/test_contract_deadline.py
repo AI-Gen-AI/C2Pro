@@ -60,6 +60,53 @@ def test_bilingual_explicit_date(clause):
 
 
 @pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("The Contractor shall achieve Completion by 30 June 2027", date(2027, 6, 30)),
+        ("The contractual completion date is June 30, 2027.", date(2027, 6, 30)),
+        ("Date of Completion: June 30, 2027.", date(2027, 6, 30)),
+        ("Fecha de finalización: 30/06/2027", date(2027, 6, 30)),
+        ("La fecha contractual de finalización se fija en el 03/04/2027.", date(2027, 4, 3)),
+        ("Fecha de finalización contractual: 30 de junio de 2027.", date(2027, 6, 30)),
+    ],
+)
+def test_contractual_completion_declaration(declaration, expected):
+    source = f"Introducción.  {declaration}  \n"
+    (candidate,) = extract_deadline_candidates(source)
+    assert candidate.due == expected and candidate.unresolved_reason is None
+    assert source[candidate.start : candidate.end] == candidate.quote == declaration
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "Estimated completion date: June 30, 2027.",
+        "Actual completion date: June 30, 2027.",
+        "The completion date is not June 30, 2027.",
+        "The completion date is documented in the report of June 30, 2027.",
+        "The completion date is 03/04/2027.",
+        "Reunión de seguimiento: 30/06/2027.",
+        "Fecha de finalización: pendiente del informe de entrega del 30/06/2027.",
+    ],
+)
+def test_completion_mentions_or_unlocalized_dates_do_not_create_deadlines(clause):
+    assert extract_deadline_candidates(clause) == ()
+
+
+@pytest.mark.parametrize(
+    ("clause", "reason"),
+    [
+        ("Fecha de finalización: 31/06/2027.", "invalid_calendar_date"),
+        ("Fecha de finalización: 30/06/2027 o 01/07/2027.", "ambiguous_multiple_dates"),
+        ("Fecha de finalización: 30 días desde el acta.", "relative_to_event"),
+    ],
+)
+def test_completion_date_does_not_guess(clause, reason):
+    (candidate,) = extract_deadline_candidates(clause)
+    assert candidate.due is None and candidate.unresolved_reason == reason
+
+
+@pytest.mark.parametrize(
     "clause",
     [
         "El plazo será de 30 días desde el acta.",

@@ -48,7 +48,17 @@ def _migration(name):
     return module
 
 
-async def test_temporal_history_override_and_rls(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Deadline for delivery is 2027-06-30.",
+        "The Contractor shall achieve Completion by 30 June 2027",
+        "The contractual completion date is June 30, 2027.",
+        "Fecha de finalización: 30/06/2027",
+    ],
+    ids=["iso", "english-obligation", "english-declaration", "spanish-declaration"],
+)
+async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> None:
     assert DSN
     parsed = urlparse(DSN)
     assert parsed.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -56,7 +66,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path) -> None:
     engine = create_async_engine(DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
     role = "deadline_" + uuid4().hex[:12] + "_role"
     tenant, foreign, project, document, revision, clause, deadline = [uuid4() for _ in range(7)]
-    due = date(2027, 6, 1)
+    due = date(2027, 6, 30)
     timeline_migration = _migration("20261220_0002_contract_deadlines")
     proposal_migration = _migration("20261220_0003_deadline_schedule_match")
     source_units_migration = _migration("20261104_0001_document_source_units")
@@ -119,7 +129,6 @@ async def test_temporal_history_override_and_rls(tmp_path: Path) -> None:
                     text("SELECT set_config('app.current_tenant', :tenant, true)"),
                     {"tenant": str(tenant)},
                 )
-                quote = "Deadline for delivery is 2027-06-01."
                 await conn.execute(
                     text("""
                     INSERT INTO clauses VALUES (:clause,:tenant,:project,:document,:revision,
@@ -173,6 +182,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path) -> None:
                         )
                     extracted = await get_deadline(session, tenant, project, deadline)
                     assert extracted["quote"] == quote and extracted["page"] == 1
+                    assert extracted["due_date"] == due
                     assert (
                         await session.scalar(text("SELECT count(*) FROM contract_deadlines")) == 1
                     )
