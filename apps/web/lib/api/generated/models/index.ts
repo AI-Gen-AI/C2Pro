@@ -164,6 +164,7 @@ export * from "./dashboardSummaryProjectionStatus";
 export * from "./dashboardSummaryScoreVersion";
 export * from "./dashboardSummarySubScores";
 export * from "./dashboardSummaryWeightsUsed";
+export * from "./deadlineDisplayStatus";
 export * from "./deadlineEvidence";
 export * from "./deadlineScheduleMatch";
 export * from "./deadlineStatus";

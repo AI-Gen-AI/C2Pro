@@ -12,12 +12,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.alerts.adapters.http.router import require_project_in_tenant
 from src.alerts.adapters.persistence.contract_deadlines import (
+    DeadlineRow,
     change_status,
     current_date,
     get_deadline,
     list_deadlines,
 )
-from src.alerts.domain.contract_deadline import DeadlineStatus
+from src.alerts.domain.contract_deadline import (
+    DeadlineStatus,
+    deadline_severity,
+    thresholds_for_project,
+)
+from src.alerts.domain.deadline_schedule import (
+    DeadlineDisplayStatus,
+    ScheduleProposal,
+    accepts_schedule_proposal,
+    deadline_display_status,
+    schedule_proposal,
+)
 from src.alerts.domain.enums import AlertSeverity
 from src.core.database import get_session
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
@@ -54,7 +66,10 @@ class ContractDeadlineResponse(BaseModel):
     days_remaining: int | None
     severity: AlertSeverity | None
     status: DeadlineStatus
-    proposal: Literal["validated_by_c2pro", "at_risk_by_schedule", "unvalidated"] = "unvalidated"
+    proposal: Literal[
+        ScheduleProposal.VALIDATED, ScheduleProposal.AT_RISK, ScheduleProposal.UNVALIDATED
+    ] = ScheduleProposal.UNVALIDATED
+    display_status: DeadlineDisplayStatus
     schedule_match: DeadlineScheduleMatch | None = None
     evidence: DeadlineEvidence
 
@@ -77,9 +92,17 @@ class DeadlineStatusPatch(BaseModel):
         return self
 
 
-def _response(row) -> ContractDeadlineResponse:
-    as_of = row["evaluated_as_of"] or current_date()
+def _response(row: DeadlineRow, today: date) -> ContractDeadlineResponse:
+    # Read-time precedence remains correct even if daily maintenance is late.
+    as_of = max(today, row["evaluated_as_of"] or today)
     due = row["due_date"]
+    status = DeadlineStatus(row["user_status"])
+    match = (
+        DeadlineScheduleMatch.model_validate(row["schedule_match"])
+        if row["schedule_match"] and accepts_schedule_proposal(due, as_of)
+        else None
+    )
+    proposal = schedule_proposal(due, as_of, match.planned_date if match else None)
     return ContractDeadlineResponse(
         id=row["id"],
         alert_id=row["id"],
@@ -88,8 +111,11 @@ def _response(row) -> ContractDeadlineResponse:
         unresolved_reason=row["unresolved_reason"],
         as_of=as_of,
         days_remaining=(due - as_of).days if due else None,
-        severity=row["severity"],
-        status=row["user_status"],
+        severity=deadline_severity(due, as_of, status, thresholds_for_project(row["project_id"])),
+        status=status,
+        proposal=proposal,
+        display_status=deadline_display_status(due, as_of, status, proposal),
+        schedule_match=match,
         evidence=DeadlineEvidence(
             revision_id=row["revision_id"],
             document_id=row["document_id"],
@@ -108,8 +134,11 @@ async def get_project_deadlines(
     _project: None = Depends(require_project_in_tenant),
     session: AsyncSession = Depends(get_session),
 ) -> ContractDeadlineListResponse:
+    today = current_date()
     return ContractDeadlineListResponse(
-        items=[_response(row) for row in await list_deadlines(session, tenant_id, project_id)]
+        items=[
+            _response(row, today) for row in await list_deadlines(session, tenant_id, project_id)
+        ]
     )
 
 
@@ -128,11 +157,10 @@ async def patch_deadline_status(
     row = await get_deadline(session, tenant_id, project_id, deadline_id, lock=True)
     if row is None:
         raise HTTPException(404, "Plazo no encontrado")
-    updated = await change_status(
-        session, row, payload.status, payload.comment, user_id, current_date()
-    )
+    today = current_date()
+    updated = await change_status(session, row, payload.status, payload.comment, user_id, today)
     if updated is None:
         raise HTTPException(409, "La revisión contractual ha cambiado")
-    response = _response(updated)
+    response = _response(updated, today)
     await session.commit()
     return response

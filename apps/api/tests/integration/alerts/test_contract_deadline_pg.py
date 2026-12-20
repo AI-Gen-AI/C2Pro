@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import os
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from importlib import util
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
-from uuid import uuid4
+from uuid import uuid4, uuid5
 
 import pytest
+from openpyxl import Workbook
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from src.alerts.adapters.http.deadline_router import _response
 from src.alerts.adapters.persistence.contract_deadlines import (
     change_status,
     get_deadline,
@@ -25,7 +27,9 @@ from src.alerts.domain.contract_deadline import DeadlineStatus, deadline_identit
 from src.analysis.adapters.persistence.models import Alert
 
 # Register referenced SQLAlchemy models.
+from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.persistence.models import ClauseORM  # noqa: F401
+from src.documents.application.structured_source_units import stage_structured_source_units
 from src.projects.adapters.persistence.models import ProjectORM  # noqa: F401
 
 DSN = os.getenv("C2PRO_DEADLINES_TEST_DSN")
@@ -35,32 +39,37 @@ pytestmark = [
 ]
 
 
-async def test_temporal_history_override_and_rls() -> None:
-    assert DSN
-    parsed = urlparse(DSN)
-    assert parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-    assert parsed.path.endswith("_test")
-    engine = create_async_engine(DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
-    scope = "deadline_" + uuid4().hex[:12]
-    role = scope + "_role"
-    tenant, foreign, project, document, revision, clause, deadline = [uuid4() for _ in range(7)]
-    due = date(2027, 6, 1)
-    migration = (
-        Path(__file__).resolve().parents[3] / "alembic/versions/20261220_0002_contract_deadlines.py"
-    )
-    spec = util.spec_from_file_location("deadline_migration", migration)
+def _migration(name):
+    file = Path(__file__).resolve().parents[3] / "alembic/versions" / (name + ".py")
+    spec = util.spec_from_file_location(name, file)
     assert spec and spec.loader
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+async def test_temporal_history_override_and_rls(tmp_path: Path) -> None:
+    assert DSN
+    parsed = urlparse(DSN)
+    assert parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    assert parsed.path.endswith("_deadlines_test"), "requires a dedicated, empty deadlines database"
+    engine = create_async_engine(DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    role = "deadline_" + uuid4().hex[:12] + "_role"
+    tenant, foreign, project, document, revision, clause, deadline = [uuid4() for _ in range(7)]
+    due = date(2027, 6, 1)
+    timeline_migration = _migration("20261220_0002_contract_deadlines")
+    proposal_migration = _migration("20261220_0003_deadline_schedule_match")
+    source_units_migration = _migration("20261104_0001_document_source_units")
     try:
         async with engine.connect() as conn:
             transaction = await conn.begin()
             try:
                 for sql in [
-                    f"CREATE SCHEMA {scope}",
-                    f"SET LOCAL search_path TO {scope}",
+                    "SET LOCAL search_path TO public",
                     f"CREATE ROLE {role} NOSUPERUSER NOBYPASSRLS",
                     "CREATE TABLE projects (id uuid PRIMARY KEY)",
+                    """CREATE TABLE documents (
+                        id uuid PRIMARY KEY, project_id uuid, tenant_id uuid, document_type text)""",
                     "CREATE TABLE analyses (id uuid PRIMARY KEY)",
                     "CREATE TABLE users (id uuid PRIMARY KEY)",
                     """CREATE TABLE clauses (
@@ -69,12 +78,17 @@ async def test_temporal_history_override_and_rls() -> None:
                         text_start_offset integer, text_end_offset integer)""",
                     """CREATE TABLE document_revisions (
                         revision_id uuid PRIMARY KEY, document_id uuid, project_id uuid, tenant_id uuid,
-                        valid_to timestamp, UNIQUE(revision_id, document_id, project_id, tenant_id))""",
+                        valid_to timestamp, blob_hash text,
+                        UNIQUE(revision_id, document_id, project_id, tenant_id))""",
                 ]:
                     await conn.execute(text(sql))
                 await conn.run_sync(lambda sync: Alert.__table__.create(sync))
-                for sql in module.UPGRADE_STATEMENTS:
+                for sql in (
+                    *timeline_migration.UPGRADE_STATEMENTS,
+                    *proposal_migration.UPGRADE_STATEMENTS,
+                ):
                     await conn.execute(text(sql))
+                await conn.execute(text(source_units_migration.CREATE_SOURCE_UNITS))
                 await conn.execute(text("INSERT INTO projects VALUES (:id)"), {"id": project})
                 ids = {
                     "revision": revision,
@@ -87,18 +101,18 @@ async def test_temporal_history_override_and_rls() -> None:
                 }
                 await conn.execute(
                     text(
-                        "INSERT INTO document_revisions VALUES (:revision,:document,:project,:tenant,NULL)"
+                        "INSERT INTO document_revisions VALUES (:revision,:document,:project,:tenant,NULL,NULL)"
                     ),
                     ids,
                 )
-                await conn.execute(text(f"GRANT USAGE ON SCHEMA {scope} TO {role}"))
+                await conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
                 await conn.execute(
                     text(
-                        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {scope} TO {role}"
+                        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}"
                     )
                 )
                 await conn.execute(
-                    text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {scope} TO {role}")
+                    text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}")
                 )
                 await conn.execute(text(f"SET LOCAL ROLE {role}"))
                 await conn.execute(
@@ -215,6 +229,7 @@ async def test_temporal_history_override_and_rls() -> None:
                         )
                         == actor
                     )
+                    await _exercise_schedule_projection(session, tmp_path, ids, deadline)
                     await session.execute(
                         text("SELECT set_config('app.current_tenant', :tenant, true)"),
                         {"tenant": str(foreign)},
@@ -234,3 +249,121 @@ async def test_temporal_history_override_and_rls() -> None:
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
+    due = ids["due"]
+    before = due - timedelta(days=10)
+    tomorrow = due + timedelta(days=1)
+    tenant, project = ids["tenant"], ids["project"]
+    same_tenant_other_project, foreign_tenant = uuid4(), uuid4()
+    schedule_document = uuid4()
+
+    async def stage(tasks, *, document, row_tenant=tenant, row_project=project, revision=None):
+        if revision is None:
+            await session.execute(
+                text("INSERT INTO documents VALUES (:document,:project,:tenant,'schedule')"),
+                {"document": document, "project": row_project, "tenant": row_tenant},
+            )
+        else:
+            await session.execute(
+                text("UPDATE document_revisions SET valid_to=now() WHERE revision_id=:id"),
+                {"id": revision},
+            )
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Plan"
+        sheet.append(["Task", "Start date", "End date"])
+        for task, offset in tasks:
+            end = datetime.combine(due + timedelta(days=offset), time.min)
+            sheet.append([task, end - timedelta(days=5), end])
+        new_revision = uuid4()
+        filename = tmp_path / f"{new_revision}.xlsx"
+        workbook.save(filename)
+        workbook.close()
+        digest = sha256(filename.read_bytes()).hexdigest()
+        await session.execute(
+            text("INSERT INTO document_revisions VALUES (:id,:doc,:project,:tenant,NULL,:digest)"),
+            {
+                "id": new_revision,
+                "doc": document,
+                "tenant": row_tenant,
+                "project": row_project,
+                "digest": digest,
+            },
+        )
+        summary = await stage_structured_source_units(
+            session=session,
+            parser=ExcelFileParser(),
+            file_path=filename,
+            family="schedule",
+            tenant_id=row_tenant,
+            project_id=row_project,
+            document_id=document,
+            revision_id=new_revision,
+            blob_hash=digest,
+        )
+        assert summary["units"] == len(tasks)
+        return new_revision
+
+    async def response(as_of=before):
+        row = await get_deadline(session, tenant, project, deadline)
+        return _response(row, as_of)
+
+    async def override(status):
+        row = await get_deadline(session, tenant, project, deadline, lock=True)
+        await change_status(session, row, status, "Manual status", uuid4(), before)
+
+    await override(DeadlineStatus.UNCONFIRMED)
+    # A nearer namesake in each unrelated scope must not become a match.
+    await stage([("Delivery", 0)], document=uuid4(), row_project=same_tenant_other_project)
+    await stage([("Delivery", 0)], document=uuid4(), row_tenant=foreign_tenant)
+    await reevaluate_project(session, tenant, project, before)
+    assert (await response()).display_status == "unvalidated"
+
+    first = await stage([("Delivery", -3), ("Testing", 0)], document=schedule_document)
+    await reevaluate_project(session, tenant, project, before, reason="schedule_ingestion")
+    on_time = await response()
+    assert on_time.display_status == "validated_by_c2pro"
+    assert on_time.schedule_match.activity_id == uuid5(first, "schedule_activity/Plan!2")
+    assert on_time.schedule_match.planned_date == due - timedelta(days=3)
+    assert 0.9 < on_time.schedule_match.confidence <= 1
+    assert (
+        await session.scalar(text("SELECT alert_metadata->>'display_status' FROM alerts"))
+        == "validated_by_c2pro"
+    )
+
+    second = await stage([("Delivery", 10)], document=schedule_document, revision=first)
+    await reevaluate_project(session, tenant, project, before, reason="schedule_ingestion")
+    late = await response()
+    assert late.display_status == "at_risk_by_schedule"
+    assert late.schedule_match.activity_id != on_time.schedule_match.activity_id
+    await override(DeadlineStatus.ON_TRACK)
+    assert (await response()).display_status == "on_track"
+    assert (await response()).proposal == "at_risk_by_schedule"
+    due_today = await response(due)
+    assert due_today.days_remaining == 0 and due_today.display_status == "on_track"
+    assert due_today.severity == "critical" and due_today.schedule_match is not None
+    assert (await response(tomorrow)).display_status == "vencido_sin_confirmar"  # no daily run yet
+    assert (await response(tomorrow)).schedule_match is None
+    await override(DeadlineStatus.COMPLETED)
+    assert (await response(tomorrow)).display_status == "completed"
+    await override(DeadlineStatus.UNCONFIRMED)
+    assert (await response()).display_status == "at_risk_by_schedule"
+    await stage([("Delivery", 0), ("Delivery", 3)], document=schedule_document, revision=second)
+    await reevaluate_project(session, tenant, project, before)
+    ambiguous = await response()
+    assert ambiguous.display_status == "unvalidated" and ambiguous.schedule_match is None
+    await reevaluate_project(session, tenant, project, due)
+    assert (await response(due)).display_status == "unvalidated"
+    assert (
+        await session.scalar(text("SELECT alert_metadata->>'display_status' FROM alerts"))
+        == "unvalidated"
+    )
+    await reevaluate_project(session, tenant, project, tomorrow)
+    overdue = await response(tomorrow)
+    assert overdue.display_status == "vencido_sin_confirmar" and overdue.severity == "critical"
+    assert (
+        await session.scalar(text("SELECT alert_metadata->>'display_status' FROM alerts"))
+        == "vencido_sin_confirmar"
+    )

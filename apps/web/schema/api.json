@@ -25156,6 +25156,9 @@
             "title": "Proposal",
             "default": "unvalidated"
           },
+          "display_status": {
+            "$ref": "#/components/schemas/DeadlineDisplayStatus"
+          },
           "schedule_match": {
             "anyOf": [
               {
@@ -25181,6 +25184,7 @@
           "days_remaining",
           "severity",
           "status",
+          "display_status",
           "evidence"
         ],
         "title": "ContractDeadlineResponse"
@@ -25225,6 +25229,19 @@
           "page_end"
         ],
         "title": "DeadlineEvidence"
+      },
+      "DeadlineDisplayStatus": {
+        "type": "string",
+        "enum": [
+          "vencido_sin_confirmar",
+          "on_track",
+          "at_risk",
+          "completed",
+          "validated_by_c2pro",
+          "at_risk_by_schedule",
+          "unvalidated"
+        ],
+        "title": "DeadlineDisplayStatus"
       },
       "DeadlineScheduleMatch": {
         "properties": {

@@ -590,6 +590,24 @@ jobs:
               raise SystemExit("PQ1054 real-PostgreSQL gate failed or skipped")
           PY
 
+      - name: Contract deadline proposals on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          PGPASSWORD: postgres
+          C2PRO_DEADLINES_TEST_DSN: postgresql://postgres:postgres@localhost:5433/c2pro_deadlines_test
+        run: |
+          set -euo pipefail
+          createdb --host=localhost --port=5433 --username=postgres c2pro_deadlines_test
+          python -m pytest tests/integration/alerts/test_contract_deadline_pg.py -q -ra \
+            --junit-xml=contract-deadlines-pg.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("contract-deadlines-pg.xml").getroot().find("testsuite")
+          if (suite is None or int(suite.attrib["tests"]) < 1
+                  or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
+              raise SystemExit("Contract deadline PostgreSQL regression failed or skipped")
+          PY
+
       - name: Install Tesseract for real OCR lease regression
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
 

@@ -48,7 +48,10 @@ async def _reevaluate_deadlines(as_of: date, project_id: UUID | None) -> dict[st
 
 
 @celery_app.task(name="alerts.reevaluate_deadlines")
-def reevaluate_deadlines(as_of: str | None = None, project_id: str | None = None):
+def reevaluate_deadlines(
+    as_of: str | None = None,
+    project_id: str | None = None,
+) -> dict[str, int | str]:
     return run_async_db_task(
         _reevaluate_deadlines(resolve_as_of(as_of), UUID(project_id) if project_id else None)
     )

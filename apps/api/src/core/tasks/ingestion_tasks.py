@@ -2130,9 +2130,14 @@ async def _analyze_owned(
     )
     if parsed_text and document.document_type == DocumentType.CONTRACT and (completed or n4_pilot_complete):
         from src.alerts.adapters.persistence.contract_deadlines import (
-            current_date, persist_revision_deadlines,
+            current_date,
+            persist_revision_deadlines,
         )
 
+        await session.execute(
+            text("SELECT set_config('app.current_tenant', :tenant, true)"),
+            {"tenant": str(tenant_id)},
+        )
         await persist_revision_deadlines(
             session, document=document, revision=source_revision, parsed_text=parsed_text,
             tenant_id=tenant_id, project_id=document.project_id, document_id=document_id,
@@ -2633,6 +2638,11 @@ async def _ingest_owned(
         # original schedule activities or budget line items. Strict evidence
         # parsing rejects unevaluated formulas, but ordinary ingestion remains
         # permitted with an explicit UNASSESSED source-unit status.
+        if document.document_type == DocumentType.SCHEDULE:
+            await session.execute(
+                text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                {"tenant": str(tenant_id)},
+            )
         unit_summary = await stage_structured_source_units(
             session=session,
             parser=file_parser.excel_parser,
@@ -2761,6 +2771,16 @@ async def _ingest_owned(
     # SAME transaction as every staged output, then hands the generation
     # over to ANALYSIS. A lost authority raises and nothing is committed.
     await processing_authority.finish_ingestion(session, grant)
+    if document.document_type == DocumentType.SCHEDULE and source_revision is not None:
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date,
+            reevaluate_project,
+        )
+
+        # Source units and proposals commit together, only while this upload is owned.
+        await reevaluate_project(
+            session, tenant_id, document.project_id, current_date(), reason="schedule_ingestion",
+        )
     await session.commit()
 
     if contract_clause_count:

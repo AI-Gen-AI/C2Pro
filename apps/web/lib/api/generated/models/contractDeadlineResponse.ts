@@ -39,6 +39,7 @@
  */
 import type { AlertSeverity } from "./alertSeverity";
 import type { ContractDeadlineResponseProposal } from "./contractDeadlineResponseProposal";
+import type { DeadlineDisplayStatus } from "./deadlineDisplayStatus";
 import type { DeadlineEvidence } from "./deadlineEvidence";
 import type { DeadlineScheduleMatch } from "./deadlineScheduleMatch";
 import type { DeadlineStatus } from "./deadlineStatus";
@@ -55,6 +56,7 @@ export interface ContractDeadlineResponse {
   severity: AlertSeverity | null;
   status: DeadlineStatus;
   proposal?: ContractDeadlineResponseProposal;
+  display_status: DeadlineDisplayStatus;
   schedule_match?: DeadlineScheduleMatch | null;
   evidence: DeadlineEvidence;
 }
