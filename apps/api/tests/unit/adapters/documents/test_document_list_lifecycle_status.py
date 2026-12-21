@@ -298,3 +298,21 @@ def test_legacy_not_labeled_budget_when_caps_have_been_configured(app, project_i
     item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
     assert item["retryable"] is True
     assert "AI budget" not in item["status_detail"]
+
+
+@pytest.mark.parametrize(("status", "recorded_version", "expected"), [
+    (DocumentStatus.UPLOADED, None, False),
+    (DocumentStatus.UPLOADED, 1, True),
+    (DocumentStatus.QUEUED, 1, True),
+    (DocumentStatus.PARSING, 1, True),
+    (DocumentStatus.PARSED_PENDING_ANALYSIS, 1, True),
+    (DocumentStatus.ERROR, 1, False),
+    (DocumentStatus.ANALYZED, 1, False),
+    (DocumentStatus.UPLOADED, 2, False),
+])
+def test_retry_progress_is_current_version_and_in_flight_only(app, project_id, status, recorded_version, expected):
+    document = _document(project_id, status)
+    document.document_metadata = {"processing_retry_version": recorded_version}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["retry_in_progress"] is expected

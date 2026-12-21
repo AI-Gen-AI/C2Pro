@@ -28,7 +28,7 @@ from src.core.json_types import JsonDict
 from src.core.processing_authority import ProcessingAuthorityLost, ProcessingPhase, lock_retry_state
 from src.core.repositories import get_project_repository
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
-from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_CODE, PROCESSING_TIME_LIMIT_MESSAGE_ES
+from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
     DocumentsEntityExtractionService,
 )
@@ -90,6 +90,7 @@ from src.documents.application.list_project_documents_use_case import (
 from src.documents.application.parse_document_use_case import ParseDocumentUseCase
 from src.documents.application.processing_failure import (
     FailureContext,
+    is_known_analysis_timeout,
     is_processing_failure,
     public_processing_failure,
 )
@@ -360,12 +361,22 @@ _N4_UNSAFE_REPROCESS_BLOCKERS = frozenset({
 })
 
 
+# Acknowledged explicit retries are distinguishable from newly uploaded documents
+# for this version only. A later revision increments the version.
+_PROCESSING_RETRY_VERSION_KEY = "processing_retry_version"
+_RETRY_IN_PROGRESS_LIFECYCLES = {
+    DocumentLifecycleStatus.UPLOADED,
+    DocumentLifecycleStatus.PROCESSING,
+    DocumentLifecycleStatus.ANALYSIS_PENDING,
+}
+
+
 def _analysis_failure_message(doc: Any, lifecycle: DocumentLifecycleStatus) -> str | None:
     """Persisted, user-facing reason for a FAILED_RETRYABLE analysis (timeout)."""
     if lifecycle != DocumentLifecycleStatus.FAILED_RETRYABLE:
         return None
     metadata = doc.document_metadata or {}
-    if metadata.get("analysis_failure_code") == PROCESSING_TIME_LIMIT_CODE:
+    if is_known_analysis_timeout(metadata):
         return PROCESSING_TIME_LIMIT_MESSAGE_ES
     return None
 
@@ -1250,6 +1261,10 @@ async def list_documents_for_project(
                 review_count=review_count or None,
                 review_item_id=review_item_id if review_count else None,
                 processing_failure=failure,
+                retry_in_progress=(
+                    not wbs_source and lifecycle in _RETRY_IN_PROGRESS_LIFECYCLES
+                    and metadata.get(_PROCESSING_RETRY_VERSION_KEY) == doc.version
+                ),
                 error_message=failure.message if failure else None,
                 uploaded_at=doc.created_at,
                 file_size_bytes=doc.file_size_bytes or 0,
@@ -1437,8 +1452,9 @@ async def reprocess_document_endpoint(
     # An explicit user retry starts a fresh bounded recovery budget while
     # preserving every unrelated piece of document metadata.
     metadata = dict(document.document_metadata or {})
-    if metadata.pop("processing_recovery", None) is not None:
-        await repo.update_metadata(tenant_id, document_id, metadata)
+    metadata.pop("processing_recovery", None)
+    metadata[_PROCESSING_RETRY_VERSION_KEY] = document.version
+    await repo.update_metadata(tenant_id, document_id, metadata)
 
     await repo.update_status(tenant_id, document_id, DocumentStatus.UPLOADED, parsing_error=None)
     # #711: an explicit reprocess starts a new processing generation in the

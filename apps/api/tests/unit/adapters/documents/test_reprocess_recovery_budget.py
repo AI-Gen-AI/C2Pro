@@ -16,11 +16,12 @@ def _repo_without_prior_n4_receipts() -> Mock:
     repo.session.execute = AsyncMock(
         return_value=Mock(scalar_one=Mock(return_value=False)),
     )
+    repo.update_metadata = AsyncMock()
     return repo
 
 
 @pytest.mark.asyncio
-async def test_reprocess_clears_only_processing_recovery_metadata(
+async def test_reprocess_resets_recovery_and_marks_current_retry_without_touching_business_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tenant_id = uuid4()
@@ -76,10 +77,10 @@ async def test_reprocess_clears_only_processing_recovery_metadata(
     repo.update_metadata.assert_awaited_once_with(
         tenant_id,
         document_id,
-        {"business_metadata": "preserve-me"},
+        {"business_metadata": "preserve-me", "processing_retry_version": 1},
     )
     assert response.task_id == "retry-task"
-    assert document.document_metadata == {"business_metadata": "preserve-me"}
+    assert document.document_metadata == {"business_metadata": "preserve-me", "processing_retry_version": 1}
     # #711: an explicit reprocess supersedes every earlier processing attempt.
     repo.begin_processing_generation.assert_awaited_once_with(tenant_id, document_id)
     assert enqueued == [2]

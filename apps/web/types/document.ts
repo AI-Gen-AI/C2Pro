@@ -54,6 +54,7 @@ export interface DocumentInfo {
   /** Human-readable detail matching the lifecycle state (#712) */
   statusDetail?: string;
   processingFailure?: ProcessingFailure | null;
+  retryInProgress?: boolean;
   /** Whether the UI's Retry action is honest for this document (#712) */
   retryable?: boolean;
   /** Pending HITL review count when lifecycleStatus is review_required (#712) */

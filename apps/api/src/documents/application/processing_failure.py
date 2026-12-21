@@ -27,8 +27,8 @@ class DocumentDiagnostics(Protocol):
 
 
 BLOCKER_MESSAGES = {
-    FailureCode.N4_BUDGET_NOT_CONFIGURED: "Falta autorizar el presupuesto de IA. Pide a la persona responsable que lo configure.",
-    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite del presupuesto de IA. Pide a la persona responsable que lo revise.",
+    FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
+    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
     FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
     FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED: "Hay que comprobar una ejecución anterior antes de repetir el análisis. Contacta con la persona responsable del proyecto.",
 }
@@ -51,6 +51,14 @@ _FAILED_STATES = frozenset(
 
 def is_processing_failure(lifecycle: DocumentLifecycleStatus) -> bool:
     return lifecycle in _FAILED_STATES
+
+
+def is_known_analysis_timeout(metadata: JsonDict) -> bool:
+    """Accept the stable code or the exact legacy safe literal, never raw diagnostics."""
+    return (
+        metadata.get("analysis_failure_code") == PROCESSING_TIME_LIMIT_CODE
+        or metadata.get("analysis_failure_message") == PROCESSING_TIME_LIMIT_MESSAGE_ES
+    )
 
 
 def public_processing_failure(
@@ -88,7 +96,7 @@ def public_processing_failure(
             code = FailureCode.RECOVERY_EXHAUSTED
         elif (
             lifecycle == DocumentLifecycleStatus.FAILED_RETRYABLE
-            and metadata.get("analysis_failure_code") == PROCESSING_TIME_LIMIT_CODE
+            and is_known_analysis_timeout(metadata)
         ) or (
             lifecycle == DocumentLifecycleStatus.ERROR
             and document.parsing_error == PROCESSING_TIME_LIMIT_MESSAGE_ES

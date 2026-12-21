@@ -102,6 +102,7 @@ export interface DocumentListResponse {
   review_item_id?: string | null;
   error_message?: string | null;
   processing_failure?: ProcessingFailure | null;
+  retry_in_progress?: boolean;
   uploaded_at: string;
   file_size_bytes: number;
 }

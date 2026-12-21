@@ -55,6 +55,7 @@ function transformDocument(doc: DocumentListResponse): DocumentInfo {
     lifecycleStatus: doc.lifecycle_status,
     statusDetail: doc.status_detail,
     processingFailure: doc.processing_failure,
+    retryInProgress: doc.retry_in_progress,
     retryable: doc.retryable,
     reviewCount: doc.review_count ?? undefined,
     reviewItemId: doc.review_item_id ?? undefined,
@@ -77,6 +78,7 @@ const TERMINAL_ATTENTION_LIFECYCLE_STATUSES = new Set([
 
 function hasInFlightDocs(documents: DocumentInfo[] | undefined): boolean {
   return (documents ?? []).some((doc) => {
+    if (doc.retryInProgress) return true;
     const lifecycle = String(doc.lifecycleStatus ?? '').toLowerCase();
     if (lifecycle && TERMINAL_ATTENTION_LIFECYCLE_STATUSES.has(lifecycle)) {
       return false;

@@ -164,6 +164,41 @@ def test_pending_recovery_review_and_success_are_not_terminal_processing_failure
     assert public_processing_failure(document, status) is None
 
 
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        (
+            {"analysis_failure_message": PROCESSING_TIME_LIMIT_MESSAGE_ES},
+            FailureCode.PROCESSING_TIME_LIMIT,
+        ),
+        ({"analysis_failure_message": RAW}, FailureCode.ANALYSIS_FAILED),
+    ],
+)
+def test_timeout_compatibility_does_not_echo_untrusted_legacy_text(metadata, expected):
+    doc = make_document(metadata=metadata)
+    failure = public_processing_failure(doc, DocumentLifecycleStatus.FAILED_RETRYABLE)
+    assert failure is not None and failure.code is expected
+    assert RAW not in failure.message
+    assert documents._analysis_failure_message(doc, DocumentLifecycleStatus.FAILED_RETRYABLE) == (
+        PROCESSING_TIME_LIMIT_MESSAGE_ES if expected is FailureCode.PROCESSING_TIME_LIMIT else None
+    )
+
+
+def test_only_a_reached_spending_limit_uses_the_approved_message():
+    doc = make_document()
+    reached = public_processing_failure(
+        doc, DocumentLifecycleStatus.ERROR, blocker_code="N4_BUDGET_EXCEEDED"
+    )
+    missing = public_processing_failure(
+        doc, DocumentLifecycleStatus.ERROR, blocker_code="N4_BUDGET_NOT_CONFIGURED"
+    )
+    assert reached is not None and reached.message == (
+        "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe"
+    )
+    assert missing is not None and "que lo configure" in missing.message
+    assert not reached.retryable and not missing.retryable
+
+
 def test_missing_timestamp_is_null_not_a_made_up_date():
     document = make_document()
     document.updated_at = None

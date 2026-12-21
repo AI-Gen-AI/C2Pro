@@ -252,6 +252,7 @@ class DocumentListItem(BaseModel):
     review_item_id: UUID | None = None
     error_message: str | None = None
     processing_failure: ProcessingFailure | None = None
+    retry_in_progress: bool = False
     uploaded_at: datetime | None = None
     file_size_bytes: int | None = None
 
