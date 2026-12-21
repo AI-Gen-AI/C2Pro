@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -16,17 +17,18 @@ from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 
 
 @pytest.mark.asyncio
-async def test_numbered_gate0_pilot_clauses_project_with_dates_and_page_evidence(tmp_path):
+async def test_numbered_gate0_pilot_clauses_project_with_dates_and_page_evidence():
     root = Path(__file__).resolve().parents[5]
     generator = root / "evals/fixtures/gate0/generate_gate0.py"
-    output = tmp_path / "pilot"
-    subprocess.run(
-        [sys.executable, str(generator), "--commencement", "2027-03-01", "--out", str(output)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    blocks = await PDFFileParser().extract_text_and_offsets(output / "gate0_contract.pdf")
+    # Pytest's configured base lives in the checkout; the generator accepts
+    # only its fixture directory or a private directory under the system temp root.
+    with tempfile.TemporaryDirectory(prefix="c2pro-gate0-") as temporary_directory:
+        output = Path(temporary_directory)
+        subprocess.run(
+            [sys.executable, str(generator), "--commencement", "2027-03-01", "--out", str(output)],
+            check=True,
+        )
+        blocks = await PDFFileParser().extract_text_and_offsets(output / "gate0_contract.pdf")
     raw = "\n\n".join(block["text"] for block in blocks)
     parsed = raw.strip()
     start = len(raw.lstrip()) - len(raw)
