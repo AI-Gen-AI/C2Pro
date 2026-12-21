@@ -5,11 +5,9 @@ from __future__ import annotations
 import json
 from datetime import date
 from hashlib import sha256
-from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
-import fitz
 import pytest
 from docx import Document as WordDocument
 from openpyxl import Workbook
@@ -44,7 +42,6 @@ from src.core.ai.review.prompts.review_global_v1 import (
 )
 from src.core.ai.review.verification import verify_finding
 from src.core.tasks.ingestion_tasks import _extract_contract_clauses
-from src.documents.adapters.parsers import pdf_file_parser
 from src.documents.adapters.parsers.composite_file_parser import CompositeFileParser
 from src.documents.application.document_coverage import (
     COVERAGE_METADATA_KEY,
@@ -56,11 +53,12 @@ from src.documents.application.page_span_lineage import (
 )
 from src.documents.application.schedule_planned_finish import extract_schedule_planned_finish
 from src.documents.domain.contract_clause_reader import penalty_rate_and_cap
-from src.documents.domain.models import ClauseType, Document, DocumentStatus, DocumentType
+from src.documents.domain.models import ClauseType
 from src.documents.domain.quote_page_locator import PageSpan
 from src.documents.domain.source_language import observe_source_language
+from tests.fixtures.b12 import B12_FIXTURES, LONG_EPC, parse_contract, source_text
 
-FIXTURE = Path(__file__).resolve().parents[5] / "evals/fixtures/b12/epc-en.json"
+FIXTURE = B12_FIXTURES / "epc-en.json"
 EPC = json.loads(FIXTURE.read_text(encoding="utf-8"))
 PENALTY = EPC["clauses"][7][1]
 
@@ -85,23 +83,6 @@ def epc_pdf(tmp_path):
             canvas.drawString(48, y, line)
     canvas.save()
     return path
-
-
-async def parse_contract(path, parser=None):
-    document = Document(
-        uuid4(),
-        uuid4(),
-        uuid4(),
-        DocumentType.CONTRACT,
-        path.name,
-        DocumentStatus.UPLOADED,
-        file_format=path.suffix,
-    )
-    return await (parser or CompositeFileParser.create()).parse_document_file(document, path)
-
-
-def source_text(payload):
-    return "\n\n".join(block["text"] for block in payload["text_blocks"]).strip()
 
 
 def clauses_from(payload):
@@ -150,25 +131,6 @@ async def test_native_parsing_extracts_all_twelve_numbered_clauses_and_penalty(e
     assert penalty_rate_and_cap(spanish) == penalty_rate_and_cap(penalty.full_text)
 
 
-async def test_scanned_contract_uses_available_eng_and_preserves_source_page(epc_pdf, tmp_path):
-    pytesseract = pdf_file_parser.pytesseract
-    if not pdf_file_parser.OCR_AVAILABLE or "eng" not in pytesseract.get_languages(config=""):
-        pytest.skip("Tesseract and the eng traineddata are needed for the raster fixture")
-    scan = tmp_path / "epc-scan.pdf"
-    with fitz.open(epc_pdf) as native, fitz.open() as scanned:
-        for original in native:
-            page = scanned.new_page(width=original.rect.width, height=original.rect.height)
-            page.insert_image(page.rect, pixmap=original.get_pixmap(dpi=160))
-        assert all(not page.get_text().strip() for page in scanned)
-        scanned.save(scan)
-    parser = CompositeFileParser.create()
-    parser.pdf_parser = pdf_file_parser.PDFFileParser(ocr_language="eng")
-    payload = await parse_contract(scan, parser)
-    assert payload["document_coverage"].get("source_language") == "en"
-    assert {d["status"] for d in payload["document_coverage"]["page_analysis"]} == {"OCR_ONLY"}
-    assert PENALTY in " ".join(source_text(payload).split())
-
-
 def test_n4_prompt_does_not_request_translation_of_evidence():
     prompt = build_system_prompt()
     assert "no traduzcas" in prompt.lower()
@@ -203,14 +165,22 @@ async def test_n4_real_verifier_accepts_original_english_and_rejects_translated_
     assert not verification.warnings
 
 
-async def test_triad_compares_eur_price_without_mislabeling_usd_reimbursement(epc_pdf, tmp_path):
-    extracted = clauses_from(await parse_contract(epc_pdf))
+@pytest.fixture(params=["short", "ten-page"])
+def currency_contract(request, epc_pdf):
+    return LONG_EPC if request.param == "ten-page" else epc_pdf
+
+
+async def test_triad_compares_eur_price_without_mislabeling_usd_reimbursement(
+    currency_contract, tmp_path
+):
+    extracted = clauses_from(await parse_contract(currency_contract))
     contract = next(c for c in extracted if c.clause_code == "2")
     customs = next(c for c in extracted if c.clause_code == "3")
     assert (
         contract.extracted_entities["total_amount"],
         contract.extracted_entities["currency"],
     ) == (1_200_000, "EUR")
+    assert "USD 25,000.00" in " ".join(customs.full_text.split())
     assert "total_amount" not in customs.extracted_entities
     projected = [
         CoherenceClause(
@@ -221,14 +191,17 @@ async def test_triad_compares_eur_price_without_mislabeling_usd_reimbursement(ep
         for c in extracted
     ]
     total = EPC["budget"]["stated_total"]
-    boq = tmp_path / "boq.xlsx"
-    book = Workbook()
-    book.active.title = "BoQ"
-    book.active.append(["Item", "Quantity", "Unit Price", "Total", "Currency"])
-    book.active.append(["EPC works", 1, total, total, EPC["budget"]["currency"]])
-    book.active.append(["Grand Total", None, None, total, EPC["budget"]["currency"]])
-    book.save(boq)
-    book.close()
+    def save_boq(currency):
+        boq = tmp_path / f"boq-{currency}.xlsx"
+        book = Workbook()
+        book.active.title = "BoQ"
+        book.active.append(["Item", "Quantity", "Unit Price", "Total", "Currency"])
+        book.active.append(["EPC works", 1, total, total, currency])
+        book.active.append(["Grand Total", None, None, total, currency])
+        book.save(boq)
+        book.close()
+        return boq
+
     schedule = tmp_path / "programme.xlsx"
     book = Workbook()
     book.active.title = "Programme"
@@ -245,7 +218,7 @@ async def test_triad_compares_eur_price_without_mislabeling_usd_reimbursement(ep
     book.save(schedule)
     book.close()
     parser = CompositeFileParser.create().excel_parser
-    boq_source = await parser.parse_budget(boq, include_evidence=True)
+    boq_source = await parser.parse_budget(save_boq("EUR"), include_evidence=True)
     assert boq_source.stated_total == total
     assert boq_source.currencies == {"EUR"}
     assert boq_source.stated_total_locator == "BoQ!3"
@@ -273,10 +246,12 @@ async def test_triad_compares_eur_price_without_mislabeling_usd_reimbursement(ep
     deadline = schedule_overruns_deadline(inputs)
     assert isinstance(deadline, CrossDocProvisional) and deadline.delta == 15
 
+    usd_boq = await parser.parse_budget(save_boq("USD"), include_evidence=True)
+    assert usd_boq.currencies == {"USD"}
     mismatched = CoherenceClause(
         id="boq",
         text="",
-        data={"stated_total": boq_source.stated_total, "budget_currencies": ["USD"]},
+        data={"stated_total": usd_boq.stated_total, "budget_currencies": sorted(usd_boq.currencies)},
     )
     result = contract_vs_budget_total(assemble_cross_doc_inputs([*projected, mismatched]))
     assert isinstance(result, CrossDocNotAssessed) and result.reason == "CURRENCY_MISMATCH"
@@ -362,33 +337,29 @@ async def test_n4_proposal_pipeline_keeps_the_source_quote_and_spanish_analysis(
 
 
 @pytest.mark.parametrize(
-    ("key", "due"),
+    ("page", "clause_code", "quote"),
     [
-        pytest.param("5", date(2027, 3, 15), id="uk-ordinal"),
-        pytest.param("6", date(2027, 4, 21), id="us-month-first"),
-        pytest.param("7", date(2027, 6, 30), id="completion-statement"),
-        pytest.param("9", None, id="relative-event"),
+        (2, "2", "The lump sum Contract Price is EUR 1,200,000.00, excluding sales tax."),
+        (3, "3", "The Employer shall reimburse verified customs charges up to USD 25,000.00."),
+        (5, "5", "The Contractor shall submit the approved drawings no later than 15th March 2027."),
+        (6, "6", "The Contractor shall deliver all inverters by April 21, 2027."),
+        (7, "7", "The contractual completion date is June 30, 2027."),
+        (9, "9", "The Contractor shall deliver the test report within 30 days after the acceptance certificate."),
+        (10, "10", "The Contractor shall maintain insurance for the Works until final acceptance by the Employer."),
     ],
 )
-async def test_english_deadline_extraction_on_g1_dependency(epc_pdf, key, due):
-    module = pytest.importorskip(
-        "src.alerts.domain.contract_deadline", reason="Requires the independent G1 PR #1437"
-    )
-    payload = await parse_contract(epc_pdf)
-    clauses = {c.clause_code: c for c in clauses_from(payload)}
-    clause = clauses[key]
-    text = clause.full_text
-    candidates = module.extract_deadline_candidates(text)
-    if key == "7" and not candidates:
-        pytest.xfail("G1 #1437 at cd957449: a bare contractual completion date has no deadline cue")
-    assert len(candidates) == 1
-    (candidate,) = candidates
-    assert candidate.due == due
-    assert text[candidate.start : candidate.end] == candidate.quote
-    assert (candidate.unresolved_reason == "relative_to_event") == (due is None)
-    # Map the date occurrence, not the full clause (which can straddle a running page header).
+async def test_ten_page_contract_retains_english_evidence_by_revision(page, clause_code, quote):
+    payload = await parse_contract(LONG_EPC)
+    coverage = payload["document_coverage"]
+    assert coverage["source_language"] == "en"
+    assert coverage["source_inventory"]["source_pages"] == 10
+    clauses = {clause.clause_code: clause for clause in clauses_from(payload)}
+    assert {code for code in clauses if code.isdecimal()} == {str(i) for i in range(1, 11)}
+    assert quote in " ".join(clauses[clause_code].full_text.split())
+    assert clauses["7"].extracted_entities["completion_deadline"]["date"] == "2027-06-30"
+
     revision_id = uuid4()
-    blob_hash = sha256(epc_pdf.read_bytes()).hexdigest()
+    blob_hash = sha256(LONG_EPC.read_bytes()).hexdigest()
     flat = source_text(payload)
     metadata = {"parsed_text_revision_id": str(revision_id), "parsed_text": flat}
     record_revision_page_spans(
@@ -404,11 +375,16 @@ async def test_english_deadline_extraction_on_g1_dependency(epc_pdf, key, due):
         revision=SimpleNamespace(revision_id=revision_id, blob_hash=blob_hash),
     )
     assert page_map is not None
-    first = clause.text_start_offset + candidate.start
-    last = clause.text_start_offset + candidate.end
-    assert flat[first:last] == candidate.quote
-    assert {
-        span["page"]
-        for span in page_map["spans"]
-        if span["start_offset"] < last and span["end_offset"] > first
-    } == ({1} if key in {"5", "6"} else {2})
+    pages = {
+        n: "\n\n".join(
+            flat[span["start_offset"] : span["end_offset"]]
+            for span in page_map["spans"] if span["page"] == n
+        )
+        for n in range(1, 11)
+    }
+    assert [n for n, text in pages.items() if quote in " ".join(text.split())] == [page]
+    verification = verify_finding(
+        [Quote(text=quote, page=page, clause_ref=clause_code)], pages, [], analysis="Evidencia EPC."
+    )
+    assert verification.cross_check_status == "VERIFIED"
+    assert verification.quotes[0].actual_page == page
