@@ -184,6 +184,7 @@ def test_the_schedule_deviation_points_at_the_original_activity_row() -> None:
     assert provisional is not None and provisional.evidence["sources"] == [
         {"family": "schedule", "document_id": DOC, "revision_id": REV, "source_locator": "Plan!4"}
     ]
+    assert provisional.rule_id == "DET-CRS-SCHDEAD", f"Expected DET-CRS-SCHDEAD, got {provisional.rule_id}"
     clause_id = provisional.source_clause_id
     alert = _provisional_deviation_alert(
         provisional,
