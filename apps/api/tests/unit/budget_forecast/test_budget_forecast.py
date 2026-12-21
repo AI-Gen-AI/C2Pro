@@ -126,6 +126,63 @@ def test_xlsx_multiple_sheets_and_exact_amount_cell_addresses() -> None:
     ]
 
 
+def test_boq_wbs_code_is_a_fallback_with_an_exact_extended_amount_locator() -> None:
+    sheet = [
+        ["Bill of Quantities"],
+        ["WBS code", "Description", "Qty", "Unit", "Unit price (EUR)", "Total (EUR)"],
+        ["01.1", "Hormigón", 2, "m3", 60, 120],
+        ["01.2", "Acabados", 1, "ud", 5, 5],
+        [None, "GRAND TOTAL", None, None, None, 999_999],
+    ]
+    extracted = extract_xlsx_budget(xlsx([("BoQ", sheet)]))
+    assert extracted.exclusions == []
+    assert [
+        (line.item_code, line.amount, line.currency, line.locator) for line in extracted.lines
+    ] == [
+        ("01.1", Decimal(120), "EUR", "BoQ!F3"),
+        ("01.2", Decimal(5), "EUR", "BoQ!F4"),
+    ]
+
+
+@pytest.mark.parametrize("preferred", ["Código de partida", "Partida", "Item"])
+def test_existing_item_column_takes_precedence_over_wbs_without_row_fallback(preferred) -> None:
+    result = extract_xlsx_budget(
+        xlsx(
+            [
+                (
+                    "BoQ",
+                    [
+                        ["WBS code", preferred, "Total (EUR)"],
+                        ["8.1", "P.2", 20],
+                        ["8.2", None, 10],
+                    ],
+                )
+            ]
+        )
+    )
+    assert [line.item_code for line in result.lines] == ["P.2"]
+    assert [(entry.locator, entry.reason) for entry in result.exclusions] == [
+        ("BoQ!C3", "missing_or_invalid_item_code"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([["WBS code", "Unit price (EUR)"], ["1.1", 20]], "unrecognized_sheet"),
+        ([["WBS code", "Total"], ["1.1", 20]], "missing_currency_header"),
+        ([["WBS code", "WBS Code", "Total (EUR)"], ["1.1", "2.1", 20]], "ambiguous_budget_headers"),
+        ([["WBS code", "Total (EUR)"], ["1.1", "=2*10"]], "unverified_xlsx_cell"),
+        ([["WBS code", "Total (EUR)"], ["1.1", 20], ["1.1", 10]], "duplicate_item_code"),
+        ([["WBS code", "Description", "Total (EUR)"], [None, "Grand Total", 20]], "empty_sheet"),
+    ],
+)
+def test_boq_wbs_fallback_does_not_relax_existing_validation(rows, expected) -> None:
+    result = extract_xlsx_budget(xlsx([("BoQ", rows)]))
+    assert result.lines == []
+    assert result.exclusions and {entry.reason for entry in result.exclusions} == {expected}
+
+
 @pytest.mark.parametrize(
     ("rows", "expected"),
     [

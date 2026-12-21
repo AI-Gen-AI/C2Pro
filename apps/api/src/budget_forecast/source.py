@@ -45,6 +45,7 @@ def _label(value: Any) -> str:
 
 _CODES = {"codigo", "codigo partida", "codigo de partida", "item code", "code", "id partida"}
 _GENERIC_CODES = {"item", "partida"}
+_WBS_CODES = {"wbs code"}
 _AMOUNTS = {
     "amount",
     "total",
@@ -141,6 +142,7 @@ def _header(
     columns: dict[str, list[int]] = {
         "code": [],
         "generic": [],
+        "wbs_code": [],
         "amount": [],
         "currency": [],
         "description": [],
@@ -156,6 +158,7 @@ def _header(
         for field, labels in (
             ("code", _CODES),
             ("generic", _GENERIC_CODES),
+            ("wbs_code", _WBS_CODES),
             ("amount", _AMOUNTS),
             ("currency", _CURRENCIES),
             ("description", _DESCRIPTIONS),
@@ -167,7 +170,9 @@ def _header(
                 break
         if label in _MEASURES:
             measures.append(i)
-    codes = columns["code"] or columns["generic"]
+    # The exact BoQ header supplies the leaf identifier only when no existing
+    # item-code column is present. Do not fill blank item codes row by row.
+    codes = columns["code"] or columns["generic"] or columns["wbs_code"]
     if not codes or not columns["amount"]:
         return None
     if len(codes) != 1 or any(
