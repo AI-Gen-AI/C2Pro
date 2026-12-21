@@ -1,0 +1,105 @@
+/** Test Suite ID: TS-WEB-JV1-T4-HEALTH */
+import { expect, test, type Page } from "@playwright/test";
+
+const fixturePage = "/src/tests/browser/jv1-health-b10/index.html";
+const healthUrl = /\/api\/v1\/projects\/proyecto-sintetico\/health$/;
+const screenshotDir = process.env.T4_SCREENSHOT_DIR;
+
+async function openHealth(page: Page, search = "") {
+  const responsePromise = page.waitForResponse(healthUrl);
+  await page.goto(fixturePage + search);
+  const response = await responsePromise;
+  expect(response.fromServiceWorker()).toBe(true);
+  expect(response.ok()).toBe(true);
+  return page.getByRole("region", { name: "Dimensiones de salud" });
+}
+
+test("Salud: ejemplo mixto de T3, topes explicados y riesgos conservados", async ({
+  page,
+}) => {
+  const dimensions = await openHealth(page);
+  await expect(dimensions.getByRole("heading", { level: 3 })).toHaveText([
+    "Plazo",
+    "Coste",
+    "Entregables",
+    "Contrato",
+  ]);
+  const schedule = dimensions.getByRole("article", { name: "Plazo" });
+  await expect(schedule.getByText("70", { exact: true })).toBeVisible();
+  await expect(schedule.getByText("Vigilancia", { exact: true })).toBeVisible();
+  await expect(
+    dimensions
+      .getByRole("article", { name: "Coste" })
+      .getByText("40", { exact: true }),
+  ).toBeVisible();
+  const deliverables = dimensions.getByRole("article", { name: "Entregables" });
+  await expect(deliverables.getByText("Sin datos")).toBeVisible();
+  await expect(deliverables.getByText("Sin puntuación")).toBeVisible();
+  await expect(deliverables.getByText("/ 100")).toHaveCount(0);
+  await expect(
+    deliverables.getByText(/registro de aceptación de entregables/),
+  ).toBeVisible();
+  await expect(
+    deliverables.getByText(/Aún no hay un lugar en C2Pro/),
+  ).toBeVisible();
+  await expect(deliverables.getByRole("link")).toHaveCount(0);
+  const risk = page.getByRole("region", { name: "Cobertura de riesgos" });
+  await expect(
+    risk.getByText("Calculado con 2 de 3 riesgos verificados"),
+  ).toBeVisible();
+  await risk.getByText("Pendientes de verificar").click();
+  await expect(
+    risk.getByText("Renovación de la garantía de obra"),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Salud del documento" })
+      .getByText("Evidencia encontrada"),
+  ).toBeVisible();
+  if (screenshotDir)
+    await page.screenshot({
+      path: `${screenshotDir}/t4-salud-general.png`,
+      fullPage: true,
+    });
+
+  const contract = dimensions.getByRole("article", { name: "Contrato" });
+  const disclosure = contract.getByText("¿Por qué esta puntuación?");
+  await expect(contract.getByText("7 de 10")).not.toBeVisible();
+  await disclosure.focus();
+  await disclosure.press("Enter");
+  await expect(contract.getByText("7 de 10")).toBeVisible();
+  await expect(contract.getByText("Anexo: EPC-05")).toBeVisible();
+  await expect(
+    contract.getByText("Tope por una condición crítica incumplida"),
+  ).toBeVisible();
+  await expect(contract.getByText("39 puntos")).toBeVisible();
+  if (screenshotDir)
+    await contract.screenshot({
+      path: `${screenshotDir}/t4-salud-explicacion.png`,
+    });
+  await disclosure.press("Space");
+  await expect(contract.getByText("7 de 10")).not.toBeVisible();
+});
+
+test("Salud en móvil: un cronograma ausente enlaza a Documentos sin mostrar un cero", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  const dimensions = await openHealth(page, "?sin-cronograma=1");
+  const schedule = dimensions.getByRole("article", { name: "Plazo" });
+  await expect(schedule.getByText("Sin datos")).toBeVisible();
+  await expect(schedule.getByText("/ 100")).toHaveCount(0);
+  await expect(schedule.getByText(/No hay un cronograma/)).toBeVisible();
+  await expect(
+    schedule.getByRole("link", { name: "Ir a Documentos" }),
+  ).toHaveAttribute("href", "/projects/proyecto-sintetico/documents");
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(390);
+  if (screenshotDir) {
+    await schedule.getByText("¿Por qué esta puntuación?").click();
+    await schedule.screenshot({
+      path: `${screenshotDir}/t4-salud-sin-datos.png`,
+    });
+  }
+});

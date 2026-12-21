@@ -1,0 +1,421 @@
+{
+  "b10": {
+    "cutoff": "2027-04-01T00:00:00Z",
+    "schedule": {
+      "score": 70.0,
+      "band": "watch",
+      "reason_code": "schedule_scored",
+      "reason_text": "La puntuación refleja el mayor retraso de los hitos contractuales.",
+      "confidence": "verified",
+      "inputs": {
+        "approved_baseline": {
+          "revision_id": "b24e9eb0-8aa2-4dca-aa8f-cf4e1f6503e0",
+          "locator": "Cronograma de referencia aprobado",
+          "observed_at": "2027-04-01T00:00:00Z"
+        },
+        "history": null,
+        "forecast_update_due_at": "2027-04-02T00:00:00Z",
+        "milestones": [
+          {
+            "id": "completion",
+            "due": {
+              "date": "2027-04-10",
+              "source": {
+                "revision_id": "649dcc11-afea-489d-a666-4c6493119d7c",
+                "locator": "cláusula 20.1",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "forecast": {
+              "date": "2027-04-19",
+              "source": {
+                "revision_id": "833b1a54-6383-457b-8596-e83c79d87541",
+                "locator": "Cronograma!A17",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "actual": null,
+            "linked": true,
+            "comparison_basis": "forecast",
+            "delay_days": 9
+          },
+          {
+            "id": "early",
+            "due": {
+              "date": "2027-04-10",
+              "source": {
+                "revision_id": "d7896118-4d3f-4679-83cf-37cf4777357e",
+                "locator": "cláusula 20.2",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "forecast": {
+              "date": "2027-03-29",
+              "source": {
+                "revision_id": "075f0cee-b14f-450c-80e6-be12d2533247",
+                "locator": "Cronograma!A10",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "actual": null,
+            "linked": true,
+            "comparison_basis": "forecast",
+            "delay_days": 0
+          }
+        ],
+        "inventory_complete": true,
+        "completion_milestone_id": "completion",
+        "delay_threshold_days": 30,
+        "largest_delay_days": 9
+      },
+      "caps_applied": [],
+      "formula_version": "adr-036-pilot-v1"
+    },
+    "cost": {
+      "score": 40.0,
+      "band": "at_risk",
+      "reason_code": "cost_scored",
+      "reason_text": "La puntuación refleja el sobrecoste previsto respecto al presupuesto contratado.",
+      "confidence": "verified",
+      "inputs": {
+        "contracted": {
+          "amount": "100",
+          "currency": "EUR",
+          "source": {
+            "revision_id": "1652a872-b3d4-4032-85af-69d3b9098422",
+            "locator": "BoQ!F28",
+            "observed_at": "2027-04-01T00:00:00Z"
+          }
+        },
+        "forecast": {
+          "amount": "106",
+          "currency": "EUR",
+          "source": {
+            "revision_id": "f19a0c9b-6e88-482e-b532-5d37d9340489",
+            "locator": "Estimate!F21",
+            "observed_at": "2027-04-01T00:00:00Z"
+          }
+        },
+        "contracted_source": null,
+        "forecast_source": null,
+        "exclusions": [],
+        "history": null,
+        "forecast_update_due_at": "2027-04-02T00:00:00Z",
+        "totals_complete": true,
+        "scope_reconciled": true,
+        "tax_basis_matches": true,
+        "mixed_currencies": false,
+        "lines": [],
+        "overrun_threshold": "0.10",
+        "deviation_amount": "6",
+        "deviation_ratio": "0.06",
+        "currency": "EUR"
+      },
+      "caps_applied": [],
+      "formula_version": "adr-036-pilot-v1"
+    },
+    "deliverables": {
+      "score": null,
+      "band": "no_data",
+      "reason_code": "deliverables_missing",
+      "reason_text": "Incorpora la matriz contractual y el registro de aceptación de entregables.",
+      "confidence": "insufficient",
+      "inputs": {
+        "baseline": null,
+        "acceptance_register": null,
+        "history": null,
+        "forecast_update_due_at": null,
+        "no_due_evidence": null,
+        "complete": false,
+        "deliverables": [],
+        "critical_weight": 3,
+        "normal_weight": 1,
+        "critical_late_cap": 59,
+        "total_weight": null,
+        "on_time_weight": null,
+        "uncapped_score": null,
+        "late_critical_ids": []
+      },
+      "caps_applied": [],
+      "formula_version": "adr-036-pilot-v1"
+    },
+    "contract_v1": {
+      "score": 39.0,
+      "band": "critical",
+      "reason_code": "contract_scored",
+      "reason_text": "La puntuación refleja el peso de los controles contractuales que se cumplen.",
+      "confidence": "verified",
+      "inputs": {
+        "approved_contract": {
+          "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+          "locator": "Contrato EPC aprobado",
+          "observed_at": "2027-04-01T00:00:00Z"
+        },
+        "history": null,
+        "controls": [
+          {
+            "id": "EPC-01",
+            "outcome": "pass",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-01",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-02",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-02",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-03",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-03",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-04",
+            "outcome": "pass",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-04",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-05",
+            "outcome": "fail",
+            "critical": true,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-05",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-06",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-06",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-07",
+            "outcome": "pass",
+            "critical": true,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-07",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-08",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-08",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-09",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-09",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-10",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-10",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-11",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-11",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-12",
+            "outcome": "pass",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-12",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-13",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-13",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-14",
+            "outcome": "pass",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-14",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-15",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-15",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-16",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-16",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-17",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-17",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-18",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-18",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-19",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-19",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          },
+          {
+            "id": "EPC-20",
+            "outcome": "not_applicable",
+            "critical": false,
+            "evidence": [
+              {
+                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "locator": "Anexo: EPC-20",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            ]
+          }
+        ],
+        "control_catalog_version": "c2pro-epc-core-1.1",
+        "critical_weight": 3,
+        "normal_weight": 1,
+        "critical_failure_cap": 39,
+        "total_weight": 10,
+        "compliant_weight": 7,
+        "uncapped_score": 70.0,
+        "unknown_controls": [],
+        "critical_failure_ids": [
+          "EPC-05"
+        ]
+      },
+      "caps_applied": [
+        {
+          "code": "critical_contract_failure",
+          "limit": 39,
+          "evidence_ids": [
+            "EPC-05"
+          ]
+        }
+      ],
+      "formula_version": "adr-036-pilot-v1"
+    }
+  }
+}
