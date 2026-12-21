@@ -1,0 +1,291 @@
+{
+  "schema_provenance": {
+    "deadlines": "b9437fa331f0a33d9e23d80a129bb731a56b2821",
+    "budget": "29db222a109f6335fd4cea8de72fe2ccc7989ed8"
+  },
+  "deadlines": {
+    "comparable": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "alert_id": "00000000-0000-4000-8000-000000000004",
+          "title": "Fin de obra",
+          "source": "contract_clause",
+          "due_date": "2027-04-10",
+          "unresolved_reason": null,
+          "as_of": "2027-04-01",
+          "days_remaining": 9,
+          "severity": "medium",
+          "status": "on_track",
+          "forecast_status": "on_track",
+          "proposal": "at_risk_by_schedule",
+          "display_status": "on_track",
+          "schedule_match": {
+            "activity_id": "00000000-0000-4000-8000-000000000005",
+            "activity_name": "Taking-Over",
+            "planned_date": "2027-04-19",
+            "confidence": 0.9
+          },
+          "evidence": {
+            "revision_id": "00000000-0000-4000-8000-000000000006",
+            "document_id": "00000000-0000-4000-8000-000000000007",
+            "clause_id": "00000000-0000-4000-8000-000000000008",
+            "quote": "The Works must be complete by 10 April 2027.",
+            "page": 3,
+            "page_end": 3
+          }
+        }
+      ]
+    },
+    "incomplete": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "alert_id": "00000000-0000-4000-8000-000000000004",
+          "title": "Fin de obra",
+          "source": "contract_clause",
+          "due_date": "2027-04-10",
+          "unresolved_reason": null,
+          "as_of": "2027-04-01",
+          "days_remaining": 9,
+          "severity": "medium",
+          "status": "on_track",
+          "forecast_status": "on_track",
+          "proposal": "at_risk_by_schedule",
+          "display_status": "on_track",
+          "schedule_match": {
+            "activity_id": "00000000-0000-4000-8000-000000000005",
+            "activity_name": "Taking-Over",
+            "planned_date": "2027-04-19",
+            "confidence": 0.9
+          },
+          "evidence": {
+            "revision_id": "00000000-0000-4000-8000-000000000006",
+            "document_id": "00000000-0000-4000-8000-000000000007",
+            "clause_id": "00000000-0000-4000-8000-000000000008",
+            "quote": "The Works must be complete by 10 April 2027.",
+            "page": 3,
+            "page_end": 3
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000023",
+          "alert_id": "00000000-0000-4000-8000-000000000023",
+          "title": "Entrega de expedientes",
+          "source": "contract_clause",
+          "due_date": null,
+          "unresolved_reason": "relative_date_without_verified_anchor",
+          "as_of": "2027-04-01",
+          "days_remaining": null,
+          "severity": null,
+          "status": "unconfirmed",
+          "forecast_status": null,
+          "proposal": "unvalidated",
+          "display_status": "unvalidated",
+          "schedule_match": null,
+          "evidence": {
+            "revision_id": "00000000-0000-4000-8000-000000000006",
+            "document_id": "00000000-0000-4000-8000-000000000007",
+            "clause_id": "00000000-0000-4000-8000-000000000024",
+            "quote": "Deliver the records within ten days of the verified completion certificate.",
+            "page": 4,
+            "page_end": 4
+          }
+        }
+      ]
+    }
+  },
+  "budget": {
+    "comparable": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "status": "comparable",
+      "reason": null,
+      "reason_text": null,
+      "contracted": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000010",
+          "revision_id": "00000000-0000-4000-8000-000000000011",
+          "file": "Contratado.xlsx",
+          "format": "xlsx"
+        },
+        "total": {
+          "amount": "100.00",
+          "currency": "EUR"
+        },
+        "totals_by_currency": [
+          {
+            "amount": "100.00",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 1,
+        "exclusions": []
+      },
+      "forecast": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000012",
+          "revision_id": "00000000-0000-4000-8000-000000000013",
+          "file": "Previsión.xlsx",
+          "format": "xlsx"
+        },
+        "total": {
+          "amount": "106.00",
+          "currency": "EUR"
+        },
+        "totals_by_currency": [
+          {
+            "amount": "106.00",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 1,
+        "exclusions": []
+      },
+      "deviation": {
+        "amount": "6.00",
+        "currency": "EUR",
+        "percentage": "6.00"
+      },
+      "top_deviations": [
+        {
+          "item_code": "1.1",
+          "description": "Obra civil",
+          "contracted": {
+            "amount": "100.00",
+            "currency": "EUR"
+          },
+          "forecast": {
+            "amount": "106.00",
+            "currency": "EUR"
+          },
+          "deviation": {
+            "amount": "6.00",
+            "currency": "EUR",
+            "percentage": "6.00"
+          },
+          "contracted_evidence": {
+            "document_id": "00000000-0000-4000-8000-000000000010",
+            "revision_id": "00000000-0000-4000-8000-000000000011",
+            "file": "Contratado.xlsx",
+            "format": "xlsx",
+            "sheet": "Presupuesto",
+            "cell": "F2",
+            "locator": "Presupuesto!F2"
+          },
+          "forecast_evidence": {
+            "document_id": "00000000-0000-4000-8000-000000000012",
+            "revision_id": "00000000-0000-4000-8000-000000000013",
+            "file": "Previsión.xlsx",
+            "format": "xlsx",
+            "sheet": "Presupuesto",
+            "cell": "F2",
+            "locator": "Presupuesto!F2"
+          }
+        }
+      ]
+    },
+    "partial": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "status": "partial",
+      "reason": "excluded_rows_or_sheets",
+      "reason_text": "Se excluyeron hojas o partidas. Revisa las exclusiones y selecciona una versión completa para calcular la desviación.",
+      "contracted": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000010",
+          "revision_id": "00000000-0000-4000-8000-000000000011",
+          "file": "Contratado.xlsx",
+          "format": "xlsx"
+        },
+        "total": {
+          "amount": "100.00",
+          "currency": "EUR"
+        },
+        "totals_by_currency": [
+          {
+            "amount": "100.00",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 1,
+        "exclusions": []
+      },
+      "forecast": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000012",
+          "revision_id": "00000000-0000-4000-8000-000000000013",
+          "file": "Previsión.xlsx",
+          "format": "xlsx"
+        },
+        "total": null,
+        "totals_by_currency": [
+          {
+            "amount": "106.00",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 1,
+        "exclusions": [
+          {
+            "scope": "row",
+            "sheet": "Presupuesto",
+            "locator": "Presupuesto!F4",
+            "item_code": "1.2",
+            "reason": "formula_without_cached_value",
+            "reason_text": "La fórmula no tiene un valor guardado."
+          }
+        ]
+      },
+      "deviation": null,
+      "top_deviations": []
+    },
+    "missing_forecast_total": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "status": "not_comparable",
+      "reason": "no_forecast_total",
+      "reason_text": "No se pudo calcular el total de previsión. Corrige el archivo según las exclusiones y selecciona una nueva revisión.",
+      "contracted": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000010",
+          "revision_id": "00000000-0000-4000-8000-000000000011",
+          "file": "Contratado.xlsx",
+          "format": "xlsx"
+        },
+        "total": {
+          "amount": "100.00",
+          "currency": "EUR"
+        },
+        "totals_by_currency": [
+          {
+            "amount": "100.00",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 1,
+        "exclusions": []
+      },
+      "forecast": {
+        "source": {
+          "document_id": "00000000-0000-4000-8000-000000000012",
+          "revision_id": "00000000-0000-4000-8000-000000000013",
+          "file": "Previsión.xlsx",
+          "format": "xlsx"
+        },
+        "total": null,
+        "totals_by_currency": [],
+        "line_count": 0,
+        "exclusions": [
+          {
+            "scope": "row",
+            "sheet": "Presupuesto",
+            "locator": "Presupuesto!F4",
+            "item_code": "1.2",
+            "reason": "formula_without_cached_value",
+            "reason_text": "La fórmula no tiene un valor guardado."
+          }
+        ]
+      },
+      "deviation": null,
+      "top_deviations": []
+    }
+  }
+}
