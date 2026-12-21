@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.alerts.domain.contract_deadline import (
+    CONTRACT_DEADLINE_RULE_ID,
     ContractDeadline,
     DeadlineStatus,
     deadline_identity,
@@ -24,6 +25,7 @@ from src.alerts.domain.deadline_schedule import (
     ScheduleMatch,
     accepts_schedule_proposal,
     deadline_display_status,
+    deadline_forecast_status,
     match_schedule_activity,
     schedule_proposal,
 )
@@ -207,7 +209,7 @@ async def _sync_alert(
     old_status = row["user_status"]
     status = DeadlineStatus(new_status if new_status is not None else old_status)
     severity = deadline_severity(
-        row["due_date"], as_of, status, thresholds_for_project(row["project_id"])
+        row["due_date"], as_of, thresholds_for_project(row["project_id"])
     )
     value = severity.value if severity is not None else None
     if row["retired"]:
@@ -258,7 +260,7 @@ async def _get_or_create_alert(
             tenant_id=row["tenant_id"],
             project_id=row["project_id"],
             source_clause_id=row["clause_id"],
-            rule_id="contract_deadline",
+            rule_id=CONTRACT_DEADLINE_RULE_ID,
             category="schedule",
             title=row["title"][:255] or "Plazo contractual",
             message=row["quote"],
@@ -297,6 +299,7 @@ def _apply_alert_projection(
             "page": row["page"],
             "page_end": row["page_end"],
             "deadline_status": status.value,
+            "forecast_status": deadline_forecast_status(status),
             "display_status": display_status.value,
             "proposal": proposal.value,
             "schedule_match": match,
@@ -388,8 +391,14 @@ async def change_status(
 ) -> DeadlineRow | None:
     if status in {DeadlineStatus.AT_RISK, DeadlineStatus.COMPLETED} and not (comment or "").strip():
         raise ValueError("El comentario es obligatorio")
+    effective_date = max(as_of, row["evaluated_as_of"] or as_of)
     await _sync_alert(
-        session, row, as_of, reason=comment or "user_status", actor_id=actor_id, new_status=status
+        session,
+        row,
+        effective_date,
+        reason=(comment or "").strip() or "user_status",
+        actor_id=actor_id,
+        new_status=status,
     )
     return await get_deadline(session, row["tenant_id"], row["project_id"], row["id"])
 

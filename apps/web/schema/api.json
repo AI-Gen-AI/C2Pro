@@ -9178,6 +9178,12 @@
               }
             }
           },
+          "404": {
+            "description": "Plazo no encontrado"
+          },
+          "409": {
+            "description": "La revisión contractual ha cambiado"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -25141,10 +25147,24 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Gravedad por fecha contractual; independiente del estado manual."
           },
           "status": {
             "$ref": "#/components/schemas/DeadlineStatus"
+          },
+          "forecast_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["on_track", "at_risk"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Status",
+            "description": "Previsión manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta."
           },
           "proposal": {
             "type": "string",
@@ -25184,6 +25204,7 @@
           "days_remaining",
           "severity",
           "status",
+          "forecast_status",
           "display_status",
           "evidence"
         ],

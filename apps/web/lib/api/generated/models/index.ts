@@ -136,6 +136,7 @@ export * from "./contractClarityFinding";
 export * from "./contractClarityFindingSeverity";
 export * from "./contractDeadlineListResponse";
 export * from "./contractDeadlineResponse";
+export * from "./contractDeadlineResponseForecastStatus";
 export * from "./contractDeadlineResponseProposal";
 export * from "./cookieConsentCreateRequest";
 export * from "./cookieConsentUpdateRequest";

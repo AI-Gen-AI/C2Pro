@@ -3,7 +3,6 @@ from datetime import date, timedelta
 import pytest
 
 from src.alerts.domain.contract_deadline import (
-    DeadlineStatus,
     deadline_severity,
     extract_deadline_candidates,
 )
@@ -25,23 +24,11 @@ AS_OF = date(2027, 3, 1)
     ],
 )
 def test_threshold_boundaries(days, expected):
-    assert deadline_severity(
-        AS_OF + timedelta(days=days), AS_OF, DeadlineStatus.UNCONFIRMED
-    ) == AlertSeverity(expected)
+    assert deadline_severity(AS_OF + timedelta(days=days), AS_OF) == AlertSeverity(expected)
 
 
-@pytest.mark.parametrize(
-    ("status", "days", "expected"),
-    [
-        (DeadlineStatus.ON_TRACK, 8, AlertSeverity.LOW),
-        (DeadlineStatus.ON_TRACK, 7, AlertSeverity.MEDIUM),
-        (DeadlineStatus.ON_TRACK, 0, AlertSeverity.CRITICAL),
-        (DeadlineStatus.AT_RISK, -1, AlertSeverity.CRITICAL),
-        (DeadlineStatus.COMPLETED, -1, None),
-    ],
-)
-def test_status_rules(status, days, expected):
-    assert deadline_severity(AS_OF + timedelta(days=days), AS_OF, status) == expected
+def test_severity_without_contractual_date_is_unavailable():
+    assert deadline_severity(None, AS_OF) is None
 
 
 @pytest.mark.parametrize(
@@ -66,6 +53,8 @@ def test_bilingual_explicit_date(clause):
         ("The contractual completion date is June 30, 2027.", date(2027, 6, 30)),
         ("Date of Completion: June 30, 2027.", date(2027, 6, 30)),
         ("Fecha de finalización: 30/06/2027", date(2027, 6, 30)),
+        ("Las obras deberán finalizar el 30 de junio de 2027.", date(2027, 6, 30)),
+        ("The works shall be completed by June 30, 2027.", date(2027, 6, 30)),
         ("La fecha contractual de finalización se fija en el 03/04/2027.", date(2027, 4, 3)),
         ("Fecha de finalización contractual: 30 de junio de 2027.", date(2027, 6, 30)),
     ],
@@ -92,6 +81,51 @@ def test_contractual_completion_declaration(declaration, expected):
 )
 def test_completion_mentions_or_unlocalized_dates_do_not_create_deadlines(clause):
     assert extract_deadline_candidates(clause) == ()
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "The warranty shall expire by June 30, 2027.",
+        "Warranty completion date: June 30, 2027.",
+        "Deadline for tender submission is June 30, 2027.",
+        "The bid shall remain valid until June 30, 2027.",
+        "Liquidated damages for late completion shall be paid by June 30, 2027.",
+        "The completion date is reviewed in the delivery report due June 30, 2027.",
+        "The completion date is reviewed in the delivery report issued June 30, 2027, 30 days after notice.",
+        "The warranty expires 30 days after taking over.",
+        "Estimated completion of the works is June 30, 2027.",
+        "La garantía deberá vencer el 30 de junio de 2027.",
+        "Fecha de finalización de la garantía: 30/06/2027.",
+        "Plazo de entrega de la oferta: 30 de junio de 2027.",
+        "La oferta tendrá validez hasta el 30 de junio de 2027.",
+        "La penalización por retraso en la finalización de las obras se abonará el 30 de junio de 2027.",
+        "La fecha de finalización se fija en un informe de entrega del 30 de junio de 2027.",
+        "La garantía expira 30 días desde la recepción.",
+        "La fecha de finalización: pendiente del hito previsto para el 30 de junio de 2027.",
+    ],
+)
+def test_warranty_tender_penalty_and_report_dates_do_not_create_deadlines(clause):
+    assert extract_deadline_candidates(clause) == ()
+
+
+@pytest.mark.parametrize(
+    ("contract", "expected_quote"),
+    [
+        (
+            "Warranty expires by June 30, 2027. The Contractor shall achieve Completion by 31 July 2027.",
+            "The Contractor shall achieve Completion by 31 July 2027.",
+        ),
+        (
+            "La oferta vence el 30 de junio de 2027; Fecha de finalización: 31/07/2027.",
+            "Fecha de finalización: 31/07/2027.",
+        ),
+    ],
+)
+def test_unrelated_date_does_not_mask_a_separate_completion_obligation(contract, expected_quote):
+    (candidate,) = extract_deadline_candidates(contract)
+    assert candidate.due == date(2027, 7, 31)
+    assert contract[candidate.start : candidate.end] == expected_quote
 
 
 @pytest.mark.parametrize(

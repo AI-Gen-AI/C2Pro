@@ -10,6 +10,20 @@ from uuid import UUID, uuid5
 
 from src.alerts.domain.enums import AlertSeverity
 
+CONTRACT_DEADLINE_RULE_ID = "contract_deadline"
+
+
+class DeadlineStatusRequired(ValueError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Para cerrar esta alerta de plazo, márcala como Cumplido y añade un comentario."
+        )
+
+
+def require_generic_alert(rule_id: str | None) -> None:
+    if rule_id == CONTRACT_DEADLINE_RULE_ID:
+        raise DeadlineStatusRequired()
+
 
 class DeadlineStatus(StrEnum):
     UNCONFIRMED = "unconfirmed"
@@ -37,16 +51,13 @@ def thresholds_for_project(project_id: UUID) -> DeadlineThresholds:
 def deadline_severity(
     due: date | None,
     as_of: date,
-    status: DeadlineStatus,
     thresholds: DeadlineThresholds = DeadlineThresholds(),
 ) -> AlertSeverity | None:
-    if due is None or status == DeadlineStatus.COMPLETED:
+    if due is None:
         return None
     days = (due - as_of).days
     if days <= 0:
         return AlertSeverity.CRITICAL
-    if status == DeadlineStatus.ON_TRACK:
-        return AlertSeverity.MEDIUM if days <= thresholds.high_days else AlertSeverity.LOW
     if days <= thresholds.high_days:
         return AlertSeverity.HIGH
     if days <= thresholds.medium_days:
@@ -100,9 +111,37 @@ _RELATIVE = re.compile(
     r"(?:desde|a partir de|a contar desde|tras|despu[eé]s de|from|after|following|of)\b",
     re.IGNORECASE,
 )
-_OBLIGATION = re.compile(
-    r"\b(?:plazo|vencimiento|fecha l[ií]mite|a m[aá]s tardar|antes del?|"
-    r"deber[aá]|entrega|hito|deadline|due|no later than|by|shall|milestone|delivery)\b",
+# "Shall", "by", and "due" alone do not identify a time obligation for the works.
+_DEADLINE_LABEL = re.compile(
+    r"^\s*(?:(?:the|el|la)\s+)?(?:deadline|plazo|fecha l[ií]mite|vencimiento)"
+    r"\s*(?=[:=]|\b(?:for|of|para|de|is|shall|will|es|ser[aá]|se)\b)",
+    re.IGNORECASE,
+)
+_DELIVERY_CONTEXT = re.compile(
+    r"\b(?:deliver(?:y)?|entreg(?:a|ar|ar[aá])|milestone|hito|"
+    r"(?:complete|finish)\s+(?:the\s+)?(?:works?|project)|achieve\s+completion|"
+    r"completion\s+of\s+(?:the\s+)?works|works?\s+shall\s+be\s+completed|"
+    r"obras?\s+(?:deber[aá]n?\s+)?(?:finaliz(?:ar|ar[aá]n?)|termin(?:ar|ar[aá]n?))|"
+    r"(?:finaliz(?:ar|ar[aá]|aci[oó]n)|termin(?:ar|ar[aá]|aci[oó]n)|fin)"
+    r"\s+(?:de\s+)?(?:la[s]?\s+)?obras?)\b",
+    re.IGNORECASE,
+)
+_OTHER_SUBJECT = re.compile(
+    r"\b(?:warrant(?:y|ies)|guarantees?|guarantee[d]?\s+period|garant[ií]as?|"
+    r"bids?|tenders?|offers?|proposals?|ofertas?|licitaci[oó]n|propuestas?|"
+    r"liquidated\s+damages|penalt(?:y|ies)|penalizaci[oó]n|penalizaciones|multas?)\b",
+    re.IGNORECASE,
+)
+_NON_BINDING_CONTEXT = re.compile(
+    r"\b(?:estimated|tentative|indicative|actual|forecast(?:ed)?|anticipated|"
+    r"estimad[ao]|tentativ[ao]|orientativ[ao]|previst[ao]|provisional)\b",
+    re.IGNORECASE,
+)
+_DIRECT_DATE_CUE = re.compile(
+    r"(?:[:=]|\b(?:is|shall\s+be|will\s+be|es|ser[aá]|se\s+fija\s+en|"
+    r"due(?:\s+on)?|by|no\s+later\s+than|on\s+or\s+before|a\s+m[aá]s\s+tardar|"
+    r"antes\s+de[l]?|como\s+m[aá]ximo|entreg(?:ar|ar[aá]n?)|finaliz(?:ar|ar[aá]n?)|"
+    r"termin(?:ar|ar[aá]n?))\b)\s*(?:el\s+)?$",
     re.IGNORECASE,
 )
 
@@ -154,25 +193,34 @@ def _parse_date(match: re.Match[str]) -> date:
     )
 
 
+def _has_deadline_subject(quote: str) -> bool:
+    return bool(_DEADLINE_LABEL.match(quote) or _DELIVERY_CONTEXT.search(quote))
+
+
+def _has_direct_date(
+    quote: str, declaration: re.Match[str] | None, matches: list[re.Match[str]]
+) -> bool:
+    if declaration:
+        return any(match.start() == declaration.end() for match in matches)
+    return any(_DIRECT_DATE_CUE.search(quote[: match.start()]) for match in matches)
+
+
 def _deadline_in_sentence(raw: str, offset: int) -> DeadlineCandidate | None:
     stripped = raw.lstrip()
     quote = stripped.rstrip()
+    declaration = _COMPLETION_DECLARATION.match(quote)
+    if _OTHER_SUBJECT.search(quote) or _NON_BINDING_CONTEXT.search(quote):
+        return None
+    if not (declaration or _has_deadline_subject(quote)):
+        return None
     start = offset + len(raw) - len(stripped)
     end = start + len(quote)
-    declaration = _COMPLETION_DECLARATION.match(quote)
-    obligation = _OBLIGATION.search(quote)
-    if _RELATIVE.search(quote):
-        return DeadlineCandidate(None, quote, start, end, "relative_to_event")
-    if not (declaration or obligation):
-        return None
     matches = _dates_for_sentence(quote, declaration)
-    if (
-        declaration
-        and not obligation
-        and not any(match.start() == declaration.end() for match in matches)
-    ):
-        return None
-    if not matches:
+    if _RELATIVE.search(quote):
+        if matches and not _has_direct_date(quote, declaration, matches):
+            return None
+        return DeadlineCandidate(None, quote, start, end, "relative_to_event")
+    if not _has_direct_date(quote, declaration, matches):
         return None
     if len(matches) > 1:
         return DeadlineCandidate(None, quote, start, end, "ambiguous_multiple_dates")

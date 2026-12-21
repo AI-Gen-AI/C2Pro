@@ -25,9 +25,11 @@ from src.alerts.domain.contract_deadline import (
 )
 from src.alerts.domain.deadline_schedule import (
     DeadlineDisplayStatus,
+    DeadlineForecastStatus,
     ScheduleProposal,
     accepts_schedule_proposal,
     deadline_display_status,
+    deadline_forecast_status,
     schedule_proposal,
 )
 from src.alerts.domain.enums import AlertSeverity
@@ -64,8 +66,13 @@ class ContractDeadlineResponse(BaseModel):
     unresolved_reason: str | None
     as_of: date
     days_remaining: int | None
-    severity: AlertSeverity | None
+    severity: AlertSeverity | None = Field(
+        description="Gravedad por fecha contractual; independiente del estado manual."
+    )
     status: DeadlineStatus
+    forecast_status: DeadlineForecastStatus | None = Field(
+        description="Previsión manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta.",
+    )
     proposal: Literal[
         ScheduleProposal.VALIDATED, ScheduleProposal.AT_RISK, ScheduleProposal.UNVALIDATED
     ] = ScheduleProposal.UNVALIDATED
@@ -111,8 +118,9 @@ def _response(row: DeadlineRow, today: date) -> ContractDeadlineResponse:
         unresolved_reason=row["unresolved_reason"],
         as_of=as_of,
         days_remaining=(due - as_of).days if due else None,
-        severity=deadline_severity(due, as_of, status, thresholds_for_project(row["project_id"])),
+        severity=deadline_severity(due, as_of, thresholds_for_project(row["project_id"])),
         status=status,
+        forecast_status=deadline_forecast_status(status),
         proposal=proposal,
         display_status=deadline_display_status(due, as_of, status, proposal),
         schedule_match=match,
@@ -142,7 +150,13 @@ async def get_project_deadlines(
     )
 
 
-@router.patch("/{project_id}/deadlines/{deadline_id}/status")
+@router.patch(
+    "/{project_id}/deadlines/{deadline_id}/status",
+    responses={
+        404: {"description": "Plazo no encontrado"},
+        409: {"description": "La revisión contractual ha cambiado"},
+    },
+)
 async def patch_deadline_status(
     project_id: UUID,
     deadline_id: UUID,

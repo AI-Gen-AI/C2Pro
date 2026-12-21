@@ -325,7 +325,7 @@ export const patchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusP
   };
 
 export const getPatchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusPatchMutationOptions =
-  <TError = HTTPValidationError, TContext = unknown>(options?: {
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
     mutation?: UseMutationOptions<
       Awaited<
         ReturnType<
@@ -388,13 +388,13 @@ export type PatchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusPa
 export type PatchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusPatchMutationBody =
   DeadlineStatusPatch;
 export type PatchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusPatchMutationError =
-  HTTPValidationError;
+  void | HTTPValidationError;
 
 /**
  * @summary Patch Deadline Status
  */
 export const usePatchDeadlineStatusApiV1ProjectsProjectIdDeadlinesDeadlineIdStatusPatch =
-  <TError = HTTPValidationError, TContext = unknown>(
+  <TError = void | HTTPValidationError, TContext = unknown>(
     options?: {
       mutation?: UseMutationOptions<
         Awaited<

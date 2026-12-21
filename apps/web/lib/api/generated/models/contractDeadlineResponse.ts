@@ -38,6 +38,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AlertSeverity } from "./alertSeverity";
+import type { ContractDeadlineResponseForecastStatus } from "./contractDeadlineResponseForecastStatus";
 import type { ContractDeadlineResponseProposal } from "./contractDeadlineResponseProposal";
 import type { DeadlineDisplayStatus } from "./deadlineDisplayStatus";
 import type { DeadlineEvidence } from "./deadlineEvidence";
@@ -53,8 +54,11 @@ export interface ContractDeadlineResponse {
   unresolved_reason: string | null;
   as_of: string;
   days_remaining: number | null;
+  /** Gravedad por fecha contractual; independiente del estado manual. */
   severity: AlertSeverity | null;
   status: DeadlineStatus;
+  /** Previsión manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta. */
+  forecast_status: ContractDeadlineResponseForecastStatus;
   proposal?: ContractDeadlineResponseProposal;
   display_status: DeadlineDisplayStatus;
   schedule_match?: DeadlineScheduleMatch | null;

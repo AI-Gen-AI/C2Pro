@@ -17,13 +17,18 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from src.alerts.adapters.http.deadline_router import _response
+from src.alerts.adapters.persistence.alert_repository import SqlAlchemyAlertRepository
 from src.alerts.adapters.persistence.contract_deadlines import (
     change_status,
     get_deadline,
     persist_revision_deadlines,
     reevaluate_project,
 )
-from src.alerts.domain.contract_deadline import DeadlineStatus, deadline_identity
+from src.alerts.domain.contract_deadline import (
+    DeadlineStatus,
+    DeadlineStatusRequired,
+    deadline_identity,
+)
 from src.analysis.adapters.persistence.models import Alert
 
 # Register referenced SQLAlchemy models.
@@ -137,9 +142,29 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                 """),
                     {**ids, "quote": quote, "end": len(quote)},
                 )
+                parsed_text = quote
+                for unrelated_quote in (
+                    "The warranty shall expire by June 30, 2027.",
+                    "Plazo de entrega de la oferta: 30 de junio de 2027.",
+                ):
+                    start = len(parsed_text) + 1
+                    parsed_text += "\n" + unrelated_quote
+                    await conn.execute(
+                        text("""
+                        INSERT INTO clauses VALUES (:clause,:tenant,:project,:document,:revision,
+                            'Other terms',:quote,:start,:end)
+                        """),
+                        {
+                            **ids,
+                            "clause": uuid4(),
+                            "quote": unrelated_quote,
+                            "start": start,
+                            "end": len(parsed_text),
+                        },
+                    )
                 deadline = deadline_identity(revision, clause, 0)
                 metadata = {
-                    "parsed_text": quote,
+                    "parsed_text": parsed_text,
                     "parsed_text_revision_id": str(revision),
                     "parsed_text_page_spans_by_revision": {
                         str(revision): {
@@ -147,14 +172,14 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                             "blob_hash": "f" * 64,
                             "origin": "pdf_file_parser",
                             "status": "OBSERVED_ONLY",
-                            "parsed_text_sha256": sha256(quote.encode()).hexdigest(),
+                            "parsed_text_sha256": sha256(parsed_text.encode()).hexdigest(),
                             "source_pages": 1,
                             "pages": [{"page": 1, "status": "NATIVE_TEXT"}],
                             "spans": [
                                 {
                                     "page": 1,
                                     "start_offset": 0,
-                                    "end_offset": len(quote),
+                                    "end_offset": len(parsed_text),
                                     "method": "NATIVE",
                                     "page_verified": True,
                                 }
@@ -173,7 +198,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                                 session,
                                 document=source,
                                 revision=source_revision,
-                                parsed_text=quote,
+                                parsed_text=parsed_text,
                                 tenant_id=tenant,
                                 project_id=project,
                                 document_id=document,
@@ -188,6 +213,11 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                     assert (
                         await session.scalar(text("SELECT count(*) FROM contract_deadlines")) == 1
                     )
+                    schedule_scenario = await session.begin_nested()
+                    try:
+                        await _exercise_schedule_projection(session, tmp_path, ids, deadline)
+                    finally:
+                        await schedule_scenario.rollback()
                     for offset, expected in [
                         (-60, "low"),
                         (-14, "medium"),
@@ -217,6 +247,8 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         ("high", "critical", due + timedelta(days=1)),
                     ]
                     assert await session.scalar(text("SELECT count(*) FROM alerts")) == 1
+                    with pytest.raises(DeadlineStatusRequired):
+                        await SqlAlchemyAlertRepository(session).delete(deadline, tenant)
                     row = await get_deadline(session, tenant, project, deadline, lock=True)
                     actor = uuid4()
                     await change_status(
@@ -230,7 +262,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                     await reevaluate_project(session, tenant, project, due + timedelta(days=30))
                     row = await get_deadline(session, tenant, project, deadline)
                     assert row["user_status"] == "completed"
-                    assert row["severity"] is None
+                    assert row["severity"] == "critical"
                     assert (
                         await session.scalar(text("SELECT status::text FROM alerts")) == "resolved"
                     )
@@ -242,7 +274,6 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         )
                         == actor
                     )
-                    await _exercise_schedule_projection(session, tmp_path, ids, deadline)
                     await session.execute(
                         text(
                             "UPDATE document_revisions SET valid_to=now() WHERE revision_id=:revision"
@@ -380,8 +411,17 @@ async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
     assert due_today.schedule_match is not None
     assert (await response(tomorrow)).display_status == "vencido_sin_confirmar"  # no daily run yet
     assert (await response(tomorrow)).schedule_match is None
+    assert (await response(tomorrow)).forecast_status == "on_track"
+    await override(DeadlineStatus.AT_RISK)
+    assert (await response(tomorrow)).forecast_status == "at_risk"
+    assert (await response(tomorrow)).display_status == "vencido_sin_confirmar"
+    assert (await response(tomorrow)).severity == "critical"
+    assert await session.scalar(text("SELECT status::text FROM alerts")) == "open"
     await override(DeadlineStatus.COMPLETED)
     assert (await response(tomorrow)).display_status == "completed"
+    assert (await response(tomorrow)).severity == "critical"
+    assert (await response(tomorrow)).forecast_status is None
+    assert await session.scalar(text("SELECT status::text FROM alerts")) == "resolved"
     await override(DeadlineStatus.UNCONFIRMED)
     assert (await response()).display_status == "at_risk_by_schedule"
     await stage([("Delivery", 0), ("Delivery", 3)], document=schedule_document, revision=second)
@@ -399,6 +439,12 @@ async def _exercise_schedule_projection(session, tmp_path, ids, deadline):
     overdue = await response(tomorrow)
     assert overdue.display_status == "vencido_sin_confirmar"
     assert overdue.severity == "critical"
+    await override(DeadlineStatus.ON_TRACK)
+    patched = await response()
+    assert patched.as_of == tomorrow
+    assert patched.forecast_status == "on_track"
+    assert patched.severity == "critical"
+    assert patched.display_status == "vencido_sin_confirmar"
     assert (
         await session.scalar(text("SELECT alert_metadata->>'display_status' FROM alerts"))
         == "vencido_sin_confirmar"

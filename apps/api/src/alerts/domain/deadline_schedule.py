@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
 
 from src.alerts.domain.contract_deadline import DeadlineStatus
@@ -17,6 +18,17 @@ class ScheduleProposal(StrEnum):
     VALIDATED = "validated_by_c2pro"
     AT_RISK = "at_risk_by_schedule"
     UNVALIDATED = "unvalidated"
+
+
+DeadlineForecastStatus = Literal[DeadlineStatus.ON_TRACK, DeadlineStatus.AT_RISK]
+
+
+def deadline_forecast_status(status: DeadlineStatus) -> DeadlineForecastStatus | None:
+    if status == DeadlineStatus.ON_TRACK:
+        return DeadlineStatus.ON_TRACK
+    if status == DeadlineStatus.AT_RISK:
+        return DeadlineStatus.AT_RISK
+    return None
 
 
 class DeadlineDisplayStatus(StrEnum):
