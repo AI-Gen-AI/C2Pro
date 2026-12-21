@@ -2128,7 +2128,9 @@ async def _analyze_owned(
         ),
         outcome=result_status,
     )
-    if parsed_text and document.document_type == DocumentType.CONTRACT and (completed or n4_pilot_complete):
+    if parsed_text and document.document_type == DocumentType.CONTRACT and (
+        completed or n4_pilot_complete or human_approval_required
+    ):
         from src.alerts.adapters.persistence.contract_deadlines import (
             current_date,
             persist_revision_deadlines,

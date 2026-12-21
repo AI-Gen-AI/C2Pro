@@ -7,9 +7,10 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from reportlab.pdfgen.canvas import Canvas
 
 from src.alerts.adapters.persistence.contract_deadlines import _clause_deadlines
-from src.alerts.domain.contract_deadline import deadline_identity
+from src.alerts.domain.contract_deadline import deadline_identity, extract_deadline_candidates
 from src.core.tasks.ingestion_tasks import _split_contract_clause_rows
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 
@@ -65,3 +66,45 @@ async def test_numbered_gate0_pilot_clauses_project_with_dates_and_page_evidence
     assert deadlines["20.3"].due == date(2027, 7, 29)
     assert deadlines["20.7"].due is None
     assert deadlines["20.7"].unresolved_reason == "relative_to_event"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fixed_date", "expected"),
+    [
+        ("31/12/2025", date(2025, 12, 31)),
+        ("30/04/2026", date(2026, 4, 30)),
+    ],
+)
+async def test_synthetic_version_pdf_binds_practical_completion_not_commencement(
+    tmp_path, fixed_date, expected
+):
+    source = tmp_path / "synthetic-version.pdf"
+    pdf = Canvas(str(source), invariant=1)
+    body = pdf.beginText(52, 742)
+    body.textLine("3. - TIME FOR COMPLETION, MILESTONES AND PROGRAMME")
+    body.textLine("3.1 The Works shall commence on 01/06/2025 and shall achieve Practical")
+    body.textLine(
+        f"Completion no later than {fixed_date}, in accordance with the approved programme."
+    )
+    body.textLine(
+        "3.2 The Contractor shall achieve the structural milestone within 120 days of commencement."
+    )
+    pdf.drawText(body)
+    pdf.showPage()
+    pdf.save()
+    blocks = await PDFFileParser().extract_text_and_offsets(source)
+    parsed = "\n\n".join(block["text"] for block in blocks).strip()
+    candidates = [
+        candidate
+        for full, start, _end, _code, _ordinal in _split_contract_clause_rows(parsed)
+        for candidate in extract_deadline_candidates(full)
+        if parsed[start + candidate.start : start + candidate.end] == candidate.quote
+    ]
+    fixed = [candidate for candidate in candidates if candidate.due is not None]
+    assert [candidate.due for candidate in fixed] == [expected]
+    assert "Practical Completion" in fixed[0].quote
+    assert (
+        "01/06/2025" in fixed[0].quote
+    )  # Literal evidence includes prior commencement, but that date is not projected.
+    assert any(candidate.unresolved_reason == "relative_to_event" for candidate in candidates)

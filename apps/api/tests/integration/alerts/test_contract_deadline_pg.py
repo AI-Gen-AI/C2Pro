@@ -12,6 +12,8 @@ from urllib.parse import urlparse
 from uuid import uuid4, uuid5
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from openpyxl import Workbook
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -21,6 +23,7 @@ from src.alerts.adapters.persistence.alert_repository import SqlAlchemyAlertRepo
 from src.alerts.adapters.persistence.contract_deadlines import (
     change_status,
     get_deadline,
+    list_deadlines,
     persist_revision_deadlines,
     reevaluate_project,
 )
@@ -29,7 +32,12 @@ from src.alerts.domain.contract_deadline import (
     DeadlineStatusRequired,
     deadline_identity,
 )
-from src.analysis.adapters.persistence.models import Alert
+from src.analysis.adapters.persistence.document_artifact_repository import (
+    SqlAlchemyDocumentArtifactRepository,
+)
+from src.analysis.adapters.persistence.models import Alert, DocumentArtifactORM
+from src.analysis.domain.trust import CandidateBinding, TrustedCommitOutcome, artifact_digest
+from src.core.tenants.types import require_tenant_id
 
 # Register referenced SQLAlchemy models.
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
@@ -83,7 +91,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                 for sql in [
                     "SET LOCAL search_path TO public",
                     f"CREATE ROLE {role} NOSUPERUSER NOBYPASSRLS",
-                    "CREATE TABLE projects (id uuid PRIMARY KEY)",
+                    "CREATE TABLE projects (id uuid PRIMARY KEY, tenant_id uuid NOT NULL)",
                     """CREATE TABLE documents (
                         id uuid PRIMARY KEY, project_id uuid, tenant_id uuid, document_type text)""",
                     "CREATE TABLE analyses (id uuid PRIMARY KEY)",
@@ -94,18 +102,22 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         text_start_offset integer, text_end_offset integer)""",
                     """CREATE TABLE document_revisions (
                         revision_id uuid PRIMARY KEY, document_id uuid, project_id uuid, tenant_id uuid,
-                        valid_to timestamp, blob_hash text,
+                        valid_to timestamp, blob_hash text, rev_no integer NOT NULL DEFAULT 1,
                         UNIQUE(revision_id, document_id, project_id, tenant_id))""",
                 ]:
                     await conn.execute(text(sql))
                 await conn.run_sync(lambda sync: Alert.__table__.create(sync))
+                await conn.run_sync(_create_trust_projection_fixture)
                 for sql in (
                     *timeline_migration.UPGRADE_STATEMENTS,
                     *proposal_migration.UPGRADE_STATEMENTS,
                 ):
                     await conn.execute(text(sql))
                 await conn.execute(text(source_units_migration.CREATE_SOURCE_UNITS))
-                await conn.execute(text("INSERT INTO projects VALUES (:id)"), {"id": project})
+                await conn.execute(
+                    text("INSERT INTO projects VALUES (:id,:tenant)"),
+                    {"id": project, "tenant": tenant},
+                )
                 ids = {
                     "revision": revision,
                     "document": document,
@@ -122,6 +134,12 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                     ids,
                 )
                 await conn.execute(text(f"GRANT USAGE ON SCHEMA public TO {role}"))
+                await conn.execute(text(f"GRANT USAGE ON SCHEMA system_recovery TO {role}"))
+                await conn.execute(
+                    text(
+                        f"GRANT SELECT, INSERT, UPDATE ON system_recovery.trusted_projection_index TO {role}"
+                    )
+                )
                 await conn.execute(
                     text(
                         f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}"
@@ -274,25 +292,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         )
                         == actor
                     )
-                    await session.execute(
-                        text(
-                            "UPDATE document_revisions SET valid_to=now() WHERE revision_id=:revision"
-                        ),
-                        ids,
-                    )
-                    await reevaluate_project(session, tenant, project, due + timedelta(days=1))
-                    assert await get_deadline(session, tenant, project, deadline) is None
-                    assert (
-                        await session.scalar(text("SELECT retired FROM contract_deadlines")) is True
-                    )
-                    assert (
-                        await session.scalar(
-                            text(
-                                "SELECT reason FROM contract_deadline_history WHERE event_type='retired'"
-                            )
-                        )
-                        == "revision_superseded"
-                    )
+                    await _exercise_trusted_revision_transition(session, ids, deadline)
                     await session.execute(
                         text("SELECT set_config('app.current_tenant', :tenant, true)"),
                         {"tenant": str(foreign)},
@@ -312,6 +312,181 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+def _create_trust_projection_fixture(sync):
+    DocumentArtifactORM.__table__.create(sync)
+    ops = Operations(MigrationContext.configure(sync))
+    ops.execute("CREATE SCHEMA IF NOT EXISTS system_recovery")
+    trust = _migration("20260927_0714_document_artifact_trust_state")
+    trust.op = ops
+    trust._create_projection_index()
+    materialization = _migration("20261004_0002_trusted_artifact_materialization")
+    ops.execute(materialization.ADD_MATERIALIZATION_COLUMNS_SQL)
+    blocked = _migration("20261219_0001_projection_blocked_state")
+    for sql in blocked.UPGRADE_STATEMENTS:
+        ops.execute(sql)
+
+
+async def _exercise_trusted_revision_transition(session, ids, old_deadline):
+    tenant, project, doc, old_rev = (
+        ids[key] for key in ("tenant", "project", "document", "revision")
+    )
+    new_rev, new_clause = uuid4(), uuid4()
+    new_deadline = deadline_identity(new_rev, new_clause, 0)
+    new_due = date(2027, 8, 1)
+    active_clock = date(2027, 7, 15)
+    repo = SqlAlchemyDocumentArtifactRepository(session)
+    scope = require_tenant_id(str(tenant))
+
+    def artifact(revision, ordinal, trust_state):
+        payload = {
+            "doc_type": "contract",
+            "document_id": str(doc),
+            "document_revision_id": str(revision),
+        }
+        return DocumentArtifactORM(
+            artifact_id=uuid4(),
+            document_id=doc,
+            document_revision_id=revision,
+            project_id=project,
+            tenant_id=tenant,
+            payload=payload,
+            lifecycle_status="active",
+            trust_state=trust_state,
+            artifact_version=ordinal,
+            artifact_hash=artifact_digest(payload),
+        )
+
+    async def visible_deadlines():
+        return [row["id"] for row in await list_deadlines(session, tenant, project)]
+
+    async def visible_alerts():
+        return [
+            row.id
+            for row in await SqlAlchemyAlertRepository(session).list_for_project(project, tenant)
+        ]
+
+    session.add(artifact(old_rev, 1, "trusted"))
+    await session.flush()
+    assert await visible_deadlines() == [old_deadline]
+    await session.execute(
+        text("UPDATE document_revisions SET valid_to=now() WHERE revision_id=:revision"), ids
+    )
+    await session.execute(
+        text("INSERT INTO document_revisions VALUES (:id,:document,:project,:tenant,NULL,NULL,2)"),
+        {**ids, "id": new_rev},
+    )
+    assert await visible_deadlines() == [old_deadline]  # New upload alone cannot dislodge A.
+    assert await visible_alerts() == [old_deadline]
+    old_row = await get_deadline(session, tenant, project, old_deadline, lock=True)
+    await change_status(session, old_row, DeadlineStatus.ON_TRACK, None, uuid4(), active_clock)
+    # Reconcile a falsely retired A from deployment of the earlier latest-upload rule.
+    await session.execute(
+        text("UPDATE contract_deadlines SET retired=true WHERE id=:id"), {"id": old_deadline}
+    )
+    await reevaluate_project(session, tenant, project, active_clock)
+    restored = await get_deadline(session, tenant, project, old_deadline)
+    assert restored["user_status"] == "on_track"
+    assert (
+        await session.scalar(
+            text(
+                "SELECT new_value FROM contract_deadline_history WHERE reason='trusted_revision_restored' AND event_type='retired'"
+            )
+        )
+        == "active"
+    )
+
+    proposal = artifact(new_rev, 2, "proposed")
+    session.add(proposal)
+    await session.flush()
+    quoted = "Deadline for delivery is 2027-08-01."
+    await session.execute(
+        text("INSERT INTO clauses VALUES (:id,:tenant,:project,:document,:rev,'C',:quote,0,:end)"),
+        {**ids, "id": new_clause, "rev": new_rev, "quote": quoted, "end": len(quoted)},
+    )
+    # Use the actual ingestion projection to stage the source-bound C candidate.
+    digest = "a" * 64
+    metadata = {
+        "parsed_text": quoted,
+        "parsed_text_revision_id": str(new_rev),
+        "parsed_text_page_spans_by_revision": {
+            str(new_rev): {
+                "revision_id": str(new_rev),
+                "blob_hash": digest,
+                "origin": "pdf_file_parser",
+                "status": "OBSERVED_ONLY",
+                "parsed_text_sha256": sha256(quoted.encode()).hexdigest(),
+                "source_pages": 1,
+                "pages": [{"page": 1, "status": "NATIVE_TEXT"}],
+                "spans": [
+                    {
+                        "page": 1,
+                        "start_offset": 0,
+                        "end_offset": len(quoted),
+                        "method": "NATIVE",
+                        "page_verified": True,
+                    }
+                ],
+            }
+        },
+    }
+    assert (
+        await persist_revision_deadlines(
+            session,
+            document=SimpleNamespace(document_metadata=metadata),
+            revision=SimpleNamespace(revision_id=new_rev, blob_hash=digest),
+            parsed_text=quoted,
+            tenant_id=tenant,
+            project_id=project,
+            document_id=doc,
+            as_of=active_clock,
+        )
+        == 1
+    )
+    assert await visible_deadlines() == [old_deadline]
+    assert await visible_alerts() == [old_deadline]
+    assert await get_deadline(session, tenant, project, new_deadline, lock=True) is None
+    assert await session.scalar(text("SELECT count(*) FROM alerts")) == 1
+    assert await session.scalar(text("SELECT count(*) FROM contract_deadlines")) == 2
+
+    binding = CandidateBinding(proposal.artifact_id, doc, 2, proposal.artifact_hash)
+    committed = await repo.commit_candidate(binding, tenant_id=scope)
+    assert committed.outcome is TrustedCommitOutcome.COMMITTED
+    assert await visible_deadlines() == [new_deadline]
+    assert await visible_alerts() == [new_deadline]
+    assert await get_deadline(session, tenant, project, old_deadline, lock=True) is None
+    new_row = await get_deadline(session, tenant, project, new_deadline, lock=True)
+    assert new_row["due_date"] == new_due
+    assert new_row["user_status"] == "unconfirmed"
+    assert (
+        await session.scalar(
+            text("SELECT retired FROM contract_deadlines WHERE id=:id"), {"id": old_deadline}
+        )
+        is True
+    )
+    assert (
+        await session.scalar(
+            text("SELECT status::text FROM alerts WHERE id=:id"), {"id": old_deadline}
+        )
+        == "resolved"
+    )
+    assert (
+        await session.scalar(
+            text("SELECT status::text FROM alerts WHERE id=:id"), {"id": new_deadline}
+        )
+        == "open"
+    )
+    replay = await repo.commit_candidate(binding, tenant_id=scope)
+    assert replay.outcome is TrustedCommitOutcome.ALREADY_TRUSTED
+    assert (
+        await session.scalar(
+            text(
+                "SELECT count(*) FROM contract_deadline_history WHERE event_type='retired' AND reason='revision_superseded'"
+            )
+        )
+        == 1
+    )
 
 
 async def _exercise_schedule_projection(session, tmp_path, ids, deadline):

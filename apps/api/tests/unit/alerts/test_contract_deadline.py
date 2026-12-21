@@ -178,3 +178,39 @@ def test_status_comments():
             DeadlineStatusPatch(status=status, comment=" ")
         assert DeadlineStatusPatch(status=status, comment=" Acta ").comment == "Acta"
     assert DeadlineStatusPatch(status="on_track").comment is None
+
+
+@pytest.mark.parametrize(
+    ("completion", "expected"),
+    [
+        ("31/12/2025", date(2025, 12, 31)),
+        ("30/04/2026", date(2026, 4, 30)),
+        ("December 31, 2025", date(2025, 12, 31)),
+        ("2026-04-30", date(2026, 4, 30)),
+    ],
+)
+def test_practical_completion_binds_its_own_date_not_the_commencement(completion, expected):
+    source = (
+        "3.1 The Works shall commence on 01/06/2025 and shall achieve Practical Completion "
+        f"no later than {completion}, in accordance with the approved programme."
+    )
+    (candidate,) = extract_deadline_candidates(source)
+    assert candidate.due == expected
+    assert source[candidate.start : candidate.end] == candidate.quote
+
+
+@pytest.mark.parametrize("completion", ["06/07/2026", "date in the June 2026 report"])
+def test_practical_completion_does_not_reuse_the_other_date(completion):
+    source = (
+        "3.1 The Works shall commence on 2025-06-01 and shall achieve Practical Completion "
+        f"no later than {completion}."
+    )
+    assert extract_deadline_candidates(source) == ()
+
+
+def test_practical_completion_with_two_alternatives_has_no_fixed_date():
+    (candidate,) = extract_deadline_candidates(
+        "The Contractor shall reach Practical Completion by 30/04/2026 or 01/05/2026."
+    )
+    assert candidate.due is None
+    assert candidate.unresolved_reason == "ambiguous_multiple_dates"

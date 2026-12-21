@@ -10,6 +10,7 @@ from uuid import UUID, uuid5
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import TextClause
 
 from src.alerts.domain.contract_deadline import (
     CONTRACT_DEADLINE_RULE_ID,
@@ -34,9 +35,25 @@ from src.analysis.domain.schedule_activity_evidence import ScheduleDateState, ob
 from src.documents.application.page_span_lineage import read_a9_physical_page_map
 from src.documents.domain.models import Document
 from src.shared_kernel.enums import AlertSeverity, AlertStatus
+from src.temporal.adapters.persistence.current_revision_sql import current_revision_lateral
 from src.temporal.domain.document_revision import DocumentRevision
 
 DeadlineRow = Mapping[str, Any]
+
+# C3a is the same trusted-current authority used by the other contract readers.
+_CURRENT_CONTRACT = f"CROSS JOIN LATERAL {current_revision_lateral('d.document_id', 'd.tenant_id')} AS current_contract"
+_CANONICAL_DEADLINE = "current_contract.canonical AND current_contract.revision_id = d.revision_id"
+
+
+def canonical_deadline_alert_filter() -> TextClause:
+    """Filter general alert lists without changing the visibility of other alert rules."""
+    return text(f"""
+        (alerts.rule_id IS DISTINCT FROM '{CONTRACT_DEADLINE_RULE_ID}' OR EXISTS (
+            SELECT 1 FROM contract_deadlines d {_CURRENT_CONTRACT}
+            WHERE d.id = alerts.id AND d.tenant_id = alerts.tenant_id
+                AND d.project_id = alerts.project_id AND NOT d.retired AND {_CANONICAL_DEADLINE}
+        ))
+    """)
 
 
 async def lock_project_schedule_projection(
@@ -44,7 +61,14 @@ async def lock_project_schedule_projection(
     tenant_id: UUID,
     project_id: UUID,
 ) -> None:
-    """Serialize schedule ingestion, contract extraction and the daily read/write projection."""
+    """Serialize deadline writers in the same project lock order as contract approval."""
+    # Approval may already hold the stronger FOR UPDATE project lock. Take the
+    # FK's key-share lock BEFORE the advisory lock, so an insert cannot block
+    # on an approving transaction which is itself waiting for our advisory.
+    await session.execute(
+        text("SELECT id FROM projects WHERE id = :project AND tenant_id = :tenant FOR KEY SHARE"),
+        {"project": project_id, "tenant": tenant_id},
+    )
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"),
         {"scope": f"contract_deadline_schedule/{tenant_id}/{project_id}"},
@@ -171,10 +195,13 @@ async def _record_alert_changes(
     actor_id: UUID | None,
     new_status: DeadlineStatus | None,
     value: str | None,
+    restored: bool,
 ) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     if row["retired"]:
         events.append(await _history(session, row, "retired", "active", "retired", as_of, reason))
+    elif restored:
+        events.append(await _history(session, row, "retired", "retired", "active", as_of, reason))
     if new_status is not None:
         events.append(
             await _history(
@@ -205,36 +232,40 @@ async def _sync_alert(
     reason: str = "clock",
     actor_id: UUID | None = None,
     new_status: DeadlineStatus | None = None,
+    restored: bool = False,
 ) -> None:
     old_status = row["user_status"]
     status = DeadlineStatus(new_status if new_status is not None else old_status)
-    severity = deadline_severity(
-        row["due_date"], as_of, thresholds_for_project(row["project_id"])
-    )
+    severity = deadline_severity(row["due_date"], as_of, thresholds_for_project(row["project_id"]))
     value = severity.value if severity is not None else None
     if row["retired"]:
         value = None
-    events = await _record_alert_changes(session, row, as_of, reason, actor_id, new_status, value)
+    events = await _record_alert_changes(
+        session, row, as_of, reason, actor_id, new_status, value, restored
+    )
     match = row["schedule_match"]
     if row["retired"] or not accepts_schedule_proposal(row["due_date"], as_of):
         match = None
     await session.execute(
         text("""
         UPDATE contract_deadlines SET user_status = :status, severity = :severity,
-            schedule_match = CAST(:schedule_match AS jsonb), evaluated_as_of = :as_of WHERE id = :id AND tenant_id = :tenant_id
+            schedule_match = CAST(:schedule_match AS jsonb), evaluated_as_of = :as_of,
+            retired = :retired WHERE id = :id AND tenant_id = :tenant_id
     """),
         {
             "status": status.value,
             "schedule_match": json.dumps(match) if match else None,
             "severity": value,
             "as_of": as_of,
+            "retired": row["retired"],
             "id": row["id"],
             "tenant_id": row["tenant_id"],
         },
     )
 
     alert = await _get_or_create_alert(session, row, value)
-    _apply_alert_projection(alert, row, as_of, status, value, match, events)
+    if alert is not None:
+        _apply_alert_projection(alert, row, as_of, status, value, match, events)
     await session.flush()
 
 
@@ -242,7 +273,7 @@ async def _get_or_create_alert(
     session: AsyncSession,
     row: DeadlineRow,
     value: str | None,
-) -> Alert:
+) -> Alert | None:
     alert = (
         await session.execute(
             select(Alert)
@@ -254,7 +285,7 @@ async def _get_or_create_alert(
             .with_for_update()
         )
     ).scalar_one_or_none()
-    if alert is None:
+    if alert is None and not row["retired"]:
         alert = Alert(
             id=row["id"],
             tenant_id=row["tenant_id"],
@@ -340,13 +371,13 @@ async def get_deadline(
     *,
     lock: bool = False,
 ) -> DeadlineRow | None:
-    query = """
-        SELECT d.* FROM contract_deadlines d JOIN document_revisions r
-            ON r.revision_id = d.revision_id
+    query = f"""
+        SELECT d.* FROM contract_deadlines d {_CURRENT_CONTRACT}
         WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND d.id=:deadline_id
-            AND NOT d.retired AND r.valid_to IS NULL
+            AND NOT d.retired AND {_CANONICAL_DEADLINE}
     """
     if lock:
+        await lock_project_schedule_projection(session, tenant_id, project_id)
         query += " FOR UPDATE OF d"
     row = (
         (
@@ -367,9 +398,10 @@ async def list_deadlines(
     rows = (
         (
             await session.execute(
-                text("""
-            SELECT d.* FROM contract_deadlines d JOIN document_revisions r ON r.revision_id=d.revision_id
-            WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND NOT d.retired AND r.valid_to IS NULL
+                text(f"""
+            SELECT d.* FROM contract_deadlines d {_CURRENT_CONTRACT}
+            WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id
+                AND NOT d.retired AND {_CANONICAL_DEADLINE}
             ORDER BY d.due_date NULLS LAST, d.id
             """),
                 {"tenant_id": tenant_id, "project_id": project_id},
@@ -409,45 +441,46 @@ async def reevaluate_project(
     project_id: UUID,
     as_of: date,
     *,
-    superseded_document: UUID | None = None,
+    document_id: UUID | None = None,
     reason: str = "daily_reevaluation",
 ) -> int:
     await lock_project_schedule_projection(session, tenant_id, project_id)
-    query = """
-        SELECT d.*, r.valid_to FROM contract_deadlines d
+    query = f"""
+        SELECT d.*, (r.rev_no < approved.rev_no) AS superseded
+        FROM contract_deadlines d
         JOIN document_revisions r ON r.revision_id=d.revision_id
-        WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND NOT d.retired
+        {_CURRENT_CONTRACT}
+        JOIN document_revisions approved ON approved.revision_id=current_contract.revision_id
+        WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND current_contract.canonical
+            AND (d.revision_id=approved.revision_id OR (NOT d.retired AND r.rev_no < approved.rev_no))
     """
     params = {"tenant_id": tenant_id, "project_id": project_id}
-    if superseded_document is not None:
-        query += " AND d.document_id=:document_id AND r.valid_to IS NOT NULL"
-        params["document_id"] = superseded_document
+    if document_id is not None:
+        query += " AND d.document_id=:document_id"
+        params["document_id"] = document_id
     query += " ORDER BY d.id FOR UPDATE OF d"
     rows = (await session.execute(text(query), params)).mappings().all()
     activities: tuple[ScheduleActivity, ...] = ()
     if any(
-        row["valid_to"] is None and accepts_schedule_proposal(row["due_date"], as_of)
-        for row in rows
+        not row["superseded"] and accepts_schedule_proposal(row["due_date"], as_of) for row in rows
     ):
         activities = await _schedule_activities(session, tenant_id, project_id)
     for result in rows:
         row = dict(result)
-        if row["valid_to"] is not None:
-            await session.execute(
-                text(
-                    "UPDATE contract_deadlines SET retired=true WHERE id=:id AND tenant_id=:tenant_id"
-                ),
-                {"id": row["id"], "tenant_id": tenant_id},
-            )
+        effective_date = max(as_of, row["evaluated_as_of"] or as_of)
+        if row["superseded"]:
             await _sync_alert(
-                session, {**row, "retired": True}, as_of, reason="revision_superseded"
+                session, {**row, "retired": True}, effective_date, reason="revision_superseded"
             )
         else:
+            restored = row["retired"]
+            row["retired"] = False
             await _sync_alert(
                 session,
-                {**row, "schedule_match": _schedule_match(row, as_of, activities)},
-                as_of,
-                reason=reason,
+                {**row, "schedule_match": _schedule_match(row, effective_date, activities)},
+                effective_date,
+                reason="trusted_revision_restored" if restored else reason,
+                restored=restored,
             )
     return len(rows)
 
@@ -466,7 +499,7 @@ async def persist_revision_deadlines(
     if revision is None:
         return 0
     revision_id = revision.revision_id
-    await reevaluate_project(session, tenant_id, project_id, as_of, superseded_document=document_id)
+    await lock_project_schedule_projection(session, tenant_id, project_id)
     page_map = read_a9_physical_page_map(
         document.document_metadata,
         parsed_text=parsed_text,
@@ -491,24 +524,15 @@ async def persist_revision_deadlines(
     )
     count = 0
     scope = _scope(tenant_id, project_id, document_id, revision_id)
-    activities: tuple[ScheduleActivity, ...] | None = None
     for result in clauses:
         for deadline in _clause_deadlines(
             dict(result), parsed_text, page_map["spans"], revision_id
         ):
             await _insert_deadline(session, scope, deadline)
-            row = await get_deadline(session, tenant_id, project_id, deadline.id, lock=True)
-            if row is None:
-                continue
-            if activities is None and accepts_schedule_proposal(deadline.due, as_of):
-                activities = await _schedule_activities(session, tenant_id, project_id)
-            await _sync_alert(
-                session,
-                {**row, "schedule_match": _schedule_match(row, as_of, activities or ())},
-                as_of,
-                reason="contract_analysis",
-            )
             count += 1
+    await reevaluate_project(
+        session, tenant_id, project_id, as_of, document_id=document_id, reason="contract_analysis"
+    )
     return count
 
 

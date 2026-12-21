@@ -158,6 +158,15 @@ _COMPLETION_DECLARATION = re.compile(
     re.IGNORECASE,
 )
 _ES_NUMERIC_DATE = re.compile(r"(?<![\d/])(?P<dd>\d{2})/(?P<mm>\d{2})/(?P<yyyy>\d{4})(?![\d/])")
+_PRACTICAL_COMPLETION_CUE = re.compile(
+    r"\b(?:shall|must)\s+(?:achieve|reach|attain)\s+practical\s+completion\s+"
+    r"(?:no\s+later\s+than|by|on\s+or\s+before)\s+",
+    re.IGNORECASE,
+)
+_DATE_ALTERNATIVE = re.compile(
+    r"\s*(?:[,(/]\s*)?(?:or|and|to|until)\s+(?:(?:on|by|no\s+later\s+than)\s+)?",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +216,28 @@ def _has_direct_date(
     return any(_DIRECT_DATE_CUE.search(quote[: match.start()]) for match in matches)
 
 
+def _practical_completion_matches(body: str, cues: list[re.Match[str]]) -> list[re.Match[str]]:
+    matches: list[re.Match[str]] = []
+    for cue in cues:
+        if match := _practical_completion_date(body, cue.end()):
+            matches.append(match)
+            alternative = _DATE_ALTERNATIVE.match(body, match.end())
+            if alternative and (
+                other := _DATE.match(body, alternative.end())
+                or _ES_NUMERIC_DATE.match(body, alternative.end())
+            ):
+                matches.append(other)
+    return matches
+
+
+def _practical_completion_date(body: str, pos: int) -> re.Match[str] | None:
+    if match := _DATE.match(body, pos):
+        return match
+    numeric = _ES_NUMERIC_DATE.match(body, pos)
+    # No locale guess in English. A first component larger than 12 rules out MM/DD.
+    return numeric if numeric and int(numeric["dd"]) > 12 else None
+
+
 def _deadline_in_sentence(raw: str, offset: int) -> DeadlineCandidate | None:
     stripped = raw.lstrip()
     quote = stripped.rstrip()
@@ -215,18 +246,22 @@ def _deadline_in_sentence(raw: str, offset: int) -> DeadlineCandidate | None:
     declaration = _COMPLETION_DECLARATION.match(body)
     if _OTHER_SUBJECT.search(body) or _NON_BINDING_CONTEXT.search(body):
         return None
-    if not (declaration or _has_deadline_subject(body)):
+    practical_cues = list(_PRACTICAL_COMPLETION_CUE.finditer(body))
+    if not (declaration or practical_cues or _has_deadline_subject(body)):
         return None
     start = offset + len(raw) - len(stripped)
     end = start + len(quote)
-    matches = _dates_for_sentence(body, declaration)
-    if _RELATIVE.search(body):
+    if practical_cues:
+        matches = _practical_completion_matches(body, practical_cues)
+    else:
+        matches = _dates_for_sentence(body, declaration)
+    if not practical_cues and _RELATIVE.search(body):
         if matches and not _has_direct_date(body, declaration, matches):
             return None
         return DeadlineCandidate(None, quote, start, end, "relative_to_event")
-    if not _has_direct_date(body, declaration, matches):
+    if not matches or (not practical_cues and not _has_direct_date(body, declaration, matches)):
         return None
-    if len(matches) > 1:
+    if len(matches) > 1 or len(practical_cues) > 1:
         return DeadlineCandidate(None, quote, start, end, "ambiguous_multiple_dates")
     try:
         due = _parse_date(matches[0])
