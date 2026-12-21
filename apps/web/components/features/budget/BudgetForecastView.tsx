@@ -105,6 +105,8 @@ function SourceCard({
   onChoose?: (role: BudgetRole) => void;
 }) {
   const Icon = role === "contracted" ? Wallet : FileSpreadsheet;
+  const exclusions = value?.exclusions ?? [];
+  const totals = value?.totals_by_currency ?? [];
   return (
     <section
       aria-label={LABELS[role]}
@@ -116,18 +118,25 @@ function SourceCard({
         </span>
         <h2 className="text-sm font-semibold">{LABELS[role]}</h2>
       </div>
+      {exclusions.length > 0 && totals.length > 0 && (
+        <p className="text-xs font-medium text-muted-foreground">
+          Subtotal de las partidas incluidas
+        </p>
+      )}
       {!value ? (
         <p className="text-base font-semibold">Sin fuente seleccionada</p>
       ) : value.total ? (
         <p className="text-2xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">
           {moneyText(value.total)}
         </p>
+      ) : totals.length === 0 ? (
+        <p className="text-base font-semibold">Sin total utilizable</p>
       ) : (
         <ul
-          aria-label={`Totales de ${LABELS[role].toLowerCase()} por moneda`}
+          aria-label={`${exclusions.length > 0 ? "Subtotales" : "Totales"} de ${LABELS[role].toLowerCase()} por moneda`}
           className="space-y-1 text-lg font-semibold tabular-nums"
         >
-          {value.totals_by_currency.map((total) => (
+          {totals.map((total) => (
             <li className="[overflow-wrap:anywhere]" key={total.currency}>
               {moneyText(total)}
             </li>
@@ -157,6 +166,35 @@ function SourceCard({
               ? "Presupuesto base del contrato"
               : "Coste total actualizado"}
           </p>
+        )}
+        {exclusions.length > 0 && (
+          <details className="rounded-md border border-border bg-background p-2.5 text-foreground">
+            <summary className="cursor-pointer font-medium">
+              {exclusions.length}{" "}
+              {exclusions.length === 1 ? "exclusión" : "exclusiones"} en{" "}
+              {LABELS[role].toLowerCase()}
+            </summary>
+            <ul
+              aria-label={`Exclusiones de ${LABELS[role].toLowerCase()}`}
+              className="mt-2 max-h-56 space-y-2 overflow-y-auto pr-1"
+            >
+              {exclusions.map((entry) => (
+                <li
+                  className="border-t border-border pt-2 [overflow-wrap:anywhere]"
+                  key={`${entry.scope}:${entry.locator}:${entry.reason}`}
+                >
+                  <span className="block font-medium">
+                    {entry.scope === "sheet"
+                      ? `Hoja: ${entry.sheet}`
+                      : `${entry.item_code ? `Partida ${entry.item_code} · ` : ""}${entry.locator}`}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {entry.reason_text}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {onChoose && (
           <Button
@@ -223,19 +261,16 @@ function ComparedSide({
 
 function statusExplanation(data: BudgetForecastSummary): string {
   if (data.reason === "currency_mismatch") {
-    const contracted = data.contracted?.total?.currency;
-    const forecast = data.forecast?.total?.currency;
+    const contracted = data.contracted?.totals_by_currency[0]?.currency;
+    const forecast = data.forecast?.totals_by_currency[0]?.currency;
     return contracted && forecast
-      ? `El contratado está en ${contracted} y la previsión en ${forecast}. No se convierten divisas ni se calcula una desviación.`
+      ? `El contratado está en ${contracted} y la previsión en ${forecast}. No se convierten divisas ni se calcula una desviación. Selecciona fuentes con la misma moneda.`
       : "Las fuentes tienen monedas distintas. No se calcula una desviación.";
   }
-  if (data.reason === "mixed_currencies")
-    return "Al menos una fuente contiene varias monedas. Se muestran sus totales por moneda, sin sumarlas ni comparar importes entre divisas.";
-  if (!data.contracted && !data.forecast)
-    return "Selecciona las dos revisiones para empezar la comparación. Las subidas nuevas no sustituyen ninguna fuente automáticamente.";
-  return data.reason === "missing_contracted"
-    ? "Falta seleccionar el presupuesto contratado."
-    : "Falta seleccionar la previsión actualizada.";
+  return (
+    data.reason_text ??
+    "No se pudo calcular una comparación fiable. Revisa las fuentes seleccionadas."
+  );
 }
 
 export function BudgetForecastView({
@@ -248,11 +283,8 @@ export function BudgetForecastView({
   onChoose?: (role: BudgetRole) => void;
 }) {
   const comparable = data.status === "comparable";
-  const label = comparable
-    ? "Comparable"
-    : data.status === "not_comparable"
-      ? "No comparable"
-      : "Fuentes pendientes";
+  const label =
+    data.status === "partial" ? "Comparación parcial" : "No comparable";
   return (
     <div className="space-y-5">
       {!comparable && (

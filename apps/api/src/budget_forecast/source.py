@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from typing import Any
@@ -12,7 +13,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
-from src.budget_forecast.summary import SourceLine
+from src.budget_forecast.summary import BudgetSourceExclusion, SourceLine
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
 
 MAX_LINES = 10_000
@@ -195,96 +196,247 @@ def _value(cells: Sequence[Any], index: int | None, sheet: str, row_number: int)
     return cell.value
 
 
-def parse_xlsx_budget(source: bytes) -> list[SourceLine]:
-    """Read each worksheet with a literal line table, excluding explicit subtotals."""
+_EXCLUSION_TEXT = {
+    "hidden_sheet": "La hoja está oculta. Hazla visible si contiene partidas que deben compararse.",
+    "unrecognized_sheet": "No se encontró una tabla con código de partida e importe. Revisa los encabezados.",
+    "empty_sheet": "La hoja no contiene partidas.",
+    "unmapped_budget_row": "Hay un posible importe fuera de la tabla. Mueve la partida debajo de sus encabezados si corresponde al presupuesto.",
+    "ambiguous_budget_headers": "Hay varias columnas posibles para un mismo dato. Deja un único encabezado por dato.",
+    "missing_currency_header": "Indica la moneda en una columna o en el encabezado del importe.",
+    "unverified_xlsx_cell": "La celda contiene una fórmula o un error. Guarda un valor literal y revisa el importe.",
+    "xlsx_currency_conflicts_with_header": "La moneda de la partida no coincide con la del encabezado.",
+    "xlsx_currency_conflicts_with_amount": "La moneda indicada no coincide con la del importe o su formato.",
+    "missing_or_invalid_currency": "Indica una moneda con su código de tres letras (por ejemplo, EUR).",
+    "missing_or_invalid_item_code": "Falta un código de partida válido. Corrígelo para emparejar la partida.",
+    "invalid_item_description": "La descripción no es texto válido o es demasiado larga.",
+    "invalid_or_excessively_precise_amount": "Falta un importe válido, es ambiguo o tiene demasiados decimales.",
+    "duplicate_item_code": "El código está repetido. Usa un código único por partida en todo el archivo.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetWorkbook:
+    lines: list[SourceLine]
+    exclusions: list[BudgetSourceExclusion]
+
+
+def _sheet_exclusion(sheet: str, reason: str, locator: str | None = None) -> BudgetSourceExclusion:
+    return BudgetSourceExclusion(
+        scope="sheet",
+        sheet=sheet,
+        locator=locator or sheet,
+        item_code=None,
+        reason=reason,
+        reason_text=_EXCLUSION_TEXT[reason],
+    )
+
+
+def _row_exclusion(
+    sheet: str, locator: str, reason: str, code: str | None
+) -> BudgetSourceExclusion:
+    return BudgetSourceExclusion(
+        scope="row",
+        sheet=sheet,
+        locator=locator,
+        item_code=code,
+        reason=reason,
+        reason_text=_EXCLUSION_TEXT[reason],
+    )
+
+
+def _row_line(
+    cells: Sequence[Any],
+    sheet: str,
+    row: int,
+    header: tuple[dict[str, int], tuple[int, ...], str | None],
+) -> SourceLine | None:
+    indices, measures, denomination = header
+    code = _value(cells, indices["code"], sheet, row)
+    description = _value(cells, indices.get("description"), sheet, row)
+    # Explicit roll-ups are not partidas. A formula on an explicit subtotal
+    # is not used. Never treat an unrecognized numeric row as a roll-up.
+    if _label(code) in _TOTALS or (_empty(code) and _label(description) in _TOTALS):
+        return None
+    if (
+        isinstance(code, str)
+        and code.endswith("#")
+        and measures
+        and all(_empty(_value(cells, i, sheet, row)) for i in measures)
+    ):
+        return None
+    amount_col = indices["amount"]
+    cell_name = f"{get_column_letter(amount_col + 1)}{row}"
+    locator = f"{sheet}!{cell_name}"
+    raw_currency = _value(cells, indices.get("currency"), sheet, row)
+    currency = _currency(raw_currency if not _empty(raw_currency) else denomination, locator)
+    if denomination and currency != denomination:
+        raise BudgetSourceError("xlsx_currency_conflicts_with_header", locator)
+    raw_amount = _value(cells, amount_col, sheet, row)
     try:
-        # Upload length does not bound ZIP expansion or worksheet dimensions.
+        number_format = (
+            getattr(cells[amount_col], "number_format", "") if amount_col < len(cells) else ""
+        )
+        ExcelFileParser._require_budget_currency_consistency(
+            raw_amount, currency, locator=locator, number_format=number_format or ""
+        )
+    except ExcelParsingError as exc:
+        raise BudgetSourceError("xlsx_currency_conflicts_with_amount", locator) from exc
+    return SourceLine(
+        _code(code, locator),
+        _description(description, locator),
+        _amount(raw_amount, locator, xlsx=True),
+        currency,
+        sheet,
+        cell_name,
+        locator,
+    )
+
+
+def _row_code(cells: Sequence[Any], index: int, locator: str) -> str | None:
+    if index >= len(cells) or cells[index].data_type in ("f", "e"):
+        return None
+    try:
+        return _code(cells[index].value, locator)
+    except BudgetSourceError:
+        return None
+
+
+def _looks_like_amount(cell: Any) -> bool:
+    if cell.data_type in ("f", "e"):
+        return True
+    if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+        return True
+    if not isinstance(cell.value, str) or not any(c.isdigit() for c in cell.value):
+        return False
+    try:
+        return ExcelFileParser._coerce_budget_decimal(cell.value) is not None
+    except ExcelParsingError:
+        return False
+
+
+def _inspect_sheet(sheet: Any) -> BudgetWorkbook:
+    if sheet.sheet_state != "visible":
+        return BudgetWorkbook([], [_sheet_exclusion(sheet.title, "hidden_sheet")])
+    if (sheet.max_row or 0) > _MAX_SHEET_ROWS or (sheet.max_column or 0) > _MAX_COLUMNS:
+        raise BudgetSourceError("budget_worksheet_too_large", sheet.title)
+    sheet.reset_dimensions()
+    header = None
+    lines: list[SourceLine] = []
+    exclusions: list[BudgetSourceExclusion] = []
+    before_header: list[tuple[int, Sequence[Any]]] = []
+    nonempty = False
+    for row, cells in enumerate(sheet.iter_rows(), start=1):
+        location = f"{sheet.title}!{row}"
+        if row > _MAX_SHEET_ROWS or len(cells) > _MAX_COLUMNS:
+            raise BudgetSourceError("budget_worksheet_too_large", location)
+        if not any(not _empty(cell.value) for cell in cells):
+            continue
+        nonempty = True
+        if header is None:
+            try:
+                header = _header(cells, location)
+            except BudgetSourceError as exc:
+                return BudgetWorkbook([], [_sheet_exclusion(sheet.title, exc.code, exc.locator)])
+            if header is None:
+                # Keep whole rows only when at least one cell looks like an amount.
+                if any(_looks_like_amount(cell) for cell in cells):
+                    before_header.append((row, cells))
+                continue
+            code_col, amount_col = header[0]["code"], header[0]["amount"]
+            for earlier_row, earlier_cells in before_header:
+                if amount_col >= len(earlier_cells) or not _looks_like_amount(
+                    earlier_cells[amount_col]
+                ):
+                    continue
+                earlier_code = _row_code(earlier_cells, code_col, location)
+                if _label(earlier_code) in _TOTALS:
+                    continue
+                earlier_location = f"{sheet.title}!{get_column_letter(amount_col + 1)}{earlier_row}"
+                exclusions.append(
+                    _row_exclusion(
+                        sheet.title, earlier_location, "unmapped_budget_row", earlier_code
+                    )
+                )
+            before_header.clear()
+            continue
+        try:
+            line = _row_line(cells, sheet.title, row, header)
+            if line is not None:
+                lines.append(line)
+        except BudgetSourceError as exc:
+            exclusions.append(
+                _row_exclusion(
+                    sheet.title,
+                    exc.locator or location,
+                    exc.code,
+                    _row_code(cells, header[0]["code"], location),
+                )
+            )
+        if len(lines) + len(exclusions) > MAX_LINES:
+            raise BudgetSourceError("budget_line_count_out_of_range")
+    if header is None or (not lines and not exclusions):
+        return BudgetWorkbook(
+            [],
+            [
+                _sheet_exclusion(
+                    sheet.title,
+                    "unrecognized_sheet" if nonempty and header is None else "empty_sheet",
+                )
+            ],
+        )
+    return BudgetWorkbook(lines, exclusions)
+
+
+def _drop_duplicate_codes(workbook: BudgetWorkbook) -> BudgetWorkbook:
+    counts: dict[str, int] = {}
+    for line in workbook.lines:
+        counts[line.item_code] = counts.get(line.item_code, 0) + 1
+    # A code on an invalid row still makes a valid row with the same code
+    # ambiguous; don't make it look as though one of the two was selected.
+    for exclusion in workbook.exclusions:
+        if exclusion.item_code is not None:
+            counts[exclusion.item_code] = counts.get(exclusion.item_code, 0) + 1
+    lines = []
+    for line in workbook.lines:
+        if counts[line.item_code] == 1:
+            lines.append(line)
+        else:
+            workbook.exclusions.append(
+                _row_exclusion(
+                    line.sheet or "", line.locator, "duplicate_item_code", line.item_code
+                )
+            )
+    return BudgetWorkbook(lines, workbook.exclusions)
+
+
+def extract_xlsx_budget(source: bytes) -> BudgetWorkbook:
+    """Return the verified subset AND every excluded worksheet or partida."""
+    try:
         with ZipFile(BytesIO(source)) as archive:
             if sum(entry.file_size for entry in archive.infolist()) > _MAX_UNCOMPRESSED:
                 raise BudgetSourceError("budget_workbook_too_large")
         book = load_workbook(BytesIO(source), read_only=True, data_only=False, keep_links=False)
-    except (BadZipFile, InvalidFileException, KeyError, ValueError, OSError) as exc:
-        if isinstance(exc, BudgetSourceError):
-            raise
-        raise BudgetSourceError("invalid_xlsx_workbook") from exc
-    try:
-        if len(book.worksheets) > _MAX_WORKSHEETS:
-            raise BudgetSourceError("budget_workbook_too_large")
-        result: list[SourceLine] = []
-        for sheet in book.worksheets:
-            if sheet.sheet_state != "visible":
-                continue  # Hidden templates and prior scenarios are not part of the selected budget.
-            if (sheet.max_row or 0) > _MAX_SHEET_ROWS or (sheet.max_column or 0) > _MAX_COLUMNS:
-                raise BudgetSourceError("budget_worksheet_too_large", sheet.title)
-            # Ignore possibly undersized dimension metadata in a manually produced XLSX.
-            # Parse with actual row and column bounds; never silently truncate at the cap.
-            sheet.reset_dimensions()
-            header = None
-            for row_number, cells in enumerate(sheet.iter_rows(), start=1):
-                location = f"{sheet.title}!{row_number}"
-                if row_number > _MAX_SHEET_ROWS or len(cells) > _MAX_COLUMNS:
-                    raise BudgetSourceError("budget_worksheet_too_large", location)
-                if header is None:
-                    header = _header(cells, location)
+        try:
+            if len(book.sheetnames) > _MAX_WORKSHEETS:
+                raise BudgetSourceError("budget_workbook_too_large")
+            workbook = BudgetWorkbook([], [])
+            worksheets = {sheet.title: sheet for sheet in book.worksheets}
+            for name in book.sheetnames:
+                if name not in worksheets:
+                    workbook.exclusions.append(_sheet_exclusion(name, "unrecognized_sheet"))
                     continue
-                if not any(not _empty(cell.value) for cell in cells):
-                    continue
-                indices, measures, denomination = header
-
-                code = _value(cells, indices["code"], sheet.title, row_number)
-                description = _value(cells, indices.get("description"), sheet.title, row_number)
-                # Explicit roll-up labels are not item codes; hierarchical exports
-                # also mark chapter totals by blank measurements/price and a code ending '#'.
-                if _label(code) in _TOTALS or (_empty(code) and _label(description) in _TOTALS):
-                    continue
-                if (
-                    isinstance(code, str)
-                    and code.endswith("#")
-                    and measures
-                    and all(_empty(_value(cells, i, sheet.title, row_number)) for i in measures)
-                ):
-                    continue
-                amount_col = indices["amount"]
-                cell_name = f"{get_column_letter(amount_col + 1)}{row_number}"
-                locator = f"{sheet.title}!{cell_name}"
-                raw_currency = _value(cells, indices.get("currency"), sheet.title, row_number)
-                currency = _currency(
-                    raw_currency if not _empty(raw_currency) else denomination, locator
-                )
-                if denomination and currency != denomination:
-                    raise BudgetSourceError("xlsx_currency_conflicts_with_header", locator)
-                raw_amount = _value(cells, amount_col, sheet.title, row_number)
-                try:
-                    number_format = (
-                        getattr(cells[amount_col], "number_format", "")
-                        if amount_col < len(cells)
-                        else ""
-                    )
-                    ExcelFileParser._require_budget_currency_consistency(
-                        raw_amount, currency, locator=locator, number_format=number_format or ""
-                    )
-                except ExcelParsingError as exc:
-                    raise BudgetSourceError("xlsx_currency_conflicts_with_amount", locator) from exc
-                result.append(
-                    SourceLine(
-                        _code(code, locator),
-                        _description(description, locator),
-                        _amount(raw_amount, locator, xlsx=True),
-                        currency,
-                        sheet.title,
-                        cell_name,
-                        locator,
-                    )
-                )
-                if len(result) > MAX_LINES:
+                result = _inspect_sheet(worksheets[name])
+                workbook.lines.extend(result.lines)
+                workbook.exclusions.extend(result.exclusions)
+                if len(workbook.lines) + len(workbook.exclusions) > MAX_LINES:
                     raise BudgetSourceError("budget_line_count_out_of_range")
-        return _verified_lines(result)
+            return _drop_duplicate_codes(workbook)
+        finally:
+            book.close()
+    except BudgetSourceError:
+        raise
     except (BadZipFile, InvalidFileException, KeyError, ValueError, OSError) as exc:
-        if isinstance(exc, BudgetSourceError):
-            raise
         raise BudgetSourceError("invalid_xlsx_workbook") from exc
-    finally:
-        book.close()
 
 
 def parse_bc3_budget(parsed: Mapping[str, Any]) -> list[SourceLine]:

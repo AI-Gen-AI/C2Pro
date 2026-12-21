@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from openpyxl import Workbook
 
-from src.budget_forecast.source import BudgetSourceError, parse_bc3_budget, parse_xlsx_budget
+from src.budget_forecast.source import BudgetSourceError, extract_xlsx_budget, parse_bc3_budget
 from src.budget_forecast.summary import BudgetSnapshot, BudgetSourceRef, SourceLine, summarize
 
 
@@ -85,7 +85,7 @@ def test_rank_limits_to_ten_and_breaks_magnitude_ties_by_code() -> None:
 @pytest.mark.parametrize(
     "has_contracted,has_forecast,reason",
     [
-        (False, False, "missing_contracted"),
+        (False, False, "missing_both_sources"),
         (False, True, "missing_contracted"),
         (True, False, "missing_forecast"),
     ],
@@ -95,7 +95,7 @@ def test_missing_input_never_looks_like_zero(has_contracted, has_forecast, reaso
     result = summarize(
         uuid4(), source if has_contracted else None, source if has_forecast else None
     )
-    assert result.status == "incomplete" and result.reason == reason
+    assert result.status == "not_comparable" and result.reason == reason
     assert result.deviation is None and not result.top_deviations
 
 
@@ -116,8 +116,11 @@ def test_xlsx_multiple_sheets_and_exact_amount_cell_addresses() -> None:
             ("Extra", [["Item code", "Currency", "Coste previsto"], ["A02", "EUR", 0]]),
         ]
     )
-    extracted = parse_xlsx_budget(original)
-    assert [(r.item_code, r.amount, r.currency, r.sheet, r.cell) for r in extracted] == [
+    extracted = extract_xlsx_budget(original)
+    assert [(x.sheet, x.reason) for x in extracted.exclusions] == [
+        ("Resumen", "unrecognized_sheet")
+    ]
+    assert [(r.item_code, r.amount, r.currency, r.sheet, r.cell) for r in extracted.lines] == [
         ("001", Decimal("1234.50"), "EUR", "Mediciones", "C4"),
         ("A02", Decimal(0), "EUR", "Extra", "C2"),
     ]
@@ -153,8 +156,10 @@ def test_xlsx_multiple_sheets_and_exact_amount_cell_addresses() -> None:
     ],
 )
 def test_xlsx_rejects_guessing_or_partial_results(rows, expected) -> None:
-    with pytest.raises(BudgetSourceError, match=expected):
-        parse_xlsx_budget(xlsx([("Costes", rows)]))
+    result = extract_xlsx_budget(xlsx([("Costes", rows)]))
+    assert result.lines == []
+    assert result.exclusions and all(item.reason == expected for item in result.exclusions)
+    assert all(item.reason_text and item.sheet == "Costes" for item in result.exclusions)
 
 
 def test_preparsed_bc3_preserves_real_partida_reference_not_spreadsheet_coordinates() -> None:
@@ -182,3 +187,72 @@ def test_preparsed_bc3_rejects_a_unit_price_instead_of_total() -> None:
         parse_bc3_budget(
             {"currency": "EUR", "chapters": [{"units": [{"code": "01", "price": 100}]}]}
         )
+
+
+def test_partial_workbook_lists_each_exclusion_without_claiming_a_total_or_ranking() -> None:
+    result = extract_xlsx_budget(
+        xlsx(
+            [
+                (
+                    "Partidas",
+                    [["Partida", "Importe (EUR)"], ["A.01", 50], ["A.02", "=5+5"], ["A.03", 22]],
+                ),
+                ("No reconocida", [["Producto", "Valor"], ["Operación", 18]]),
+                ("Duplicadas", [["Partida", "Importe (EUR)"], ["A.03", 12]]),
+            ]
+        )
+    )
+    before = snapshot("completo.xlsx", [("A.01", "55", "EUR")])
+    after = BudgetSnapshot(before.source, result.lines, result.exclusions)
+    comparison = summarize(uuid4(), before, after)
+    assert comparison.status == "partial" and comparison.reason == "excluded_rows_or_sheets"
+    assert comparison.reason_text and "versión completa" in comparison.reason_text
+    assert comparison.deviation is None and comparison.top_deviations == []
+    assert comparison.forecast is not None and comparison.forecast.total is None
+    assert comparison.forecast.totals_by_currency[0].amount == 50
+    assert [
+        (item.scope, item.locator, item.item_code, item.reason) for item in result.exclusions
+    ] == [
+        ("row", "Partidas!B3", "A.02", "unverified_xlsx_cell"),
+        ("sheet", "No reconocida", None, "unrecognized_sheet"),
+        ("row", "Partidas!B4", "A.03", "duplicate_item_code"),
+        ("row", "Duplicadas!B2", "A.03", "duplicate_item_code"),
+    ]
+
+
+def test_amount_before_recognized_header_is_reported_in_exact_cell() -> None:
+    result = extract_xlsx_budget(
+        xlsx(
+            [
+                (
+                    "Partidas",
+                    [
+                        ["Presupuesto de ejemplo"],
+                        ["A.01", "150,50 EUR"],
+                        ["Total general", "=SUM(B2:B2)"],
+                        ["Partida", "Importe (EUR)"],
+                        ["A.02", 75],
+                    ],
+                )
+            ]
+        )
+    )
+    assert [line.item_code for line in result.lines] == ["A.02"]
+    assert [(item.locator, item.item_code, item.reason) for item in result.exclusions] == [
+        ("Partidas!B2", "A.01", "unmapped_budget_row"),
+    ]
+
+
+@pytest.mark.parametrize("side", ["contracted", "forecast", "both"])
+def test_no_usable_source_total_is_not_comparable_and_explains_the_next_step(side: str) -> None:
+    full = snapshot("completo.xlsx", [("A.01", "50", "EUR")])
+    inspection = extract_xlsx_budget(xlsx([("Partidas", [["Partida", "Importe"]])]))
+    unassessed = BudgetSnapshot(full.source, inspection.lines, inspection.exclusions)
+    result = summarize(
+        uuid4(),
+        unassessed if side in ("contracted", "both") else full,
+        unassessed if side in ("forecast", "both") else full,
+    )
+    assert result.status == "not_comparable" and result.deviation is None
+    assert result.reason == ("no_source_totals" if side == "both" else f"no_{side}_total")
+    assert result.reason_text and "exclusiones" in result.reason_text

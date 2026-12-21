@@ -4,11 +4,12 @@ Composite File Parser Adapter.
 This adapter implements the IFileParserService port, delegating parsing
 to specific parsers based on document type and format.
 """
+
 import asyncio
 from pathlib import Path
 from typing import Any
 
-from src.budget_forecast.source import BudgetSourceError, parse_xlsx_budget
+from src.budget_forecast.source import BudgetSourceError, extract_xlsx_budget
 from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser, BC3ParsingError
 from src.documents.adapters.parsers.docx_file_parser import DocxFileParser, DocxParsingError
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
@@ -74,9 +75,7 @@ class CompositeFileParser(IFileParserService):
                         # One diagnostic per physical page, including pages
                         # with no text. The parser sidecar contains no source
                         # content or OCR exception strings.
-                        "page_analysis": list(
-                            getattr(text_blocks, "page_diagnostics", [])
-                        ),
+                        "page_analysis": list(getattr(text_blocks, "page_diagnostics", [])),
                     },
                 }
             except PDFParsingError as e:
@@ -130,7 +129,9 @@ class CompositeFileParser(IFileParserService):
                     if file_format == ".xlsx" and "Missing one or more required headers" in str(e):
                         try:
                             source = await asyncio.to_thread(file_path.read_bytes)
-                            rows = await asyncio.to_thread(parse_xlsx_budget, source)
+                            extracted = await asyncio.to_thread(extract_xlsx_budget, source)
+                            if not extracted.lines:
+                                raise BudgetSourceError("no_usable_budget_lines")
                         except (BudgetSourceError, OSError):
                             pass  # Keep the original ingestion error if this is not an amount-only budget.
                         else:
@@ -142,7 +143,7 @@ class CompositeFileParser(IFileParserService):
                                         "total": str(row.amount),
                                         "currency": row.currency,
                                     }
-                                    for row in rows
+                                    for row in extracted.lines
                                 ],
                                 "document_coverage": {
                                     "status": "UNVERIFIED",

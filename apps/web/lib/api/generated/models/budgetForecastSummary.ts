@@ -47,6 +47,7 @@ export interface BudgetForecastSummary {
   project_id: string;
   status: BudgetForecastSummaryStatus;
   reason: BudgetForecastSummaryReason;
+  reason_text: string | null;
   contracted: BudgetSourceTotal | null;
   forecast: BudgetSourceTotal | null;
   deviation: BudgetDeviation | null;

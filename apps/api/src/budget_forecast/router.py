@@ -11,15 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.budget_forecast.bc3_ingestion import read_parsed_bc3_budget
 from src.budget_forecast.repository import BudgetForecastRepository, RevisionInput
-from src.budget_forecast.source import BudgetSourceError, parse_xlsx_budget
+from src.budget_forecast.source import BudgetSourceError, BudgetWorkbook, extract_xlsx_budget
 from src.budget_forecast.summary import (
     BudgetForecastSummary,
     BudgetFormat,
     BudgetRole,
     BudgetSnapshot,
+    BudgetSourceExclusion,
     BudgetSourceRef,
     BudgetSourceSelection,
-    SourceLine,
     summarize,
 )
 from src.core.auth.dependencies import get_current_user
@@ -49,7 +49,7 @@ def get_budget_source_storage() -> IStorageService:
     return build_storage_service()
 
 
-async def _xlsx_lines(revision: RevisionInput, storage: IStorageService) -> list[SourceLine]:
+async def _xlsx_workbook(revision: RevisionInput, storage: IStorageService) -> BudgetWorkbook:
     try:
         path = await storage.download_object(revision.blob_key)
         try:
@@ -62,7 +62,7 @@ async def _xlsx_lines(revision: RevisionInput, storage: IStorageService) -> list
     except FileNotFoundError as exc:
         raise BudgetSourceError("budget_source_blob_unavailable") from exc
 
-    return await asyncio.to_thread(parse_xlsx_budget, data)
+    return await asyncio.to_thread(extract_xlsx_budget, data)
 
 
 async def _snapshot(
@@ -76,8 +76,10 @@ async def _snapshot(
         raise BudgetSourceError("unsupported_budget_source_format")
     if not revision.filename or not revision.filename.strip():
         raise BudgetSourceError("budget_revision_filename_unavailable")
+    exclusions: list[BudgetSourceExclusion] = []
     if suffix == ".xlsx":
-        lines = await _xlsx_lines(revision, storage)
+        workbook = await _xlsx_workbook(revision, storage)
+        lines, exclusions = workbook.lines, workbook.exclusions
     else:
         lines = await read_parsed_bc3_budget(
             repo.session,
@@ -97,6 +99,7 @@ async def _snapshot(
             format=cast(BudgetFormat, suffix[1:]),
         ),
         lines,
+        exclusions,
     )
 
 

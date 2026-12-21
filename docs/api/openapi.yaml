@@ -6021,8 +6021,8 @@ paths:
       tags:
       - budget
       summary: Select Project Budget Forecast Source
-      description: Replace one input with the full snapshot of an existing budget document
-        revision.
+      description: Replace one input with the full snapshot of an existing budget
+        document revision.
       operationId: select_project_budget_forecast_source
       security:
       - HTTPBearer: []
@@ -7210,7 +7210,7 @@ components:
           enum:
           - comparable
           - not_comparable
-          - incomplete
+          - partial
           title: Status
         reason:
           anyOf:
@@ -7218,10 +7218,20 @@ components:
             enum:
             - missing_contracted
             - missing_forecast
+            - missing_both_sources
+            - no_contracted_total
+            - no_forecast_total
+            - no_source_totals
             - mixed_currencies
             - currency_mismatch
+            - excluded_rows_or_sheets
           - type: 'null'
           title: Reason
+        reason_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason Text
         contracted:
           anyOf:
           - $ref: '#/components/schemas/BudgetSourceTotal'
@@ -7245,6 +7255,7 @@ components:
       - project_id
       - status
       - reason
+      - reason_text
       - contracted
       - forecast
       - deviation
@@ -7570,6 +7581,40 @@ components:
       required:
       - detail
       title: BudgetSourceErrorResponse
+    BudgetSourceExclusion:
+      properties:
+        scope:
+          type: string
+          enum:
+          - sheet
+          - row
+          title: Scope
+        sheet:
+          type: string
+          title: Sheet
+        locator:
+          type: string
+          title: Locator
+        item_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Item Code
+        reason:
+          type: string
+          title: Reason
+        reason_text:
+          type: string
+          title: Reason Text
+      type: object
+      required:
+      - scope
+      - sheet
+      - locator
+      - item_code
+      - reason
+      - reason_text
+      title: BudgetSourceExclusion
     BudgetSourceIssue:
       properties:
         code:
@@ -7679,7 +7724,8 @@ components:
           anyOf:
           - $ref: '#/components/schemas/BudgetMoney'
           - type: 'null'
-          description: Null when the source contains multiple currencies.
+          description: Null when the source is partial, has no usable amounts or contains
+            multiple currencies.
         totals_by_currency:
           items:
             $ref: '#/components/schemas/BudgetMoney'
@@ -7688,12 +7734,18 @@ components:
         line_count:
           type: integer
           title: Line Count
+        exclusions:
+          items:
+            $ref: '#/components/schemas/BudgetSourceExclusion'
+          type: array
+          title: Exclusions
       type: object
       required:
       - source
       - total
       - totals_by_currency
       - line_count
+      - exclusions
       title: BudgetSourceTotal
     BulkDocumentItem:
       properties:

@@ -63,6 +63,7 @@ const baseline: BudgetSourceTotal = {
   total: { amount: "100", currency: "EUR" },
   totals_by_currency: [{ amount: "100", currency: "EUR" }],
   line_count: 1,
+  exclusions: [],
 };
 const forecast: BudgetSourceTotal = {
   source: {
@@ -74,12 +75,14 @@ const forecast: BudgetSourceTotal = {
   total: { amount: "125", currency: "EUR" },
   totals_by_currency: [{ amount: "125", currency: "EUR" }],
   line_count: 1,
+  exclusions: [],
 };
 const totalDelta = { amount: "25", currency: "EUR", percentage: "25.00" };
 const comparable: BudgetForecastSummary = {
   project_id: "project-budget",
   status: "comparable",
   reason: null,
+  reason_text: null,
   contracted: baseline,
   forecast,
   deviation: totalDelta,
@@ -107,8 +110,9 @@ const comparable: BudgetForecastSummary = {
 };
 const incomplete: BudgetForecastSummary = {
   ...comparable,
-  status: "incomplete",
+  status: "not_comparable",
   reason: "missing_forecast",
+  reason_text: "Falta seleccionar la previsión actualizada.",
   forecast: null,
   deviation: null,
   top_deviations: [],
@@ -320,7 +324,7 @@ describe("Presupuesto contratado frente a previsión", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("0,00 EUR")).toBeInTheDocument();
-    expect(screen.queryByText("Fuentes pendientes")).not.toBeInTheDocument();
+    expect(screen.queryByText("No comparable")).not.toBeInTheDocument();
   });
 
   it("sends only the exact selected forecast revision and displays the returned summary", async () => {
@@ -437,10 +441,14 @@ describe("Presupuesto contratado frente a previsión", () => {
     );
     deliver?.({
       ...incomplete,
-      reason: "missing_contracted",
+      reason: "missing_both_sources",
+      reason_text:
+        "Selecciona el presupuesto contratado y la previsión actualizada para compararlos.",
       contracted: null,
     });
-    await screen.findByText(/Selecciona las dos revisiones/);
+    await screen.findByText(
+      /Selecciona el presupuesto contratado y la previsión/,
+    );
   });
 
   it("pages documents past non-budget files and retries a revision lookup", async () => {
@@ -548,6 +556,92 @@ describe("Presupuesto contratado frente a previsión", () => {
     expect(
       within(dialog).getByRole("button", { name: "Usar esta revisión" }),
     ).toBeEnabled();
+  });
+
+  it("shows partial source subtotals and expandable exclusions without a ranked deviation", async () => {
+    summary = {
+      ...comparable,
+      status: "partial",
+      reason: "excluded_rows_or_sheets",
+      reason_text:
+        "Revisa las exclusiones y selecciona una versión completa para calcular la desviación.",
+      forecast: {
+        ...forecast,
+        total: null,
+        exclusions: [
+          {
+            scope: "sheet",
+            sheet: "Acabados",
+            locator: "Acabados",
+            item_code: null,
+            reason: "hidden_sheet",
+            reason_text: "La hoja está oculta.",
+          },
+          {
+            scope: "row",
+            sheet: "Partidas",
+            locator: "Partidas!D3",
+            item_code: "A.02",
+            reason: "unverified_xlsx_cell",
+            reason_text: "La celda contiene una fórmula.",
+          },
+        ],
+      },
+      deviation: null,
+      top_deviations: [],
+    };
+    renderWithProviders(<ProjectBudgetPage />);
+    await screen.findByRole("heading", { name: "Comparación parcial" });
+    const forecastCard = within(
+      screen.getByRole("region", { name: "Previsión" }),
+    );
+    expect(
+      forecastCard.getByText("Subtotal de las partidas incluidas"),
+    ).toBeInTheDocument();
+    expect(forecastCard.getByText("125,00 EUR")).toBeInTheDocument();
+    expect(
+      forecastCard.getByRole("list", {
+        name: "Subtotales de previsión por moneda",
+      }),
+    ).toBeInTheDocument();
+    const details = forecastCard
+      .getByText("2 exclusiones en previsión")
+      .closest("details")!;
+    details.open = true;
+    expect(forecastCard.getByText("Hoja: Acabados")).toBeInTheDocument();
+    expect(
+      forecastCard.getByText("Partida A.02 · Partidas!D3"),
+    ).toBeInTheDocument();
+    expect(
+      forecastCard.getByText("La celda contiene una fórmula."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Partidas con mayor desviación" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains why an already-selected forecast has no usable total and preserves its identifier", async () => {
+    summary = {
+      ...incomplete,
+      forecast: {
+        ...forecast,
+        total: null,
+        totals_by_currency: [],
+        line_count: 0,
+      },
+      reason: "no_forecast_total",
+      reason_text: "Corrige el archivo y selecciona una nueva revisión.",
+    };
+    renderWithProviders(<ProjectBudgetPage />);
+    await screen.findByRole("heading", { name: "No comparable" });
+    expect(screen.getByText("Sin total utilizable")).toBeInTheDocument();
+    expect(
+      screen.getByText("Corrige el archivo y selecciona una nueva revisión."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "prevision.xlsx" }),
+    ).toHaveAttribute("href", expect.stringContaining("revisionId=rev-02"));
+    expect(screen.queryByText("0,00 EUR")).not.toBeInTheDocument();
   });
 
   it("never coerces precision-sensitive amounts through Number", () => {

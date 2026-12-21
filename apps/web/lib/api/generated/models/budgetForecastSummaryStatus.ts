@@ -44,5 +44,5 @@ export type BudgetForecastSummaryStatus =
 export const BudgetForecastSummaryStatus = {
   comparable: "comparable",
   not_comparable: "not_comparable",
-  incomplete: "incomplete",
+  partial: "partial",
 } as const;

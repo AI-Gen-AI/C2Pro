@@ -93,12 +93,18 @@ async def tenant_and_project(db: AsyncConnection, tenant: UUID | None = None) ->
     return tenant, project
 
 
-def workbook(currency: str, amount: str, *, invalid: bool = False) -> bytes:
+def workbook(currency: str, amount: str, *, invalid: bool = False, partial: bool = False) -> bytes:
     book = Workbook()
     sheet = book.active
     sheet.title = "Partidas"
     sheet.append(["Código", "Descripción", "Moneda", "Importe"])
     sheet.append(["A.01", "Hormigón", currency, "=1+1" if invalid else amount])
+    if partial:
+        sheet.append(["A.02", "Muros", currency, "=1+1"])
+        hidden = book.create_sheet("Acabados")
+        hidden.append(["Código", "Descripción", "Moneda", "Importe"])
+        hidden.append(["A.03", "Pintura", currency, 15])
+        hidden.sheet_state = "hidden"
     out = BytesIO()
     book.save(out)
     book.close()
@@ -268,7 +274,8 @@ async def test_budget_summary_replaces_forecast_not_contracted_and_refuses_curre
     headers = {"X-Test-Tenant": str(tenant)}
     async with api(db, role, storage) as client:
         empty = await client.get(endpoint(project), headers=headers)
-        assert empty.status_code == 200 and empty.json()["status"] == "incomplete"
+        assert empty.status_code == 200 and empty.json()["status"] == "not_comparable"
+        assert empty.json()["reason"] == "missing_both_sources"
         assert (await client.get(endpoint(foreign), headers=headers)).status_code == 404
         assert (
             await client.put(
@@ -322,12 +329,65 @@ async def test_budget_summary_replaces_forecast_not_contracted_and_refuses_curre
         invalid = await client.put(
             endpoint(project, "sources/forecast"), json=source(bad), headers=headers
         )
-        assert (
-            invalid.status_code == 409
-            and invalid.json()["detail"]["code"] == "unverified_xlsx_cell"
+        assert invalid.status_code == 200, invalid.text
+        data = invalid.json()
+        assert data["status"] == "not_comparable" and data["reason"] == "no_forecast_total"
+        assert data["forecast"]["source"]["file"] == "mal.xlsx"
+        assert data["forecast"]["total"] is None and data["forecast"]["totals_by_currency"] == []
+        assert data["forecast"]["exclusions"][0]["locator"] == "Partidas!D2"
+        assert "selecciona una nueva revisión" in data["reason_text"]
+        assert (await client.get(endpoint(project), headers=headers)).json() == data
+        corrupt = await upload_revision(
+            db, storage, tenant, project, "corrupto.xlsx", b"not a workbook"
         )
-        # Rejected sources never change either selected side.
-        assert (await client.get(endpoint(project), headers=headers)).json() == mixed.json()
+        rejected = await client.put(
+            endpoint(project, "sources/forecast"), json=source(corrupt), headers=headers
+        )
+        assert (
+            rejected.status_code == 409
+            and rejected.json()["detail"]["code"] == "invalid_xlsx_workbook"
+        )
+        assert (await client.get(endpoint(project), headers=headers)).json() == data
+
+
+@pytest.mark.asyncio
+async def test_partial_budget_is_persisted_with_exclusion_reasons_and_no_variance(
+    pg, tmp_path
+) -> None:
+    db, role = pg
+    storage = LocalFileStorageService(base_dir=tmp_path)
+    tenant, project = await tenant_and_project(db)
+    baseline = await upload_revision(
+        db, storage, tenant, project, "contrato.xlsx", workbook("EUR", "100")
+    )
+    forecast = await upload_revision(
+        db, storage, tenant, project, "revision-parcial.xlsx", workbook("EUR", "120", partial=True)
+    )
+    headers = {"X-Test-Tenant": str(tenant)}
+    async with api(db, role, storage) as client:
+        assert (
+            await client.put(
+                endpoint(project, "sources/contracted"), json=source(baseline), headers=headers
+            )
+        ).status_code == 200
+        selected = await client.put(
+            endpoint(project, "sources/forecast"), json=source(forecast), headers=headers
+        )
+        assert selected.status_code == 200, selected.text
+        data = (await client.get(endpoint(project), headers=headers)).json()
+        assert data == selected.json()
+        assert data["status"] == "partial" and data["reason"] == "excluded_rows_or_sheets"
+        assert data["deviation"] is None and data["top_deviations"] == []
+        assert data["forecast"]["total"] is None
+        assert Decimal(data["forecast"]["totals_by_currency"][0]["amount"]) == 120
+        assert [
+            (item["scope"], item["locator"], item["reason"])
+            for item in data["forecast"]["exclusions"]
+        ] == [
+            ("row", "Partidas!D3", "unverified_xlsx_cell"),
+            ("sheet", "Acabados", "hidden_sheet"),
+        ]
+        assert all(item["reason_text"] for item in data["forecast"]["exclusions"])
 
 
 @pytest.mark.asyncio

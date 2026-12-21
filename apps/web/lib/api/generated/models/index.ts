@@ -96,6 +96,8 @@ export * from "./budgetReconciliation";
 export * from "./budgetResponse";
 export * from "./budgetSection";
 export * from "./budgetSourceErrorResponse";
+export * from "./budgetSourceExclusion";
+export * from "./budgetSourceExclusionScope";
 export * from "./budgetSourceIssue";
 export * from "./budgetSourceLineItemResponse";
 export * from "./budgetSourceRef";

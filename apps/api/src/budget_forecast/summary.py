@@ -1,7 +1,7 @@
 """Compare two explicitly selected, complete budget snapshots without FX."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from typing import Literal
 from uuid import UUID
@@ -11,8 +11,28 @@ from pydantic import BaseModel, ConfigDict, Field
 BudgetRole = Literal["contracted", "forecast"]
 BudgetFormat = Literal["xlsx", "bc3"]
 ComparisonReason = Literal[
-    "missing_contracted", "missing_forecast", "mixed_currencies", "currency_mismatch"
+    "missing_contracted",
+    "missing_forecast",
+    "missing_both_sources",
+    "no_contracted_total",
+    "no_forecast_total",
+    "no_source_totals",
+    "mixed_currencies",
+    "currency_mismatch",
+    "excluded_rows_or_sheets",
 ]
+
+_REASON_TEXT: dict[ComparisonReason, str] = {
+    "missing_contracted": "Falta seleccionar el presupuesto contratado.",
+    "missing_forecast": "Falta seleccionar la previsión actualizada.",
+    "missing_both_sources": "Selecciona el presupuesto contratado y la previsión actualizada para compararlos.",
+    "no_contracted_total": "No se pudo calcular el total contratado. Corrige el archivo según las exclusiones y selecciona una nueva revisión.",
+    "no_forecast_total": "No se pudo calcular el total de previsión. Corrige el archivo según las exclusiones y selecciona una nueva revisión.",
+    "no_source_totals": "Ninguna fuente tiene un total utilizable. Corrige las exclusiones y selecciona nuevas revisiones.",
+    "mixed_currencies": "Al menos una fuente contiene varias monedas. Elige versiones con una misma moneda para compararlas.",
+    "currency_mismatch": "El contratado y la previsión usan monedas distintas. Selecciona fuentes con la misma moneda.",
+    "excluded_rows_or_sheets": "Se excluyeron hojas o partidas. Revisa las exclusiones y selecciona una versión completa para calcular la desviación.",
+}
 
 
 class BudgetSourceSelection(BaseModel):
@@ -38,13 +58,23 @@ class BudgetMoney(BaseModel):
     currency: str
 
 
+class BudgetSourceExclusion(BaseModel):
+    scope: Literal["sheet", "row"]
+    sheet: str
+    locator: str
+    item_code: str | None
+    reason: str
+    reason_text: str
+
+
 class BudgetSourceTotal(BaseModel):
     source: BudgetSourceRef
     total: BudgetMoney | None = Field(
-        description="Null when the source contains multiple currencies."
+        description="Null when the source is partial, has no usable amounts or contains multiple currencies."
     )
     totals_by_currency: list[BudgetMoney]
     line_count: int
+    exclusions: list[BudgetSourceExclusion]
 
 
 class BudgetDeviation(BaseModel):
@@ -65,8 +95,9 @@ class BudgetComparedItem(BaseModel):
 
 class BudgetForecastSummary(BaseModel):
     project_id: UUID
-    status: Literal["comparable", "not_comparable", "incomplete"]
+    status: Literal["comparable", "not_comparable", "partial"]
     reason: ComparisonReason | None
+    reason_text: str | None
     contracted: BudgetSourceTotal | None
     forecast: BudgetSourceTotal | None
     deviation: BudgetDeviation | None
@@ -88,6 +119,7 @@ class SourceLine:
 class BudgetSnapshot:
     source: BudgetSourceRef
     lines: list[SourceLine]
+    exclusions: list[BudgetSourceExclusion] = field(default_factory=list)
 
     def total(self) -> BudgetSourceTotal:
         amounts: dict[str, Decimal] = defaultdict(Decimal)
@@ -99,9 +131,10 @@ class BudgetSnapshot:
         ]
         return BudgetSourceTotal(
             source=self.source,
-            total=totals[0] if len(totals) == 1 else None,
+            total=totals[0] if len(totals) == 1 and not self.exclusions else None,
             totals_by_currency=totals,
             line_count=len(self.lines),
+            exclusions=self.exclusions,
         )
 
 
@@ -153,6 +186,12 @@ def _item(
     )
 
 
+def _with_reason(summary: BudgetForecastSummary, reason: ComparisonReason) -> BudgetForecastSummary:
+    summary.reason = reason
+    summary.reason_text = _REASON_TEXT[reason]
+    return summary
+
+
 def summarize(
     project_id: UUID,
     contracted: BudgetSnapshot | None,
@@ -166,26 +205,37 @@ def summarize(
         after = forecast.total() if forecast else None
         summary = BudgetForecastSummary(
             project_id=project_id,
-            status="incomplete",
+            status="not_comparable",
             reason=None,
+            reason_text=None,
             contracted=before,
             forecast=after,
             deviation=None,
             top_deviations=[],
         )
         if before is None or after is None or contracted is None or forecast is None:
-            summary.reason = "missing_contracted" if before is None else "missing_forecast"
-            return summary
-        if before.total is None or after.total is None:
-            summary.status = "not_comparable"
-            summary.reason = "mixed_currencies"
-            return summary
-        if before.total.currency != after.total.currency:
-            summary.status = "not_comparable"
-            summary.reason = "currency_mismatch"
-            return summary
+            return _with_reason(
+                summary,
+                "missing_both_sources"
+                if before is None and after is None
+                else ("missing_contracted" if before is None else "missing_forecast"),
+            )
+        if not before.totals_by_currency and not after.totals_by_currency:
+            return _with_reason(summary, "no_source_totals")
+        if not before.totals_by_currency:
+            return _with_reason(summary, "no_contracted_total")
+        if not after.totals_by_currency:
+            return _with_reason(summary, "no_forecast_total")
+        if len(before.totals_by_currency) > 1 or len(after.totals_by_currency) > 1:
+            return _with_reason(summary, "mixed_currencies")
+        currency = before.totals_by_currency[0].currency
+        if currency != after.totals_by_currency[0].currency:
+            return _with_reason(summary, "currency_mismatch")
+        if before.exclusions or after.exclusions:
+            summary.status = "partial"
+            return _with_reason(summary, "excluded_rows_or_sheets")
 
-        currency = before.total.currency
+        assert before.total is not None and after.total is not None
         before_lines = {line.item_code: line for line in contracted.lines}
         after_lines = {line.item_code: line for line in forecast.lines}
 

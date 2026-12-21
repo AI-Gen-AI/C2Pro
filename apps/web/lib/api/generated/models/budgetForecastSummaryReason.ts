@@ -45,6 +45,11 @@ export type BudgetForecastSummaryReason =
 export const BudgetForecastSummaryReason = {
   missing_contracted: "missing_contracted",
   missing_forecast: "missing_forecast",
+  missing_both_sources: "missing_both_sources",
+  no_contracted_total: "no_contracted_total",
+  no_forecast_total: "no_forecast_total",
+  no_source_totals: "no_source_totals",
   mixed_currencies: "mixed_currencies",
   currency_mismatch: "currency_mismatch",
+  excluded_rows_or_sheets: "excluded_rows_or_sheets",
 } as const;

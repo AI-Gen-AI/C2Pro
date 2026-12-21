@@ -38,12 +38,14 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { BudgetMoney } from "./budgetMoney";
+import type { BudgetSourceExclusion } from "./budgetSourceExclusion";
 import type { BudgetSourceRef } from "./budgetSourceRef";
 
 export interface BudgetSourceTotal {
   source: BudgetSourceRef;
-  /** Null when the source contains multiple currencies. */
+  /** Null when the source is partial, has no usable amounts or contains multiple currencies. */
   total: BudgetMoney | null;
   totals_by_currency: BudgetMoney[];
   line_count: number;
+  exclusions: BudgetSourceExclusion[];
 }

@@ -1,5 +1,6 @@
 """Tenant/project-scoped reads and atomic replacement of one budget snapshot."""
 
+import json
 from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
@@ -11,6 +12,7 @@ from src.budget_forecast.summary import (
     BudgetFormat,
     BudgetRole,
     BudgetSnapshot,
+    BudgetSourceExclusion,
     BudgetSourceRef,
     BudgetSourceSelection,
     SourceLine,
@@ -46,8 +48,8 @@ _DELETE = text("""
 """)
 _INSERT_SOURCE = text("""
     INSERT INTO public.budget_forecast_sources
-      (tenant_id, project_id, role, document_id, revision_id, filename, source_format, selected_by)
-    VALUES (:tenant_id, :project_id, :role, :document_id, :revision_id, :filename, :source_format, :selected_by)
+      (tenant_id, project_id, role, document_id, revision_id, filename, source_format, selected_by, exclusions)
+    VALUES (:tenant_id, :project_id, :role, :document_id, :revision_id, :filename, :source_format, :selected_by, CAST(:exclusions AS jsonb))
 """)
 _INSERT_LINE = text("""
     INSERT INTO public.budget_forecast_lines
@@ -56,9 +58,11 @@ _INSERT_LINE = text("""
 """)
 _READ = text("""
     SELECT s.role, s.document_id, s.revision_id, s.filename, s.source_format,
+           CASE WHEN row_number() OVER (PARTITION BY s.role ORDER BY l.item_code) = 1
+                THEN s.exclusions END AS exclusions,
            l.item_code, l.description, l.amount, l.currency, l.sheet, l.cell, l.locator
       FROM public.budget_forecast_sources s
-      JOIN public.budget_forecast_lines l USING (tenant_id, project_id, role, revision_id)
+      LEFT JOIN public.budget_forecast_lines l USING (tenant_id, project_id, role, revision_id)
      WHERE s.tenant_id = :tenant_id AND s.project_id = :project_id
      ORDER BY s.role, l.item_code
 """)
@@ -112,6 +116,9 @@ class BudgetForecastRepository:
                 "filename": source.file,
                 "source_format": source.format,
                 "selected_by": actor,
+                "exclusions": json.dumps(
+                    [item.model_dump(mode="json") for item in snapshot.exclusions]
+                ),
             },
         )
         for offset in range(0, len(snapshot.lines), 250):
@@ -146,7 +153,13 @@ class BudgetForecastRepository:
                     file=row["filename"],
                     format=cast(BudgetFormat, row["source_format"]),
                 )
-                snapshots[role] = BudgetSnapshot(source, [])
+                snapshots[role] = BudgetSnapshot(
+                    source,
+                    [],
+                    [BudgetSourceExclusion.model_validate(item) for item in row["exclusions"]],
+                )
+            if row["item_code"] is None:
+                continue
             snapshots[role].lines.append(
                 SourceLine(
                     row["item_code"],
