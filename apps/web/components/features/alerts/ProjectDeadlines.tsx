@@ -1,12 +1,7 @@
 /** Test Suite ID: JV1-DEADLINE-ALERTS-API */
 "use client";
 
-import {
-  useMutation,
-  useMutationState,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey,
@@ -47,9 +42,7 @@ type Props = { projectId: string; mode: "alerts" | "milestones" };
 function toDeadlineAlert(
   projectId: string,
   row: ContractDeadlineResponse,
-  pending?: Mutation,
 ): DeadlineAlert {
-  const effective = pending ? STATUS_FROM_UI[pending.change.value] : row.status;
   const { evidence } = row;
   const params = new URLSearchParams({
     documentId: evidence.document_id,
@@ -58,10 +51,10 @@ function toDeadlineAlert(
     deadline: row.id,
   });
   const status: DeadlineAlert["status"] =
-    effective !== "unconfirmed"
+    row.status !== "unconfirmed"
       ? {
           source: "user",
-          value: STATUS_TO_UI[effective],
+          value: STATUS_TO_UI[row.status],
           comment: null,
         }
       : {
@@ -78,7 +71,9 @@ function toDeadlineAlert(
     title: row.title,
     dueDate: row.due_date,
     daysRemaining: row.days_remaining,
-    severity: effective === "completed" ? null : row.severity,
+    severity: row.severity,
+    displayStatus: row.display_status,
+    forecastStatus: row.forecast_status,
     unresolvedReason: row.unresolved_reason,
     status,
     evidence: {
@@ -134,15 +129,6 @@ function LiveProjectDeadlines({ projectId, mode }: Props) {
       });
     },
   });
-  // Optimistic overlay, shared by both tabs. On error it disappears, revealing
-  // server data without restoring a stale snapshot over another row's edit.
-  const pending = useMutationState({
-    filters: { mutationKey, exact: true, status: "pending" },
-    select: (mutation) => mutation.state.variables as Mutation,
-  });
-  const pendingById = new Map(
-    pending.map((entry) => [entry.deadlineId, entry]),
-  );
   const editable = mode === "alerts";
   const heading = editable ? (
     <h2 className="text-lg font-semibold tracking-tight">Alertas de plazo</h2>
@@ -181,9 +167,7 @@ function LiveProjectDeadlines({ projectId, mode }: Props) {
 
   return (
     <DeadlineAlerts
-      alerts={query.data.items.map((item) =>
-        toDeadlineAlert(projectId, item, pendingById.get(item.id)),
-      )}
+      alerts={query.data.items.map((item) => toDeadlineAlert(projectId, item))}
       mode={mode}
       onStatusChange={
         editable

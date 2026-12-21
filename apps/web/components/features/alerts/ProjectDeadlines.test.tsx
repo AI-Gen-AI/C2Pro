@@ -32,6 +32,8 @@ function deadline(
     proposal: "validated_by_c2pro",
     evidence,
     unresolved_reason: null,
+    display_status: "validated_by_c2pro",
+    forecast_status: null,
     ...overrides,
   };
 }
@@ -97,42 +99,103 @@ describe("Deadline API integration", () => {
   it("suppresses expired proposals and preserves confirmed completion and user provenance", async () => {
     api.mockResolvedValue({
       items: [
-        deadline({ days_remaining: -1 }),
+        deadline({
+          days_remaining: -1,
+          display_status: "vencido_sin_confirmar",
+        }),
         deadline({
           id: "next",
           title: "Prueba de carga",
           days_remaining: -2,
           status: "on_track",
+          display_status: "vencido_sin_confirmar",
+          forecast_status: "on_track",
+          severity: "critical",
         }),
         deadline({
           id: "done",
           title: "Acta firmada",
           days_remaining: -3,
           status: "completed",
-          severity: null,
+          display_status: "completed",
+          severity: "critical",
         }),
-        deadline({ id: "today", title: "Control de hoy", days_remaining: 0 }),
+        deadline({
+          id: "today",
+          title: "Control de hoy",
+          days_remaining: 0,
+          severity: "critical",
+        }),
+        deadline({
+          id: "schedule",
+          title: "Retraso previsto",
+          display_status: "at_risk_by_schedule",
+        }),
+        deadline({
+          id: "unvalidated",
+          title: "No figura en el cronograma",
+          display_status: "unvalidated",
+        }),
+        deadline({
+          id: "overdue-risk",
+          title: "Otro hito vencido",
+          days_remaining: -3,
+          severity: "critical",
+          status: "at_risk",
+          display_status: "vencido_sin_confirmar",
+          forecast_status: "at_risk",
+        }),
         deadline({
           id: "at-risk",
           title: "En riesgo previo",
           status: "at_risk",
+          display_status: "at_risk",
+          forecast_status: "at_risk",
           proposal: "validated_by_c2pro",
         }),
       ],
     });
     start();
-    expect(await screen.findAllByText("Vencido sin confirmar")).toHaveLength(2);
+    expect(await screen.findAllByText("Vencido sin confirmar")).toHaveLength(3);
+    const overdue = within(
+      screen.getByRole("article", { name: "Prueba de carga" }),
+    );
+    expect(overdue.getByText("Vencido sin confirmar")).toBeVisible();
+    expect(overdue.getByText("Gravedad crítica")).toBeVisible();
+    expect(overdue.getByText("Previsión").nextElementSibling).toHaveTextContent(
+      "En plazo",
+    );
+    const otherOverdue = within(
+      screen.getByRole("article", { name: "Otro hito vencido" }),
+    );
+    expect(
+      otherOverdue.getByText("Previsión").nextElementSibling,
+    ).toHaveTextContent("En riesgo");
+    const scheduled = within(
+      screen.getByRole("article", { name: "Retraso previsto" }),
+    );
+    expect(scheduled.getByText("En riesgo según cronograma")).toBeVisible();
+    expect(scheduled.queryByText("Previsión")).not.toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("article", { name: "No figura en el cronograma" }),
+      ).getByText("Sin validar"),
+    ).toBeVisible();
     const done = screen.getByRole("article", { name: "Acta firmada" });
     expect(within(done).getByText("Cumplido")).toBeVisible();
     expect(within(done).getByText("Indicado por el usuario")).toBeVisible();
     expect(within(done).queryByText(/^Gravedad/)).not.toBeInTheDocument();
     const atRisk = screen.getByRole("article", { name: "En riesgo previo" });
     expect(
-      within(atRisk).getByText("En riesgo", { exact: true }),
-    ).toBeVisible();
+      within(atRisk).getByText("Estado del plazo").nextElementSibling,
+    ).toHaveTextContent("En riesgo");
+    expect(
+      within(atRisk).getByText("Previsión").nextElementSibling,
+    ).toHaveTextContent("En riesgo");
     const today = screen.getByRole("article", { name: "Control de hoy" });
     expect(within(today).getByText("Vence hoy")).toBeVisible();
-    expect(within(today).getByText("Sin validar")).toBeVisible();
+    expect(within(today).getByText("Validado por C2Pro")).toBeVisible();
+    expect(within(today).getByText("Gravedad crítica")).toBeVisible();
   });
 
   it("separates unresolved relative deadlines and pins evidence to revision, clause and page", async () => {
@@ -147,6 +210,7 @@ describe("Deadline API integration", () => {
           days_remaining: null,
           severity: null,
           unresolved_reason: "relative_to_event",
+          display_status: "unvalidated",
           evidence: { ...evidence, quote: "30 días desde el acta." },
         }),
       ],
@@ -211,16 +275,18 @@ describe("Deadline API integration", () => {
   });
 
   it.each([
-    ["fulfilled", "completed"],
-    ["atRisk", "at_risk"],
-  ])(
+    ["fulfilled", "completed", "Cumplido"],
+    ["atRisk", "at_risk", "En riesgo"],
+  ] as const)(
     "sends no PATCH until %s has a trimmed comment, then applies the server result",
-    async (option, status) => {
-      api
-        .mockResolvedValueOnce({ items: [deadline()] })
-        .mockResolvedValueOnce(
-          deadline({ status: "completed", severity: null }),
-        );
+    async (option, status, label) => {
+      api.mockResolvedValueOnce({ items: [deadline()] }).mockResolvedValueOnce(
+        deadline({
+          status,
+          display_status: status,
+          forecast_status: status === "at_risk" ? "at_risk" : null,
+        }),
+      );
       const { user } = start();
       const card = await screen.findByRole("article", {
         name: "Entrega de planos",
@@ -251,8 +317,11 @@ describe("Deadline API integration", () => {
         within(card).getByRole("button", { name: "Guardar estado" }),
       );
       expect(
-        await within(card).findByText("Cumplido", { selector: ":not(option)" }),
+        await within(card).findByText("Indicado por el usuario"),
       ).toBeVisible();
+      expect(
+        within(card).getByText("Estado del plazo").nextElementSibling,
+      ).toHaveTextContent(label);
       expect(patchCalls()).toEqual([
         expect.objectContaining({
           url: `${listing}/deadline-1/status`,
@@ -262,13 +331,19 @@ describe("Deadline API integration", () => {
     },
   );
 
-  it("updates optimistically and rolls back only the failing row, keeping the draft on API conflict", async () => {
+  it("keeps the last confirmed state and preserves the draft on API conflict", async () => {
     let fail!: (value: unknown) => void;
     api
       .mockResolvedValueOnce({
         items: [
           deadline(),
-          deadline({ id: "d2", title: "Segundo plazo", status: "at_risk" }),
+          deadline({
+            id: "d2",
+            title: "Segundo plazo",
+            status: "at_risk",
+            display_status: "at_risk",
+            forecast_status: "at_risk",
+          }),
         ],
       })
       .mockImplementationOnce(
@@ -296,8 +371,9 @@ describe("Deadline API integration", () => {
       within(card).getByRole("button", { name: "Guardar estado" }),
     );
     expect(
-      await within(card).findByText("Cumplido", { selector: ":not(option)" }),
-    ).toBeVisible();
+      within(card).queryByText("Cumplido", { selector: ":not(option)" }),
+    ).not.toBeInTheDocument();
+    expect(within(card).getByText("Validado por C2Pro")).toBeVisible();
     expect(
       within(card).getByRole("button", { name: "Guardando…" }),
     ).toBeDisabled();
@@ -313,12 +389,12 @@ describe("Deadline API integration", () => {
     );
     expect(
       within(screen.getByRole("article", { name: "Segundo plazo" })).getByText(
-        "En riesgo",
-      ),
-    ).toBeVisible();
+        "Estado del plazo",
+      ).nextElementSibling,
+    ).toHaveTextContent("En riesgo");
   });
 
-  it("keeps a successful sibling edit when a concurrent optimistic edit rolls back", async () => {
+  it("keeps a successful sibling edit when a concurrent save fails", async () => {
     let fail!: (error: Error) => void;
     api.mockResolvedValueOnce({
       items: [deadline(), deadline({ id: "d2", title: "Otro trámite" })],
@@ -334,6 +410,8 @@ describe("Deadline API integration", () => {
         id: "d2",
         title: "Otro trámite",
         status: "on_track",
+        display_status: "on_track",
+        forecast_status: "on_track",
         severity: "medium",
       }),
     );
@@ -356,9 +434,7 @@ describe("Deadline API integration", () => {
     await user.click(
       within(first).getByRole("button", { name: "Guardar estado" }),
     );
-    expect(
-      await within(first).findByText("En riesgo", { selector: ":not(option)" }),
-    ).toBeVisible();
+    expect(within(first).getByText("Validado por C2Pro")).toBeVisible();
     await user.click(
       within(second).getByRole("button", { name: "Cambiar estado" }),
     );
@@ -375,9 +451,59 @@ describe("Deadline API integration", () => {
     });
     expect(await within(first).findByText("Validado por C2Pro")).toBeVisible();
     expect(
-      within(second).getByText("En plazo", { selector: ":not(option)" }),
-    ).toBeVisible();
+      within(second).getByText("Estado del plazo").nextElementSibling,
+    ).toHaveTextContent("En plazo");
     expect(within(second).getByText("Gravedad media")).toBeVisible();
+  });
+
+  it("resets a manual forecast to Sin confirmar and restores the API's proposal", async () => {
+    api
+      .mockResolvedValueOnce({
+        items: [
+          deadline({
+            status: "on_track",
+            display_status: "on_track",
+            forecast_status: "on_track",
+          }),
+        ],
+      })
+      .mockResolvedValueOnce(
+        deadline({
+          display_status: "at_risk_by_schedule",
+          proposal: "at_risk_by_schedule",
+        }),
+      );
+    const { user } = start();
+    const card = within(
+      await screen.findByRole("article", { name: "Entrega de planos" }),
+    );
+    expect(card.getByText("Previsión")).toBeVisible();
+    await user.click(card.getByRole("button", { name: "Cambiar estado" }));
+    await user.selectOptions(
+      card.getByLabelText("Nuevo estado"),
+      card.getByRole("option", { name: /^Sin confirmar/ }),
+    );
+    await user.click(card.getByRole("button", { name: "Guardar estado" }));
+    expect(await card.findByText("En riesgo según cronograma")).toBeVisible();
+    expect(card.queryByText("Previsión")).not.toBeInTheDocument();
+    expect(patchCalls()).toEqual([
+      expect.objectContaining({
+        data: { status: "unconfirmed", comment: null },
+      }),
+    ]);
+  });
+
+  it("does not guess a display state from the previous backend contract", async () => {
+    api.mockResolvedValueOnce({
+      items: [
+        deadline({ display_status: undefined, forecast_status: undefined }),
+      ],
+    });
+    start();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudieron cargar los plazos.",
+    );
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
   });
 
   it("orders the milestone list by contractual date and filters by the visible status", async () => {
@@ -394,6 +520,7 @@ describe("Deadline API integration", () => {
           title: "Primero",
           due_date: "2026-10-22",
           days_remaining: -1,
+          display_status: "vencido_sin_confirmar",
         }),
         deadline({
           id: "middle",
@@ -401,6 +528,8 @@ describe("Deadline API integration", () => {
           due_date: "2026-11-25",
           days_remaining: 33,
           status: "at_risk",
+          display_status: "at_risk",
+          forecast_status: "at_risk",
         }),
       ],
     });

@@ -1,13 +1,25 @@
 /** Test Suite ID: JV1-DEADLINE-ALERTS-API */
 import { orvalApiClient } from "@/lib/api/client";
 
-// Mirror of the Orval models and operations in C2Pro #1437 (still unmerged).
-// Replace with generated imports when that OpenAPI change lands.
+// Mirror the API contract from #1437. Switch to generated imports once
+// its OpenAPI types are available on integration.
 export type AlertSeverity = "low" | "medium" | "high" | "critical";
 export type DeadlineStatus =
   "unconfirmed" | "on_track" | "at_risk" | "completed";
 export type ContractDeadlineResponseProposal =
   "unvalidated" | "validated_by_c2pro" | "at_risk_by_schedule";
+export type DeadlineForecastStatus = "on_track" | "at_risk";
+const DEADLINE_DISPLAY_STATUSES = [
+  "vencido_sin_confirmar",
+  "completed",
+  "on_track",
+  "at_risk",
+  "validated_by_c2pro",
+  "at_risk_by_schedule",
+  "unvalidated",
+] as const;
+export type DeadlineDisplayStatus = (typeof DEADLINE_DISPLAY_STATUSES)[number];
+
 export interface DeadlineEvidence {
   revision_id: string;
   document_id: string;
@@ -33,6 +45,8 @@ export interface ContractDeadlineResponse {
   days_remaining: number | null;
   severity: AlertSeverity | null;
   status: DeadlineStatus;
+  display_status: DeadlineDisplayStatus;
+  forecast_status: DeadlineForecastStatus | null;
   proposal?: ContractDeadlineResponseProposal;
   schedule_match?: DeadlineScheduleMatch | null;
   evidence: DeadlineEvidence;
@@ -43,6 +57,16 @@ export interface ContractDeadlineListResponse {
 export interface DeadlineStatusPatch {
   status: DeadlineStatus;
   comment?: string | null;
+}
+
+function hasDeadlinePresentation(row: ContractDeadlineResponse) {
+  return (
+    row != null &&
+    DEADLINE_DISPLAY_STATUSES.includes(row.display_status) &&
+    (row.forecast_status === null ||
+      row.forecast_status === "on_track" ||
+      row.forecast_status === "at_risk")
+  );
 }
 
 function deadlinesUrl(projectId: string) {
@@ -61,7 +85,10 @@ export async function getProjectDeadlines(
     method: "GET",
     signal,
   });
-  if (!Array.isArray(response?.items))
+  if (
+    !Array.isArray(response?.items) ||
+    !response.items.every(hasDeadlinePresentation)
+  )
     throw new Error("Invalid deadline list response");
   return response;
 }
@@ -77,7 +104,7 @@ export async function patchDeadlineStatus(
     headers: { "Content-Type": "application/json" },
     data,
   });
-  if (response?.id !== deadlineId)
+  if (response?.id !== deadlineId || !hasDeadlinePresentation(response))
     throw new Error("Invalid deadline update response");
   return response;
 }

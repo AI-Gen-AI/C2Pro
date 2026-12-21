@@ -1,5 +1,9 @@
 /** Test Suite ID: JV1-DEADLINE-ALERTS-API */
-import type { AlertSeverity } from "@/lib/alerts/deadlines-api";
+import type {
+  AlertSeverity,
+  DeadlineDisplayStatus,
+  DeadlineForecastStatus,
+} from "@/lib/alerts/deadlines-api";
 
 export const USER_STATES = {
   unvalidated: "Sin validar",
@@ -41,6 +45,8 @@ export type DeadlineAlert = {
   dueDate: string | null;
   daysRemaining?: number | null;
   severity: AlertSeverity | null;
+  displayStatus?: DeadlineDisplayStatus;
+  forecastStatus?: DeadlineForecastStatus | null;
   status:
     | { source: keyof typeof SOURCE_LABELS }
     | ({ source: "user" } & DeadlineStatusChange);
@@ -105,15 +111,31 @@ export const FILTER_LABELS = {
   ...SOURCE_LABELS,
 } as const;
 export type StatusKey = keyof typeof FILTER_LABELS;
+const SERVER_STATUS_KEYS: Record<DeadlineDisplayStatus, StatusKey> = {
+  vencido_sin_confirmar: "overdue",
+  completed: "fulfilled",
+  on_track: "onTrack",
+  at_risk: "atRisk",
+  validated_by_c2pro: "c2pro",
+  at_risk_by_schedule: "schedule",
+  unvalidated: "unvalidated",
+};
+export const FORECAST_LABELS: Record<DeadlineForecastStatus, string> = {
+  on_track: "En plazo",
+  at_risk: "En riesgo",
+};
 export function statusKey(
   alert: DeadlineAlert,
   days: number | null,
 ): StatusKey {
+  if (alert.displayStatus !== undefined)
+    return SERVER_STATUS_KEYS[alert.displayStatus];
+  // The standalone preview has no API response.
   const { status } = alert;
   if (status.source === "user" && status.value === "fulfilled")
     return "fulfilled";
   if (days !== null && days < 0) return "overdue";
   if (status.source === "user") return status.value;
-  // A schedule proposal is useful only before the due date, never on an undated obligation.
-  return days !== null && days > 0 ? status.source : "unvalidated";
+  // The preview follows the API: a due-today proposal remains visible.
+  return days !== null && days >= 0 ? status.source : "unvalidated";
 }

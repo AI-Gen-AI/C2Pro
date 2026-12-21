@@ -99,7 +99,16 @@ export function DeadlineAlertsPreview({
     setAlerts((items) =>
       items.map((item) =>
         item.id === id
-          ? { ...item, status: { source: "user", ...change } }
+          ? {
+              ...item,
+              status: { source: "user", ...change },
+              forecastStatus:
+                change.value === "atRisk"
+                  ? "at_risk"
+                  : change.value === "onTrack"
+                    ? "on_track"
+                    : null,
+            }
           : item,
       ),
     );

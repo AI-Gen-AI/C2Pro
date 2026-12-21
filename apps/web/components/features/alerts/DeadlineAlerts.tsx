@@ -17,6 +17,7 @@ import {
   daysLabel,
   daysRemainingFor,
   FILTER_LABELS,
+  FORECAST_LABELS,
   SEVERITY_LABELS,
   statusKey,
   UNRESOLVED_LABELS,
@@ -191,6 +192,19 @@ function DeadlineAlertCard({
                 </dd>
               ) : null}
             </div>
+            {alert.forecastStatus ? (
+              <div className="border-t border-border/70 pt-2 sm:col-span-2">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  Previsión
+                </dt>
+                <dd className="text-sm font-medium">
+                  {FORECAST_LABELS[alert.forecastStatus]}
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    Indicada por el usuario
+                  </span>
+                </dd>
+              </div>
+            ) : null}
           </dl>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {onStatusChange ? (

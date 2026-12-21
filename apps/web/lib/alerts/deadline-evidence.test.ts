@@ -13,6 +13,8 @@ const row: ContractDeadlineResponse = {
   as_of: "2026-12-20",
   severity: null,
   status: "unconfirmed",
+  display_status: "unvalidated",
+  forecast_status: null,
   evidence: {
     document_id: "contract-id",
     revision_id: "revision-a",
