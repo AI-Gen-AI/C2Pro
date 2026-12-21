@@ -1,7 +1,7 @@
 {
   "schema_provenance": {
     "deadlines": "b9437fa331f0a33d9e23d80a129bb731a56b2821",
-    "budget": "29db222a109f6335fd4cea8de72fe2ccc7989ed8"
+    "budget": "15455705bb5dd9039f3f4c1901502d3835c6202b"
   },
   "deadlines": {
     "comparable": {
@@ -74,7 +74,7 @@
           "title": "Entrega de expedientes",
           "source": "contract_clause",
           "due_date": null,
-          "unresolved_reason": "relative_date_without_verified_anchor",
+          "unresolved_reason": "relative_to_event",
           "as_of": "2027-04-01",
           "days_remaining": null,
           "severity": null,
@@ -230,8 +230,8 @@
             "sheet": "Presupuesto",
             "locator": "Presupuesto!F4",
             "item_code": "1.2",
-            "reason": "formula_without_cached_value",
-            "reason_text": "La fórmula no tiene un valor guardado."
+            "reason": "unverified_xlsx_cell",
+            "reason_text": "La celda contiene una fórmula o un error. Guarda un valor literal y revisa el importe."
           }
         ]
       },
@@ -279,11 +279,40 @@
             "sheet": "Presupuesto",
             "locator": "Presupuesto!F4",
             "item_code": "1.2",
-            "reason": "formula_without_cached_value",
-            "reason_text": "La fórmula no tiene un valor guardado."
+            "reason": "unverified_xlsx_cell",
+            "reason_text": "La celda contiene una fórmula o un error. Guarda un valor literal y revisa el importe."
           }
         ]
       },
+      "deviation": null,
+      "top_deviations": []
+    },
+    "missing_forecast_gate0": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "status": "not_comparable",
+      "reason": "missing_forecast",
+      "reason_text": "Falta seleccionar la previsión actualizada.",
+      "contracted": {
+        "source": {
+          "document_id": "00000000-0000-0000-0000-000000000001",
+          "revision_id": "00000000-0000-0000-0000-000000000002",
+          "file": "gate0_budget.xlsx",
+          "format": "xlsx"
+        },
+        "total": {
+          "amount": "15350000",
+          "currency": "EUR"
+        },
+        "totals_by_currency": [
+          {
+            "amount": "15350000",
+            "currency": "EUR"
+          }
+        ],
+        "line_count": 22,
+        "exclusions": []
+      },
+      "forecast": null,
       "deviation": null,
       "top_deviations": []
     }

@@ -95,16 +95,20 @@ class FixtureBudget:
         assert (project_id, tenant_id, cutoff) == (PROJECT, TENANT, CUTOFF)
         assert self.payload["project_id"] == str(project_id)
         before, after = self.payload["contracted"], self.payload["forecast"]
-        contracted_source = _ref(before["source"]["revision_id"], before["source"]["file"])
-        forecast_source = _ref(after["source"]["revision_id"], after["source"]["file"])
+
+        def source_of(row):
+            return _ref(row["source"]["revision_id"], row["source"]["file"]) if row else None
+
+        contracted_source = source_of(before)
+        forecast_source = source_of(after)
 
         def total(row, source):
-            match = row["total"]
+            match = row["total"] if row else None
             return (
                 MoneyEvidence(
                     amount=Decimal(match["amount"]), currency=match["currency"], source=source
                 )
-                if match
+                if match and source
                 else None
             )
 
@@ -138,6 +142,7 @@ class FixtureBudget:
             exclusions=tuple(
                 BudgetExclusion(side=side, **exclusion)
                 for side, row in (("contracted", before), ("forecast", after))
+                if row is not None
                 for exclusion in row["exclusions"]
             ),
             lines=tuple(
@@ -204,3 +209,17 @@ async def test_source_gaps_keep_evidence_without_misleading_score(case, reason):
     assert report.cost.inputs.forecast_source.revision_id == UUID(
         "00000000-0000-4000-8000-000000000013"
     )
+
+
+@pytest.mark.asyncio
+async def test_original_gate0_budget_pins_total_but_cannot_stand_in_for_forecast():
+    report = await B10ScoringService(
+        cost=FixtureBudget("missing_forecast_gate0", approved=True),
+    ).evaluate(PROJECT, TENANT, CUTOFF)
+    assert report.cost.score is None
+    assert report.cost.reason_code == "budget_forecast_missing"
+    assert report.cost.inputs.contracted.amount == Decimal("15350000")
+    assert report.cost.inputs.contracted_source.locator == "gate0_budget.xlsx"
+    assert report.cost.inputs.forecast_source is None
+    assert report.cost.inputs.deviation_amount is None
+    assert report.cost.inputs.exclusions == ()
