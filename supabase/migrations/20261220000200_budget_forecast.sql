@@ -9,6 +9,7 @@ CREATE TABLE public.budget_forecast_sources (
     source_format text NOT NULL CHECK (source_format IN ('xlsx', 'bc3')),
     selected_by uuid NOT NULL,
     selected_at timestamptz NOT NULL DEFAULT now(),
+    exclusions jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(exclusions) = 'array'),
     PRIMARY KEY (tenant_id, project_id, role),
     UNIQUE (tenant_id, project_id, role, revision_id),
     FOREIGN KEY (revision_id, document_id, project_id, tenant_id)
