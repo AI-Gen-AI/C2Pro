@@ -207,3 +207,62 @@ def test_malformed_or_duplicate_wire_rows_fail_closed():
     assert not project_schedule_deadlines(
         duplicate, scope=SCOPE, authority=schedule_authority, cutoff=CUTOFF
     ).inventory_complete
+
+
+def test_full_budget_audit_is_not_limited_to_the_summary_top_ten():
+    from src.health.adapters.b10_upstream_projection import BudgetLineInventory, BudgetSourceLine
+
+    payload, authority = _budget_context("comparable")
+    revisions = (authority.contracted_source.revision_id, authority.forecast_source.revision_id)
+    payload["contracted"]["total"]["amount"] = "120"
+    payload["forecast"]["total"]["amount"] = "127.2"
+    payload["contracted"]["line_count"] = payload["forecast"]["line_count"] = 12
+    payload["top_deviations"] = []
+    inventory = BudgetLineInventory(
+        contracted_revision=revisions[0],
+        forecast_revision=revisions[1],
+        contracted=tuple(
+            BudgetSourceLine(
+                item_code=str(i), amount=Decimal(10), currency="EUR", locator=f"BoQ!F{i + 2}"
+            )
+            for i in range(12)
+        ),
+        forecast=tuple(
+            BudgetSourceLine(
+                item_code=str(i),
+                amount=Decimal("10.6"),
+                currency="EUR",
+                locator=f"Estimate!F{i + 2}",
+            )
+            for i in range(12)
+        ),
+    )
+    value = project_budget_summary(
+        payload, scope=SCOPE, authority=authority, cutoff=CUTOFF, inventory=inventory
+    )
+    audit = score_b10(B10Inputs(cost=value), cutoff=CUTOFF).cost
+    assert audit.score == 40 and len(audit.inputs.lines) == 12
+    assert all(line.deviation_amount == Decimal("0.6") for line in audit.inputs.lines)
+    wrong_revision = inventory.model_copy(update={"forecast_revision": UUID(int=222)})
+    for invalid in (
+        None,
+        wrong_revision,
+        inventory.model_copy(update={"forecast": inventory.forecast[:-1]}),
+    ):
+        value = project_budget_summary(
+            payload, scope=SCOPE, authority=authority, cutoff=CUTOFF, inventory=invalid
+        )
+        audit = score_b10(B10Inputs(cost=value), cutoff=CUTOFF).cost
+        assert audit.score is None and audit.reason_code == "budget_total_incomplete"
+
+
+def test_partial_cannot_promote_observed_subtotal_even_if_mislabeled_as_official_total():
+    payload, authority = _budget_context("partial")
+    subtotal = payload["forecast"]["totals_by_currency"][0]
+    payload["forecast"]["total"] = subtotal
+    value = project_budget_summary(payload, scope=SCOPE, authority=authority, cutoff=CUTOFF)
+    result = score_b10(B10Inputs(cost=value), cutoff=CUTOFF).cost
+    assert result.score is None and result.reason_code == "budget_total_incomplete"
+    assert result.inputs.forecast is None
+    assert result.inputs.deviation_amount is None
+    assert result.inputs.exclusions[0].locator == "Presupuesto!F4"

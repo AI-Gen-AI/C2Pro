@@ -7,6 +7,7 @@ A serialized response alone cannot approve a baseline or validate a forecast.
 
 from datetime import date, datetime
 from decimal import Decimal
+from fractions import Fraction
 from typing import Literal
 from uuid import UUID
 
@@ -68,6 +69,22 @@ class BudgetAuthority(_Authority):
     forecast_validated: bool = False
     scope_reconciled: bool = False
     tax_basis_matches: bool = False
+
+
+class BudgetSourceLine(_Authority):
+    """One leaf from #1442's repository snapshot, not from its top-ten summary."""
+
+    item_code: NonBlank
+    amount: Decimal = Field(allow_inf_nan=False)
+    currency: Currency
+    locator: NonBlank
+
+
+class BudgetLineInventory(_Authority):
+    contracted_revision: UUID
+    forecast_revision: UUID
+    contracted: tuple[BudgetSourceLine, ...] = Field(max_length=10_000)
+    forecast: tuple[BudgetSourceLine, ...] = Field(max_length=10_000)
 
 
 class _WireSubset(BaseModel):
@@ -199,6 +216,7 @@ class _BudgetTotal(_WireSubset):
     source: _BudgetSource
     total: _BudgetMoney | None
     totals_by_currency: tuple[_BudgetMoney, ...]
+    line_count: int = Field(ge=0, le=10_000)
     exclusions: tuple[_BudgetExclusion, ...]
 
 
@@ -251,12 +269,86 @@ def _budget_exclusions(
     )
 
 
+def _inventory_side(
+    rows: tuple[BudgetSourceLine, ...],
+    pin: RevisionEvidence,
+) -> dict[str, MoneyEvidence]:
+    return {
+        row.item_code: MoneyEvidence(
+            amount=row.amount,
+            currency=row.currency,
+            source=pin.model_copy(update={"locator": row.locator}),
+        )
+        for row in rows
+    }
+
+
+def _summary_side(
+    rows: tuple[_BudgetLine, ...],
+    pin: RevisionEvidence,
+    side: Literal["contracted", "forecast"],
+) -> dict[str, MoneyEvidence]:
+    evidence = {}
+    for row in rows:
+        if side == "contracted":
+            money = _line_amount(row.contracted, row.contracted_evidence, pin)
+        else:
+            money = _line_amount(row.forecast, row.forecast_evidence, pin)
+        if money is not None:
+            evidence[row.item_code] = money
+    return evidence
+
+
+def _covers_total(rows: dict[str, MoneyEvidence], total: _BudgetTotal) -> bool:
+    return (
+        total.total is not None
+        and total.line_count > 0
+        and len(rows) == total.line_count
+        and all(row.currency == total.total.currency for row in rows.values())
+        and sum((Fraction(row.amount) for row in rows.values()), Fraction(0))
+        == Fraction(total.total.amount)
+    )
+
+
+def _complete_budget_lines(
+    summary: _BudgetSummary,
+    before: _BudgetTotal,
+    after: _BudgetTotal,
+    contracted_pin: RevisionEvidence,
+    forecast_pin: RevisionEvidence,
+    inventory: BudgetLineInventory | None,
+) -> tuple[BudgetLine, ...] | None:
+    if inventory is None:
+        # A small summary can contain every line; prove that rather than assume it.
+        if not unique_ids([row.item_code for row in summary.top_deviations]):
+            return None
+        contracted = _summary_side(summary.top_deviations, contracted_pin, "contracted")
+        forecast = _summary_side(summary.top_deviations, forecast_pin, "forecast")
+    else:
+        if (
+            inventory.contracted_revision != contracted_pin.revision_id
+            or inventory.forecast_revision != forecast_pin.revision_id
+            or not unique_ids([row.item_code for row in inventory.contracted])
+            or not unique_ids([row.item_code for row in inventory.forecast])
+        ):
+            return None
+        contracted = _inventory_side(inventory.contracted, contracted_pin)
+        forecast = _inventory_side(inventory.forecast, forecast_pin)
+    if not _covers_total(contracted, before) or not _covers_total(forecast, after):
+        return None
+    return tuple(
+        BudgetLine(id=key, contracted=contracted.get(key), forecast=forecast.get(key))
+        for key in sorted(contracted.keys() | forecast.keys())
+    )
+
+
 def project_budget_summary(
     payload: object,
     *,
     scope: SourceScope,
     authority: BudgetAuthority | None,
     cutoff: datetime,
+    inventory: BudgetLineInventory | None = None,
 ) -> BudgetComparison | None:
     """Use the #1442 summary without converting partial subtotals or source selections into scores."""
     if authority is not None and authority.scope != scope:
@@ -280,14 +372,31 @@ def project_budget_summary(
     ):
         # One selected revision cannot establish a second forecast revision.
         forecast_pin = None
-    contracted = _amount(before.total, contracted_pin) if before is not None else None
-    forecast = _amount(after.total, forecast_pin) if after is not None else None
+    contracted = (
+        _amount(before.total, contracted_pin)
+        if before is not None and not before.exclusions
+        else None
+    )
+    forecast = (
+        _amount(after.total, forecast_pin) if after is not None and not after.exclusions else None
+    )
     exclusions = _budget_exclusions(before, "contracted") + _budget_exclusions(after, "forecast")
     partial = summary.status == "partial" or (summary.status == "comparable" and bool(exclusions))
     comparable = summary.status == "comparable" and not partial
     mixed = summary.reason in {"mixed_currencies", "currency_mismatch"} or any(
         side is not None and len(side.totals_by_currency) > 1 for side in (before, after)
     )
+    lines = None
+    if (
+        comparable
+        and before is not None
+        and after is not None
+        and contracted_pin is not None
+        and forecast_pin is not None
+    ):
+        lines = _complete_budget_lines(
+            summary, before, after, contracted_pin, forecast_pin, inventory
+        )
     return BudgetComparison(
         contracted=contracted,
         forecast=forecast,
@@ -297,18 +406,9 @@ def project_budget_summary(
         tax_basis_matches=context.tax_basis_matches,
         history=context.history,
         forecast_update_due_at=context.forecast_update_due_at,
-        totals_complete=comparable,
+        totals_complete=comparable and lines is not None,
         partial=partial,
         mixed_currencies=mixed,
         exclusions=exclusions,
-        lines=tuple(
-            BudgetLine(
-                id=row.item_code,
-                contracted=_line_amount(row.contracted, row.contracted_evidence, contracted_pin),
-                forecast=_line_amount(row.forecast, row.forecast_evidence, forecast_pin),
-            )
-            for row in summary.top_deviations
-        )
-        if comparable and contracted is not None and forecast is not None
-        else (),
+        lines=lines or (),
     )
