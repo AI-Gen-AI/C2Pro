@@ -50,7 +50,7 @@ async def test_numbered_gate0_pilot_clauses_project_with_dates_and_page_evidence
         }
         for deadline in _clause_deadlines(row, parsed, spans, revision):
             quote = deadline.quote
-            if not quote.startswith(("20.1 ", "20.3 ", "20.7 ")):
+            if not quote.startswith("20."):
                 continue
             code = quote.split()[0]
             assert code not in deadlines
@@ -60,13 +60,19 @@ async def test_numbered_gate0_pilot_clauses_project_with_dates_and_page_evidence
             # while evidence now preserves the full numbered source quote.
             legacy_offset = full.index(quote) + len(code) - 1
             assert deadline.id == deadline_identity(revision, clause_id, legacy_offset)
-    assert len(deadlines) == 3
+    assert {code: item.due for code, item in deadlines.items()} == {
+        "20.1": date(2027, 3, 1),
+        "20.2": date(2027, 4, 30),
+        "20.3": date(2027, 7, 29),
+        "20.4": date(2027, 10, 17),
+        "20.5": date(2027, 12, 6),
+        "20.6": date(2028, 2, 29),
+        "20.7": None,
+    }
     start_deadline = deadlines["20.1"]
     assert start_deadline.due == date(2027, 3, 1)
     assert start_deadline.quote == "20.1  Deadline for Commencement Date is 2027-03-01."
     assert start_deadline.page == start_deadline.page_end == 8
-    assert deadlines["20.3"].due == date(2027, 7, 29)
-    assert deadlines["20.7"].due is None
     assert deadlines["20.7"].unresolved_reason == "relative_to_event"
 
 

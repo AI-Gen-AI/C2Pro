@@ -111,19 +111,50 @@ _RELATIVE = re.compile(
     r"(?:desde|a partir de|a contar desde|tras|despu[eé]s de|from|after|following|of)\b",
     re.IGNORECASE,
 )
-# "Shall", "by", and "due" alone do not identify a time obligation for the works.
+# A direct affirmative declaration is also binding, even without a modal.
 _DEADLINE_LABEL = re.compile(
     r"^\s*(?:(?:the|el|la)\s+)?(?:deadline|plazo|fecha l[ií]mite|vencimiento)"
-    r"\s*(?=[:=]|\b(?:for|of|para|de|is|shall|will|es|ser[aá]|se)\b)",
+    r"(?:\s+(?:for|of|para|de)\s+[^,:;]+?)?\s*"
+    r"(?:[:=]|\b(?:is|shall be|will be|es|ser[aá](?: de)?|se fija en)\b)\s*(?:el\s+)?$",
     re.IGNORECASE,
 )
-_DELIVERY_CONTEXT = re.compile(
-    r"\b(?:deliver(?:y)?|entreg(?:a|ar|ar[aá])|milestone|hito|"
-    r"(?:complete|finish)\s+(?:the\s+)?(?:works?|project)|achieve\s+completion|"
-    r"completion\s+of\s+(?:the\s+)?works|works?\s+shall\s+be\s+completed|"
-    r"obras?\s+(?:deber[aá]n?\s+)?(?:finaliz(?:ar|ar[aá]n?)|termin(?:ar|ar[aá]n?))|"
-    r"(?:finaliz(?:ar|ar[aá]|aci[oó]n)|termin(?:ar|ar[aá]|aci[oó]n)|fin)"
-    r"\s+(?:de\s+)?(?:la[s]?\s+)?obras?)\b",
+_EN_LIMIT = r"(?:by|no\s+later\s+than|on\s+or\s+before|before)"
+_ES_LIMIT = r"(?:antes\s+de[l]?|a\s+m[aá]s\s+tardar|como\s+m[aá]ximo|el)"
+_DELIVERY_DUE = re.compile(
+    rf"^\s*(?:the\s+)?delivery\s+(?:is\s+)?due(?:\s+(?:on|{_EN_LIMIT}))?\s+$"
+    rf"|^\s*(?:la\s+)?entrega\s+{_ES_LIMIT}\s+(?:el\s+)?$",
+    re.IGNORECASE,
+)
+# Bind the time connector to the performance verb, not a date near a mention of delivery.
+_EN_PERFORMANCE = re.compile(
+    r"\b(?:shall|must|will)\s+(?:be\s+(?:completed|finished|delivered)|"
+    r"(?:achieve|reach|attain|complete|finish|deliver)(?:\s+[\w'-]+){0,10}?)\s+"
+    rf"(?:{_EN_LIMIT}|within)\s+$",
+    re.IGNORECASE,
+)
+_ES_PERFORMANCE = re.compile(
+    r"\b(?:(?:deber[aá]n?\s+(?:completar(?:se)?|finalizar(?:se)?|terminar(?:se)?|"
+    r"entregar(?:se)?|realizar(?:se)?))|(?:se\s+)?(?:entregar[aá]n?|finalizar[aá]n?|terminar[aá]n?))"
+    r"(?:\s+[\w'-]+){0,10}?\s+"
+    rf"(?:{_ES_LIMIT}|dentro\s+de)\s+(?:el\s+)?$",
+    re.IGNORECASE,
+)
+_WORKS_OR_DELIVERY = re.compile(
+    r"\b(?:works?|project|proyecto|completion|milestones?|hitos?|obras?|delivery|deliver(?:ed)?|"
+    r"entrega(?:r(?:se|[aá]n?)?)?)\b",
+    re.IGNORECASE,
+)
+_NOT_BINDING = re.compile(
+    r"\b(?:not|never|without|sin|nunca)\b|n['’]t\b|"
+    r"\bno\b(?!\s+(?:later\s+than|m[aá]s\s+tarde\s+de)\b)",
+    re.IGNORECASE,
+)
+_PAST_PERFORMANCE = re.compile(
+    r"\b(?:was|were|has|have|had)\s+(?:already\s+)?(?:been\s+)?"
+    r"(?:completed|delivered|finished|made)\b|"
+    r"\b(?:se\s+(?:complet[oó]|entreg[oó]|finaliz[oó]|termin[oó])|"
+    r"(?:fue|fueron|ha|han|hab[ií]a|hab[ií]an)\s+(?:sido\s+)?"
+    r"(?:completad|entregad|finalizad|realizad|terminad)[oa]s?)\b",
     re.IGNORECASE,
 )
 _OTHER_SUBJECT = re.compile(
@@ -137,15 +168,6 @@ _NON_BINDING_CONTEXT = re.compile(
     r"estimad[ao]|tentativ[ao]|orientativ[ao]|previst[ao]|provisional)\b",
     re.IGNORECASE,
 )
-_DIRECT_DATE_CUE = re.compile(
-    r"(?:[:=]|\b(?:is|shall\s+be|will\s+be|es|ser[aá]|se\s+fija\s+en|"
-    r"due(?:\s+on)?|by|no\s+later\s+than|on\s+or\s+before|a\s+m[aá]s\s+tardar|"
-    r"antes\s+de[l]?|como\s+m[aá]ximo|entreg(?:ar|ar[aá]n?)|finaliz(?:ar|ar[aá]n?)|"
-    r"termin(?:ar|ar[aá]n?))\b)\s*(?:el\s+)?$",
-    re.IGNORECASE,
-)
-
-
 # A declaration is itself an obligation. Require a date directly after the
 # label's separator, not a mention in prose about a past or estimated date.
 _COMPLETION_DECLARATION = re.compile(
@@ -185,10 +207,15 @@ _NUMBERED_HEADING = re.compile(r"^\d+(?:\.\d+)+[ \t]+")
 
 def _dates_for_sentence(quote: str, declaration: re.Match[str] | None) -> list[re.Match[str]]:
     matches = list(_DATE.finditer(quote))
-    if declaration and declaration["spanish"]:
-        numeric = list(_ES_NUMERIC_DATE.finditer(quote))
-        if any(match.start() == declaration.end() for match in numeric):
+    numeric = list(_ES_NUMERIC_DATE.finditer(quote))
+    spanish_declaration = bool(declaration and declaration["spanish"])
+    for match in numeric:
+        if spanish_declaration and declaration and match.start() == declaration.end():
             matches.extend(numeric)
+            break
+        if _ES_PERFORMANCE.search(quote[: match.start()]):
+            matches.extend(numeric)
+            break
     return matches
 
 
@@ -204,16 +231,29 @@ def _parse_date(match: re.Match[str]) -> date:
     )
 
 
-def _has_deadline_subject(quote: str) -> bool:
-    return bool(_DEADLINE_LABEL.match(quote) or _DELIVERY_CONTEXT.search(quote))
+def _has_binding_prefix(prefix: str) -> bool:
+    if _DEADLINE_LABEL.fullmatch(prefix) or _DELIVERY_DUE.match(prefix):
+        return True
+    return bool(
+        _WORKS_OR_DELIVERY.search(prefix)
+        and (_EN_PERFORMANCE.search(prefix) or _ES_PERFORMANCE.search(prefix))
+    )
 
 
 def _has_direct_date(
-    quote: str, declaration: re.Match[str] | None, matches: list[re.Match[str]]
+    body: str, declaration: re.Match[str] | None, matches: list[re.Match[str]]
 ) -> bool:
     if declaration:
         return any(match.start() == declaration.end() for match in matches)
-    return any(_DIRECT_DATE_CUE.search(quote[: match.start()]) for match in matches)
+    return any(_has_binding_prefix(body[: match.start()]) for match in matches)
+
+
+def _has_binding_relative(body: str, declaration: re.Match[str] | None) -> bool:
+    if not (relative := _RELATIVE.search(body)):
+        return False
+    if declaration:
+        return relative.start() == declaration.end()
+    return _has_binding_prefix(body[: relative.start()])
 
 
 def _practical_completion_matches(body: str, cues: list[re.Match[str]]) -> list[re.Match[str]]:
@@ -246,16 +286,16 @@ def _deadline_in_sentence(raw: str, offset: int) -> DeadlineCandidate | None:
     declaration = _COMPLETION_DECLARATION.match(body)
     if _OTHER_SUBJECT.search(body) or _NON_BINDING_CONTEXT.search(body):
         return None
-    practical_cues = list(_PRACTICAL_COMPLETION_CUE.finditer(body))
-    if not (declaration or practical_cues or _has_deadline_subject(body)):
+    if _NOT_BINDING.search(body) or _PAST_PERFORMANCE.search(body):
         return None
+    practical_cues = list(_PRACTICAL_COMPLETION_CUE.finditer(body))
     start = offset + len(raw) - len(stripped)
     end = start + len(quote)
     if practical_cues:
         matches = _practical_completion_matches(body, practical_cues)
     else:
         matches = _dates_for_sentence(body, declaration)
-    if not practical_cues and _RELATIVE.search(body):
+    if not practical_cues and _has_binding_relative(body, declaration):
         if matches and not _has_direct_date(body, declaration, matches):
             return None
         return DeadlineCandidate(None, quote, start, end, "relative_to_event")

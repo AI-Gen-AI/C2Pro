@@ -214,3 +214,57 @@ def test_practical_completion_with_two_alternatives_has_no_fixed_date():
     )
     assert candidate.due is None
     assert candidate.unresolved_reason == "ambiguous_multiple_dates"
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "Delivery is not due by 30 June 2027.",
+        "La entrega no deberá realizarse antes del 30 de junio de 2027.",
+        "Delivery was completed by 30 June 2027.",
+        "Delivery isn't due by 30 June 2027.",
+        "The works must not be completed by 30 June 2027.",
+        "The work shall be delivered no earlier than 30 June 2027.",
+        "The contractor must not deliver the acceptance record within 30 days after notice.",
+        "The delivery was made by 30 June 2027.",
+        "Delivery has already been completed by 30 June 2027.",
+        "The works may be completed by 30 June 2027.",
+        "The works should be completed by 30 June 2027.",
+        "The contractor shall issue an update about delivery by 30 June 2027.",
+        "Deadline for delivery was recorded by 30 June 2027.",
+        "The contractor noted delivery due by 30 June 2027.",
+        "La entrega no se realizará antes del 30 de junio de 2027.",
+        "La entrega deberá realizarse no antes del 30 de junio de 2027.",
+        "La entrega fue completada antes del 30 de junio de 2027.",
+        "La entrega se completó antes del 30 de junio de 2027.",
+        "El hito se completó antes del 30 de junio de 2027.",
+        "La entrega fue realizada 30 días después del aviso.",
+        "La entrega queda sin obligación de completarse antes del 30 de junio de 2027.",
+        "La entrega podrá realizarse antes del 30 de junio de 2027.",
+        "La fecha de finalización es no antes del 30 de junio de 2027.",
+        "4.2 No se deberá entregar el acta antes del 30 de junio de 2027.",
+    ],
+)
+def test_no_deadline_for_negated_historical_minimum_or_nonbinding_text(clause):
+    assert extract_deadline_candidates(clause) == ()
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "Delivery is due by 30 June 2027.",
+        "Delivery must be completed by 30 June 2027.",
+        "Delivery will be completed by 30 June 2027.",
+        "The works shall be finished no later than 30 June 2027.",
+        "The contractor shall deliver the acceptance record on or before 30 June 2027.",
+        "La entrega deberá completarse antes del 30 de junio de 2027.",
+        "Las obras deberán finalizar antes del 30 de junio de 2027.",
+        "La entrega deberá realizarse a más tardar el 30 de junio de 2027.",
+        "La obra deberá finalizar el 30/06/2027.",
+    ],
+)
+def test_affirmative_binding_delivery_and_completion_still_create_deadlines(clause):
+    (candidate,) = extract_deadline_candidates(clause)
+    assert candidate.due == date(2027, 6, 30)
+    assert candidate.unresolved_reason is None
+    assert clause[candidate.start : candidate.end] == candidate.quote
