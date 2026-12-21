@@ -169,7 +169,9 @@ class DeadlineCandidate:
     unresolved_reason: str | None
 
 
-_SENTENCE = re.compile(r"[^;\n.!?]+[;.!?]?")
+# A dot between digits belongs to a section number (or decimal), not a sentence break.
+_SENTENCE = re.compile(r"(?:[^;\n.!?]|(?<=\d)\.(?=\d))+[;.!?]?")
+_NUMBERED_HEADING = re.compile(r"^\d+(?:\.\d+)+[ \t]+")
 
 
 def _dates_for_sentence(quote: str, declaration: re.Match[str] | None) -> list[re.Match[str]]:
@@ -208,19 +210,21 @@ def _has_direct_date(
 def _deadline_in_sentence(raw: str, offset: int) -> DeadlineCandidate | None:
     stripped = raw.lstrip()
     quote = stripped.rstrip()
-    declaration = _COMPLETION_DECLARATION.match(quote)
-    if _OTHER_SUBJECT.search(quote) or _NON_BINDING_CONTEXT.search(quote):
+    heading = _NUMBERED_HEADING.match(quote)
+    body = quote[heading.end() :] if heading else quote
+    declaration = _COMPLETION_DECLARATION.match(body)
+    if _OTHER_SUBJECT.search(body) or _NON_BINDING_CONTEXT.search(body):
         return None
-    if not (declaration or _has_deadline_subject(quote)):
+    if not (declaration or _has_deadline_subject(body)):
         return None
     start = offset + len(raw) - len(stripped)
     end = start + len(quote)
-    matches = _dates_for_sentence(quote, declaration)
-    if _RELATIVE.search(quote):
-        if matches and not _has_direct_date(quote, declaration, matches):
+    matches = _dates_for_sentence(body, declaration)
+    if _RELATIVE.search(body):
+        if matches and not _has_direct_date(body, declaration, matches):
             return None
         return DeadlineCandidate(None, quote, start, end, "relative_to_event")
-    if not _has_direct_date(quote, declaration, matches):
+    if not _has_direct_date(body, declaration, matches):
         return None
     if len(matches) > 1:
         return DeadlineCandidate(None, quote, start, end, "ambiguous_multiple_dates")
@@ -240,5 +244,9 @@ def extract_deadline_candidates(clause_text: str) -> tuple[DeadlineCandidate, ..
     )
 
 
-def deadline_identity(revision_id: UUID, clause_id: UUID, start: int) -> UUID:
+def deadline_identity(revision_id: UUID, clause_id: UUID, start: int, *, quote: str = "") -> UUID:
+    if heading := _NUMBERED_HEADING.match(quote):
+        # The previous splitter began the candidate after the last heading dot.
+        # Preserve that key for already-saved numbered obligations on reprocessing.
+        start += heading[0].rfind(".") + 1
     return uuid5(revision_id, f"contract_deadline/{clause_id}/{start}")

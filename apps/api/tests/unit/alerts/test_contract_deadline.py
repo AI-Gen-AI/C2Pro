@@ -53,6 +53,7 @@ def test_bilingual_explicit_date(clause):
         ("The contractual completion date is June 30, 2027.", date(2027, 6, 30)),
         ("Date of Completion: June 30, 2027.", date(2027, 6, 30)),
         ("Fecha de finalización: 30/06/2027", date(2027, 6, 30)),
+        ("9.2.1  Fecha de finalización: 30/06/2027", date(2027, 6, 30)),
         ("Las obras deberán finalizar el 30 de junio de 2027.", date(2027, 6, 30)),
         ("The works shall be completed by June 30, 2027.", date(2027, 6, 30)),
         ("La fecha contractual de finalización se fija en el 03/04/2027.", date(2027, 4, 3)),
@@ -88,6 +89,7 @@ def test_completion_mentions_or_unlocalized_dates_do_not_create_deadlines(clause
     [
         "The warranty shall expire by June 30, 2027.",
         "Warranty completion date: June 30, 2027.",
+        "13.4  Deadline for bid submission is June 30, 2027.",
         "Deadline for tender submission is June 30, 2027.",
         "The bid shall remain valid until June 30, 2027.",
         "Liquidated damages for late completion shall be paid by June 30, 2027.",
@@ -97,6 +99,7 @@ def test_completion_mentions_or_unlocalized_dates_do_not_create_deadlines(clause
         "Estimated completion of the works is June 30, 2027.",
         "La garantía deberá vencer el 30 de junio de 2027.",
         "Fecha de finalización de la garantía: 30/06/2027.",
+        "9.2.1  Plazo de entrega de la oferta: 30 de junio de 2027.",
         "Plazo de entrega de la oferta: 30 de junio de 2027.",
         "La oferta tendrá validez hasta el 30 de junio de 2027.",
         "La penalización por retraso en la finalización de las obras se abonará el 30 de junio de 2027.",

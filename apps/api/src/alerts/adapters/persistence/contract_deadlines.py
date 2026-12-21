@@ -547,7 +547,7 @@ def _clause_deadlines(
         if pages is None:
             continue
         yield ContractDeadline(
-            id=deadline_identity(revision_id, clause["id"], candidate.start),
+            id=deadline_identity(revision_id, clause["id"], candidate.start, quote=candidate.quote),
             revision_id=revision_id,
             clause_id=clause["id"],
             title=clause["title"] or "Plazo contractual",
