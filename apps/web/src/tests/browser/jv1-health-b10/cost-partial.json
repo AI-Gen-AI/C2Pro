@@ -14,15 +14,7 @@
         "observed_at": "2027-04-01T00:00:00Z"
       }
     },
-    "forecast": {
-      "amount": "106.00",
-      "currency": "EUR",
-      "source": {
-        "revision_id": "00000000-0000-4000-8000-000000000013",
-        "locator": "Previsión.xlsx",
-        "observed_at": "2027-04-01T00:00:00Z"
-      }
-    },
+    "forecast": null,
     "contracted_source": {
       "revision_id": "00000000-0000-4000-8000-000000000011",
       "locator": "Contratado.xlsx",

@@ -64,7 +64,16 @@ export function healthHandler(options: URLSearchParams) {
             schedule: options.has("sin-cronograma")
               ? scheduleMissing
               : mixed.schedule,
-            cost: options.has("coste-parcial") ? costPartial : mixed.cost,
+            cost: options.has("coste-sin-total")
+              ? {
+                  ...costPartial,
+                  reason_code: "budget_forecast_missing",
+                  reason_text:
+                    "No comparable: falta el total de la previsión. Corrige el Excel y sube una revisión completa.",
+                }
+              : options.has("coste-parcial")
+                ? costPartial
+                : mixed.cost,
           },
     });
   });

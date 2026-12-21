@@ -122,6 +122,11 @@ test("Salud: Coste parcial explica las exclusiones sin nota ni sobrecoste", asyn
     ),
   ).toBeVisible();
   await expect(cost.getByText("Sobrecoste previsto")).toHaveCount(0);
+  await expect(
+    cost.getByText("Importe de previsión observado (sin comparar)"),
+  ).toHaveCount(0);
+  await expect(cost.getByText("Origen de la previsión")).toBeVisible();
+  await expect(cost.getByText("Parcial", { exact: true })).toBeVisible();
 });
 
 test("Salud: compatibilidad con API v0 y aislamiento de un B10 ilegible", async ({
@@ -151,4 +156,19 @@ test("Salud: compatibilidad con API v0 y aislamiento de un B10 ilegible", async 
   await expect(
     page.getByRole("region", { name: "Dimensiones de salud" }),
   ).toHaveCount(0);
+});
+
+test("Salud: si falta el total de previsión dice No comparable, aunque haya exclusiones", async ({
+  page,
+}) => {
+  const dimensions = await openHealth(page, "?coste-sin-total=1");
+  const cost = dimensions.getByRole("article", { name: "Coste" });
+  await expect(
+    cost.getByText(/No comparable: falta el total de la previsión/),
+  ).toBeVisible();
+  await expect(cost.getByText("/ 100")).toHaveCount(0);
+  await cost.getByText("¿Por qué esta puntuación?").click();
+  await expect(cost.getByText("No comparable", { exact: true })).toBeVisible();
+  await expect(cost.getByText(/Falta el importe de la partida/)).toBeVisible();
+  await expect(cost.getByText("Sobrecoste previsto")).toHaveCount(0);
 });
