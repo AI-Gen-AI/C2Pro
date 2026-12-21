@@ -123,3 +123,32 @@ test("Salud: Coste parcial explica las exclusiones sin nota ni sobrecoste", asyn
   ).toBeVisible();
   await expect(cost.getByText("Sobrecoste previsto")).toHaveCount(0);
 });
+
+test("Salud: compatibilidad con API v0 y aislamiento de un B10 ilegible", async ({
+  page,
+}) => {
+  const risk = page.getByRole("region", { name: "Cobertura de riesgos" });
+  await openHealth(page, "?sin-b10=1");
+  await expect(
+    risk.getByText("Calculado con 2 de 3 riesgos verificados"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Dimensiones de salud" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("No se pudieron mostrar las dimensiones de salud.", {
+      exact: false,
+    }),
+  ).toHaveCount(0);
+
+  await openHealth(page, "?b10-no-valido=1");
+  await expect(page.getByRole("alert")).toHaveText(
+    /No se pudieron mostrar las dimensiones de salud/,
+  );
+  await expect(
+    risk.getByText("Calculado con 2 de 3 riesgos verificados"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Dimensiones de salud" }),
+  ).toHaveCount(0);
+});

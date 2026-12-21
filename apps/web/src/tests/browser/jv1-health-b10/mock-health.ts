@@ -53,16 +53,19 @@ const legacy = {
 } satisfies HealthVector;
 
 export function healthHandler(options: URLSearchParams) {
-  return http.get(`/api/v1/projects/${projectId}/health`, () =>
-    HttpResponse.json({
+  return http.get(`/api/v1/projects/${projectId}/health`, () => {
+    if (options.has("sin-b10")) return HttpResponse.json(legacy);
+    return HttpResponse.json({
       ...legacy,
-      b10: {
-        ...mixed,
-        schedule: options.has("sin-cronograma")
-          ? scheduleMissing
-          : mixed.schedule,
-        cost: options.has("coste-parcial") ? costPartial : mixed.cost,
-      },
-    }),
-  );
+      b10: options.has("b10-no-valido")
+        ? { ...mixed, cost: null }
+        : {
+            ...mixed,
+            schedule: options.has("sin-cronograma")
+              ? scheduleMissing
+              : mixed.schedule,
+            cost: options.has("coste-parcial") ? costPartial : mixed.cost,
+          },
+    });
+  });
 }
