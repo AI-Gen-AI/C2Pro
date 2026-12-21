@@ -28,7 +28,9 @@ import csv
 import datetime as dt
 import hashlib
 import io
+import os
 import re
+import stat
 import sys
 import tempfile
 import zipfile
@@ -976,21 +978,67 @@ def check_reproducibility(outdir: Path) -> int:
         return 0 if not cur or cur == a else 1
 
 
+def require_private_directory(directory: Path) -> None:
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError("--out must point to a directory")
+    if os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o022):
+        raise ValueError("--out must use directories owned by you and not writable by others")
+
+
+def require_regular_outputs(output: Path) -> None:
+    for name in OUTPUTS:
+        try:
+            info = (output / name).lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("existing fixture outputs must be regular, unlinked files")
+
+
+def fixture_output_dir(requested: Path, *, create: bool) -> Path:
+    """Use the fixture directory or a private subdirectory of the system temp root."""
+    output = requested.resolve()
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if output == HERE:
+        require_regular_outputs(HERE)
+        return HERE
+    if output == temp_root or not output.is_relative_to(temp_root):
+        raise ValueError("--out must be the fixture directory or a subdirectory of the system temp directory")
+    current = temp_root
+    for part in output.relative_to(temp_root).parts:
+        current /= part
+        if create:
+            current.mkdir(mode=0o700, exist_ok=True)
+        try:
+            require_private_directory(current)
+        except FileNotFoundError:
+            # --check can compare two fresh builds without an existing baseline.
+            return output
+    require_regular_outputs(current)
+    return current
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", type=Path, default=HERE)
+    ap.add_argument("--out", type=Path, default=HERE,
+                    help="fixture directory (default) or a private subdirectory of the system temp directory")
     ap.add_argument("--commencement", type=dt.date.fromisoformat,
                     help="ISO date; adds absolute temporal-deadline pilot clauses")
 
     ap.add_argument("--check", action="store_true",
                     help="generate twice in temp dirs and assert identical SHA-256")
     args = ap.parse_args()
+    try:
+        outdir = fixture_output_dir(args.out, create=not args.check)
+    except (OSError, RuntimeError, ValueError) as exc:
+        ap.error(str(exc))
     if args.commencement is not None:
         configure_commencement(args.commencement)
     if args.check:
-        return check_reproducibility(args.out)
-    generate(args.out)
-    for n, h in sha256s(args.out).items():
+        return check_reproducibility(outdir)
+    generate(outdir)
+    for n, h in sha256s(outdir).items():
         print(f"{h}  {n}")
     return 0
 
