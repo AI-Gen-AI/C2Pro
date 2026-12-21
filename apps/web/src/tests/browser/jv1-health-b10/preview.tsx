@@ -8,12 +8,14 @@ import { HealthB10Dimensions } from "@/components/features/health/HealthB10Dimen
 import { SingleDocumentHealth } from "@/components/features/health/SingleDocumentHealth";
 import { useGetProjectHealthApiV1ProjectsProjectIdHealthGet } from "@/lib/api/generated/project-health/project-health";
 import { setupWorker } from "@/mocks/msw-browser";
-import { fixtureCards, healthHandler, projectId } from "./mock-health";
+import { projectHealthB10 } from "@/components/features/health/health-b10-adapter";
+import { healthHandler, projectId } from "./mock-health";
 
 function Preview() {
   const { data, isError } =
     useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId);
-  const dimensions = fixtureCards(data);
+  const b10 = projectHealthB10(data, projectId);
+  const failed = isError || b10.kind === "invalid";
   return (
     <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-8">
       <header className="space-y-1 border-b pb-4">
@@ -22,11 +24,11 @@ function Preview() {
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">Salud</h1>
       </header>
-      {dimensions ? (
-        <HealthB10Dimensions dimensions={dimensions} />
+      {!failed && b10.kind === "ready" ? (
+        <HealthB10Dimensions dimensions={b10.cards} />
       ) : (
-        <p role={isError ? "alert" : "status"}>
-          {isError
+        <p role={failed ? "alert" : "status"}>
+          {failed
             ? "No se pudo cargar la vista de pruebas."
             : "Cargando la vista de pruebas…"}
         </p>
@@ -39,9 +41,7 @@ function Preview() {
 const container = document.getElementById("root");
 if (!container) throw new Error("Missing Health fixture mount");
 const root = createRoot(container);
-const worker = setupWorker(
-  healthHandler(new URLSearchParams(location.search).has("sin-cronograma")),
-);
+const worker = setupWorker(healthHandler(new URLSearchParams(location.search)));
 void worker.start({ onUnhandledRequest: "error", quiet: true }).then(() => {
   root.render(
     <QueryClientProvider

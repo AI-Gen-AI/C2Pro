@@ -103,3 +103,23 @@ test("Salud en móvil: un cronograma ausente enlaza a Documentos sin mostrar un 
     });
   }
 });
+
+test("Salud: Coste parcial explica las exclusiones sin nota ni sobrecoste", async ({
+  page,
+}) => {
+  const dimensions = await openHealth(page, "?coste-parcial=1");
+  const cost = dimensions.getByRole("article", { name: "Coste" });
+  await expect(cost.getByText("Sin datos")).toBeVisible();
+  await expect(cost.getByText(/La comparación es parcial/)).toBeVisible();
+  await expect(cost.getByText("/ 100")).toHaveCount(0);
+  await cost.getByText("¿Por qué esta puntuación?").click();
+  await expect(
+    cost.getByText(/Hoja · Precios auxiliares.*No se encontró la columna/),
+  ).toBeVisible();
+  await expect(
+    cost.getByText(
+      /Partida 1\.2 · Presupuesto.*Falta el importe de la partida/,
+    ),
+  ).toBeVisible();
+  await expect(cost.getByText("Sobrecoste previsto")).toHaveCount(0);
+});

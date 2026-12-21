@@ -1,0 +1,71 @@
+{
+  "score": null,
+  "band": "no_data",
+  "reason_code": "budget_total_incomplete",
+  "reason_text": "La comparación es parcial. Corrige las hojas y partidas excluidas para poder comparar los totales.",
+  "confidence": "insufficient",
+  "inputs": {
+    "contracted": {
+      "amount": "100.00",
+      "currency": "EUR",
+      "source": {
+        "revision_id": "00000000-0000-4000-8000-000000000011",
+        "locator": "Contratado.xlsx",
+        "observed_at": "2027-04-01T00:00:00Z"
+      }
+    },
+    "forecast": {
+      "amount": "106.00",
+      "currency": "EUR",
+      "source": {
+        "revision_id": "00000000-0000-4000-8000-000000000013",
+        "locator": "Previsión.xlsx",
+        "observed_at": "2027-04-01T00:00:00Z"
+      }
+    },
+    "contracted_source": {
+      "revision_id": "00000000-0000-4000-8000-000000000011",
+      "locator": "Contratado.xlsx",
+      "observed_at": "2027-04-01T00:00:00Z"
+    },
+    "forecast_source": {
+      "revision_id": "00000000-0000-4000-8000-000000000013",
+      "locator": "Previsión.xlsx",
+      "observed_at": "2027-04-01T00:00:00Z"
+    },
+    "exclusions": [
+      {
+        "side": "forecast",
+        "scope": "sheet",
+        "sheet": "Precios auxiliares",
+        "locator": "Precios auxiliares",
+        "item_code": null,
+        "reason": "fixture_no_header",
+        "reason_text": "No se encontró la columna de importes."
+      },
+      {
+        "side": "forecast",
+        "scope": "row",
+        "sheet": "Presupuesto",
+        "locator": "Presupuesto!F10",
+        "item_code": "1.2",
+        "reason": "fixture_missing_amount",
+        "reason_text": "Falta el importe de la partida."
+      }
+    ],
+    "history": null,
+    "forecast_update_due_at": "2027-04-02T00:00:00Z",
+    "partial": true,
+    "totals_complete": false,
+    "scope_reconciled": true,
+    "tax_basis_matches": true,
+    "mixed_currencies": false,
+    "lines": [],
+    "overrun_threshold": "0.10",
+    "deviation_amount": null,
+    "deviation_ratio": null,
+    "currency": "EUR"
+  },
+  "caps_applied": [],
+  "formula_version": "adr-036-pilot-v1"
+}

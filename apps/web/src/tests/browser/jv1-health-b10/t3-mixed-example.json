@@ -9,28 +9,28 @@
       "confidence": "verified",
       "inputs": {
         "approved_baseline": {
-          "revision_id": "b24e9eb0-8aa2-4dca-aa8f-cf4e1f6503e0",
-          "locator": "Cronograma de referencia aprobado",
+          "revision_id": "00000000-0000-4000-8000-000000000003",
+          "locator": "Aprobación sintética temporal",
           "observed_at": "2027-04-01T00:00:00Z"
         },
         "history": null,
         "forecast_update_due_at": "2027-04-02T00:00:00Z",
         "milestones": [
           {
-            "id": "completion",
+            "id": "00000000-0000-4000-8000-000000000004",
             "due": {
               "date": "2027-04-10",
               "source": {
-                "revision_id": "649dcc11-afea-489d-a666-4c6493119d7c",
-                "locator": "cláusula 20.1",
+                "revision_id": "00000000-0000-4000-8000-000000000006",
+                "locator": "p. 3, cláusula 00000000-0000-4000-8000-000000000008",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
             },
             "forecast": {
               "date": "2027-04-19",
               "source": {
-                "revision_id": "833b1a54-6383-457b-8596-e83c79d87541",
-                "locator": "Cronograma!A17",
+                "revision_id": "00000000-0000-4000-8000-000000000014",
+                "locator": "Actividad 00000000-0000-4000-8000-000000000005",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
             },
@@ -38,33 +38,10 @@
             "linked": true,
             "comparison_basis": "forecast",
             "delay_days": 9
-          },
-          {
-            "id": "early",
-            "due": {
-              "date": "2027-04-10",
-              "source": {
-                "revision_id": "d7896118-4d3f-4679-83cf-37cf4777357e",
-                "locator": "cláusula 20.2",
-                "observed_at": "2027-04-01T00:00:00Z"
-              }
-            },
-            "forecast": {
-              "date": "2027-03-29",
-              "source": {
-                "revision_id": "075f0cee-b14f-450c-80e6-be12d2533247",
-                "locator": "Cronograma!A10",
-                "observed_at": "2027-04-01T00:00:00Z"
-              }
-            },
-            "actual": null,
-            "linked": true,
-            "comparison_basis": "forecast",
-            "delay_days": 0
           }
         ],
         "inventory_complete": true,
-        "completion_milestone_id": "completion",
+        "completion_milestone_id": "00000000-0000-4000-8000-000000000004",
         "delay_threshold_days": 30,
         "largest_delay_days": 9
       },
@@ -79,35 +56,67 @@
       "confidence": "verified",
       "inputs": {
         "contracted": {
-          "amount": "100",
+          "amount": "100.00",
           "currency": "EUR",
           "source": {
-            "revision_id": "1652a872-b3d4-4032-85af-69d3b9098422",
-            "locator": "BoQ!F28",
+            "revision_id": "00000000-0000-4000-8000-000000000011",
+            "locator": "Contratado.xlsx",
             "observed_at": "2027-04-01T00:00:00Z"
           }
         },
         "forecast": {
-          "amount": "106",
+          "amount": "106.00",
           "currency": "EUR",
           "source": {
-            "revision_id": "f19a0c9b-6e88-482e-b532-5d37d9340489",
-            "locator": "Estimate!F21",
+            "revision_id": "00000000-0000-4000-8000-000000000013",
+            "locator": "Previsión.xlsx",
             "observed_at": "2027-04-01T00:00:00Z"
           }
         },
-        "contracted_source": null,
-        "forecast_source": null,
+        "contracted_source": {
+          "revision_id": "00000000-0000-4000-8000-000000000011",
+          "locator": "Contratado.xlsx",
+          "observed_at": "2027-04-01T00:00:00Z"
+        },
+        "forecast_source": {
+          "revision_id": "00000000-0000-4000-8000-000000000013",
+          "locator": "Previsión.xlsx",
+          "observed_at": "2027-04-01T00:00:00Z"
+        },
         "exclusions": [],
         "history": null,
         "forecast_update_due_at": "2027-04-02T00:00:00Z",
+        "partial": false,
         "totals_complete": true,
         "scope_reconciled": true,
         "tax_basis_matches": true,
         "mixed_currencies": false,
-        "lines": [],
+        "lines": [
+          {
+            "id": "1.1",
+            "contracted": {
+              "amount": "100.00",
+              "currency": "EUR",
+              "source": {
+                "revision_id": "00000000-0000-4000-8000-000000000011",
+                "locator": "Presupuesto!F2",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "forecast": {
+              "amount": "106.00",
+              "currency": "EUR",
+              "source": {
+                "revision_id": "00000000-0000-4000-8000-000000000013",
+                "locator": "Presupuesto!F2",
+                "observed_at": "2027-04-01T00:00:00Z"
+              }
+            },
+            "deviation_amount": "6.00"
+          }
+        ],
         "overrun_threshold": "0.10",
-        "deviation_amount": "6",
+        "deviation_amount": "6.00",
         "deviation_ratio": "0.06",
         "currency": "EUR"
       },
@@ -147,7 +156,7 @@
       "confidence": "verified",
       "inputs": {
         "approved_contract": {
-          "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+          "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
           "locator": "Contrato EPC aprobado",
           "observed_at": "2027-04-01T00:00:00Z"
         },
@@ -159,7 +168,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-01",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -171,7 +180,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-02",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -183,7 +192,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-03",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -195,7 +204,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-04",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -207,7 +216,7 @@
             "critical": true,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-05",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -219,7 +228,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-06",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -231,7 +240,7 @@
             "critical": true,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-07",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -243,7 +252,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-08",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -255,7 +264,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-09",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -267,7 +276,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-10",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -279,7 +288,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-11",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -291,7 +300,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-12",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -303,7 +312,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-13",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -315,7 +324,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-14",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -327,7 +336,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-15",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -339,7 +348,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-16",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -351,7 +360,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-17",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -363,7 +372,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-18",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -375,7 +384,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-19",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
@@ -387,7 +396,7 @@
             "critical": false,
             "evidence": [
               {
-                "revision_id": "f886209e-46b4-47a7-ad02-2d4b199d5d7c",
+                "revision_id": "68725035-b12a-4501-8f9a-6b1ba1a71656",
                 "locator": "Anexo: EPC-20",
                 "observed_at": "2027-04-01T00:00:00Z"
               }
