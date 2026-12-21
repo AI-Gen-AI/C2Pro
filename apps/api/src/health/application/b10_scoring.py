@@ -199,10 +199,10 @@ def _cost(
     before, after = value.contracted, value.forecast
     if value.mixed_currencies:
         return _dimension(CostAudit, inputs, B10Reason.BUDGET_CURRENCY_MISMATCH)
-    if before is None or not _available(before.source, cutoff):
-        return _dimension(CostAudit, inputs, B10Reason.BUDGET_CONTRACTED_MISSING)
     if value.partial:
         return _dimension(CostAudit, inputs, B10Reason.BUDGET_TOTAL_INCOMPLETE)
+    if before is None or not _available(before.source, cutoff):
+        return _dimension(CostAudit, inputs, B10Reason.BUDGET_CONTRACTED_MISSING)
     if after is None or not _available(after.source, cutoff):
         return _dimension(CostAudit, inputs, B10Reason.BUDGET_FORECAST_MISSING)
     if before.currency != after.currency:

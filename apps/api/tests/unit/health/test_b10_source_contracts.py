@@ -14,17 +14,16 @@ from uuid import UUID
 
 import pytest
 
-from src.health.application.b10_scoring import B10ScoringService
-from src.health.domain.b10 import (
-    BudgetComparison,
-    BudgetExclusion,
-    BudgetLine,
-    DatedEvidence,
-    Milestone,
-    MoneyEvidence,
-    RevisionEvidence,
-    ScheduleComparison,
+from src.health.adapters.b10_upstream_projection import (
+    ApprovedMilestone,
+    BudgetAuthority,
+    ScheduleAuthority,
+    SourceScope,
+    project_budget_summary,
+    project_schedule_deadlines,
 )
+from src.health.application.b10_scoring import B10ScoringService
+from src.health.domain.b10 import DatedEvidence, RevisionEvidence
 from tests.unit.health.test_b10_scoring import CUTOFF, NEXT_UPDATE
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/b10_source_contracts.json").read_text())
@@ -45,44 +44,42 @@ class FixtureSchedule:
 
     async def read_schedule(self, project_id, tenant_id, cutoff):
         assert (project_id, tenant_id, cutoff) == (PROJECT, TENANT, CUTOFF)
-        milestones = []
-        for row in self.payload["items"]:
-            evidence, match = row["evidence"], row["schedule_match"]
-            due = (
-                DatedEvidence(
-                    date=date.fromisoformat(row["due_date"]),
-                    source=_ref(
-                        evidence["revision_id"],
-                        f"p. {evidence['page']}, cláusula {evidence['clause_id']}",
-                    ),
+        scope = SourceScope(project_id=project_id, tenant_id=tenant_id)
+        authority = None
+        if self.approved:
+            milestones = []
+            for row in self.payload["items"]:
+                evidence, match = row["evidence"], row["schedule_match"]
+                # In the fixture only, the separate synthetic record validates
+                # this exact activity. Production does not infer it from a match.
+                forecast = (
+                    DatedEvidence(
+                        date=date.fromisoformat(match["planned_date"]),
+                        source=_ref(FORECAST_SCHEDULE, f"Actividad {match['activity_id']}"),
+                    )
+                    if match
+                    else None
                 )
-                if row["due_date"]
-                else None
-            )
-            # A separate test authority record validates this exact matched
-            # activity and its forecast revision; the wire judgment alone does not.
-            forecast = (
-                DatedEvidence(
-                    date=date.fromisoformat(match["planned_date"]),
-                    source=_ref(
-                        FORECAST_SCHEDULE,
-                        f"Actividad {match['activity_id']}",
-                    ),
+                milestones.append(
+                    ApprovedMilestone(
+                        deadline_id=row["id"],
+                        contract_revision=_ref(
+                            evidence["revision_id"], "Aprobación contractual sintética"
+                        ),
+                        forecast=forecast,
+                        linked=bool(forecast),
+                    )
                 )
-                if match and self.approved
-                else None
+            authority = ScheduleAuthority(
+                scope=scope,
+                baseline=_ref(APPROVED_SCHEDULE, "Aprobación sintética temporal"),
+                forecast_update_due_at=NEXT_UPDATE,
+                completion_milestone_id=milestones[0].deadline_id,
+                milestones=tuple(milestones),
+                inventory_complete=True,
             )
-            milestones.append(
-                Milestone(id=row["id"], due=due, forecast=forecast, linked=bool(forecast))
-            )
-        return ScheduleComparison(
-            approved_baseline=_ref(APPROVED_SCHEDULE, "Aprobación sintética temporal")
-            if self.approved
-            else None,
-            forecast_update_due_at=NEXT_UPDATE if self.approved else None,
-            completion_milestone_id=milestones[0].id,
-            milestones=tuple(milestones),
-            inventory_complete=True,
+        return project_schedule_deadlines(
+            self.payload, scope=scope, authority=authority, cutoff=cutoff
         )
 
 
@@ -93,67 +90,23 @@ class FixtureBudget:
 
     async def read_cost(self, project_id, tenant_id, cutoff):
         assert (project_id, tenant_id, cutoff) == (PROJECT, TENANT, CUTOFF)
-        assert self.payload["project_id"] == str(project_id)
-        before, after = self.payload["contracted"], self.payload["forecast"]
+        scope = SourceScope(project_id=project_id, tenant_id=tenant_id)
 
-        def source_of(row):
+        def source_of(side):
+            row = self.payload[side]
             return _ref(row["source"]["revision_id"], row["source"]["file"]) if row else None
 
-        contracted_source = source_of(before)
-        forecast_source = source_of(after)
-
-        def total(row, source):
-            match = row["total"] if row else None
-            return (
-                MoneyEvidence(
-                    amount=Decimal(match["amount"]), currency=match["currency"], source=source
-                )
-                if match and source
-                else None
-            )
-
-        def line_value(row, side):
-            entry = row[side]
-            ref = row[f"{side}_evidence"]
-            return (
-                MoneyEvidence(
-                    amount=Decimal(entry["amount"]),
-                    currency=entry["currency"],
-                    source=_ref(
-                        ref["revision_id"],
-                        ref["locator"],
-                    ),
-                )
-                if entry and ref
-                else None
-            )
-
-        return BudgetComparison(
-            contracted=total(before, contracted_source) if self.approved else None,
-            forecast=total(after, forecast_source),
-            contracted_source=contracted_source,
-            forecast_source=forecast_source,
-            partial=self.payload["status"] == "partial",
-            totals_complete=self.payload["status"] == "comparable",
+        authority = BudgetAuthority(
+            scope=scope,
+            contracted_source=source_of("contracted"),
+            forecast_source=source_of("forecast"),
+            contracted_approved=self.approved,
+            forecast_validated=self.approved,
             scope_reconciled=self.approved,
             tax_basis_matches=self.approved,
             forecast_update_due_at=NEXT_UPDATE if self.approved else None,
-            mixed_currencies=self.payload["reason"] == "mixed_currencies",
-            exclusions=tuple(
-                BudgetExclusion(side=side, **exclusion)
-                for side, row in (("contracted", before), ("forecast", after))
-                if row is not None
-                for exclusion in row["exclusions"]
-            ),
-            lines=tuple(
-                BudgetLine(
-                    id=row["item_code"],
-                    contracted=line_value(row, "contracted"),
-                    forecast=line_value(row, "forecast"),
-                )
-                for row in self.payload["top_deviations"]
-            ),
         )
+        return project_budget_summary(self.payload, scope=scope, authority=authority, cutoff=cutoff)
 
 
 @pytest.mark.asyncio
