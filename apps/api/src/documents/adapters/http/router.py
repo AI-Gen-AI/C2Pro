@@ -23,9 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from src.config import settings
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.database import get_session
 from src.core.json_types import JsonDict
-from src.core.processing_authority import ProcessingAuthorityLost, ProcessingPhase, lock_retry_state
+from src.core.processing_authority import ProcessingAuthorityLost, lock_retry_state
 from src.core.repositories import get_project_repository
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
 from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_MESSAGE_ES
@@ -73,7 +75,6 @@ from src.documents.application.dtos import (
     DocumentUploadResponse,
     RagAnswerResponse,
     RagQuestionRequest,
-    document_is_retryable,
     document_lifecycle_status,
 )
 from src.documents.application.get_document_history_use_case import GetDocumentHistoryUseCase
@@ -89,7 +90,6 @@ from src.documents.application.list_project_documents_use_case import (
 )
 from src.documents.application.parse_document_use_case import ParseDocumentUseCase
 from src.documents.application.processing_failure import (
-    FailureContext,
     is_known_analysis_timeout,
     is_processing_failure,
     public_processing_failure,
@@ -97,6 +97,13 @@ from src.documents.application.processing_failure import (
 from src.documents.application.reextract_budget_source_units import (
     BudgetReextractionError,
     reextract_budget_source_units,
+)
+from src.documents.application.retry_policy import (
+    RETRY_CANDIDATE_STATUSES,
+    RetryContext,
+    retry_denial,
+    retry_lifecycle,
+    retry_policy_blocker,
 )
 from src.documents.application.reupload_document_use_case import (
     ReuploadDocumentUseCase,  # TASK-BCK-023
@@ -353,12 +360,6 @@ def get_pending_review_document_ids(
         return await _fetch_pending_review_counts(tenant_id, document_ids, db)
 
     return _lookup
-
-
-_N4_UNSAFE_REPROCESS_BLOCKERS = frozenset({
-    "N4_PARTIAL_RESULTS",
-    "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
-})
 
 
 # Acknowledged explicit retries are distinguishable from newly uploaded documents
@@ -843,7 +844,7 @@ async def get_document_endpoint(
                 if document.id in caps_missing:
                     blocker = "N4_BUDGET_NOT_CONFIGURED"
             failure = public_processing_failure(
-                document, lifecycle, blocker_code=blocker, context=contexts.get(document.id, FailureContext()),
+                document, lifecycle, blocker_code=blocker, context=contexts.get(document.id, RetryContext(unavailable=True)),
             )
             response_data["processing_failure"] = failure
 
@@ -1196,11 +1197,7 @@ async def list_documents_for_project(
     document_states = []
     for doc in documents:
         review_count, review_item_id = pending_by_document.get(doc.id, (0, None))
-        lifecycle = document_lifecycle_status(
-            doc.upload_status,
-            has_pending_review=review_count > 0,
-            analysis_attempt_failed=(doc.document_metadata or {}).get("analysis_last_attempt_incomplete") is True,
-        )
+        lifecycle = retry_lifecycle(doc, has_pending_review=review_count > 0)
         document_states.append((doc, review_count, review_item_id, lifecycle))
 
     failed_documents = [
@@ -1218,8 +1215,12 @@ async def list_documents_for_project(
     if n4_candidates:
         pending = missing_n4_cap_lookup(tenant_id, project_id, n4_candidates)
         budget_missing = await pending if inspect.isawaitable(pending) else pending
+    retry_candidates = [
+        doc.id for doc, _, _, _ in document_states
+        if doc.upload_status in RETRY_CANDIDATE_STATUSES and not is_analysis_excluded(doc.document_type)
+    ]
     contexts = (
-        await read_failure_contexts(failure_session, tenant_id, project_id, [doc.id for doc in failed_documents])
+        await read_failure_contexts(failure_session, tenant_id, project_id, retry_candidates)
         if failure_session is not None else {}
     )
 
@@ -1230,8 +1231,9 @@ async def list_documents_for_project(
         if not blocker_code and doc.id in budget_missing:
             blocker_code = "N4_BUDGET_NOT_CONFIGURED"
         wbs_source = is_analysis_excluded(doc.document_type)
+        context = contexts.get(doc.id, RetryContext(unavailable=True))
         failure = None if wbs_source else public_processing_failure(
-            doc, lifecycle, blocker_code=blocker_code, context=contexts.get(doc.id, FailureContext()),
+            doc, lifecycle, blocker_code=blocker_code, context=context,
         )
         if wbs_source:
             detail = _wbs_source_status_detail(doc.upload_status)
@@ -1254,9 +1256,7 @@ async def list_documents_for_project(
                 status_detail=detail,
                 lifecycle_status=lifecycle,
                 retryable=failure.retryable if failure else (
-                    not wbs_source
-                    and not isinstance(metadata.get("n4_only_pilot"), dict)
-                    and document_is_retryable(lifecycle)
+                    retry_denial(doc, lifecycle, context, blocker_code=blocker_code) is None
                 ),
                 review_count=review_count or None,
                 review_item_id=review_item_id if review_count else None,
@@ -1338,22 +1338,9 @@ async def reprocess_document_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found or access denied.",
         )
-    if is_analysis_excluded(document.document_type):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=WBS_ANALYSIS_EXCLUDED_DETAIL)
-    # H-04: the UI's retryable=false is not a server-side authorization rule.
-    if (document.document_metadata or {}).get("analysis_blocker_code") in _N4_UNSAFE_REPROCESS_BLOCKERS:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="N4 findings or earlier usage require supervised reconciliation, not automatic reprocessing.",
-        )
-    # A pilot-marked document cannot be sent through a normal retry that
-    # would re-enable the N4 -> N12 route. Only CORE's pinned pilot
-    # endpoint (new generation, new authority) may operate on it.
-    if isinstance((document.document_metadata or {}).get("n4_only_pilot"), dict):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="N4-only pilot is restricted to its approved operation",
-        )
+    blocker = retry_policy_blocker(document)
+    if blocker is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=blocker.detail)
 
     expected_authority = (
         expected_revision_id,
@@ -1370,84 +1357,37 @@ async def reprocess_document_endpoint(
             detail="Expected processing authority must be supplied as a complete tuple.",
         )
 
-    review_count = 0
-    if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS:
-        lookup_result = pending_review_lookup(tenant_id, [document_id])
-        pending = (
-            await lookup_result if inspect.isawaitable(lookup_result) else lookup_result
-        )
-        review_count, _review_item_id = pending.get(document_id, (0, None))
-
-    lifecycle = document_lifecycle_status(
-        document.upload_status,
-        has_pending_review=review_count > 0,
-        analysis_attempt_failed=bool(
-            (document.document_metadata or {}).get(
-                "analysis_last_attempt_incomplete"
-            )
-        ),
-    )
-    retryable = document_is_retryable(lifecycle)
-    if document.upload_status in {
-        DocumentStatus.PARSING, DocumentStatus.PARSED_PENDING_ANALYSIS, DocumentStatus.UPLOADED,
-    } and review_count == 0:
-        row = await lock_retry_state(
-            repo.session, tenant_id=tenant_id, document_id=document_id,
-        )
-        # Re-read while holding the document and operation locks.
+    context = RetryContext()
+    if document.upload_status in RETRY_CANDIDATE_STATUSES:
+        await lock_retry_state(repo.session, tenant_id=tenant_id, document_id=document_id)
+        # Read the same durable inputs as GET while the document and processing
+        # operation are locked in the existing order. Never trust the list snapshot.
         current = await repo.get_by_id(tenant_id, document_id)
-        if current is None or current.upload_status != document.upload_status:
-            retryable = False
-        elif row is None:
-            # Legacy uploads had no durable dispatch receipt. The new
-            # generation still fences all competing durable writes.
-            retryable = retryable or document.upload_status == DocumentStatus.UPLOADED
-        else:
-            phase = ProcessingPhase(str(row.phase))
-            if phase in {ProcessingPhase.RUNNING, ProcessingPhase.CLAIMED}:
-                retryable = not row.lease_valid
-            elif document.upload_status == DocumentStatus.UPLOADED:
-                retryable = phase == ProcessingPhase.PENDING and row.outcome == "dispatch_unconfirmed"
-            else:
-                # Preserve the existing explicitly failed-analysis retry.
-                retryable = retryable and phase != ProcessingPhase.COMPLETED
-    if not retryable:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Document cannot be retried while lifecycle state is "
-                f"'{lifecycle.value}'."
-            ),
-        )
+        if current is None or current.project_id != project_id or current.upload_status != document.upload_status:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Document changed; refresh before retrying.")
+        document = current
+        contexts = await read_failure_contexts(repo.session, tenant_id, project_id, [document_id])
+        context = contexts.get(document_id, RetryContext(unavailable=True))
 
-    # A legacy or interrupted analysis may not have reached the metadata
-    # update. Check durable receipts for the current source revision instead.
-    previous_n4_usage = (await repo.session.execute(text("""
-        SELECT EXISTS (
-            SELECT 1
-              FROM public.n4_usage_reservations u
-              JOIN public.n4_extraction_runs r
-                ON r.tenant_id = u.tenant_id AND r.run_id = u.run_id
-              JOIN public.document_revisions dr
-                ON dr.tenant_id = r.tenant_id
-               AND dr.document_id = r.document_id
-               AND dr.revision_id = r.document_revision_id
-             WHERE r.tenant_id = CAST(:tenant AS uuid)
-               AND r.project_id = CAST(:project AS uuid)
-               AND r.document_id = CAST(:document AS uuid)
-               AND dr.valid_to IS NULL
-               AND u.status IN ('RESERVED', 'UNKNOWN', 'SETTLED')
-        )
-    """), {
-        "tenant": str(tenant_id),
-        "project": str(project_id),
-        "document": str(document_id),
-    })).scalar_one()
-    if previous_n4_usage:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Earlier N4 usage exists for this revision; reconcile before reprocessing.",
-        )
+    has_review = False
+    if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS:
+        lookup = pending_review_lookup(tenant_id, [document_id])
+        pending = await lookup if inspect.isawaitable(lookup) else lookup
+        has_review = pending.get(document_id, (0, None))[0] > 0
+    lifecycle = retry_lifecycle(document, has_pending_review=has_review)
+    metadata = document.document_metadata or {}
+    blocker_code = metadata.get("analysis_blocker_code")
+    if (
+        is_processing_failure(lifecycle)
+        and metadata.get("analysis_last_attempt_incomplete") is True
+        and not blocker_code
+        and not context.prior_usage
+        and document_id in await read_missing_n4_cap_ids(repo.session, tenant_id, project_id, [document_id])
+    ):
+        blocker_code = "N4_BUDGET_NOT_CONFIGURED"
+    denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
+    if denial is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=denial.detail)
 
     # An explicit user retry starts a fresh bounded recovery budget while
     # preserving every unrelated piece of document metadata.
@@ -2101,16 +2041,24 @@ async def read_n4_only_pilot_findings(
     }
 
 
+async def require_document_writer(
+    tenant_id: CurrentTenantId,
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> None:
+    if current_user.tenant_id != tenant_id or not current_user.is_active or not current_user.can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Document write permission required.")
+
+
 @router.post(
     "/projects/{project_id}/documents/{document_id}/reextract-source-units",
     summary="Re-derive the original XLSX budget rows of the current, already analysed revision",
+    dependencies=[Depends(require_document_writer)],
 )
 async def reextract_budget_source_units_endpoint(
     project_id: UUID,
     document_id: UUID,
     expected_revision_id: UUID,
     expected_blob_hash: str,
-    user_id: CurrentUserId,  # noqa: ARG001
     tenant_id: CurrentTenantId,
     db: AsyncSession = Depends(get_session),
     repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),

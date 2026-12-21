@@ -300,3 +300,36 @@ async def test_legacy_hitl_routes_answer_409_and_expose_the_exact_candidate(
         assert response.candidate_binding is not None
         assert response.candidate_binding["artifact_hash"] == receipt.artifact_hash
         assert response.decision_ready is True
+
+
+async def test_http_read_only_user_cannot_request_structured_source_validation(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w, storage = await _world(db, tmp_path), _Storage()
+    doc = await _document(db, w, tmp_path, storage)
+    await db.execute(update(User).where(User.id == w["actor"]).values(role=UserRole.VIEWER))
+    await db.commit()
+    viewer = await db.get(User, w["actor"])
+    assert viewer is not None and viewer.role == UserRole.VIEWER
+
+    monkeypatch.setattr(routes, "_verifier", lambda: _verifier(storage))
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_current_user] = lambda: viewer
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/documents/{doc['document']}/revisions/{doc['revision']}/trust-candidate",
+            json={"idempotency_key": "http-read-only-request", "reason": "Synthetic validation request"},
+        )
+    assert response.status_code == 403, response.text
+    assert await db.scalar(
+        select(func.count()).select_from(DocumentArtifactORM).where(
+            DocumentArtifactORM.document_id == doc["document"],
+        )
+    ) == 0
+    assert await db.scalar(
+        select(func.count()).select_from(ProjectEventORM).where(
+            ProjectEventORM.project_id == w["project"],
+            ProjectEventORM.event_type == "structured_source.trust_requested",
+        )
+    ) == 0

@@ -1,24 +1,15 @@
 """Project private processing diagnostics into an allowlisted buyer-facing failure."""
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
 from src.core.json_types import JsonDict
 from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_CODE, PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode, ProcessingFailure
+from src.documents.application.retry_policy import RetryContext, RetryDocument, retry_denial
 
 
-@dataclass(frozen=True)
-class FailureContext:
-    retry_guard: FailureCode | None = None
-    failed_at: datetime | None = None
-
-
-class DocumentDiagnostics(Protocol):
-    @property
-    def document_metadata(self) -> JsonDict: ...
-
+class DocumentDiagnostics(RetryDocument, Protocol):
     @property
     def parsing_error(self) -> str | None: ...
 
@@ -66,7 +57,7 @@ def public_processing_failure(
     lifecycle: DocumentLifecycleStatus,
     *,
     blocker_code: object = None,
-    context: FailureContext = FailureContext(),
+    context: RetryContext = RetryContext(),
 ) -> ProcessingFailure | None:
     if not is_processing_failure(lifecycle):
         return None
@@ -77,21 +68,11 @@ def public_processing_failure(
         if isinstance(recovery, dict) and recovery.get("outcome") == "fail_retryable"
         else None
     )
-    blocker = next((code for code in BLOCKER_MESSAGES if code == blocker_code), None)
-    retryable = False
-    if blocker:
-        code = blocker
-    elif (
-        isinstance(metadata.get("n4_only_pilot"), dict)
-        or recovery_reason == "n4_only_manual_review_required"
-    ):
-        code = FailureCode.MANUAL_REVIEW_REQUIRED
-    elif recovery_reason == "configuration_required":
-        code = FailureCode.SETUP_REQUIRED
-    elif context.retry_guard is not None:
-        code = context.retry_guard
+    denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
+    retryable = denial is None
+    if denial is not None:
+        code = denial.code
     else:
-        retryable = True
         if recovery_reason == "attempts_exhausted":
             code = FailureCode.RECOVERY_EXHAUSTED
         elif (

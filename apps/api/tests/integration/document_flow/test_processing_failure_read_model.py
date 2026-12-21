@@ -100,7 +100,7 @@ async def test_latest_current_failure_is_scoped_and_does_not_include_a_human_rev
     assert await read_latest_project_failure(db, tenant, foreign_project) is None
     assert (await read_failure_contexts(db, tenant, project, [under_review.id]))[
         under_review.id
-    ].retry_guard is None
+    ].phase is None
     latest = await read_latest_project_failure(db, tenant, project)
     assert latest is not None
     doc_id, failure = latest
@@ -133,7 +133,7 @@ async def test_latest_current_failure_is_scoped_and_does_not_include_a_human_rev
     await db.commit()
     assert (await read_failure_contexts(db, tenant, project, [eligible.id]))[
         eligible.id
-    ].retry_guard == FailureCode.RETRY_UNAVAILABLE
+    ].lease_valid is True
     assert await read_failure_contexts(db, tenant, other_project, [eligible.id]) == {}
     latest = await read_latest_project_failure(db, tenant, project)
     assert latest is not None and not latest[1].retryable

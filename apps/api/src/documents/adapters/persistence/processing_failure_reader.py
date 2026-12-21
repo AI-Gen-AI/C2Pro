@@ -7,8 +7,9 @@ from sqlalchemy import bindparam, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.documents.adapters.persistence.models import DocumentORM, DocumentProcessingOperationORM
-from src.documents.application.dtos import FailureCode, ProcessingFailure, document_lifecycle_status
-from src.documents.application.processing_failure import FailureContext, public_processing_failure
+from src.documents.application.dtos import ProcessingFailure
+from src.documents.application.processing_failure import public_processing_failure
+from src.documents.application.retry_policy import RetryContext, retry_lifecycle
 from src.documents.domain.models import DocumentStatus, DocumentType
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
 from src.modules.hitl.domain.entities import ReviewStatus
@@ -29,8 +30,7 @@ _DURABLE_FAILURE_OUTCOMES = (
     "structured_unassessed",
 )
 
-# Same current-revision charge statuses as the reprocess handler. The read is
-# advisory; the handler still checks current permission and authority on write.
+# Shared, tenant-scoped inputs for eligibility. The write reads after locking.
 _FAILURE_CONTEXT = text("""
     SELECT d.id, EXISTS (
         SELECT 1
@@ -44,11 +44,8 @@ _FAILURE_CONTEXT = text("""
            AND r.document_id = d.id AND dr.valid_to IS NULL
            AND u.status IN ('RESERVED', 'UNKNOWN', 'SETTLED')
     ) AS prior_usage,
-    COALESCE(
-        (d.upload_status = 'parsed_pending_analysis' AND op.phase = 'COMPLETED')
-        OR (op.phase IN ('RUNNING', 'CLAIMED')
-            AND op.lease_expires_at > clock_timestamp() AT TIME ZONE 'UTC'), FALSE
-    ) AS ineligible_operation,
+    op.phase, COALESCE(op.lease_expires_at > clock_timestamp() AT TIME ZONE 'UTC', FALSE),
+    op.outcome,
     CASE WHEN op.outcome IN :failure_outcomes AND op.phase IN ('PENDING', 'FAILED')
          THEN op.updated_at END AS failed_at
       FROM public.documents d
@@ -65,7 +62,7 @@ async def read_failure_contexts(
     tenant_id: UUID,
     project_id: UUID,
     document_ids: Sequence[UUID],
-) -> dict[UUID, FailureContext]:
+) -> dict[UUID, RetryContext]:
     if not document_ids:
         return {}
     rows = await session.execute(
@@ -78,13 +75,8 @@ async def read_failure_contexts(
         },
     )
     contexts = {}
-    for doc_id, prior_usage, ineligible_operation, failed_at in rows:
-        guard = None
-        if prior_usage:
-            guard = FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED
-        elif ineligible_operation:
-            guard = FailureCode.RETRY_UNAVAILABLE
-        contexts[doc_id] = FailureContext(retry_guard=guard, failed_at=failed_at)
+    for doc_id, prior_usage, phase, lease_valid, outcome, failed_at in rows:
+        contexts[doc_id] = RetryContext(prior_usage, phase, lease_valid, outcome, failed_at)
     return contexts
 
 
@@ -133,7 +125,7 @@ async def read_latest_project_failure(
     candidate = result.scalars().first()
     if candidate is None:
         return None
-    lifecycle = document_lifecycle_status(candidate.upload_status, analysis_attempt_failed=True)
+    lifecycle = retry_lifecycle(candidate, has_pending_review=False)
     contexts = await read_failure_contexts(session, tenant_id, project_id, [candidate.id])
     metadata = candidate.document_metadata or {}
     blocker_code = metadata.get("analysis_blocker_code")
@@ -148,7 +140,7 @@ async def read_latest_project_failure(
         candidate,
         lifecycle,
         blocker_code=blocker_code,
-        context=contexts.get(candidate.id, FailureContext()),
+        context=contexts.get(candidate.id, RetryContext(unavailable=True)),
     )
     return (candidate.id, failure) if failure else None
 

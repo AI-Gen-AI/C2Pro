@@ -79,7 +79,10 @@ def app(project_id) -> FastAPI:
     app_obj.include_router(documents_router)
     app_obj.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
     app_obj.dependency_overrides[get_current_user_id_with_bearer] = lambda: uuid4()
-    app_obj.dependency_overrides[get_session] = lambda: AsyncMock(execute=AsyncMock(return_value=[]))
+    async def query_context(_statement, params=None):
+        return [(doc_id, False, None, False, None, None) for doc_id in (params or {}).get("document_ids", [])]
+
+    app_obj.dependency_overrides[get_session] = lambda: AsyncMock(execute=AsyncMock(side_effect=query_context))
     app_obj.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCase(documents)
     # Default: no HITL context wired up. Tests that care about the
     # context-sensitive branch override this dependency themselves.

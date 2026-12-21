@@ -3,7 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import pytest
@@ -11,12 +11,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User, UserRole
 from src.core.database import get_session
 from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
 from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.adapters.http import router as documents
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode
-from src.documents.application.processing_failure import FailureContext, public_processing_failure
+from src.documents.application.processing_failure import public_processing_failure
+from src.documents.application.retry_policy import RetryContext
 from src.documents.domain.models import Document, DocumentStatus, DocumentType
 from src.projects.adapters.http import router as projects
 
@@ -141,7 +143,11 @@ def test_projection_allowlists_reasons_and_never_serializes_internal_fields(
     failure = public_processing_failure(
         make_document(metadata=metadata, parsing_error=error),
         status,
-        context=FailureContext(retry_guard=guard),
+        context=RetryContext(
+            prior_usage=guard is FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED,
+            phase="RUNNING" if guard is FailureCode.RETRY_UNAVAILABLE else None,
+            lease_valid=guard is FailureCode.RETRY_UNAVAILABLE,
+        ),
     )
     assert failure is not None
     assert (failure.code, failure.retryable) == (code, retryable)
@@ -211,7 +217,7 @@ def route_client(monkeypatch):
     doc = make_document()
     stmt_results = SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: doc))
     project_session = AsyncMock()
-    project_session.execute.side_effect = [stmt_results, [(DOC, True, False, None)]]
+    project_session.execute.side_effect = [stmt_results, [(DOC, True, None, False, None, None)]]
     project = SimpleNamespace(
         id=PROJECT,
         tenant_id=TENANT,
@@ -244,7 +250,7 @@ def route_client(monkeypatch):
     app.dependency_overrides[get_current_user_id_with_bearer] = lambda: USER
     app.dependency_overrides[get_current_tenant_id] = lambda: TENANT
     app.dependency_overrides[get_session] = lambda: AsyncMock(
-        execute=AsyncMock(return_value=[(DOC, True, False, None)])
+        execute=AsyncMock(return_value=[(DOC, True, None, False, None, None)])
     )
     app.dependency_overrides[documents.get_get_document_with_clauses_use_case] = lambda: (
         SimpleNamespace(execute=AsyncMock(return_value=doc))
@@ -288,3 +294,80 @@ def test_runtime_schema_declares_document_and_project_failure(route_client):
     for model in ["DocumentDetailResponse", "DocumentListItem", "ProjectDetailResponse"]:
         assert "processing_failure" in schemas[model]["properties"]
     assert schemas["ProcessingFailure"]["required"] == ["code", "message", "retryable", "failed_at"]
+
+
+@pytest.mark.parametrize("role, expected", [(UserRole.VIEWER, 403), (UserRole.USER, 200)])
+def test_refresh_excel_source_units_requires_write_permission(monkeypatch, role, expected):
+    app = FastAPI()
+    app.include_router(documents.router)
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id=USER, tenant_id=TENANT, role=role, is_active=True,
+    )
+    app.dependency_overrides[get_current_tenant_id] = lambda: TENANT
+    session = AsyncMock()
+    app.dependency_overrides[get_session] = lambda: session
+    service = AsyncMock(return_value={"updated": True})
+    get_storage = Mock()
+    app.dependency_overrides[documents.get_storage_service] = lambda: get_storage()
+    monkeypatch.setattr(documents, "reextract_budget_source_units", service)
+
+    response = TestClient(app).post(
+        f"/projects/{PROJECT}/documents/{DOC}/reextract-source-units",
+        params={"expected_revision_id": str(REVISION), "expected_blob_hash": "a" * 64},
+    )
+
+    assert response.status_code == expected, response.text
+    if role is UserRole.VIEWER:
+        service.assert_not_awaited()
+        get_storage.assert_not_called()
+        session.execute.assert_not_awaited()
+        session.commit.assert_not_awaited()
+    else:
+        service.assert_awaited_once()
+
+
+@pytest.mark.parametrize("prior_usage", [True, False])
+def test_rejected_document_only_offers_retry_when_post_can_queue(monkeypatch, prior_usage):
+    doc = make_document(status=DocumentStatus.NEEDS_CHANGES, parsing_error=None)
+    app = FastAPI()
+    app.include_router(documents.router)
+    session = AsyncMock(execute=AsyncMock(return_value=[(DOC, prior_usage, None, False, None, None)]))
+    repo = SimpleNamespace(
+        session=session,
+        get_by_id=AsyncMock(return_value=doc),
+        update_metadata=AsyncMock(),
+        update_status=AsyncMock(),
+        begin_processing_generation=AsyncMock(return_value=2),
+        commit=AsyncMock(),
+        refresh=AsyncMock(),
+    )
+    enqueue = Mock(return_value="synthetic-task")
+    monkeypatch.setattr(documents, "lock_retry_state", AsyncMock())
+    monkeypatch.setattr(documents, "_enqueue_document_processing", enqueue)
+    app.dependency_overrides[get_current_user_id_with_bearer] = lambda: USER
+    app.dependency_overrides[get_current_tenant_id] = lambda: TENANT
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[documents.get_document_repository] = lambda: repo
+    app.dependency_overrides[documents.get_list_documents_use_case] = lambda: SimpleNamespace(
+        execute=AsyncMock(return_value=([doc], 1)),
+    )
+
+    with TestClient(app) as client:
+        listing = client.get(f"/projects/{PROJECT}/documents")
+        assert listing.status_code == 200, listing.text
+        item = listing.json()["items"][0]
+        assert item["lifecycle_status"] == "needs_changes"
+        assert item["retryable"] is not prior_usage
+        response = client.post(f"/projects/{PROJECT}/documents/{DOC}/reprocess")
+
+    assert response.status_code == (409 if prior_usage else 202), response.text
+    if prior_usage:
+        repo.update_metadata.assert_not_awaited()
+        repo.update_status.assert_not_awaited()
+        repo.begin_processing_generation.assert_not_awaited()
+        repo.commit.assert_not_awaited()
+        enqueue.assert_not_called()
+    else:
+        repo.begin_processing_generation.assert_awaited_once()
+        repo.commit.assert_awaited_once()
+        enqueue.assert_called_once_with(DOC, generation=2)

@@ -7,7 +7,29 @@ from uuid import uuid4
 import pytest
 
 from src.documents.adapters.http import router
+from src.documents.application.retry_policy import RetryContext
 from src.documents.domain.models import Document, DocumentStatus, DocumentType
+
+
+@pytest.fixture(autouse=True)
+def isolated_retry_context(monkeypatch):
+    lock = AsyncMock(return_value=None)
+    monkeypatch.setattr(router, "lock_retry_state", lock)
+
+    async def context(_session, _tenant, _project, document_ids):
+        operation = lock.return_value
+        return {
+            doc_id: RetryContext(
+                phase=operation.phase if operation else None,
+                lease_valid=operation.lease_valid if operation else False,
+                outcome=operation.outcome if operation and operation.phase == "PENDING" else None,
+            )
+            for doc_id in document_ids
+        }
+
+    monkeypatch.setattr(router, "read_failure_contexts", context)
+    monkeypatch.setattr(router, "read_missing_n4_cap_ids", AsyncMock(return_value=set()))
+    return lock
 
 
 def _repo_without_prior_n4_receipts() -> Mock:
@@ -120,7 +142,6 @@ async def test_failed_retryable_analysis_is_allowed_to_reprocess(
         lambda _document_id, generation=None: "retry-analysis",
     )
 
-    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(return_value=None))
     response = await router.reprocess_document_endpoint(
         project_id=project_id,
         document_id=document_id,
@@ -157,7 +178,7 @@ async def test_failed_retryable_analysis_is_allowed_to_reprocess(
     ],
 )
 async def test_reprocess_rejects_every_non_retryable_lifecycle_without_mutation(
-    monkeypatch: pytest.MonkeyPatch,
+    isolated_retry_context,
     stored_status: DocumentStatus,
     metadata: dict,
     pending_reviews: object,
@@ -182,9 +203,7 @@ async def test_reprocess_rejects_every_non_retryable_lifecycle_without_mutation(
     repo.commit = AsyncMock()
     repo.refresh = AsyncMock()
 
-    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(
-        return_value=Mock(phase="RUNNING", lease_valid=True),
-    ))
+    isolated_retry_context.return_value = Mock(phase="RUNNING", lease_valid=True)
     pending_lookup = (
         {document_id: (1, uuid4())} if pending_reviews == "pending" else {}
     )
@@ -370,7 +389,7 @@ async def test_reprocess_rejects_partial_expected_authority_without_mutation() -
     (DocumentStatus.UPLOADED, "CLAIMED", True, False),
 ])
 async def test_reprocess_expired_authority_or_unqueued_upload(
-    monkeypatch, stored_status, phase, lease_valid, allowed,
+    monkeypatch, isolated_retry_context, stored_status, phase, lease_valid, allowed,
 ):
     document = Document(
         id=uuid4(), project_id=uuid4(), tenant_id=uuid4(),
@@ -383,9 +402,9 @@ async def test_reprocess_expired_authority_or_unqueued_upload(
     repo.begin_processing_generation = AsyncMock(return_value=4)
     repo.commit = AsyncMock()
     repo.refresh = AsyncMock()
-    monkeypatch.setattr(router, "lock_retry_state", AsyncMock(
-        return_value=None if phase is None else Mock(phase=phase, lease_valid=lease_valid, outcome=None),
-    ))
+    isolated_retry_context.return_value = (
+        None if phase is None else Mock(phase=phase, lease_valid=lease_valid, outcome=None)
+    )
     enqueue = Mock(return_value="task")
     monkeypatch.setattr(router, "_enqueue_document_processing", enqueue)
     kwargs = {
