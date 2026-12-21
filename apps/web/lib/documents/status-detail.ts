@@ -36,7 +36,10 @@ const EXACT: Record<string, string> = {
     "Un documento fuente de WBS nunca se ingiere ni se analiza; crea una importación WBS para leerlo de forma determinista.",
 };
 
-export function localizeStatusDetail(detail: string | null | undefined): string | null {
+export function localizeStatusDetail(
+  detail: string | null | undefined,
+  unknownDetail?: string,
+): string | null {
   if (typeof detail !== "string") return null;
   const text = detail.trim();
   if (!text) return null;
@@ -57,5 +60,5 @@ export function localizeStatusDetail(detail: string | null | undefined): string 
   if (pending) return `Hay ${pending[1]} revisiones pendientes para este documento. Abre la cola de revisión del proyecto para resolverlas.`;
   const stored = /^WBS source stored\. (.+)$/.exec(text);
   if (stored) return `Fuente WBS guardada. ${localizeStatusDetail(stored[1])}`;
-  return text;
+  return unknownDetail ?? text;
 }

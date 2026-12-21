@@ -23,6 +23,13 @@ export type DocumentLifecycleStatus =
   | 'failed_retryable'
   | 'error';
 
+export interface ProcessingFailure {
+  code: string;
+  message: string;
+  retryable: boolean;
+  failed_at: string | null;
+}
+
 export interface DocumentInfo {
   /** Unique identifier for the document */
   id: string;
@@ -46,6 +53,7 @@ export interface DocumentInfo {
   lifecycleStatus?: DocumentLifecycleStatus;
   /** Human-readable detail matching the lifecycle state (#712) */
   statusDetail?: string;
+  processingFailure?: ProcessingFailure | null;
   /** Whether the UI's Retry action is honest for this document (#712) */
   retryable?: boolean;
   /** Pending HITL review count when lifecycleStatus is review_required (#712) */

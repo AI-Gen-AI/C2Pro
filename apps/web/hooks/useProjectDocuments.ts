@@ -54,6 +54,7 @@ function transformDocument(doc: DocumentListResponse): DocumentInfo {
     status: doc.status,
     lifecycleStatus: doc.lifecycle_status,
     statusDetail: doc.status_detail,
+    processingFailure: doc.processing_failure,
     retryable: doc.retryable,
     reviewCount: doc.review_count ?? undefined,
     reviewItemId: doc.review_item_id ?? undefined,

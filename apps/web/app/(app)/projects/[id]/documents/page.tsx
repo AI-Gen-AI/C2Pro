@@ -282,7 +282,13 @@ export default function ProjectDocumentsPage() {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
       await refetch();
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'No se pudo reintentar el procesamiento del documento.'));
+      const status = (error as { response?: { status?: number } } | null)?.response?.status;
+      if (status === 409) {
+        showToast('Este documento ya no admite el reintento. Revisa su estado.');
+        await refetch();
+      } else {
+        showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
+      }
     } finally {
       setRetryingDocumentId(null);
     }
@@ -331,10 +337,12 @@ export default function ProjectDocumentsPage() {
           canReextract: doc.type === 'budget' && /\.xlsx$/i.test(doc.name),
           status,
           statusDetail: doc.statusDetail,
+          processingFailure: doc.processingFailure,
           // The backend is authoritative on whether Retry is honest for this
           // lifecycle state (#712); fall back to the old polling-status
           // heuristic only for payloads that predate the field.
           retryable:
+            doc.processingFailure?.retryable ??
             doc.retryable ??
             !(['processing', 'parsed', 'analyzed', 'parsed_pending_analysis'] as string[]).includes(
               doc.status ?? 'parsed',
@@ -386,7 +394,7 @@ export default function ProjectDocumentsPage() {
   ).length;
   // Terminal failed analysis is an error/attention state even if parsing succeeded.
   const errorCount = rows.filter(
-    (row) => row.status === 'error' || row.status === 'failed_retryable',
+    (row) => row.processingFailure || row.status === 'error' || row.status === 'failed_retryable',
   ).length;
   const hasBackendDocuments = rows.length > 0;
   const hasInFlightDocuments = documents.some((doc) =>
@@ -795,6 +803,23 @@ export default function ProjectDocumentsPage() {
               ) : filteredRows.length > 0 ? (
                 filteredRows.map((doc) => {
                   const StatusIcon = getStatusIcon(doc.status);
+                  const retryButton = doc.retryable ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Reintentar el procesamiento de ${doc.name}`}
+                      className="rounded-xl bg-background/95 shadow-sm"
+                      disabled={retryingDocumentId === doc.id}
+                      onClick={() => void handleRetryProcessing(doc.id)}
+                    >
+                      {retryingDocumentId === doc.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4" />
+                      )}
+                      <span>{retryingDocumentId === doc.id ? 'Reintentando…' : 'Reintentar'}</span>
+                    </Button>
+                  ) : null;
                   return (
                     <tr key={doc.id} className="transition-colors hover:bg-muted/20" data-testid={`document-row-${doc.id}`}>
                       <td className="px-4 py-4">
@@ -834,9 +859,24 @@ export default function ProjectDocumentsPage() {
                               ? 'Límite de presupuesto de IA alcanzado'
                               : doc.selectiveLabel ?? LIFECYCLE_LABELS[doc.status]}
                         </Badge>
-                        {doc.statusDetail ? (
+                        {doc.processingFailure ? (
+                          <div className="mt-2 min-w-48 max-w-72 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-950 dark:border-red-800 dark:bg-red-950/70 dark:text-red-100" data-testid="document-processing-failure">
+                            <p className="font-medium">No se pudo procesar</p>
+                            <p className="mt-1">{doc.processingFailure.message}</p>
+                            {doc.processingFailure.failed_at && (
+                              <time dateTime={doc.processingFailure.failed_at} className="mt-1 block text-xs">
+                                {new Date(doc.processingFailure.failed_at).toLocaleString('es-ES', {
+                                  dateStyle: 'medium', timeStyle: 'short',
+                                })}
+                              </time>
+                            )}
+                            {retryButton && <div className="mt-2">{retryButton}</div>}
+                          </div>
+                        ) : doc.statusDetail ? (
                           <p className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">
-                            {localizeStatusDetail(doc.statusDetail)}
+                            {localizeStatusDetail(doc.statusDetail, doc.status === 'error' || doc.status === 'failed_retryable'
+                              ? 'El procesamiento no se completó.'
+                              : undefined)}
                           </p>
                         ) : null}
                       </td>
@@ -878,22 +918,7 @@ export default function ProjectDocumentsPage() {
                               </Link>
                             </Button>
                           )}
-                          {doc.retryable && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              aria-label={`Reintentar el procesamiento de ${doc.name}`}
-                              className="rounded-xl bg-background/95 shadow-sm"
-                              disabled={retryingDocumentId === doc.id}
-                              onClick={() => void handleRetryProcessing(doc.id)}
-                            >
-                              {retryingDocumentId === doc.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <RefreshCw className="h-4 w-4" />
-                              )}
-                            </Button>
-                          )}
+                          {!doc.processingFailure && retryButton}
                           {doc.structuredFamily ? (
                             <Button
                               variant="outline"

@@ -9,12 +9,14 @@ keeps the six user-meaningful states apart; ``status`` is unchanged for polling 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.core.database import get_session
 from src.documents.adapters.http.router import (
     _PENDING_REVIEW_STATUSES,
     get_list_documents_use_case,
@@ -77,6 +79,7 @@ def app(project_id) -> FastAPI:
     app_obj.include_router(documents_router)
     app_obj.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
     app_obj.dependency_overrides[get_current_user_id_with_bearer] = lambda: uuid4()
+    app_obj.dependency_overrides[get_session] = lambda: AsyncMock(execute=AsyncMock(return_value=[]))
     app_obj.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCase(documents)
     # Default: no HITL context wired up. Tests that care about the
     # context-sensitive branch override this dependency themselves.

@@ -11,7 +11,7 @@ import pathlib
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from typing import Any, cast
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 import structlog
@@ -28,6 +28,7 @@ from src.core.json_types import JsonDict
 from src.core.processing_authority import ProcessingAuthorityLost, ProcessingPhase, lock_retry_state
 from src.core.repositories import get_project_repository
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
+from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_CODE, PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
     DocumentsEntityExtractionService,
 )
@@ -36,6 +37,13 @@ from src.documents.adapters.parsers.composite_file_parser import CompositeFilePa
 from src.documents.adapters.parsers.docx_file_parser import DocxFileParser
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
+from src.documents.adapters.persistence.processing_failure_reader import (
+    PENDING_REVIEW_STATUSES as _PENDING_REVIEW_STATUSES,
+)
+from src.documents.adapters.persistence.processing_failure_reader import (
+    read_failure_contexts,
+    read_missing_n4_cap_ids,
+)
 from src.documents.adapters.persistence.sqlalchemy_document_repository import (
     SqlAlchemyDocumentRepository,
 )
@@ -80,6 +88,11 @@ from src.documents.application.list_project_documents_use_case import (
     ListProjectDocumentsUseCase,
 )
 from src.documents.application.parse_document_use_case import ParseDocumentUseCase
+from src.documents.application.processing_failure import (
+    FailureContext,
+    is_processing_failure,
+    public_processing_failure,
+)
 from src.documents.application.reextract_budget_source_units import (
     BudgetReextractionError,
     reextract_budget_source_units,
@@ -101,7 +114,6 @@ from src.documents.domain.upload_policy import (
 )
 from src.documents.ports.storage_service import IStorageService
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
-from src.modules.hitl.domain.entities import ReviewStatus
 from src.projects.ports.project_repository import ProjectRepository
 
 # Cross-module dependencies for entity extraction
@@ -287,15 +299,6 @@ def _document_status_detail_for_polling(status: DocumentStatus) -> str:
     return "Document ingestion is still in progress. Analysis has not started."
 
 
-# #712: the two review statuses that mean "a human decision is still pending" --
-# APPROVED/REJECTED/ESCALATED/CLOSED/DRAFT items are not what makes a document
-# say REVIEW_REQUIRED.
-_PENDING_REVIEW_STATUSES = (
-    ReviewStatus.PENDING_REVIEW_REQUIRED,
-    ReviewStatus.PENDING_REVIEW_CONDITIONAL,
-    ReviewStatus.ESCALATED,
-)
-
 # (pending_review_count, exact_item_id_if_exactly_one_else_None) per document_id.
 PendingReviewLookup = Callable[[UUID, list[UUID]], Awaitable[dict[UUID, tuple[int, UUID | None]]]]
 
@@ -310,50 +313,7 @@ def get_missing_n4_cap_lookup(
     async def _lookup(
         tenant_id: UUID, project_id: UUID, document_ids: list[UUID],
     ) -> set[UUID]:
-        if not document_ids:
-            return set()
-        absent: set[UUID] = set()
-        for document_id in document_ids:
-            # Only an actual N4 budget-denied run plus missing cap may be
-            # labeled "Budget required"; unrelated ERRORs remain unrelated.
-            result = await db.scalar(text("""
-                SELECT EXISTS(
-                    SELECT 1
-                      FROM public.n4_extraction_runs r
-                      JOIN public.n4_extraction_windows w
-                        ON w.run_id = r.run_id AND w.tenant_id = r.tenant_id
-                     WHERE r.tenant_id = CAST(:tenant AS uuid)
-                       AND r.project_id = CAST(:project AS uuid)
-                       AND r.document_id = CAST(:document AS uuid)
-                       AND w.status = 'BLOCKED'
-                       AND w.blocked_reason = 'BUDGET_OR_RESERVATION_UNAVAILABLE'
-                ) AND (
-                  NOT EXISTS (
-                    SELECT 1 FROM public.n4_budget_buckets b
-                    WHERE b.tenant_id = CAST(:tenant AS uuid)
-                      AND b.scope_kind = 'PROJECT'
-                      AND b.scope_id = CAST(:project AS uuid)
-                      AND b.period_key = to_char(
-                        clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM'
-                      )
-                  )
-                  OR NOT EXISTS (
-                    SELECT 1 FROM public.n4_budget_buckets b
-                    WHERE b.tenant_id = CAST(:tenant AS uuid)
-                      AND b.scope_kind = 'DOCUMENT'
-                      AND b.scope_id = CAST(:document AS uuid)
-                      AND b.period_key = to_char(
-                        clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM'
-                      )
-                  )
-                )
-            """), {
-                "tenant": str(tenant_id), "project": str(project_id),
-                "document": str(document_id),
-            })
-            if result is True:
-                absent.add(document_id)
-        return absent
+        return await read_missing_n4_cap_ids(db, tenant_id, project_id, document_ids)
 
     return _lookup
 
@@ -404,8 +364,10 @@ def _analysis_failure_message(doc: Any, lifecycle: DocumentLifecycleStatus) -> s
     """Persisted, user-facing reason for a FAILED_RETRYABLE analysis (timeout)."""
     if lifecycle != DocumentLifecycleStatus.FAILED_RETRYABLE:
         return None
-    message = (doc.document_metadata or {}).get("analysis_failure_message")
-    return message if isinstance(message, str) and message else None
+    metadata = doc.document_metadata or {}
+    if metadata.get("analysis_failure_code") == PROCESSING_TIME_LIMIT_CODE:
+        return PROCESSING_TIME_LIMIT_MESSAGE_ES
+    return None
 
 
 def _document_status_detail(
@@ -826,6 +788,9 @@ async def get_document_endpoint(
     _user_id: CurrentUserId,
     tenant_id: CurrentTenantId,
     use_case: GetDocumentWithClausesUseCase = Depends(get_get_document_with_clauses_use_case),
+    pending_review_lookup: PendingReviewLookup = Depends(get_pending_review_document_ids),
+    missing_n4_cap_lookup: N4MissingCapLookup = Depends(get_missing_n4_cap_lookup),
+    failure_session: Annotated[AsyncSession | None, Depends(get_session)] = None,
     revision_id: UUID | None = Query(
         default=None,
         description=(
@@ -842,6 +807,35 @@ async def get_document_endpoint(
     # verified revision ownership within the requested tenant and document.
     # It does not confer TRUSTED status or mutate current lifecycle state.
     response_data["revision_id"] = revision_id
+    response_data["parsing_error"] = None
+    # A failure describes the current processing attempt, not historical clauses.
+    if revision_id is None and not is_analysis_excluded(document.document_type):
+        metadata = document.document_metadata or {}
+        incomplete = metadata.get("analysis_last_attempt_incomplete") is True
+        has_review = False
+        if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS and incomplete:
+            lookup = pending_review_lookup(tenant_id, [document.id])
+            pending = await lookup if inspect.isawaitable(lookup) else lookup
+            has_review = pending.get(document.id, (0, None))[0] > 0
+        lifecycle = document_lifecycle_status(
+            document.upload_status, has_pending_review=has_review, analysis_attempt_failed=incomplete,
+        )
+        if is_processing_failure(lifecycle):
+            contexts = (
+                await read_failure_contexts(failure_session, tenant_id, document.project_id, [document.id])
+                if failure_session is not None else {}
+            )
+            blocker = metadata.get("analysis_blocker_code")
+            if incomplete and not blocker:
+                lookup_caps = missing_n4_cap_lookup(tenant_id, document.project_id, [document.id])
+                caps_missing = await lookup_caps if inspect.isawaitable(lookup_caps) else lookup_caps
+                if document.id in caps_missing:
+                    blocker = "N4_BUDGET_NOT_CONFIGURED"
+            failure = public_processing_failure(
+                document, lifecycle, blocker_code=blocker, context=contexts.get(document.id, FailureContext()),
+            )
+            response_data["processing_failure"] = failure
+
     response_data["clauses"] = [
         {
             "id": clause.id,
@@ -1167,6 +1161,7 @@ async def list_documents_for_project(
     list_use_case: ListProjectDocumentsUseCase = Depends(get_list_documents_use_case),
     pending_review_lookup: PendingReviewLookup = Depends(get_pending_review_document_ids),
     missing_n4_cap_lookup: N4MissingCapLookup = Depends(get_missing_n4_cap_lookup),
+    failure_session: Annotated[AsyncSession | None, Depends(get_session)] = None,
 ) -> DocumentListResponse:
     documents, total_count = await list_use_case.execute(
         project_id=project_id,
@@ -1187,78 +1182,75 @@ async def list_documents_for_project(
             await lookup_result if inspect.isawaitable(lookup_result) else lookup_result
         )
 
-    # Legacy blocked documents (before #1269) have no persisted blocker
-    # code. A scoped read-only ledger/budget lookup diagnoses them without a
-    # blind reprocess, additional AI spending or mutation of metadata.
+    document_states = []
+    for doc in documents:
+        review_count, review_item_id = pending_by_document.get(doc.id, (0, None))
+        lifecycle = document_lifecycle_status(
+            doc.upload_status,
+            has_pending_review=review_count > 0,
+            analysis_attempt_failed=(doc.document_metadata or {}).get("analysis_last_attempt_incomplete") is True,
+        )
+        document_states.append((doc, review_count, review_item_id, lifecycle))
+
+    failed_documents = [
+        doc for doc, _, _, lifecycle in document_states
+        if is_processing_failure(lifecycle) and not is_analysis_excluded(doc.document_type)
+    ]
+    # Legacy blocked documents have no persisted blocker code. Only look up
+    # failed documents with evidence that an analysis actually ran.
     n4_candidates = [
-        doc.id for doc in documents
+        doc.id for doc in failed_documents
         if (doc.document_metadata or {}).get("analysis_last_attempt_incomplete") is True
         and not (doc.document_metadata or {}).get("analysis_blocker_code")
-        and doc.upload_status in (
-            DocumentStatus.PARSED_PENDING_ANALYSIS, DocumentStatus.ERROR,
-        )
     ]
     budget_missing: set[UUID] = set()
     if n4_candidates:
         pending = missing_n4_cap_lookup(tenant_id, project_id, n4_candidates)
         budget_missing = await pending if inspect.isawaitable(pending) else pending
+    contexts = (
+        await read_failure_contexts(failure_session, tenant_id, project_id, [doc.id for doc in failed_documents])
+        if failure_session is not None else {}
+    )
 
     items = []
-    for doc in documents:
-        review_count, review_item_id = pending_by_document.get(doc.id, (0, None))
-        has_pending_review = review_count > 0
-        analysis_attempt_failed = bool(
-            (doc.document_metadata or {}).get("analysis_last_attempt_incomplete")
-        )
-        lifecycle = document_lifecycle_status(
-            doc.upload_status,
-            has_pending_review=has_pending_review,
-            analysis_attempt_failed=analysis_attempt_failed,
-        )
-        blocker_code = (doc.document_metadata or {}).get("analysis_blocker_code")
+    for doc, review_count, review_item_id, lifecycle in document_states:
+        metadata = doc.document_metadata or {}
+        blocker_code = metadata.get("analysis_blocker_code")
         if not blocker_code and doc.id in budget_missing:
             blocker_code = "N4_BUDGET_NOT_CONFIGURED"
-        # A missing cap is not a transient failure; blind Retry merely
-        # re-parses a full document without changing its budget permissions.
-        budget_blocked = (
-            blocker_code in (
-                "N4_BUDGET_NOT_CONFIGURED", "N4_BUDGET_EXCEEDED",
-                *_N4_UNSAFE_REPROCESS_BLOCKERS,
-            )
-            and lifecycle in (
-                DocumentLifecycleStatus.FAILED_RETRYABLE, DocumentLifecycleStatus.ERROR,
-            )
-        )
         wbs_source = is_analysis_excluded(doc.document_type)
+        failure = None if wbs_source else public_processing_failure(
+            doc, lifecycle, blocker_code=blocker_code, context=contexts.get(doc.id, FailureContext()),
+        )
+        if wbs_source:
+            detail = _wbs_source_status_detail(doc.upload_status)
+        elif failure and not failure.retryable and not blocker_code:
+            detail = failure.message
+        else:
+            detail = _document_status_detail(
+                doc.upload_status,
+                lifecycle,
+                review_count or None,
+                blocker_code if failure else None,
+                _analysis_failure_message(doc, lifecycle),
+            )
         items.append(
             DocumentListItem(
                 id=doc.id,
                 filename=doc.filename,
                 document_type=doc.document_type.value if doc.document_type is not None else None,
                 status=_normalize_document_status_for_polling(doc.upload_status),
-                status_detail=_wbs_source_status_detail(doc.upload_status) if wbs_source else _document_status_detail(
-                    doc.upload_status,
-                    lifecycle,
-                    review_count if has_pending_review else None,
-                    blocker_code if budget_blocked else None,
-                    _analysis_failure_message(doc, lifecycle),
-                ),
+                status_detail=detail,
                 lifecycle_status=lifecycle,
-                retryable=(
+                retryable=failure.retryable if failure else (
                     not wbs_source
-                    and not budget_blocked
-                    # The reprocess endpoint refuses pilot-marked documents (409):
-                    # do not offer a Retry that cannot work.
-                    and not isinstance((doc.document_metadata or {}).get("n4_only_pilot"), dict)
+                    and not isinstance(metadata.get("n4_only_pilot"), dict)
                     and document_is_retryable(lifecycle)
                 ),
-                review_count=review_count if has_pending_review else None,
-                review_item_id=review_item_id if has_pending_review else None,
-                error_message=(
-                    doc.parsing_error
-                    if doc.upload_status == DocumentStatus.ERROR
-                    else _analysis_failure_message(doc, lifecycle)
-                ),
+                review_count=review_count or None,
+                review_item_id=review_item_id if review_count else None,
+                processing_failure=failure,
+                error_message=failure.message if failure else None,
                 uploaded_at=doc.created_at,
                 file_size_bytes=doc.file_size_bytes or 0,
             )

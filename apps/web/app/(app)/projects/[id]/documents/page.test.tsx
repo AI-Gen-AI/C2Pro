@@ -978,7 +978,70 @@ describe("ProjectDocumentsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /reintentar el procesamiento de budget\.xlsx/i }));
 
-    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith("worker unavailable"));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
+      "No se pudo reintentar el procesamiento. Inténtalo más tarde.",
+    ));
+    expect(showToastMock).not.toHaveBeenCalledWith("worker unavailable");
+  });
+
+  it("shows a safe dated failure and suppresses retry when the new contract denies it", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "doc_budget_failure", name: "Presupuesto.xlsx", type: "budget",
+        status: "error", lifecycleStatus: "error", retryable: true,
+        statusDetail: "Traceback: synthetic private stack",
+        processingFailure: {
+          code: "N4_BUDGET_EXCEEDED", message: "Pide que revisen el presupuesto de IA.",
+          failed_at: "2026-12-21T08:30:00Z", retryable: false,
+        },
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const notice = screen.getByTestId("document-processing-failure");
+    expect(notice).toHaveTextContent("No se pudo procesar");
+    expect(notice).toHaveTextContent("Pide que revisen el presupuesto de IA.");
+    expect(notice.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T08:30:00Z");
+    expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reintentar el procesamiento/i })).not.toBeInTheDocument();
+  });
+
+  it("uses the existing reprocess route for a retryable failure and refreshes on a conflict", async () => {
+    apiClientPostMock.mockRejectedValueOnce({
+      response: { status: 409, data: { detail: "Traceback: synthetic private stack" } },
+    });
+    const refetch = vi.fn();
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "doc_timeout", name: "Contrato.pdf", type: "contract",
+        status: "processing", lifecycleStatus: "failed_retryable", retryable: false,
+        processingFailure: {
+          code: "PROCESSING_TIME_LIMIT", message: "El procesamiento superó el tiempo máximo; puedes reintentarlo.",
+          failed_at: null, retryable: true,
+        },
+      }], loading: false, error: null, refetch,
+    });
+    render(<ProjectDocumentsPage />);
+    const notice = screen.getByTestId("document-processing-failure");
+    expect(notice.querySelector("time")).toBeNull();
+    const retry = screen.getByRole("button", { name: /reintentar el procesamiento de contrato/i });
+    expect(retry).toHaveTextContent("Reintentar");
+    fireEvent.click(retry);
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(apiClientPostMock).toHaveBeenCalledWith("/projects/proj_real_001/documents/doc_timeout/reprocess");
+    expect(showToastMock).toHaveBeenCalledWith("Este documento ya no admite el reintento. Revisa su estado.");
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.stringMatching(/traceback/i));
+  });
+
+  it("never echoes an unknown technical detail from an older backend", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "legacy_error", name: "Contrato.pdf", type: "contract", status: "error",
+        statusDetail: "Traceback: synthetic private stack", retryable: false,
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    expect(screen.getByTestId("document-status-detail")).toHaveTextContent("El procesamiento no se completó.");
+    expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
   });
 
   // PJ-01 G1: a revision of an existing document must be uploadable from the browser. The
