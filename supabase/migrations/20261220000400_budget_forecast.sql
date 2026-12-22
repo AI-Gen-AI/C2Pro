@@ -1,22 +1,4 @@
-"""Store selected project-budget sources and exact, revision-bound amounts.
-
-Revision ID: 20261220_0002
-Revises: 20261220_0001
-"""
-
-from alembic import op
-
-revision = "20261220_0002"
-down_revision = "20261220_0001"
-branch_labels = None
-depends_on = None
-SUPABASE_MIRROR = "20261220000200_budget_forecast.sql"
-
-_TABLES = ("budget_forecast_sources", "budget_forecast_lines", "budget_forecast_bc3_lines")
-_TENANT_RULE = "tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid"
-
-UPGRADE_STATEMENTS = (
-    """
+-- Mirror of 20261220_0004_budget_forecast.py
 CREATE TABLE public.budget_forecast_sources (
     tenant_id uuid NOT NULL,
     project_id uuid NOT NULL,
@@ -33,9 +15,8 @@ CREATE TABLE public.budget_forecast_sources (
     FOREIGN KEY (revision_id, document_id, project_id, tenant_id)
         REFERENCES public.document_revisions (revision_id, document_id, project_id, tenant_id)
         ON DELETE CASCADE
-)
-    """,
-    """
+);
+
 CREATE TABLE public.budget_forecast_lines (
     tenant_id uuid NOT NULL,
     project_id uuid NOT NULL,
@@ -54,9 +35,8 @@ CREATE TABLE public.budget_forecast_lines (
     FOREIGN KEY (tenant_id, project_id, role, revision_id)
         REFERENCES public.budget_forecast_sources (tenant_id, project_id, role, revision_id)
         ON DELETE CASCADE
-)
-    """,
-    """
+);
+
 CREATE TABLE public.budget_forecast_bc3_lines (
     tenant_id uuid NOT NULL,
     project_id uuid NOT NULL,
@@ -72,45 +52,57 @@ CREATE TABLE public.budget_forecast_bc3_lines (
     FOREIGN KEY (revision_id, document_id, project_id, tenant_id)
         REFERENCES public.document_revisions (revision_id, document_id, project_id, tenant_id)
         ON DELETE CASCADE
-)
-    """,
-    "CREATE INDEX ix_budget_forecast_sources_revision_scope "
-    "ON public.budget_forecast_sources (revision_id, document_id, project_id, tenant_id)",
-    *(
-        statement
-        for table in _TABLES
-        for statement in (
-            f"REVOKE ALL ON public.{table} FROM PUBLIC",
-            f"""DO $$ BEGIN
+);
+
+CREATE INDEX ix_budget_forecast_sources_revision_scope ON public.budget_forecast_sources (revision_id, document_id, project_id, tenant_id);
+
+REVOKE ALL ON public.budget_forecast_sources FROM PUBLIC;
+
+DO $$ BEGIN
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-                    REVOKE ALL ON public.{table} FROM anon;
+                    REVOKE ALL ON public.budget_forecast_sources FROM anon;
                 END IF;
                 IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-                    REVOKE ALL ON public.{table} FROM authenticated;
+                    REVOKE ALL ON public.budget_forecast_sources FROM authenticated;
                 END IF;
-            END $$""",
-            f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY",
-            f"ALTER TABLE public.{table} FORCE ROW LEVEL SECURITY",
-            f"CREATE POLICY {table}_tenant_isolation ON public.{table} "
-            f"USING ({_TENANT_RULE}) WITH CHECK ({_TENANT_RULE})",
-        )
-    ),
-)
+            END $$;
 
+ALTER TABLE public.budget_forecast_sources ENABLE ROW LEVEL SECURITY;
 
-def supabase_sql() -> str:
-    return (
-        "-- Mirror of 20261220_0002_budget_forecast.py\n"
-        + "\n\n".join(statement.strip() + ";" for statement in UPGRADE_STATEMENTS)
-        + "\n"
-    )
+ALTER TABLE public.budget_forecast_sources FORCE ROW LEVEL SECURITY;
 
+CREATE POLICY budget_forecast_sources_tenant_isolation ON public.budget_forecast_sources USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
 
-def upgrade() -> None:
-    for statement in UPGRADE_STATEMENTS:
-        op.execute(statement)
+REVOKE ALL ON public.budget_forecast_lines FROM PUBLIC;
 
+DO $$ BEGIN
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                    REVOKE ALL ON public.budget_forecast_lines FROM anon;
+                END IF;
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                    REVOKE ALL ON public.budget_forecast_lines FROM authenticated;
+                END IF;
+            END $$;
 
-def downgrade() -> None:
-    for table in reversed(_TABLES):
-        op.execute(f"DROP TABLE public.{table}")
+ALTER TABLE public.budget_forecast_lines ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.budget_forecast_lines FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY budget_forecast_lines_tenant_isolation ON public.budget_forecast_lines USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
+REVOKE ALL ON public.budget_forecast_bc3_lines FROM PUBLIC;
+
+DO $$ BEGIN
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                    REVOKE ALL ON public.budget_forecast_bc3_lines FROM anon;
+                END IF;
+                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                    REVOKE ALL ON public.budget_forecast_bc3_lines FROM authenticated;
+                END IF;
+            END $$;
+
+ALTER TABLE public.budget_forecast_bc3_lines ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.budget_forecast_bc3_lines FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY budget_forecast_bc3_lines_tenant_isolation ON public.budget_forecast_bc3_lines USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);

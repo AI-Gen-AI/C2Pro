@@ -19,6 +19,7 @@ from src.documents.adapters.parsers.source_inventory import (
     inspect_pdf_source_inventory,
 )
 from src.documents.domain.models import Document, DocumentType
+from src.documents.domain.source_language import observe_source_language
 from src.documents.ports.file_parser_service import IFileParserService
 
 
@@ -50,6 +51,17 @@ class CompositeFileParser(IFileParserService):
             docx_parser=DocxFileParser(),
         )
 
+    @staticmethod
+    def _language_observation(document: Document, blocks: list[dict[str, Any]]) -> dict[str, str]:
+        if getattr(document, "document_type", None) != DocumentType.CONTRACT:
+            return {}
+        return {
+            "source_language": observe_source_language(
+                text for block in blocks if isinstance(text := block.get("text"), str)
+            ),
+            "source_language_basis": "parser_text_en_es_heuristic",
+        }
+
     async def parse_document_file(self, document: Document, file_path: Path) -> dict[str, Any]:
         """
         Parses a document file based on its type and format by delegating to specific parsers.
@@ -67,6 +79,7 @@ class CompositeFileParser(IFileParserService):
                     "document_coverage": {
                         "status": "UNVERIFIED",
                         "origin": "pdf_file_parser",
+                        **self._language_observation(document, text_blocks),
                         "limitations": [
                             "text_extraction_not_verified_against_source",
                             *inventory["limitations"],
@@ -93,6 +106,7 @@ class CompositeFileParser(IFileParserService):
                     "document_coverage": {
                         "status": "UNVERIFIED",
                         "origin": "docx_file_parser",
+                        **self._language_observation(document, text_blocks),
                         "limitations": [
                             "text_extraction_not_verified_against_source",
                             *inventory["limitations"],

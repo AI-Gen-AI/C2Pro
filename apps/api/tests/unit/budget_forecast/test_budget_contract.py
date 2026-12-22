@@ -32,7 +32,7 @@ def test_forecast_contract_matches_registered_route_json_and_yaml() -> None:
 
 def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
     migration = runpy.run_path(
-        str(ROOT / "apps/api/alembic/versions/20261220_0002_budget_forecast.py")
+        str(ROOT / "apps/api/alembic/versions/20261220_0004_budget_forecast.py")
     )
     assert (ROOT / "supabase/migrations" / migration["SUPABASE_MIRROR"]).read_text() == migration[
         "supabase_sql"
