@@ -45,6 +45,21 @@ class BaselineHistory(_Frozen):
 RELATIVE_MILESTONE_REASON = "Plazo sin fecha fija: depende de un hito"
 
 
+class BuyerReferenceMissingReason(StrEnum):
+    CONTRACT_REFERENCE_UNVERIFIED = "contract_reference_unverified"
+    MILESTONE_TITLE_MISSING = "milestone_title_missing"
+    CLAUSE_REFERENCE_MISSING = "clause_reference_missing"
+    APPROVED_ACTIVITY_MISSING = "approved_activity_missing"
+    ACTIVITY_NOT_APPLICABLE = "activity_not_applicable"
+    COMMERCIAL_ITEM_CODE_MISSING = "commercial_item_code_missing"
+
+
+class ContractClauseReference(_Frozen):
+    number: NonBlank
+    page: int = Field(ge=1)
+    page_end: int = Field(ge=1)
+
+
 class Milestone(_Frozen):
     id: NonBlank
     due: DatedEvidence | None = None
@@ -53,8 +68,11 @@ class Milestone(_Frozen):
     linked: bool = True
     relative_contract_source: RevisionEvidence | None = None
     milestone_title: NonBlank | None = None
-    clause_code: NonBlank | None = None
+    milestone_title_missing_reason: BuyerReferenceMissingReason | None = None
+    clause_reference: ContractClauseReference | None = None
+    clause_reference_missing_reason: BuyerReferenceMissingReason | None = None
     activity_code: NonBlank | None = None
+    activity_code_missing_reason: BuyerReferenceMissingReason | None = None
 
 
 class ScheduleComparison(_Frozen):
@@ -68,6 +86,8 @@ class ScheduleComparison(_Frozen):
 
 class BudgetLine(_Frozen):
     id: NonBlank
+    item_code: NonBlank | None = None
+    item_code_missing_reason: BuyerReferenceMissingReason | None = None
     contracted: MoneyEvidence | None = None
     forecast: MoneyEvidence | None = None
 

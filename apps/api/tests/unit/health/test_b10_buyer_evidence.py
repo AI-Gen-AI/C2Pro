@@ -137,21 +137,26 @@ async def test_schedule_buyer_references_pin_contract_and_use_approved_activity_
     first, second = audit.inputs.milestones
     if contract_is_pinned:
         assert (audit.score, audit.inputs.coverage) == (70, "partial")
-        assert (first.milestone_title, first.clause_code, first.activity_code) == (
-            "Recepción de obra",
-            "20.1",
-            "FIN-01",
-        )
+        assert (first.milestone_title, first.activity_code) == ("Recepción de obra", "FIN-01")
+        assert first.clause_reference is not None
+        assert first.clause_reference.model_dump() == {"number": "20.1", "page": 3, "page_end": 3}
+        assert first.milestone_title_missing_reason is None
+        assert first.clause_reference_missing_reason is None
+        assert first.activity_code_missing_reason is None
         assert first.forecast is not None and first.forecast.source.revision_id == forecast_rev
-        assert (second.milestone_title, second.clause_code, second.activity_code) == (
-            "Estructura cerrada",
-            "20.2",
-            None,
-        )
+        assert second.milestone_title == "Estructura cerrada"
+        assert second.clause_reference and second.clause_reference.number == "20.2"
+        assert second.activity_code is None
+        assert second.activity_code_missing_reason == "activity_not_applicable"
         assert second.exclusion_reason == "Plazo sin fecha fija: depende de un hito"
     else:
         assert audit.score is None
-        assert all(
-            row.milestone_title is None and row.clause_code is None and row.activity_code is None
-            for row in (first, second)
-        )
+        for row in (first, second):
+            assert (row.milestone_title, row.clause_reference, row.activity_code) == (
+                None,
+                None,
+                None,
+            )
+            assert row.milestone_title_missing_reason == "contract_reference_unverified"
+            assert row.clause_reference_missing_reason == "contract_reference_unverified"
+            assert row.activity_code_missing_reason == "contract_reference_unverified"

@@ -5,6 +5,7 @@ Scorable evidence requires a separately resolved authority. A serialized
 response alone cannot approve a baseline or validate a forecast.
 """
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
@@ -18,6 +19,7 @@ from src.health.domain.b10 import (
     BudgetComparison,
     BudgetExclusion,
     BudgetLine,
+    ContractClauseReference,
     Currency,
     DatedEvidence,
     Milestone,
@@ -26,6 +28,9 @@ from src.health.domain.b10 import (
     RevisionEvidence,
     ScheduleComparison,
     unique_ids,
+)
+from src.health.domain.b10 import (
+    BuyerReferenceMissingReason as MissingReference,
 )
 
 
@@ -157,6 +162,13 @@ def _relative(
     return _deadline_source(row, approval, cutoff)
 
 
+_INTERNAL_ID = re.compile(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", re.I)
+
+
+def _buyer_reference(value: str | None) -> str | None:
+    return value if value and not _INTERNAL_ID.search(value) else None
+
+
 def _project_milestone(
     row: _Deadline | None, approved: ApprovedMilestone, cutoff: datetime
 ) -> Milestone:
@@ -167,6 +179,19 @@ def _project_milestone(
         value is not None and value.source.observed_at <= cutoff
         for value in (approved.forecast, approved.actual)
     )
+    title = _buyer_reference(row.title) if pinned and row is not None else None
+    clause_number = _buyer_reference(approved.clause_code)
+    clause = (
+        ContractClauseReference(
+            number=clause_number, page=row.evidence.page, page_end=row.evidence.page_end
+        )
+        if pinned and row is not None and clause_number
+        else None
+    )
+    activity = (
+        _buyer_reference(approved.activity_code) if pinned and valid_activity and due else None
+    )
+    unverified = MissingReference.CONTRACT_REFERENCE_UNVERIFIED
     return Milestone(
         id=str(approved.deadline_id),
         due=due,
@@ -174,9 +199,24 @@ def _project_milestone(
         forecast=approved.forecast,
         linked=approved.linked,
         relative_contract_source=relative,
-        milestone_title=row.title if pinned and row is not None else None,
-        clause_code=approved.clause_code if pinned else None,
-        activity_code=approved.activity_code if pinned and valid_activity and due else None,
+        milestone_title=title,
+        milestone_title_missing_reason=None
+        if title
+        else (MissingReference.MILESTONE_TITLE_MISSING if pinned else unverified),
+        clause_reference=clause,
+        clause_reference_missing_reason=None
+        if clause
+        else (MissingReference.CLAUSE_REFERENCE_MISSING if pinned else unverified),
+        activity_code=activity,
+        activity_code_missing_reason=None
+        if activity
+        else (
+            MissingReference.ACTIVITY_NOT_APPLICABLE
+            if relative
+            else MissingReference.APPROVED_ACTIVITY_MISSING
+            if pinned
+            else unverified
+        ),
     )
 
 
@@ -371,10 +411,21 @@ def _complete_budget_lines(
         forecast = _inventory_side(inventory.forecast, forecast_pin)
     if not _covers_total(contracted, before) or not _covers_total(forecast, after):
         return None
-    return tuple(
-        BudgetLine(id=key, contracted=contracted.get(key), forecast=forecast.get(key))
-        for key in sorted(contracted.keys() | forecast.keys())
-    )
+    lines = []
+    for key in sorted(contracted.keys() | forecast.keys()):
+        code = _buyer_reference(key)
+        lines.append(
+            BudgetLine(
+                id=key,
+                item_code=code,
+                item_code_missing_reason=None
+                if code
+                else MissingReference.COMMERCIAL_ITEM_CODE_MISSING,
+                contracted=contracted.get(key),
+                forecast=forecast.get(key),
+            )
+        )
+    return tuple(lines)
 
 
 def project_budget_summary(

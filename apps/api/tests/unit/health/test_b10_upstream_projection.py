@@ -48,6 +48,14 @@ def test_matching_proposal_is_not_authority_but_a_validated_forecast_and_baselin
     )
     unaudited = project_schedule_deadlines(feed, scope=SCOPE, authority=authority, cutoff=CUTOFF)
     assert score_b10(B10Inputs(schedule=unaudited), cutoff=CUTOFF).schedule.score is None
+    if unaudited is not None:
+        partial = score_b10(
+            B10Inputs(schedule=unaudited), cutoff=CUTOFF
+        ).schedule.inputs.milestones[0]
+        assert partial.clause_reference is None
+        assert partial.clause_reference_missing_reason == "clause_reference_missing"
+        assert partial.activity_code is None
+        assert partial.activity_code_missing_reason == "approved_activity_missing"
     forecast = DatedEvidence(date=date(2027, 4, 19), source=revision(UUID(int=26), "Activities!F2"))
     context = authority.model_copy(
         update={"milestones": (bit.model_copy(update={"forecast": forecast}),)}
@@ -121,6 +129,7 @@ def test_budget_comparable_with_approval_and_scope_uses_exact_money_and_pinned_e
     result = score_b10(B10Inputs(cost=value), cutoff=CUTOFF).cost
     assert result.score == 40
     assert result.inputs.lines[0].deviation_amount == Decimal(6)
+    assert result.inputs.lines[0].item_code == payload["top_deviations"][0]["item_code"]
     assert result.inputs.lines[0].forecast.source.locator == "Presupuesto!F2"
     # Approval stays attached to its revision if a different file is selected.
     payload["forecast"]["source"]["revision_id"] = str(UUID(int=27))

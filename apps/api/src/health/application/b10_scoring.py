@@ -34,6 +34,9 @@ from src.health.domain.b10 import (
     ScheduleComparison,
     unique_ids,
 )
+from src.health.domain.b10 import (
+    BuyerReferenceMissingReason as MissingReference,
+)
 from src.health.ports.b10_sources import (
     ContractSource,
     CostSource,
@@ -166,6 +169,7 @@ def _schedule(
                     "actual": None,
                     "forecast": None,
                     "activity_code": None,
+                    "activity_code_missing_reason": MissingReference.ACTIVITY_NOT_APPLICABLE,
                 }
             )
             continue
@@ -176,9 +180,21 @@ def _schedule(
             else None
         )
         if due is None:
-            row.update(milestone_title=None, clause_code=None)
+            row.update(
+                milestone_title=None,
+                milestone_title_missing_reason=MissingReference.CONTRACT_REFERENCE_UNVERIFIED,
+                clause_reference=None,
+                clause_reference_missing_reason=MissingReference.CONTRACT_REFERENCE_UNVERIFIED,
+            )
         if prediction is None or due is None:
-            row["activity_code"] = None
+            row.update(
+                activity_code=None,
+                activity_code_missing_reason=(
+                    MissingReference.APPROVED_ACTIVITY_MISSING
+                    if due
+                    else MissingReference.CONTRACT_REFERENCE_UNVERIFIED
+                ),
+            )
         row.update({"comparison_basis": basis, "delay_days": delay})
         using_forecast |= basis == "forecast"
         if delay is not None:
