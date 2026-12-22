@@ -172,3 +172,23 @@ test("Salud: si falta el total de previsión dice No comparable, aunque haya exc
   await expect(cost.getByText(/Falta el importe de la partida/)).toBeVisible();
   await expect(cost.getByText("Sobrecoste previsto")).toHaveCount(0);
 });
+
+test("Salud: los hitos relativos no impiden la puntuación y se explican como excluidos", async ({
+  page,
+}) => {
+  const dimensions = await openHealth(page, "?plazo-parcial=1");
+  const schedule = dimensions.getByRole("article", { name: "Plazo" });
+  await expect(schedule.getByText("70", { exact: true })).toBeVisible();
+  await expect(
+    schedule.getByText("Cobertura parcial", { exact: true }),
+  ).toBeVisible();
+  await schedule.getByText("¿Por qué esta puntuación?").click();
+  await expect(
+    schedule.getByText("Plazo sin fecha fija: depende de un hito"),
+  ).toBeVisible();
+  await expect(schedule.getByText("p. 1, cláusula 3.2")).toBeVisible();
+  if (screenshotDir)
+    await schedule.screenshot({
+      path: `${screenshotDir}/t4-plazo-parcial.png`,
+    });
+});

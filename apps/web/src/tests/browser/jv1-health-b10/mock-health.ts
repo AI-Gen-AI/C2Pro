@@ -52,6 +52,31 @@ const legacy = {
   },
 } satisfies HealthVector;
 
+export const schedulePartial = {
+  ...mixed.schedule,
+  inputs: {
+    ...mixed.schedule.inputs,
+    coverage: "partial",
+    milestones: [
+      ...mixed.schedule.inputs.milestones,
+      {
+        id: "relative-milestone",
+        due: null,
+        actual: null,
+        forecast: null,
+        linked: true,
+        comparison_basis: null,
+        delay_days: null,
+        relative_contract_source: {
+          ...mixed.schedule.inputs.milestones[0].due!.source,
+          locator: "p. 1, cláusula 3.2",
+        },
+        exclusion_reason: "Plazo sin fecha fija: depende de un hito",
+      },
+    ],
+  },
+};
+
 export function healthHandler(options: URLSearchParams) {
   return http.get(`/api/v1/projects/${projectId}/health`, () => {
     if (options.has("sin-b10")) return HttpResponse.json(legacy);
@@ -63,7 +88,9 @@ export function healthHandler(options: URLSearchParams) {
             ...mixed,
             schedule: options.has("sin-cronograma")
               ? scheduleMissing
-              : mixed.schedule,
+              : options.has("plazo-parcial")
+                ? schedulePartial
+                : mixed.schedule,
             cost: options.has("coste-sin-total")
               ? {
                   ...costPartial,

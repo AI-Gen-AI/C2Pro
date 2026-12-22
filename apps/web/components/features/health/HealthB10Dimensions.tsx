@@ -22,6 +22,7 @@ type AuditDetails = {
   inputs: readonly Detail[];
   caps: readonly Detail[];
   confidence?: string;
+  coverage?: "partial";
 };
 
 type DimensionCard = AuditDetails &
@@ -114,6 +115,9 @@ function ScoreCard({ title, card }: { title: string; card: DimensionCard }) {
           </span>
           <span className="text-xs text-muted-foreground">/ 100</span>
         </p>
+      )}
+      {card.coverage === "partial" && (
+        <p className="text-sm font-medium">Cobertura parcial</p>
       )}
       {card.confidence && (
         <p className="text-xs text-muted-foreground">

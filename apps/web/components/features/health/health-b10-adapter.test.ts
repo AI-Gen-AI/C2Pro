@@ -57,6 +57,36 @@ describe("T3 2a164bb9 a tarjetas de Salud", () => {
     });
   });
 
+  it("mantiene la puntuación con cobertura parcial y justifica el hito relativo", () => {
+    const relative = {
+      id: "relative",
+      due: null,
+      relative_contract_source: b10.schedule.inputs.milestones[0].due!.source,
+      exclusion_reason: "Plazo sin fecha fija: depende de un hito",
+    };
+    const schedule = {
+      ...b10.schedule,
+      inputs: {
+        ...b10.schedule.inputs,
+        coverage: "partial",
+        milestones: [...b10.schedule.inputs.milestones, relative],
+      },
+    };
+    expect(ready({ ...b10, schedule }).schedule).toMatchObject({
+      score: 70,
+      coverage: "partial",
+    });
+    expect(
+      adapt({
+        ...b10,
+        schedule: {
+          ...schedule,
+          inputs: { ...schedule.inputs, coverage: "complete" },
+        },
+      }),
+    ).toEqual({ kind: "invalid" });
+  });
+
   it("usa el ejemplo exacto con confianza aparte, importes, localizadores y tope de Contrato", () => {
     const cards = ready();
     expect(cards.schedule).toMatchObject({

@@ -76,9 +76,11 @@ const common = z.object({
   caps_applied: caps,
   formula_version: text,
 });
+const relativeReason = "Plazo sin fecha fija: depende de un hito";
 const schedule = common.extend({
   inputs: z.object({
     approved_baseline: evidence.nullish(),
+    coverage: z.enum(["complete", "partial", "insufficient"]).optional(),
     history: history.nullish(),
     milestones: z
       .array(
@@ -89,6 +91,8 @@ const schedule = common.extend({
           actual: dated.nullish(),
           comparison_basis: basis.nullish(),
           delay_days: count.nullish(),
+          exclusion_reason: z.literal(relativeReason).nullish(),
+          relative_contract_source: evidence.nullish(),
         }),
       )
       .default([]),
@@ -287,17 +291,30 @@ function scheduleRows(inputs: z.infer<typeof schedule>["inputs"]): AuditRow[] {
     ),
     ...location("Cronograma de referencia aprobado", inputs.approved_baseline),
     ...revisionRows(inputs.history),
-    ...inputs.milestones.flatMap((item, index) =>
-      dateComparison(
+    ...inputs.milestones.flatMap((item, index) => {
+      const label =
         item.id === inputs.completion_milestone_id
           ? "Fin del contrato"
-          : `Hito ${index + 1}`,
-        item.due,
-        item.comparison_basis === "actual" ? item.actual : item.forecast,
-        item.comparison_basis,
-        item.delay_days,
-      ),
-    ),
+          : `Hito ${index + 1}`;
+      return item.exclusion_reason
+        ? [
+            {
+              label: `${label}: excluido del cálculo`,
+              value: item.exclusion_reason,
+            },
+            ...location(
+              `${label}: fuente contractual`,
+              item.relative_contract_source,
+            ),
+          ]
+        : dateComparison(
+            label,
+            item.due,
+            item.comparison_basis === "actual" ? item.actual : item.forecast,
+            item.comparison_basis,
+            item.delay_days,
+          );
+    }),
   ];
 }
 
@@ -502,11 +519,13 @@ function card(
     projectId: string;
     scoredReason: z.infer<typeof reasonCode>;
     notApplicableEvidence?: boolean;
+    coverage?: "partial";
   },
 ): DisplayCard | null {
   const reason = result.reason_text;
   const details = {
     inputs,
+    coverage: options.coverage,
     confidence:
       result.confidence === "verified" ? "verificada" : "insuficiente",
     caps: result.caps_applied.map(({ code, limit }) => ({
@@ -587,9 +606,30 @@ export function projectHealthB10(
   if (!payload) return { kind: "absent" };
   if (payload.cost.score !== null && !comparableCost(payload.cost.inputs))
     return { kind: "invalid" };
+  const scheduleInputs = payload.schedule.inputs;
+  const excluded = scheduleInputs.milestones.filter(
+    (row) => row.exclusion_reason,
+  );
+  if (
+    excluded.some(
+      (row) =>
+        !row.relative_contract_source ||
+        row.due ||
+        row.delay_days != null ||
+        row.comparison_basis ||
+        row.forecast ||
+        row.actual ||
+        row.id === scheduleInputs.completion_milestone_id,
+    ) ||
+    (payload.schedule.score !== null &&
+      ((scheduleInputs.coverage === "partial") !== excluded.length > 0 ||
+        scheduleInputs.coverage === "insufficient"))
+  )
+    return { kind: "invalid" };
   const plan = card(payload.schedule, scheduleRows(payload.schedule.inputs), {
     projectId,
     scoredReason: "schedule_scored",
+    coverage: scheduleInputs.coverage === "partial" ? "partial" : undefined,
   });
   const budget = card(payload.cost, costRows(payload.cost), {
     projectId,
