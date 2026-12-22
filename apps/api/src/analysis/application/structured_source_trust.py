@@ -60,8 +60,10 @@ from src.health.adapters.schedule_source_rows import csv_schedule_rows, xlsx_sch
 from src.health.domain.source_approval import (
     ApprovedBudgetRow,
     ApprovedScheduleRow,
+    ContractedBudgetUse,
     HealthSourceUse,
     ScheduleBaselineUse,
+    ScheduleForecastUse,
 )
 from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
 from src.modules.hitl.application.project_review_authorization import (
@@ -264,12 +266,19 @@ class ImmutableStructuredSourceVerifier:
         )
 
 
-_HEALTH_USE = TypeAdapter(HealthSourceUse)
+_HEALTH_USE: TypeAdapter[HealthSourceUse] = TypeAdapter(HealthSourceUse)
 
 
 async def _verify_candidate(
-    session, *, tenant_id, project_id, revision_id, family, health_use, verified
-):
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    revision_id: UUID,
+    family: StructuredFamily,
+    health_use: HealthSourceUse | None,
+    verified: VerifiedStructuredContent,
+) -> None:
     if health_use is None:
         return
     if not health_use.role.startswith(f"{family}_"):
@@ -282,20 +291,12 @@ async def _verify_candidate(
                 "each declared contractual link must identify a baseline source row"
             )
     else:
-        reference_id, family_name = {
-            "schedule_forecast": (
-                getattr(health_use, "baseline_revision_id", None),
-                DocumentType.SCHEDULE,
-            ),
-            "budget_contracted": (
-                getattr(health_use, "contract_revision_id", None),
-                DocumentType.CONTRACT,
-            ),
-            "budget_forecast": (
-                getattr(health_use, "contracted_revision_id", None),
-                DocumentType.BUDGET,
-            ),
-        }[health_use.role]
+        if isinstance(health_use, ScheduleForecastUse):
+            reference_id, family_name = health_use.baseline_revision_id, DocumentType.SCHEDULE
+        elif isinstance(health_use, ContractedBudgetUse):
+            reference_id, family_name = health_use.contract_revision_id, DocumentType.CONTRACT
+        else:
+            reference_id, family_name = health_use.contracted_revision_id, DocumentType.BUDGET
         if reference_id == revision_id:
             raise StructuredTrustInvalid("the approval reference must be a different source")
         reference = await SqlAlchemyDocumentRevisionRepository(session).get_by_id(

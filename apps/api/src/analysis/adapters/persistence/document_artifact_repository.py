@@ -1307,7 +1307,7 @@ def _binding_of(row: DocumentArtifactORM) -> CandidateBinding:
     )
 
 
-def _json(value: dict[str, Any]) -> str:
+def _json(value: dict[str, Any] | None) -> str:
     import json
 
     return json.dumps(value, sort_keys=True)

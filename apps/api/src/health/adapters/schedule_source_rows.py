@@ -3,7 +3,7 @@
 import csv
 import io
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from src.health.domain.source_approval import ApprovedScheduleRow
 
@@ -33,11 +33,11 @@ def csv_schedule_rows(data: bytes, role: str) -> tuple[ApprovedScheduleRow, ...]
     fields = reader.fieldnames or []
     if not keys <= set(fields) or len(set(fields)) != len(fields):
         raise ValueError("unrecognized schedule CSV header")
-    rows = []
+    rows: list[ApprovedScheduleRow] = []
     for row in reader:
         if len(rows) == _MAX_ROWS or None in row or any(v is None for v in row.values()):
             raise ValueError("invalid schedule CSV row")
-        kind = "reference"
+        kind: Literal["actual", "forecast", "reference"] = "reference"
         if not baseline:
             meaning = row["Dato"].strip().casefold()
             if meaning.startswith("fecha real"):

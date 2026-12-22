@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.alerts.adapters.persistence.contract_deadlines import list_deadlines
+from src.alerts.adapters.persistence.contract_deadlines import DeadlineRow, list_deadlines
 from src.budget_forecast.repository import BudgetForecastRepository
 from src.budget_forecast.summary import BudgetSnapshot, BudgetSourceRef, SourceLine, summarize
 from src.health.adapters.b10_source_receipts import (
@@ -25,7 +25,12 @@ from src.health.adapters.b10_upstream_projection import (
     project_schedule_deadlines,
 )
 from src.health.application.b10_scoring import B10ScoringService
-from src.health.domain.b10 import BudgetComparison, DatedEvidence, ScheduleComparison
+from src.health.domain.b10 import (
+    BudgetComparison,
+    DatedEvidence,
+    RevisionEvidence,
+    ScheduleComparison,
+)
 from src.health.domain.source_approval import (
     BudgetForecastUse,
     ContractedBudgetUse,
@@ -89,7 +94,7 @@ class IntegratedHealthObservations:
         baseline = _one(
             [r for r in receipts if isinstance(r.source.health_use, ScheduleBaselineUse)]
         )
-        authority = None
+        authority: ScheduleAuthority | None = None
         if baseline is not None and isinstance(
             use := baseline.source.health_use, ScheduleBaselineUse
         ):
@@ -107,7 +112,16 @@ class IntegratedHealthObservations:
             {"items": items}, scope=scope, authority=authority, cutoff=cutoff
         )
 
-    async def _schedule_authority(self, scope, baseline, use, contract, rows, scoped, receipts):
+    async def _schedule_authority(
+        self,
+        scope: SourceScope,
+        baseline: UseReceipt,
+        use: ScheduleBaselineUse,
+        contract: RevisionEvidence,
+        rows: list[DeadlineRow],
+        scoped: list[DeadlineRow],
+        receipts: tuple[UseReceipt, ...],
+    ) -> ScheduleAuthority:
         forecast = _one(
             [
                 r
