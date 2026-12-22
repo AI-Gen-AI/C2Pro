@@ -57,11 +57,24 @@ def _setup(pg):
             )
         """))
         db.execute(text("""
+            CREATE TABLE IF NOT EXISTS public.documents (
+                id uuid PRIMARY KEY, tenant_id uuid NOT NULL, project_id uuid NOT NULL
+            );
+            CREATE SCHEMA IF NOT EXISTS system_recovery;
+            CREATE TABLE IF NOT EXISTS system_recovery.document_work_index (
+                document_id uuid PRIMARY KEY
+            );
+        """))
+        db.execute(text("INSERT INTO public.documents VALUES (:document, :tenant, :project)"),
+                   {"document": document, "tenant": tenant, "project": project})
+        db.execute(text("""
             CREATE TABLE IF NOT EXISTS public.document_processing_operations (
                 tenant_id uuid NOT NULL,
                 document_id uuid NOT NULL,
                 revision_id uuid NOT NULL,
-                generation bigint NOT NULL
+                generation bigint NOT NULL,
+                stage text, phase text, attempt_id uuid, owner_token uuid,
+                fencing_token bigint, outcome text, lease_expires_at timestamp, updated_at timestamp
             )
         """))
         db.execute(text("""

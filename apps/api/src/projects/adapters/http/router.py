@@ -33,6 +33,8 @@ from src.core.auth.models import User, UserRole
 from src.core.database import get_session_with_tenant
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
+from src.documents.adapters.persistence.processing_failure_reader import read_latest_project_failure
+from src.documents.application.dtos import ProcessingFailure
 from src.projects.adapters.persistence.models import ProjectORM
 from src.projects.application.project_wbs_view import build_project_wbs_view
 from src.projects.domain.models import ProjectPhase, ProjectType
@@ -84,6 +86,16 @@ class ProjectResponse(BaseModel):
     estimated_budget: float | None = None
     currency: str = "EUR"
     version: int = 1
+
+
+class ProjectProcessingFailure(ProcessingFailure):
+    document_id: UUID
+
+
+class ProjectDetailResponse(ProjectResponse):
+    processing_failure: ProjectProcessingFailure | None = Field(
+        default=None, description="Most recent current document processing failure, if any.",
+    )
 
 
 class ProjectListResponse(BaseModel):
@@ -482,12 +494,12 @@ async def create_project(
         return _project_to_response(_project_orm_to_dict(project_orm))
 
 
-@router.get("/{project_id}", response_model=ProjectResponse)
+@router.get("/{project_id}", response_model=ProjectDetailResponse)
 async def get_project(
     project_id: UUID,
     response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
-) -> ProjectResponse:
+) -> ProjectDetailResponse:
     """
     Get project by ID.
 
@@ -502,9 +514,11 @@ async def get_project(
                 detail="Project not found",
             )
         project_data = _project_orm_to_dict(project)
+        latest = await read_latest_project_failure(session, current_user.tenant_id, project_id)
 
     response.headers["ETag"] = f'"v{project_data["version"]}"'
-    return _project_to_response(project_data)
+    failure = ProjectProcessingFailure(document_id=latest[0], **latest[1].model_dump()) if latest else None
+    return ProjectDetailResponse(**_project_to_response(project_data).model_dump(), processing_failure=failure)
 
 
 @router.get("/{project_id}/summary", response_model=ProjectQuickViewSummaryResponse)
