@@ -23,6 +23,7 @@ def test_celery_app_registers_all_scheduler_task_modules() -> None:
     source = (TASKS_DIR / "celery_app.py").read_text(encoding="utf-8")
     for module in (
         "src.core.tasks.budget_alerts",
+        "src.core.tasks.deadline_alerts",
         "src.core.tasks.snapshot_tasks",
         "src.core.tasks.snapshot_retention",
         "src.core.tasks.hitl_resume_reconciler",
@@ -45,6 +46,10 @@ def test_beat_schedule_contains_required_recovery_and_snapshot_jobs() -> None:
         == "documents.reconcile_stale_processing"
     )
     assert schedule["document-processing-reconcile"]["schedule"] == 60.0
+    deadline_job = schedule["deadline-alerts-daily"]
+    assert deadline_job["task"] == "alerts.reevaluate_deadlines"
+    assert deadline_job["schedule"] == 86400.0
+    assert celery_app.conf.task_routes[deadline_job["task"]]["queue"] == "maintenance"
 
 
 def test_periodic_jobs_use_worker_consumed_default_queue() -> None:

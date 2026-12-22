@@ -6115,6 +6115,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/deadlines:
+    get:
+      tags:
+      - contract-deadlines
+      summary: Get Project Deadlines
+      operationId: get_project_deadlines_api_v1_projects__project_id__deadlines_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDeadlineListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/deadlines/{deadline_id}/status:
+    patch:
+      tags:
+      - contract-deadlines
+      summary: Patch Deadline Status
+      operationId: patch_deadline_status_api_v1_projects__project_id__deadlines__deadline_id__status_patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: deadline_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Deadline Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeadlineStatusPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDeadlineResponse'
+        '404':
+          description: Plazo no encontrado
+        '409':
+          description: "La revisi\xF3n contractual ha cambiado"
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AIFeedbackCreate:
@@ -17381,6 +17456,202 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
+    ContractDeadlineResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        alert_id:
+          type: string
+          format: uuid
+          title: Alert Id
+        title:
+          type: string
+          title: Title
+        source:
+          type: string
+          const: contract_clause
+          title: Source
+          default: contract_clause
+        due_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Due Date
+        unresolved_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Unresolved Reason
+        as_of:
+          type: string
+          format: date
+          title: As Of
+        days_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days Remaining
+        severity:
+          anyOf:
+          - $ref: '#/components/schemas/AlertSeverity'
+          - type: 'null'
+          description: Gravedad por fecha contractual; independiente del estado manual.
+        status:
+          $ref: '#/components/schemas/DeadlineStatus'
+        forecast_status:
+          anyOf:
+          - type: string
+            enum:
+            - on_track
+            - at_risk
+          - type: 'null'
+          title: Forecast Status
+          description: "Previsi\xF3n manual: en plazo o en riesgo. No cambia la gravedad\
+            \ ni cierra la alerta."
+        proposal:
+          type: string
+          enum:
+          - validated_by_c2pro
+          - at_risk_by_schedule
+          - unvalidated
+          title: Proposal
+          default: unvalidated
+        display_status:
+          $ref: '#/components/schemas/DeadlineDisplayStatus'
+        schedule_match:
+          anyOf:
+          - $ref: '#/components/schemas/DeadlineScheduleMatch'
+          - type: 'null'
+        evidence:
+          $ref: '#/components/schemas/DeadlineEvidence'
+      type: object
+      required:
+      - id
+      - alert_id
+      - title
+      - due_date
+      - unresolved_reason
+      - as_of
+      - days_remaining
+      - severity
+      - status
+      - forecast_status
+      - display_status
+      - evidence
+      title: ContractDeadlineResponse
+    DeadlineEvidence:
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        clause_id:
+          type: string
+          format: uuid
+          title: Clause Id
+        quote:
+          type: string
+          title: Quote
+        page:
+          type: integer
+          title: Page
+        page_end:
+          type: integer
+          title: Page End
+      type: object
+      required:
+      - revision_id
+      - document_id
+      - clause_id
+      - quote
+      - page
+      - page_end
+      title: DeadlineEvidence
+    DeadlineDisplayStatus:
+      type: string
+      enum:
+      - vencido_sin_confirmar
+      - on_track
+      - at_risk
+      - completed
+      - validated_by_c2pro
+      - at_risk_by_schedule
+      - unvalidated
+      title: DeadlineDisplayStatus
+    DeadlineScheduleMatch:
+      properties:
+        activity_id:
+          type: string
+          format: uuid
+          title: Activity Id
+        activity_name:
+          type: string
+          title: Activity Name
+        planned_date:
+          type: string
+          format: date
+          title: Planned Date
+        confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Confidence
+      type: object
+      required:
+      - activity_id
+      - activity_name
+      - planned_date
+      - confidence
+      title: DeadlineScheduleMatch
+    DeadlineStatus:
+      type: string
+      enum:
+      - unconfirmed
+      - on_track
+      - at_risk
+      - completed
+      title: DeadlineStatus
+    AlertSeverity:
+      type: string
+      enum:
+      - low
+      - medium
+      - high
+      - critical
+      title: AlertSeverity
+    DeadlineStatusPatch:
+      properties:
+        status:
+          $ref: '#/components/schemas/DeadlineStatus'
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      title: DeadlineStatusPatch
+    ContractDeadlineListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ContractDeadlineResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ContractDeadlineListResponse
   securitySchemes:
     HTTPBearer:
       type: http

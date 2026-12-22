@@ -10,6 +10,7 @@ from src.alerts.application.use_cases.resolve_alert_use_case import (
     AlertNotFoundError,
     ResolveAlertUseCase,
 )
+from src.alerts.domain.contract_deadline import DeadlineStatusRequired
 
 
 class BulkResolveAlertsUseCase:
@@ -27,6 +28,7 @@ class BulkResolveAlertsUseCase:
         """Bulk resolve alerts."""
         processed = 0
         errors = []
+        deadline_count = 0
         for alert_id_str in alert_ids:
             try:
                 alert_id = UUID(alert_id_str)
@@ -38,12 +40,17 @@ class BulkResolveAlertsUseCase:
                     root_cause=root_cause,
                 )
                 processed += 1
+            except DeadlineStatusRequired:
+                deadline_count += 1
             except (AlertNotFoundError, ValueError):
                 errors.append(alert_id_str)
 
+        warnings = [f"{len(errors)} alerts not found"] if errors else []
+        if deadline_count:
+            warnings.append(f"Alertas de plazo sin cerrar: {deadline_count}. {DeadlineStatusRequired()}")
         return BulkOperationResponse(
             processed_count=processed,
             status="resolved",
-            warning=f"{len(errors)} alerts not found" if errors else None,
+            warning=" ".join(warnings) or None,
             alert_ids=alert_ids
         )
