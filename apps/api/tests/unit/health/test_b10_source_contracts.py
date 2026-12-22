@@ -153,9 +153,9 @@ async def test_source_gaps_keep_evidence_without_misleading_score(case, reason):
     ).evaluate(PROJECT, TENANT, CUTOFF)
     assert (report.schedule.score, report.schedule.reason_code) == (70, "schedule_scored")
     assert report.schedule.inputs.coverage == "partial"
-    assert [m.exclusion_reason for m in report.schedule.inputs.milestones if m.exclusion_reason] == [
-        "Plazo sin fecha fija: depende de un hito"
-    ]
+    assert [
+        m.exclusion_reason for m in report.schedule.inputs.milestones if m.exclusion_reason
+    ] == ["Plazo sin fecha fija: depende de un hito"]
     assert report.schedule.inputs.largest_delay_days == 9
     assert (report.cost.score, report.cost.reason_code) == (None, reason)
     assert report.cost.inputs.deviation_amount is None
