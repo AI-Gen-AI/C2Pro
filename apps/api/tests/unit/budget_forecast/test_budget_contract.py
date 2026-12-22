@@ -1,5 +1,6 @@
 import json
 import runpy
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from openpyxl import Workbook
 
 from src.budget_forecast.router import router
+from src.budget_forecast.summary import BudgetDeviation, BudgetMoney
 from src.documents.adapters.parsers.composite_file_parser import CompositeFileParser
 from src.documents.domain.models import Document, DocumentStatus, DocumentType
 
@@ -29,6 +31,22 @@ def test_forecast_contract_matches_registered_route_json_and_yaml() -> None:
         for name, schema in live["components"]["schemas"].items():
             if name.startswith("Budget"):
                 assert snap["components"]["schemas"][name] == schema
+
+
+def test_budget_decimals_keep_exact_string_values_and_nullable_percentage() -> None:
+    amount = Decimal("1234567890123456.000001")
+    money = BudgetMoney(amount=amount, currency="EUR")
+    deviation = BudgetDeviation(amount=-amount, currency="EUR", percentage=Decimal("-13.50"))
+
+    assert isinstance(money.amount, Decimal)
+    assert money.model_dump(mode="json")["amount"] == "1234567890123456.000001"
+    assert deviation.model_dump(mode="json") == {
+        "amount": "-1234567890123456.000001",
+        "currency": "EUR",
+        "percentage": "-13.50",
+    }
+    deviation.percentage = None
+    assert deviation.model_dump(mode="json")["percentage"] is None
 
 
 def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
