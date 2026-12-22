@@ -134,7 +134,7 @@ function DeadlineAlertCard({
             >
               {alert.title}
             </Heading>
-            {fixed && alert.severity && displayStatus !== "fulfilled" ? (
+            {fixed && alert.severity ? (
               <Badge
                 variant="outline"
                 className={severityToToken(alert.severity)}

@@ -121,6 +121,14 @@ describe("Deadline API integration", () => {
           severity: "critical",
         }),
         deadline({
+          id: "done-no-severity",
+          title: "Visita completada",
+          days_remaining: -3,
+          status: "completed",
+          display_status: "completed",
+          severity: null,
+        }),
+        deadline({
           id: "today",
           title: "Control de hoy",
           days_remaining: 0,
@@ -184,7 +192,12 @@ describe("Deadline API integration", () => {
     const done = screen.getByRole("article", { name: "Acta firmada" });
     expect(within(done).getByText("Cumplido")).toBeVisible();
     expect(within(done).getByText("Indicado por el usuario")).toBeVisible();
-    expect(within(done).queryByText(/^Gravedad/)).not.toBeInTheDocument();
+    expect(within(done).getByText("Gravedad crítica")).toBeVisible();
+    const doneWithoutSeverity = within(
+      screen.getByRole("article", { name: "Visita completada" }),
+    );
+    expect(doneWithoutSeverity.getByText("Cumplido")).toBeVisible();
+    expect(doneWithoutSeverity.queryByText(/^Gravedad/)).not.toBeInTheDocument();
     const atRisk = screen.getByRole("article", { name: "En riesgo previo" });
     expect(
       within(atRisk).getByText("Estado del plazo").nextElementSibling,
