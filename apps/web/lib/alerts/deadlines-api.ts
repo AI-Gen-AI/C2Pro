@@ -1,5 +1,8 @@
 /** Test Suite ID: JV1-DEADLINE-ALERTS-API */
 import { orvalApiClient } from "@/lib/api/client";
+import { deadlinesUrl } from "./deadline-query-key";
+
+export { deadlineQueryKey } from "./deadline-query-key";
 
 // Mirror the API contract from #1437. Switch to generated imports once
 // its OpenAPI types are available on integration.
@@ -68,13 +71,6 @@ function hasDeadlinePresentation(row: ContractDeadlineResponse) {
       row.forecast_status === "at_risk")
   );
 }
-
-function deadlinesUrl(projectId: string) {
-  return `/api/v1/projects/${encodeURIComponent(projectId)}/deadlines`;
-}
-
-export const deadlineQueryKey = (projectId: string) =>
-  [deadlinesUrl(projectId)] as const;
 
 export async function getProjectDeadlines(
   projectId: string,
