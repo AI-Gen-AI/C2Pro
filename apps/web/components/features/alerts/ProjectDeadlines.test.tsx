@@ -6,7 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectDeadlines } from "./ProjectDeadlines";
 import type { ContractDeadlineResponse } from "@/lib/alerts/deadlines-api";
 
-const { api } = vi.hoisted(() => ({ api: vi.fn() }));
+const { api } = vi.hoisted(() => {
+  // Reload generated alert consumers if another suite brought in the real
+  // client before this fixture installs its mock.
+  vi.resetModules();
+  return { api: vi.fn() };
+});
 vi.mock("@/lib/api/client", () => ({ orvalApiClient: api }));
 const listing = "/api/v1/projects/project-1/deadlines";
 const evidence = {
