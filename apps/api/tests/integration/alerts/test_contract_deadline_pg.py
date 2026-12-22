@@ -18,6 +18,7 @@ from openpyxl import Workbook
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from src.alerts.adapters.http import deadline_router
 from src.alerts.adapters.http.deadline_router import _response
 from src.alerts.adapters.persistence.alert_repository import SqlAlchemyAlertRepository
 from src.alerts.adapters.persistence.contract_deadlines import (
@@ -72,7 +73,9 @@ def _migration(name):
     ],
     ids=["iso", "english-obligation", "english-declaration", "spanish-declaration"],
 )
-async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> None:
+async def test_temporal_history_override_and_rls(
+    tmp_path: Path, quote: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert DSN
     parsed = urlparse(DSN)
     assert parsed.hostname in {"localhost", "127.0.0.1", "::1"}
@@ -236,34 +239,7 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                         await _exercise_schedule_projection(session, tmp_path, ids, deadline)
                     finally:
                         await schedule_scenario.rollback()
-                    for offset, expected in [
-                        (-60, "low"),
-                        (-14, "medium"),
-                        (-3, "high"),
-                        (1, "critical"),
-                        (1, "critical"),
-                    ]:
-                        assert (
-                            await reevaluate_project(
-                                session, tenant, project, due + timedelta(days=offset)
-                            )
-                            == 1
-                        )
-                        row = await get_deadline(session, tenant, project, deadline)
-                        assert row["severity"] == expected
-                    result = await session.execute(
-                        text("""
-                        SELECT previous_value, new_value, as_of FROM contract_deadline_history
-                        WHERE deadline_id=:id AND event_type='severity' ORDER BY id
-                    """),
-                        {"id": deadline},
-                    )
-                    assert result.all() == [
-                        (None, "low", due - timedelta(days=60)),
-                        ("low", "medium", due - timedelta(days=14)),
-                        ("medium", "high", due - timedelta(days=3)),
-                        ("high", "critical", due + timedelta(days=1)),
-                    ]
+                    await _exercise_pilot_escalation(session, ids, deadline, monkeypatch)
                     assert await session.scalar(text("SELECT count(*) FROM alerts")) == 1
                     with pytest.raises(DeadlineStatusRequired):
                         await SqlAlchemyAlertRepository(session).delete(deadline, tenant)
@@ -312,6 +288,63 @@ async def test_temporal_history_override_and_rls(tmp_path: Path, quote: str) -> 
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+async def _exercise_pilot_escalation(session, ids, deadline, monkeypatch):
+    """T6: advance one persisted project and read the same deadline through the API handler."""
+    tenant, project, due = (ids[key] for key in ("tenant", "project", "due"))
+    today = due - timedelta(days=31)
+    # Hold the API's wall clock at day zero. Later readings must come from the
+    # persisted as_of, not from advancing a fake browser clock or passing it to the read.
+    with monkeypatch.context() as patch:
+        patch.setattr(deadline_router, "current_date", lambda: today)
+        for step, remaining, severity, display_status in [
+            (0, 31, "low", "unvalidated"),
+            (20, 11, "medium", "unvalidated"),
+            (27, 4, "high", "unvalidated"),
+            (31, 0, "critical", "unvalidated"),  # days_remaining=0 drives "Vence hoy".
+            (32, -1, "critical", "vencido_sin_confirmar"),
+            (33, -2, "critical", "vencido_sin_confirmar"),
+            (33, -2, "critical", "vencido_sin_confirmar"),  # Same day replay.
+        ]:
+            as_of = today + timedelta(days=step)
+            assert await reevaluate_project(session, tenant, project, as_of) == 1
+            row = await get_deadline(session, tenant, project, deadline)
+            assert row is not None
+            assert row["evaluated_as_of"] == as_of
+            assert row["severity"] == severity
+            response = await deadline_router.get_project_deadlines(
+                project_id=project, tenant_id=tenant, _project=None, session=session
+            )
+            assert len(response.items) == 1
+            item = response.items[0]
+            assert (item.id, item.alert_id, item.due_date) == (deadline, deadline, due)
+            assert item.status == "unconfirmed"
+            assert (item.as_of, item.days_remaining) == (as_of, remaining)
+            assert (item.severity, item.display_status) == (severity, display_status)
+            result = await session.execute(
+                text("""
+                SELECT severity::text, status::text, alert_metadata->>'as_of',
+                       alert_metadata->>'display_status'
+                FROM alerts WHERE id=:id
+                """),
+                {"id": deadline},
+            )
+            assert result.one() == (severity, "open", as_of.isoformat(), display_status)
+
+    result = await session.execute(
+        text("""
+        SELECT previous_value, new_value, as_of FROM contract_deadline_history
+        WHERE deadline_id=:id AND event_type='severity' ORDER BY id
+        """),
+        {"id": deadline},
+    )
+    assert result.all() == [
+        (None, "low", due - timedelta(days=60)),  # Initial extraction.
+        ("low", "medium", today + timedelta(days=20)),
+        ("medium", "high", today + timedelta(days=27)),
+        ("high", "critical", due),  # Overdue and replay do not add a severity event.
+    ]
 
 
 def _create_trust_projection_fixture(sync):
