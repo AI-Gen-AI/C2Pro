@@ -176,6 +176,7 @@ test("Salud: si falta el total de previsión dice No comparable, aunque haya exc
 test("Salud: los hitos relativos no impiden la puntuación y se explican como excluidos", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 1024 });
   const dimensions = await openHealth(page, "?plazo-parcial=1");
   const schedule = dimensions.getByRole("article", { name: "Plazo" });
   await expect(schedule.getByText("70", { exact: true })).toBeVisible();
@@ -187,8 +188,37 @@ test("Salud: los hitos relativos no impiden la puntuación y se explican como ex
     schedule.getByText("Plazo sin fecha fija: depende de un hito"),
   ).toBeVisible();
   await expect(schedule.getByText("p. 1, cláusula 3.2")).toBeVisible();
+  const contractualDate = schedule
+    .getByText("Fin del contrato: fecha contractual", { exact: true })
+    .locator("..");
+  const detail = contractualDate.locator("summary");
+  const fullId = contractualDate.locator("code");
+  await expect(contractualDate.locator("dd > span")).toContainText("0000…0008");
+  await expect(fullId).toHaveText("00000000-0000-4000-8000-000000000008");
+  await expect(fullId).not.toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBe(390);
+  if (screenshotDir) {
+    const box = await schedule.boundingBox();
+    if (!box) throw new Error("Schedule card is not visible");
+    await page.screenshot({
+      path: `${screenshotDir}/t4-plazo-parcial-movil.png`,
+      clip: {
+        x: 0,
+        y: 0,
+        width: 390,
+        height: Math.ceil(box.y + box.height + 10),
+      },
+    });
+  }
+  await detail.focus();
+  await detail.press("Enter");
+  await expect(fullId).toBeVisible();
   if (screenshotDir)
     await schedule.screenshot({
-      path: `${screenshotDir}/t4-plazo-parcial.png`,
+      path: `${screenshotDir}/t4-plazo-identificador.png`,
     });
+  await detail.press("Enter");
+  await expect(fullId).not.toBeVisible();
 });

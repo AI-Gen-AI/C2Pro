@@ -64,6 +64,46 @@ const formatScore = new Intl.NumberFormat("es-ES", {
   roundingMode: "trunc",
 });
 
+const evidenceIdPattern = /(\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)/gi;
+
+function AuditValue({ label, value }: Detail) {
+  const ids = [...new Set(value.match(evidenceIdPattern) ?? [])];
+  if (!ids.length) return value;
+
+  const compact = value.split(evidenceIdPattern).map((part, index) =>
+    index % 2 === 0 ? (
+      part
+    ) : (
+      <span key={index} className="inline-block whitespace-nowrap">
+        {part.slice(0, 4)}…{part.slice(-4)}
+      </span>
+    ),
+  );
+  return (
+    <>
+      <span>{compact}</span>
+      <details className="group/evidence mt-1">
+        <summary className="cursor-pointer rounded-sm text-xs font-normal text-muted-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <span className="group-open/evidence:hidden">
+            {ids.length === 1 ? "Ver ID completo" : "Ver identificadores"}
+          </span>
+          <span className="hidden group-open/evidence:inline">Ocultar ID</span>
+          <span className="sr-only">: {label}</span>
+        </summary>
+        <ul className="mt-1 space-y-1 text-left">
+          {ids.map((id) => (
+            <li key={id}>
+              <code className="break-all rounded-sm bg-muted px-1 text-xs font-normal">
+                {id}
+              </code>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </>
+  );
+}
+
 function AuditRows({ rows }: { rows: readonly Detail[] }) {
   return (
     <dl className="divide-y">
@@ -73,7 +113,9 @@ function AuditRows({ rows }: { rows: readonly Detail[] }) {
           className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 py-2"
         >
           <dt className="wrap-anywhere text-muted-foreground">{label}</dt>
-          <dd className="wrap-anywhere text-right font-medium">{value}</dd>
+          <dd className="wrap-anywhere text-right font-medium">
+            <AuditValue label={label} value={value} />
+          </dd>
         </div>
       ))}
     </dl>
