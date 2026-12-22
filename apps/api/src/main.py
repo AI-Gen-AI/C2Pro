@@ -39,6 +39,7 @@ from src.analysis.adapters.http.structured_wbs_link_router import (
 from src.analysis.adapters.http.technical_wbs_review_router import (
     router as technical_wbs_review_router,
 )
+from src.budget_forecast.router import router as budget_forecast_router
 from src.bulk_operations.router import router as bulk_operations_router
 from src.config import settings
 from src.core.ai.analytics_router import router as ai_analytics_router
@@ -421,6 +422,7 @@ def create_application() -> FastAPI:
         logger.info("router_skipped", feature="raci_generation", reason="feature_flag_disabled")
 
     # Budget is a project capability, independent of the optional RFQ workflow.
+    app.include_router(budget_forecast_router, prefix=api_v1_prefix)
     try:
         from src.procurement.adapters.http.router import budget_router
         app.include_router(budget_router, prefix=api_v1_prefix)

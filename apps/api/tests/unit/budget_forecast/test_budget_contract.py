@@ -1,0 +1,91 @@
+import json
+import runpy
+from pathlib import Path
+
+import pytest
+import yaml
+from alembic.script import ScriptDirectory
+from fastapi import FastAPI
+from openpyxl import Workbook
+
+from src.budget_forecast.router import router
+from src.documents.adapters.parsers.composite_file_parser import CompositeFileParser
+from src.documents.domain.models import Document, DocumentStatus, DocumentType
+
+ROOT = Path(__file__).resolve().parents[5]
+
+
+def test_forecast_contract_matches_registered_route_json_and_yaml() -> None:
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    live = app.openapi()
+    snapshots = [
+        json.loads((ROOT / "apps/web/schema/api.json").read_text()),
+        yaml.safe_load((ROOT / "docs/api/openapi.yaml").read_text()),
+    ]
+    for snap in snapshots:
+        for path, methods in live["paths"].items():
+            assert snap["paths"][path] == methods
+        for name, schema in live["components"]["schemas"].items():
+            if name.startswith("Budget"):
+                assert snap["components"]["schemas"][name] == schema
+
+
+def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
+    migration = runpy.run_path(
+        str(ROOT / "apps/api/alembic/versions/20261220_0004_budget_forecast.py")
+    )
+    assert (ROOT / "supabase/migrations" / migration["SUPABASE_MIRROR"]).read_text() == migration[
+        "supabase_sql"
+    ]()
+
+
+def test_budget_candidate_has_a_single_global_alembic_head() -> None:
+    scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
+    assert scripts.get_heads() == ["20261220_0004"]
+
+
+def test_budget_migration_follows_the_integrated_deadline_chain() -> None:
+    scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
+    budget = scripts.get_revision("20261220_0004")
+    deadline_match = scripts.get_revision("20261220_0003")
+    deadlines = scripts.get_revision("20261220_0002")
+
+    assert budget is not None
+    assert deadline_match is not None
+    assert deadlines is not None
+    assert Path(budget.path).name == "20261220_0004_budget_forecast.py"
+    assert budget.down_revision == deadline_match.revision
+    assert Path(deadline_match.path).name == "20261220_0003_deadline_schedule_match.py"
+    assert deadline_match.down_revision == deadlines.revision
+    assert Path(deadlines.path).name == "20261220_0002_contract_deadlines.py"
+    assert (ROOT / "supabase/migrations/20261220000300_deadline_schedule_match.sql").is_file()
+
+
+@pytest.mark.asyncio
+async def test_normal_upload_parser_reads_amount_only_forecast(tmp_path) -> None:
+    from uuid import uuid4
+
+    xlsx = tmp_path / "prevision.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Partida", "Importe previsto", "Moneda"])
+    sheet.append(["P.01", 125.10, "EUR"])
+    hidden = book.create_sheet("Previous forecast")
+    hidden.append(["Partida", "Importe previsto", "Moneda"])
+    hidden.append(["P.01", 100, "EUR"])
+    hidden.sheet_state = "hidden"
+    book.save(xlsx)
+    book.close()
+    doc = Document(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        project_id=uuid4(),
+        document_type=DocumentType.BUDGET,
+        filename=xlsx.name,
+        upload_status=DocumentStatus.UPLOADED,
+        file_format=".xlsx",
+    )
+    parsed = await CompositeFileParser.create().parse_document_file(doc, xlsx)
+    assert parsed["budget"] == [{"item": "P.01", "total": "125.1", "currency": "EUR"}]
+    assert parsed["document_coverage"]["status"] == "UNVERIFIED"
