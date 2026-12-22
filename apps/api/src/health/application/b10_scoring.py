@@ -161,7 +161,12 @@ def _schedule(
         if item.due is None and _available(item.relative_contract_source, cutoff):
             excluded.add(item.id)
             row.update(
-                {"exclusion_reason": RELATIVE_MILESTONE_REASON, "actual": None, "forecast": None}
+                {
+                    "exclusion_reason": RELATIVE_MILESTONE_REASON,
+                    "actual": None,
+                    "forecast": None,
+                    "activity_code": None,
+                }
             )
             continue
         prediction, basis = _acceptance(item.actual, item.forecast, cutoff)
@@ -170,6 +175,10 @@ def _schedule(
             if item.linked and due and prediction
             else None
         )
+        if due is None:
+            row.update(milestone_title=None, clause_code=None)
+        if prediction is None or due is None:
+            row["activity_code"] = None
         row.update({"comparison_basis": basis, "delay_days": delay})
         using_forecast |= basis == "forecast"
         if delay is not None:

@@ -46,6 +46,8 @@ class ApprovedMilestone(_Authority):
     forecast: DatedEvidence | None = None
     actual: DatedEvidence | None = None
     linked: bool = True
+    clause_code: NonBlank | None = None
+    activity_code: NonBlank | None = None
 
 
 class ScheduleAuthority(_Authority):
@@ -102,6 +104,7 @@ class _DeadlineEvidence(_WireSubset):
 
 class _Deadline(_WireSubset):
     id: UUID
+    title: NonBlank | None = None
     due_date: date | None
     unresolved_reason: str | None = None
     evidence: _DeadlineEvidence
@@ -154,6 +157,29 @@ def _relative(
     return _deadline_source(row, approval, cutoff)
 
 
+def _project_milestone(
+    row: _Deadline | None, approved: ApprovedMilestone, cutoff: datetime
+) -> Milestone:
+    due = _due(row, approved.contract_revision, cutoff)
+    relative = _relative(row, approved.contract_revision, cutoff)
+    pinned = row is not None and (due is not None or relative is not None)
+    valid_activity = any(
+        value is not None and value.source.observed_at <= cutoff
+        for value in (approved.forecast, approved.actual)
+    )
+    return Milestone(
+        id=str(approved.deadline_id),
+        due=due,
+        actual=approved.actual,
+        forecast=approved.forecast,
+        linked=approved.linked,
+        relative_contract_source=relative,
+        milestone_title=row.title if pinned and row is not None else None,
+        clause_code=approved.clause_code if pinned else None,
+        activity_code=approved.activity_code if pinned and valid_activity and due else None,
+    )
+
+
 def project_schedule_deadlines(
     payload: object,
     *,
@@ -180,16 +206,7 @@ def project_schedule_deadlines(
         return ScheduleComparison(approved_baseline=authority.baseline)
     rows = {row.id: row for row in observation.items}
     milestones = tuple(
-        Milestone(
-            id=str(item.deadline_id),
-            due=_due(rows.get(item.deadline_id), item.contract_revision, cutoff),
-            actual=item.actual,
-            forecast=item.forecast,
-            linked=item.linked,
-            relative_contract_source=_relative(
-                rows.get(item.deadline_id), item.contract_revision, cutoff
-            ),
-        )
+        _project_milestone(rows.get(item.deadline_id), item, cutoff)
         for item in authority.milestones
     )
     return ScheduleComparison(

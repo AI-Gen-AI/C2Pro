@@ -52,6 +52,9 @@ class Milestone(_Frozen):
     actual: DatedEvidence | None = None
     linked: bool = True
     relative_contract_source: RevisionEvidence | None = None
+    milestone_title: NonBlank | None = None
+    clause_code: NonBlank | None = None
+    activity_code: NonBlank | None = None
 
 
 class ScheduleComparison(_Frozen):

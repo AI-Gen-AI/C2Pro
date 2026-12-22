@@ -84,6 +84,7 @@ class IntegratedHealthObservations:
         items = [
             {
                 "id": row["id"],
+                "title": row["title"].strip() or None,
                 "due_date": row["due_date"],
                 "unresolved_reason": row["unresolved_reason"],
                 "evidence": {k: row[k] for k in ("revision_id", "clause_id", "page", "page_end")},
@@ -181,6 +182,8 @@ class IntegratedHealthObservations:
                 ApprovedMilestone(
                     deadline_id=row["id"],
                     contract_revision=contract,
+                    clause_code=link.clause_code,
+                    activity_code=prediction.key if prediction else None,
                     forecast=evidence if prediction and prediction.basis == "forecast" else None,
                     actual=evidence if prediction and prediction.basis == "actual" else None,
                 )
