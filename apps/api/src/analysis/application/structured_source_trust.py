@@ -18,14 +18,16 @@ approve costs, dates, a baseline, Health or Coherence, and it never runs the gra
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +45,8 @@ from src.analysis.domain.trust import (
     TrustState,
     is_structured_payload,
 )
+from src.budget_forecast.source import BudgetSourceError, extract_xlsx_budget
+from src.budget_forecast.summary import BudgetSourceExclusion
 from src.core.auth.models import Tenant, User, UserRole
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
 from src.documents.adapters.persistence.models import DocumentORM
@@ -52,6 +56,13 @@ from src.documents.application.document_source import (
 )
 from src.documents.domain.models import DocumentType
 from src.documents.ports.storage_service import IStorageService
+from src.health.adapters.schedule_source_rows import csv_schedule_rows, xlsx_schedule_rows
+from src.health.domain.source_approval import (
+    ApprovedBudgetRow,
+    ApprovedScheduleRow,
+    HealthSourceUse,
+    ScheduleBaselineUse,
+)
 from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
 from src.modules.hitl.application.project_review_authorization import (
     ProjectAuthorizationDenied,
@@ -131,6 +142,7 @@ class TrustRequestReceipt:
     replayed: bool
     content_digest: str
     row_count: int
+    health_use: HealthSourceUse | None = None
 
 
 @dataclass(frozen=True)
@@ -144,11 +156,14 @@ class TrustDecisionReceipt:
     replayed: bool
     event_id: UUID
     independent: bool = True
+    health_use: HealthSourceUse | None = None
 
 
 def content_digest_of(rows: list[dict[str, Any]]) -> str:
     """SHA-256 of the parser-observed rows -- the identity of the evidence a human trusts."""
-    canonical = json.dumps(rows, sort_keys=True, ensure_ascii=True, default=str, separators=(",", ":"))
+    canonical = json.dumps(
+        rows, sort_keys=True, ensure_ascii=True, default=str, separators=(",", ":")
+    )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -157,6 +172,9 @@ class VerifiedStructuredContent:
     blob_sha256: str
     row_count: int
     content_digest: str
+    schedule_rows: tuple[ApprovedScheduleRow, ...] = ()
+    budget_rows: tuple[ApprovedBudgetRow, ...] = ()
+    budget_exclusions: tuple[BudgetSourceExclusion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -167,38 +185,142 @@ class ImmutableStructuredSourceVerifier:
     parser: ExcelFileParser
 
     async def verify(
-        self, *, revision: DocumentRevision, family: StructuredFamily
+        self,
+        *,
+        revision: DocumentRevision,
+        family: StructuredFamily,
+        health_use: HealthSourceUse | None = None,
     ) -> VerifiedStructuredContent:
-        if Path(revision.blob_key).suffix.lower() != ".xlsx":
-            raise StructuredTrustInvalid("immutable source revision is not XLSX")
+        suffix = Path(revision.blob_key).suffix.lower()
+        use_csv = suffix == ".csv" and family == "schedule" and health_use is not None
+        if suffix != ".xlsx" and not use_csv:
+            raise StructuredTrustInvalid(
+                "immutable source must be XLSX or an explicitly typed Health schedule CSV"
+            )
         try:
             path = await self.storage.download_object(revision.blob_key)
         except OSError as exc:
             raise StructuredTrustInvalid("immutable structured source unavailable") from exc
         try:
             try:
-                data = await asyncio.to_thread(read_verified_revision_file, path, revision.blob_hash)
-                rows = (
-                    await self.parser.parse_budget(path, include_evidence=True, source_bytes=data)
-                    if family == "budget"
-                    else await self.parser.parse_schedule(
+                data = await asyncio.to_thread(
+                    read_verified_revision_file, path, revision.blob_hash
+                )
+                schedule: tuple[ApprovedScheduleRow, ...] = ()
+                budget_rows: tuple[ApprovedBudgetRow, ...] = ()
+                budget_exclusions: tuple[BudgetSourceExclusion, ...] = ()
+                if use_csv and health_use is not None:
+                    schedule = await asyncio.to_thread(csv_schedule_rows, data, health_use.role)
+                    rows = [row.model_dump(mode="json") for row in schedule]
+                elif family == "budget" and health_use is not None:
+                    workbook = await asyncio.to_thread(extract_xlsx_budget, data)
+                    if len(workbook.lines) > 10_000:
+                        raise ValueError("too many budget lines for the approved source")
+                    budget_rows = tuple(
+                        ApprovedBudgetRow.model_validate(asdict(line)) for line in workbook.lines
+                    )
+                    budget_exclusions = tuple(workbook.exclusions)
+                    rows = [
+                        {
+                            "rows": [r.model_dump(mode="json") for r in budget_rows],
+                            "exclusions": [r.model_dump(mode="json") for r in budget_exclusions],
+                        }
+                    ]
+                elif family == "budget":
+                    rows = await self.parser.parse_budget(
                         path, include_evidence=True, source_bytes=data
                     )
-                )
-            except (RevisionSourceError, ExcelParsingError, OSError) as exc:
-                raise StructuredTrustInvalid("immutable structured source unavailable") from exc
+                else:
+                    rows = await self.parser.parse_schedule(
+                        path, include_evidence=True, source_bytes=data
+                    )
+                    if health_use is not None:
+                        schedule = xlsx_schedule_rows(rows, health_use.role)
+            except (
+                RevisionSourceError,
+                ExcelParsingError,
+                BudgetSourceError,
+                OSError,
+                ValueError,
+                TypeError,
+                csv.Error,
+            ) as exc:
+                raise StructuredTrustInvalid(
+                    "immutable structured source unavailable or invalid"
+                ) from exc
         finally:
             if getattr(self.storage, "download_object_is_temporary", False):
                 await asyncio.to_thread(path.unlink, missing_ok=True)
         plain = [dict(row) for row in rows]
         return VerifiedStructuredContent(
             blob_sha256=revision.blob_hash,
-            row_count=len(plain),
+            row_count=len(budget_rows)
+            if family == "budget" and health_use is not None
+            else len(plain),
             content_digest=content_digest_of(plain),
+            schedule_rows=schedule,
+            budget_rows=budget_rows,
+            budget_exclusions=budget_exclusions,
         )
 
 
-async def _require_human_actor(session: AsyncSession, *, tenant_id: UUID, actor_user_id: UUID) -> User:
+_HEALTH_USE = TypeAdapter(HealthSourceUse)
+
+
+async def _verify_candidate(
+    session, *, tenant_id, project_id, revision_id, family, health_use, verified
+):
+    if health_use is None:
+        return
+    if not health_use.role.startswith(f"{family}_"):
+        raise StructuredTrustInvalid("Health use role does not match the document family")
+    if isinstance(health_use, ScheduleBaselineUse):
+        key = DocumentORM.id == health_use.contract_document_id
+        family_name = DocumentType.CONTRACT
+        if not {m.key for m in health_use.milestones} <= {r.key for r in verified.schedule_rows}:
+            raise StructuredTrustInvalid(
+                "each declared contractual link must identify a baseline source row"
+            )
+    else:
+        reference_id, family_name = {
+            "schedule_forecast": (
+                getattr(health_use, "baseline_revision_id", None),
+                DocumentType.SCHEDULE,
+            ),
+            "budget_contracted": (
+                getattr(health_use, "contract_revision_id", None),
+                DocumentType.CONTRACT,
+            ),
+            "budget_forecast": (
+                getattr(health_use, "contracted_revision_id", None),
+                DocumentType.BUDGET,
+            ),
+        }[health_use.role]
+        if reference_id == revision_id:
+            raise StructuredTrustInvalid("the approval reference must be a different source")
+        reference = await SqlAlchemyDocumentRevisionRepository(session).get_by_id(
+            reference_id, tenant_id
+        )
+        if reference is None or reference.project_id != project_id:
+            raise StructuredTrustInvalid("the approval reference is not available in this project")
+        key = DocumentORM.id == reference.document_id
+    if (
+        await session.scalar(
+            select(DocumentORM.id).where(
+                key,
+                DocumentORM.project_id == project_id,
+                DocumentORM.tenant_id == tenant_id,
+                DocumentORM.document_type == family_name,
+            )
+        )
+        is None
+    ):
+        raise StructuredTrustInvalid("the approval reference is not available in this project")
+
+
+async def _require_human_actor(
+    session: AsyncSession, *, tenant_id: UUID, actor_user_id: UUID
+) -> User:
     user = await session.scalar(
         select(User).where(
             User.id == actor_user_id,
@@ -328,6 +450,7 @@ class RequestStructuredSourceTrustService:
         actor_user_id: UUID,
         idempotency_key: str,
         reason: str,
+        health_use: HealthSourceUse | None = None,
     ) -> TrustRequestReceipt:
         reason = _bounded(idempotency_key, reason)
         # Lock order shared with the decision service and the link services:
@@ -343,7 +466,9 @@ class RequestStructuredSourceTrustService:
             raise StructuredTrustNotFound("document unavailable to tenant")
         family = _FAMILY_BY_TYPE.get(document.document_type)
         if family is None:
-            raise StructuredTrustInvalid("only Budget or Schedule documents have a structured source")
+            raise StructuredTrustInvalid(
+                "only Budget or Schedule documents have a structured source"
+            )
         project_id: UUID = document.project_id
         if not await lock_project(self.session, tenant_id=tenant_id, project_id=project_id):
             raise StructuredTrustNotFound("project unavailable to tenant")
@@ -388,7 +513,21 @@ class RequestStructuredSourceTrustService:
                     code="analysis_artifact_trusted",
                 )
 
-        verified = await self.verifier.verify(revision=revision, family=family)
+        health_json = health_use.model_dump(mode="json") if health_use is not None else None
+        verified = await self.verifier.verify(
+            revision=revision,
+            family=family,
+            **({"health_use": health_use} if health_use is not None else {}),
+        )
+        await _verify_candidate(
+            self.session,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            revision_id=revision_id,
+            family=family,
+            health_use=health_use,
+            verified=verified,
+        )
         for orm in artifacts:
             if (
                 is_structured_payload(orm.payload)
@@ -396,6 +535,8 @@ class RequestStructuredSourceTrustService:
                 and orm.trust_state in {TrustState.PROPOSED.value, TrustState.TRUSTED.value}
                 and (orm.payload or {}).get("structured_source", {}).get("content_digest")
                 == verified.content_digest
+                and (orm.payload or {}).get("structured_source", {}).get("health_use")
+                == health_json
             ):
                 binding = CandidateBinding(
                     artifact_id=orm.artifact_id,
@@ -422,6 +563,7 @@ class RequestStructuredSourceTrustService:
                     replayed=True,
                     content_digest=verified.content_digest,
                     row_count=verified.row_count,
+                    health_use=health_use,
                 )
 
         candidate = DocumentArtifact(
@@ -431,15 +573,26 @@ class RequestStructuredSourceTrustService:
             structured_source=StructuredSource(
                 family=family,
                 blob_sha256=verified.blob_sha256,
-                parser_id=PARSER_ID,
+                parser_id="health_schedule_csv"
+                if revision.blob_key.lower().endswith(".csv")
+                else PARSER_ID,
                 parser_version=PARSER_VERSION,
                 row_count=verified.row_count,
                 content_digest=verified.content_digest,
+                health_use=health_use,
+                health_schedule_rows=verified.schedule_rows,
+                health_budget_rows=verified.budget_rows,
+                health_budget_exclusions=verified.budget_exclusions,
+                health_budget_filename=document.filename
+                if health_use is not None and family == "budget"
+                else None,
             ),
         )
         repo = SqlAlchemyDocumentArtifactRepository(self.session)
         binding, review_id = await repo.save_structured_candidate(
-            candidate, project_id=project_id, tenant_id=tenant_id  # type: ignore[arg-type]
+            candidate,
+            project_id=project_id,
+            tenant_id=tenant_id,  # type: ignore[arg-type]
         )
         await SqlAlchemyProjectEventRepository(self.session).append(
             _event(
@@ -462,7 +615,8 @@ class RequestStructuredSourceTrustService:
                     "requested_by": str(actor_user_id),
                     "idempotency_key": idempotency_key,
                     "reason": reason,
-                    "source_assessment": "NOT_ASSESSED",
+                    "source_assessment": "HEALTH_USE_PROPOSED" if health_use else "NOT_ASSESSED",
+                    "health_use": health_json,
                 },
             )
         )
@@ -478,6 +632,7 @@ class RequestStructuredSourceTrustService:
             replayed=False,
             content_digest=verified.content_digest,
             row_count=verified.row_count,
+            health_use=health_use,
         )
 
 
@@ -485,7 +640,8 @@ def _capability_required() -> StructuredTrustForbidden:
     # ``peek`` is already tenant-scoped, so a foreign tenant never gets here (it receives the existing non-disclosing 404).
     # A tenant member attempting a final decision without this project's explicit capability gets a stable 403.
     return StructuredTrustForbidden(
-        "APPROVE_CANDIDATE on this structured source's project is required", code="project_capability_required"
+        "APPROVE_CANDIDATE on this structured source's project is required",
+        code="project_capability_required",
     )
 
 
@@ -568,6 +724,18 @@ class DecideStructuredSourceTrustService:
                 "the bound artifact is not a structured-source candidate", code="not_structured"
             )
 
+        source = (row.payload or {}).get("structured_source", {})
+        try:
+            health_use = (
+                _HEALTH_USE.validate_python(source["health_use"])
+                if source.get("health_use")
+                else None
+            )
+        except ValidationError as exc:
+            raise StructuredTrustConflict(
+                "invalid Health use on stored candidate", code="stale_candidate"
+            ) from exc
+
         settled = TrustState.TRUSTED if decision == "APPROVE" else TrustState.REJECTED
         settled_status = ReviewStatus.APPROVED if decision == "APPROVE" else ReviewStatus.REJECTED
         previous = review.metadata.get("structured_trust_decision")
@@ -589,10 +757,9 @@ class DecideStructuredSourceTrustService:
                     replayed=True,
                     event_id=UUID(str(previous["event_id"])),
                     independent=not bool(previous.get("requester_is_decider")),
+                    health_use=health_use,
                 )
-            raise StructuredTrustConflict(
-                "the review was already decided", code="already_decided"
-            )
+            raise StructuredTrustConflict("the review was already decided", code="already_decided")
 
         requested_by = await self._verified_requester(
             tenant_id=tenant_id,
@@ -615,7 +782,6 @@ class DecideStructuredSourceTrustService:
                     code="SEPARATION_OF_DUTIES_REQUIRED",
                 )
 
-        source = (row.payload or {}).get("structured_source", {})
         repo = SqlAlchemyDocumentArtifactRepository(self.session)
         revision_id = row.document_revision_id
         if decision == "APPROVE":
@@ -635,9 +801,30 @@ class DecideStructuredSourceTrustService:
                     code="stale_revision",
                 )
             verified = await self.verifier.verify(
-                revision=revision, family=source.get("family", "budget")
+                revision=revision,
+                family=source.get("family", "budget"),
+                **({"health_use": health_use} if health_use is not None else {}),
             )
-            if verified.content_digest != source.get("content_digest"):
+            await _verify_candidate(
+                self.session,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                revision_id=revision_id,
+                family=source.get("family", "budget"),
+                health_use=health_use,
+                verified=verified,
+            )
+            if verified.content_digest != source.get("content_digest") or (
+                health_use is not None
+                and (
+                    source.get("health_schedule_rows")
+                    != [r.model_dump(mode="json") for r in verified.schedule_rows]
+                    or source.get("health_budget_rows")
+                    != [r.model_dump(mode="json") for r in verified.budget_rows]
+                    or source.get("health_budget_exclusions")
+                    != [r.model_dump(mode="json") for r in verified.budget_exclusions]
+                )
+            ):
                 raise StructuredTrustConflict(
                     "the parsed source content changed since it was proposed",
                     code="source_changed",
@@ -695,7 +882,10 @@ class DecideStructuredSourceTrustService:
                 "idempotency_key": idempotency_key,
                 "reason": reason,
                 "authority": "EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST",
-                "source_assessment": "NOT_ASSESSED",
+                "source_assessment": "HEALTH_USE_APPROVED"
+                if health_use and decision == "APPROVE"
+                else "NOT_ASSESSED",
+                "health_use": health_use.model_dump(mode="json") if health_use else None,
             },
         )
         await SqlAlchemyProjectEventRepository(self.session).append(event)
@@ -724,6 +914,7 @@ class DecideStructuredSourceTrustService:
             replayed=False,
             event_id=event.event_id,
             independent=not same_person,
+            health_use=health_use,
         )
 
     async def _verified_requester(
@@ -772,6 +963,8 @@ class DecideStructuredSourceTrustService:
             isinstance(requester, str)
             and event.actor == f"user:{requester}"
             and all(payload.get(key) == value for key, value in expected.items())
+            and payload.get("health_use")
+            == (row.payload or {}).get("structured_source", {}).get("health_use")
             and event.source_revision_id == row.document_revision_id
         )
         if consistent:

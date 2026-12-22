@@ -538,7 +538,7 @@ async def test_selected_budget_observations_do_not_grant_b10_authority_in_either
     db, role = pg
     await db.execute(
         text(
-            f"GRANT SELECT ON contract_deadlines, document_artifacts, project_states, project_state_entities TO {role}"
+            f"GRANT SELECT ON contract_deadlines, document_artifacts, project_states, project_state_entities, review_items TO {role}"
         )
     )
     await db.execute(text(f"GRANT SELECT, INSERT ON project_snapshots TO {role}"))

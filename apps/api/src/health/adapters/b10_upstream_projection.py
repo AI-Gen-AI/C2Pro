@@ -103,6 +103,7 @@ class _DeadlineEvidence(_WireSubset):
 class _Deadline(_WireSubset):
     id: UUID
     due_date: date | None
+    unresolved_reason: str | None = None
     evidence: _DeadlineEvidence
 
 
@@ -118,12 +119,11 @@ def _pinned(
     return source
 
 
-def _due(
+def _deadline_source(
     row: _Deadline | None, approval: RevisionEvidence, cutoff: datetime
-) -> DatedEvidence | None:
+) -> RevisionEvidence | None:
     if (
         row is None
-        or row.due_date is None
         or _pinned(approval, row.evidence.revision_id, cutoff) is None
         or row.evidence.page_end < row.evidence.page
     ):
@@ -134,12 +134,24 @@ def _due(
         if evidence.page != evidence.page_end
         else str(evidence.page)
     )
-    return DatedEvidence(
-        date=row.due_date,
-        source=approval.model_copy(
-            update={"locator": f"p. {pages}, cláusula {evidence.clause_id}"}
-        ),
-    )
+    return approval.model_copy(update={"locator": f"p. {pages}, cláusula {evidence.clause_id}"})
+
+
+def _due(
+    row: _Deadline | None, approval: RevisionEvidence, cutoff: datetime
+) -> DatedEvidence | None:
+    source = _deadline_source(row, approval, cutoff)
+    if row is None or row.due_date is None or source is None:
+        return None
+    return DatedEvidence(date=row.due_date, source=source)
+
+
+def _relative(
+    row: _Deadline | None, approval: RevisionEvidence, cutoff: datetime
+) -> RevisionEvidence | None:
+    if row is None or row.due_date is not None or row.unresolved_reason != "relative_to_event":
+        return None
+    return _deadline_source(row, approval, cutoff)
 
 
 def project_schedule_deadlines(
@@ -174,6 +186,9 @@ def project_schedule_deadlines(
             actual=item.actual,
             forecast=item.forecast,
             linked=item.linked,
+            relative_contract_source=_relative(
+                rows.get(item.deadline_id), item.contract_revision, cutoff
+            ),
         )
         for item in authority.milestones
     )
@@ -185,7 +200,9 @@ def project_schedule_deadlines(
         forecast_update_due_at=authority.forecast_update_due_at,
         history=authority.history,
         inventory_complete=authority.inventory_complete
-        and all(item.due is not None for item in milestones),
+        and all(
+            item.due is not None or item.relative_contract_source is not None for item in milestones
+        ),
         milestones=milestones,
     )
 

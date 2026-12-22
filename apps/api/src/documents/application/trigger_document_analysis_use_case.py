@@ -14,7 +14,11 @@ from src.analysis.ports.orchestrator import AnalysisOrchestrator
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
 from src.documents.domain.models import Document
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.document_repository import IDocumentRepository
 
 logger = logging.getLogger(__name__)
@@ -77,6 +81,8 @@ class TriggerDocumentAnalysisUseCase:
         document = await self._load_document(tenant_id=tenant_id, document_id=document_id)
         if not document:
             raise ValueError("document not found or access denied")
+        if is_health_schedule_csv(getattr(document, "document_type", None), getattr(document, "filename", None)):
+            raise ValueError("Schedule CSV uses the version review flow.")
         if is_analysis_excluded(getattr(document, "document_type", None)):
             # PC-2b.3: a WBS source never enters N1-N17 (it is parsed by the WBS importer only).
             raise ValueError(WBS_ANALYSIS_EXCLUDED_DETAIL)

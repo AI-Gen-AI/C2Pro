@@ -118,6 +118,7 @@ from src.documents.domain.upload_policy import (
     WBS_ANALYSIS_EXCLUDED_DETAIL,
     UploadFormatError,
     is_analysis_excluded,
+    is_health_schedule_csv,
     require_upload_extension,
 )
 from src.documents.ports.storage_service import IStorageService
@@ -670,6 +671,11 @@ async def upload_document_for_processing(
         tenant_id=tenant_id,
     )
     response_data = DocumentResponse.model_validate(document).model_dump()
+    if is_health_schedule_csv(document_type, file.filename):
+        response_data["task_id"] = None
+        response_data["processing_status"] = DocumentPollingStatus.QUEUED
+        response_data["status_detail"] = "Schedule source stored. Request review for this exact version."
+        return DocumentQueuedResponse(**response_data)
     if is_analysis_excluded(document_type):
         # PC-2b.3: a WBS source is never ingested or analysed -- nothing is enqueued.
         response_data["task_id"] = None

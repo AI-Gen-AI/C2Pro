@@ -12,6 +12,7 @@ from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSION
 from src.health.domain.b10 import (
     CONTROL_CATALOG_VERSION,
     PILOT_THRESHOLDS,
+    RELATIVE_MILESTONE_REASON,
     AppliedCap,
     AppliedCapCode,
     B10Band,
@@ -154,8 +155,15 @@ def _schedule(
     rows = inputs["milestones"]
     delays = []
     using_forecast = False
+    excluded: set[str] = set()
     for item, row in zip(value.milestones, rows, strict=True):
         due = _current_date(item.due, cutoff)
+        if item.due is None and _available(item.relative_contract_source, cutoff):
+            excluded.add(item.id)
+            row.update(
+                {"exclusion_reason": RELATIVE_MILESTONE_REASON, "actual": None, "forecast": None}
+            )
+            continue
         prediction, basis = _acceptance(item.actual, item.forecast, cutoff)
         delay = (
             max(0, (prediction.date - due.date).days)
@@ -171,14 +179,16 @@ def _schedule(
     ids = [item.id for item in value.milestones]
     if not _available(value.approved_baseline, cutoff):
         return _dimension(ScheduleAudit, inputs, B10Reason.SCHEDULE_BASELINE_MISSING)
+    fixed = set(ids) - excluded
     if (
         largest is None
         or not value.inventory_complete
-        or len(delays) != len(ids)
-        or value.completion_milestone_id not in ids
+        or len(delays) != len(fixed)
+        or value.completion_milestone_id not in fixed
         or not unique_ids(ids)
     ):
         return _dimension(ScheduleAudit, inputs, B10Reason.MILESTONE_EVIDENCE_INCOMPLETE)
+    inputs["coverage"] = "partial" if excluded else "complete"
     outdated = _stale(value.forecast_update_due_at, cutoff) if using_forecast else None
     if outdated:
         return _dimension(ScheduleAudit, inputs, outdated)

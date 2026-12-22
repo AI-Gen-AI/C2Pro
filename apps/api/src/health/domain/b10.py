@@ -42,12 +42,16 @@ class BaselineHistory(_Frozen):
     internal_replan: RevisionEvidence | None = None
 
 
+RELATIVE_MILESTONE_REASON = "Plazo sin fecha fija: depende de un hito"
+
+
 class Milestone(_Frozen):
     id: NonBlank
     due: DatedEvidence | None = None
     forecast: DatedEvidence | None = None
     actual: DatedEvidence | None = None
     linked: bool = True
+    relative_contract_source: RevisionEvidence | None = None
 
 
 class ScheduleComparison(_Frozen):
@@ -199,11 +203,13 @@ class B10Reason(StrEnum):
 
 
 class MilestoneAudit(Milestone):
+    exclusion_reason: Literal["Plazo sin fecha fija: depende de un hito"] | None = None
     comparison_basis: Literal["actual", "forecast"] | None = None
     delay_days: int | None = Field(default=None, ge=0)
 
 
 class ScheduleAudit(ScheduleComparison):
+    coverage: Literal["complete", "partial", "insufficient"] = "insufficient"
     milestones: tuple[MilestoneAudit, ...] = ()
     delay_threshold_days: int = Field(gt=0)
     largest_delay_days: int | None = Field(default=None, ge=0)
