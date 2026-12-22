@@ -217,6 +217,7 @@ class _BudgetTotal(_WireSubset):
     total: _BudgetMoney | None
     totals_by_currency: tuple[_BudgetMoney, ...]
     line_count: int = Field(ge=0, le=10_000)
+    is_partial: bool
     exclusions: tuple[_BudgetExclusion, ...]
 
 
@@ -372,16 +373,20 @@ def project_budget_summary(
     ):
         # One selected revision cannot establish a second forecast revision.
         forecast_pin = None
+    # A marked partial source may not contribute a subtotal, even if an
+    # upstream regression populated `total`. Preserve not-comparable reasons.
+    before_partial = before is not None and (before.is_partial or bool(before.exclusions))
+    after_partial = after is not None and (after.is_partial or bool(after.exclusions))
     contracted = (
-        _amount(before.total, contracted_pin)
-        if before is not None and not before.exclusions
-        else None
+        _amount(before.total, contracted_pin) if before is not None and not before_partial else None
     )
     forecast = (
-        _amount(after.total, forecast_pin) if after is not None and not after.exclusions else None
+        _amount(after.total, forecast_pin) if after is not None and not after_partial else None
     )
     exclusions = _budget_exclusions(before, "contracted") + _budget_exclusions(after, "forecast")
-    partial = summary.status == "partial" or (summary.status == "comparable" and bool(exclusions))
+    partial = summary.status == "partial" or (
+        summary.status == "comparable" and (before_partial or after_partial)
+    )
     comparable = summary.status == "comparable" and not partial
     mixed = summary.reason in {"mixed_currencies", "currency_mismatch"} or any(
         side is not None and len(side.totals_by_currency) > 1 for side in (before, after)

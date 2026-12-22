@@ -11,7 +11,7 @@ Cada tarjeta tiene `score` (0–100 o `null`), `band`, `reason_code`, `reason_te
 | Entregables | Matriz contractual, registro de aceptación, vínculos y fechas verificables | Un documento enviado no acredita aceptación; una actividad de WBS no fija una fecha contractual. |
 | Contrato v1 | Revisión aprobada y evidencia por control del catálogo EPC versionado, con criticidad fijada | Una cláusula repetida no suma; un hallazgo pendiente o la ausencia de hallazgos no prueba conformidad. |
 
-La autoridad y la vigencia de los datos se resuelven en cada adaptador del puerto. No se promueven documentos por el mero hecho de haber sido cargados o procesados. Los puertos de prueba reconstruyen la forma de #1437 (`c247639c`) y #1442 (`6d071014`) con datos sintéticos y agregan autoridad sintética explícita donde hace falta. No sustituyen la prueba Gate 0 con los adaptadores conectados. Hasta entonces, el backend devuelve motivos accionables para las fuentes no conectadas y no presenta puntuaciones de ejemplo como reales.
+La autoridad y la vigencia de los datos se resuelven en cada adaptador del puerto. No se promueven documentos por el mero hecho de haber sido cargados o procesados. Los puertos de prueba reconstruyen la forma de Plazos (#1437) y Presupuesto (#1442) en integración `c79a1f98` con datos sintéticos y agregan autoridad sintética explícita donde hace falta. No sustituyen la prueba Gate 0 con los adaptadores conectados. Hasta entonces, el backend devuelve motivos accionables para las fuentes no conectadas y no presenta puntuaciones de ejemplo como reales.
 
 ## Adaptadores pendientes de conexión
 

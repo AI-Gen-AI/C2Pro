@@ -5,6 +5,8 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
+
 from src.health.adapters.b10_upstream_projection import (
     ApprovedMilestone,
     BudgetAuthority,
@@ -266,3 +268,16 @@ def test_partial_cannot_promote_observed_subtotal_even_if_mislabeled_as_official
     assert result.inputs.forecast is None
     assert result.inputs.deviation_amount is None
     assert result.inputs.exclusions[0].locator == "Presupuesto!F4"
+
+
+@pytest.mark.parametrize("side", ["contracted", "forecast"])
+def test_source_partial_flag_alone_cannot_publish_a_total_or_score(side):
+    payload, authority = _budget_context("comparable")
+    payload[side]["is_partial"] = True
+    assert payload[side]["exclusions"] == []
+    assert payload[side]["total"] is not None
+    value = project_budget_summary(payload, scope=SCOPE, authority=authority, cutoff=CUTOFF)
+    result = score_b10(B10Inputs(cost=value), cutoff=CUTOFF).cost
+    assert result.score is None and result.reason_code == "budget_total_incomplete"
+    assert getattr(result.inputs, side) is None
+    assert result.inputs.deviation_amount is None
