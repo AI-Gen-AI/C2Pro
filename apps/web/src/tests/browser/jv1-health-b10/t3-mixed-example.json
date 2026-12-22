@@ -37,7 +37,10 @@
             "actual": null,
             "linked": true,
             "comparison_basis": "forecast",
-            "delay_days": 9
+            "delay_days": 9,
+            "milestone_title": "Fin del contrato",
+            "clause_code": "3.1",
+            "activity_code": "FIN-01"
           }
         ],
         "inventory_complete": true,
@@ -411,17 +414,13 @@
         "compliant_weight": 7,
         "uncapped_score": 70.0,
         "unknown_controls": [],
-        "critical_failure_ids": [
-          "EPC-05"
-        ]
+        "critical_failure_ids": ["EPC-05"]
       },
       "caps_applied": [
         {
           "code": "critical_contract_failure",
           "limit": 39,
-          "evidence_ids": [
-            "EPC-05"
-          ]
+          "evidence_ids": ["EPC-05"]
         }
       ],
       "formula_version": "adr-036-pilot-v1"

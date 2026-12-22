@@ -187,15 +187,24 @@ test("Salud: los hitos relativos no impiden la puntuación y se explican como ex
   await expect(
     schedule.getByText("Plazo sin fecha fija: depende de un hito"),
   ).toBeVisible();
-  await expect(schedule.getByText("p. 1, cláusula 3.2")).toBeVisible();
-  const contractualDate = schedule
-    .getByText("Fin del contrato: fecha contractual", { exact: true })
-    .locator("..");
-  const detail = contractualDate.locator("summary");
-  const fullId = contractualDate.locator("code");
-  await expect(contractualDate.locator("dd > span")).toContainText("0000…0008");
-  await expect(fullId).toHaveText("00000000-0000-4000-8000-000000000008");
-  await expect(fullId).not.toBeVisible();
+  await expect(
+    schedule.getByText("Hito de estructura: excluido del cálculo"),
+  ).toBeVisible();
+  await expect(schedule.getByText("Cláusula 3.2 · p. 1")).toBeVisible();
+  await expect(
+    schedule.getByText("10/04/2027 · Cláusula 3.1 · p. 3"),
+  ).toBeVisible();
+  await expect(
+    schedule.getByText("19/04/2027 · Actividad: FIN-01"),
+  ).toBeVisible();
+  await expect(
+    dimensions.getByText(
+      "Detalle por dimensión. La salud global todavía no incluye estas puntuaciones.",
+    ),
+  ).toBeVisible();
+  await expect(
+    schedule.getByText(/Hito 2|Ver ID completo|Ver identificadores/),
+  ).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
     .toBe(390);
@@ -212,13 +221,26 @@ test("Salud: los hitos relativos no impiden la puntuación y se explican como ex
       },
     });
   }
-  await detail.focus();
-  await detail.press("Enter");
-  await expect(fullId).toBeVisible();
-  if (screenshotDir)
-    await schedule.screenshot({
-      path: `${screenshotDir}/t4-plazo-identificador.png`,
-    });
-  await detail.press("Enter");
-  await expect(fullId).not.toBeVisible();
+});
+
+test("Salud: no revela UUID en etiquetas, motivos ni referencias", async ({
+  page,
+}) => {
+  const dimensions = await openHealth(page, "?ids-internos=1");
+  for (const detail of await dimensions
+    .getByText("¿Por qué esta puntuación?")
+    .all()) {
+    await detail.click();
+  }
+  await expect(dimensions.getByText("Diferencia de partida (1)")).toBeVisible();
+  await expect(
+    dimensions.getByText("Fin del contrato: fecha contractual"),
+  ).toBeVisible();
+  await expect(
+    dimensions.getByText(/Ver ID completo|Ver identificadores|Ocultar ID/),
+  ).toHaveCount(0);
+  await expect(dimensions).not.toContainText(
+    /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i,
+  );
+  await expect(dimensions).not.toContainText("a1b2…890d");
 });

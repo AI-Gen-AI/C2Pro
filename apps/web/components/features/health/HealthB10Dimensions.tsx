@@ -5,6 +5,8 @@ import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
+import { buyerText } from "./health-b10-buyer-text";
+
 const DIMENSIONS = {
   schedule: "Plazo",
   cost: "Coste",
@@ -64,57 +66,19 @@ const formatScore = new Intl.NumberFormat("es-ES", {
   roundingMode: "trunc",
 });
 
-const evidenceIdPattern = /(\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b)/gi;
-
-function AuditValue({ label, value }: Detail) {
-  const ids = [...new Set(value.match(evidenceIdPattern) ?? [])];
-  if (!ids.length) return value;
-
-  const compact = value.split(evidenceIdPattern).map((part, index) =>
-    index % 2 === 0 ? (
-      part
-    ) : (
-      <span key={index} className="inline-block whitespace-nowrap">
-        {part.slice(0, 4)}…{part.slice(-4)}
-      </span>
-    ),
-  );
-  return (
-    <>
-      <span>{compact}</span>
-      <details className="group/evidence mt-1">
-        <summary className="cursor-pointer rounded-sm text-xs font-normal text-muted-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          <span className="group-open/evidence:hidden">
-            {ids.length === 1 ? "Ver ID completo" : "Ver identificadores"}
-          </span>
-          <span className="hidden group-open/evidence:inline">Ocultar ID</span>
-          <span className="sr-only">: {label}</span>
-        </summary>
-        <ul className="mt-1 space-y-1 text-left">
-          {ids.map((id) => (
-            <li key={id}>
-              <code className="break-all rounded-sm bg-muted px-1 text-xs font-normal">
-                {id}
-              </code>
-            </li>
-          ))}
-        </ul>
-      </details>
-    </>
-  );
-}
-
 function AuditRows({ rows }: { rows: readonly Detail[] }) {
   return (
     <dl className="divide-y">
-      {rows.map(({ label, value }) => (
+      {rows.map(({ label, value }, index) => (
         <div
-          key={label}
+          key={`${index}:${label}`}
           className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2 py-2"
         >
-          <dt className="wrap-anywhere text-muted-foreground">{label}</dt>
+          <dt className="wrap-anywhere text-muted-foreground">
+            {buyerText(label) ?? "Detalle"}
+          </dt>
           <dd className="wrap-anywhere text-right font-medium">
-            <AuditValue label={label} value={value} />
+            {buyerText(value) ?? "Referencia documental no disponible"}
           </dd>
         </div>
       ))}
@@ -124,6 +88,7 @@ function AuditRows({ rows }: { rows: readonly Detail[] }) {
 
 function ScoreCard({ title, card }: { title: string; card: DimensionCard }) {
   const band = BANDS[card.band];
+  const reason = buyerText(card.reason);
 
   return (
     <Card role="article" aria-label={title} className="min-w-0 space-y-3 p-4">
@@ -136,7 +101,9 @@ function ScoreCard({ title, card }: { title: string; card: DimensionCard }) {
       {card.score === null ? (
         <>
           <p className="text-lg font-semibold">Sin puntuación</p>
-          <p className="text-sm text-muted-foreground">{card.reason}</p>
+          <p className="text-sm text-muted-foreground">
+            {reason ?? "No hay detalle verificable para esta dimensión."}
+          </p>
           {card.action ? (
             <a
               href={card.action.href}
@@ -175,7 +142,7 @@ function ScoreCard({ title, card }: { title: string; card: DimensionCard }) {
           />
         </summary>
         <div className="space-y-2 pt-1 text-sm">
-          {card.score !== null && card.reason && <p>{card.reason}</p>}
+          {card.score !== null && reason && <p>{reason}</p>}
           <h4 className="font-medium">Datos del cálculo</h4>
           {card.inputs.length > 0 ? (
             <AuditRows rows={card.inputs} />
@@ -210,8 +177,8 @@ export function HealthB10Dimensions({
       <div>
         <h2 className="text-lg font-semibold">Dimensiones de salud</h2>
         <p className="text-sm text-muted-foreground">
-          Compara la previsión del proyecto con lo contratado. Estas cuatro
-          puntuaciones no cambian la salud global.
+          Detalle por dimensión. La salud global todavía no incluye estas
+          puntuaciones.
         </p>
       </div>
       <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">

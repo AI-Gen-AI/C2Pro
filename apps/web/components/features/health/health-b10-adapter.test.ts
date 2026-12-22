@@ -57,6 +57,32 @@ describe("T3 2a164bb9 a tarjetas de Salud", () => {
     });
   });
 
+  it("rechaza puntuaciones por encima de los topes declarados y topes inconsistentes", () => {
+    const terms = b10.contract_v1;
+    for (const broken of [
+      { ...terms, score: 40, band: "at_risk" },
+      { ...terms, caps_applied: [] },
+      { ...terms, caps_applied: [{ ...terms.caps_applied[0], limit: 40 }] },
+    ])
+      expect(adapt({ ...b10, contract_v1: broken })).toEqual({
+        kind: "invalid",
+      });
+    const register = {
+      ...b10.deliverables,
+      score: 60,
+      band: "watch",
+      confidence: "verified",
+      reason_code: "deliverables_scored",
+      inputs: { ...b10.deliverables.inputs, uncapped_score: 75 },
+      caps_applied: [
+        { code: "late_critical_deliverable", limit: 59, evidence_ids: ["E1"] },
+      ],
+    };
+    expect(adapt({ ...b10, deliverables: register })).toEqual({
+      kind: "invalid",
+    });
+  });
+
   it("mantiene la puntuación con cobertura parcial y justifica el hito relativo", () => {
     const relative = {
       id: "relative",
@@ -392,7 +418,7 @@ describe("T3 2a164bb9 a tarjetas de Salud", () => {
           value: expect.stringContaining("9.007.199.254.740.993,13"),
         }),
         expect.objectContaining({
-          label: "Partida 1.1 · diferencia (1)",
+          label: "Diferencia de partida (1)",
           value: expect.stringContaining("6,00"),
         }),
       ]),

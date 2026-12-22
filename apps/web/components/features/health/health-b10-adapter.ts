@@ -2,6 +2,7 @@
 import { z } from "zod";
 
 import type { B10DimensionCards } from "./HealthB10Dimensions";
+import { buyerText } from "./health-b10-buyer-text";
 
 type DisplayCard = B10DimensionCards[keyof B10DimensionCards];
 type AuditRow = DisplayCard["inputs"][number];
@@ -86,6 +87,9 @@ const schedule = common.extend({
       .array(
         z.object({
           id: text,
+          milestone_title: text.nullish(),
+          clause_code: text.nullish(),
+          activity_code: text.nullish(),
           due: dated.nullish(),
           forecast: dated.nullish(),
           actual: dated.nullish(),
@@ -206,13 +210,19 @@ const b10 = z.object({
 const envelope = z.object({ b10: b10.nullish() });
 
 const dateLabel = new Intl.DateTimeFormat("es-ES", {
-  dateStyle: "short",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
   timeZone: "UTC",
 });
 const percent = new Intl.NumberFormat("es-ES", {
   style: "percent",
   maximumFractionDigits: 2,
 });
+const CAP_LIMIT = {
+  late_critical_deliverable: 59,
+  critical_contract_failure: 39,
+} as const;
 const CAP_LABEL = {
   late_critical_deliverable: "Tope por un entregable crítico fuera de plazo",
   critical_contract_failure: "Tope por una condición crítica incumplida",
@@ -222,7 +232,15 @@ function location(
   label: string,
   input: z.infer<typeof evidence> | null | undefined,
 ): AuditRow[] {
-  return input ? [{ label, value: input.locator }] : [];
+  return input
+    ? [
+        {
+          label,
+          value:
+            buyerText(input.locator) ?? "Referencia documental no disponible",
+        },
+      ]
+    : [];
 }
 
 function revisionRows(
@@ -241,12 +259,15 @@ function revisionRows(
 function dateRow(
   label: string,
   value: z.infer<typeof dated> | null | undefined,
+  reference = buyerText(value?.source.locator),
 ): AuditRow[] {
   return value
     ? [
         {
           label,
-          value: `${dateLabel.format(new Date(value.date))} · ${value.source.locator}`,
+          value: [dateLabel.format(new Date(value.date)), reference]
+            .filter(Boolean)
+            .join(" · "),
         },
       ]
     : [];
@@ -291,29 +312,59 @@ function scheduleRows(inputs: z.infer<typeof schedule>["inputs"]): AuditRow[] {
     ),
     ...location("Cronograma de referencia aprobado", inputs.approved_baseline),
     ...revisionRows(inputs.history),
-    ...inputs.milestones.flatMap((item, index) => {
+    ...inputs.milestones.flatMap((item) => {
+      const title = buyerText(item.milestone_title);
       const label =
-        item.id === inputs.completion_milestone_id
+        title ??
+        (item.id === inputs.completion_milestone_id
           ? "Fin del contrato"
-          : `Hito ${index + 1}`;
+          : "Hito contractual (sin nombre disponible)");
+      const clause = buyerText(item.clause_code);
+      const activity = buyerText(item.activity_code);
+      const contracted = item.due?.source ?? item.relative_contract_source;
+      const pages = contracted?.locator.match(/^p\. \d+(?:[–-]\d+)?\b/)?.[0];
+      const contractReference = [
+        clause ? `Cláusula ${clause}` : undefined,
+        pages,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const observed =
+        item.comparison_basis === "actual" ? item.actual : item.forecast;
+      const activityReference = [
+        activity ? `Actividad: ${activity}` : undefined,
+        buyerText(observed?.source.locator),
+      ]
+        .filter(Boolean)
+        .join(" · ");
       return item.exclusion_reason
         ? [
             {
               label: `${label}: excluido del cálculo`,
               value: item.exclusion_reason,
             },
-            ...location(
-              `${label}: fuente contractual`,
-              item.relative_contract_source,
-            ),
+            ...(contractReference
+              ? [
+                  {
+                    label: `${label}: fuente contractual`,
+                    value: contractReference,
+                  },
+                ]
+              : []),
           ]
-        : dateComparison(
-            label,
-            item.due,
-            item.comparison_basis === "actual" ? item.actual : item.forecast,
-            item.comparison_basis,
-            item.delay_days,
-          );
+        : [
+            ...dateRow(
+              `${label}: fecha contractual`,
+              item.due,
+              contractReference,
+            ),
+            ...dateRow(
+              `${label}: ${item.comparison_basis === "actual" ? "fecha real" : "fecha prevista"}`,
+              observed,
+              activityReference,
+            ),
+            ...quantity(`${label}: retraso`, item.delay_days, " días"),
+          ];
     }),
   ];
 }
@@ -422,8 +473,14 @@ function costRows(result: z.infer<typeof cost>): AuditRow[] {
           );
           return [
             {
-              label: `Partida ${line.id} · diferencia (${index + 1})`,
-              value: `${change} · ${line.contracted.source.locator} / ${line.forecast.source.locator}`,
+              label: `Diferencia de partida (${index + 1})`,
+              value: [
+                change,
+                buyerText(line.contracted.source.locator),
+                buyerText(line.forecast.source.locator),
+              ]
+                .filter(Boolean)
+                .join(" · "),
             },
           ];
         })),
@@ -482,7 +539,12 @@ function contractRows(inputs: z.infer<typeof contract>["inputs"]): AuditRow[] {
       ({ critical, outcome }) =>
         critical && (outcome === "fail" || outcome === "verified_absent"),
     )
-    .flatMap(({ evidence: links }) => links.map(({ locator }) => locator));
+    .flatMap(({ evidence: links }) =>
+      links.flatMap(({ locator }) => {
+        const reference = buyerText(locator);
+        return reference ? [reference] : [];
+      }),
+    );
   return [
     ...location("Documento revisado", inputs.approved_contract),
     ...(inputs.compliant_weight != null && inputs.total_weight != null
@@ -520,9 +582,13 @@ function card(
     scoredReason: z.infer<typeof reasonCode>;
     notApplicableEvidence?: boolean;
     coverage?: "partial";
+    allowedCap?: keyof typeof CAP_LIMIT;
+    uncappedScore?: number | null;
   },
 ): DisplayCard | null {
-  const reason = result.reason_text;
+  const reason =
+    buyerText(result.reason_text) ??
+    "No hay detalle verificable para esta dimensión.";
   const details = {
     inputs,
     coverage: options.coverage,
@@ -533,15 +599,26 @@ function card(
       value: `${limit} puntos`,
     })),
   };
-  if (result.score !== null) {
-    const band = resultBand(result.score);
+  const receivedScore = result.score;
+  if (receivedScore !== null) {
+    const band = resultBand(receivedScore);
     if (
       band !== result.band ||
       result.reason_code !== options.scoredReason ||
-      result.confidence !== "verified"
+      result.confidence !== "verified" ||
+      result.caps_applied.length > 1 ||
+      result.caps_applied.some(
+        ({ code, limit }) =>
+          code !== options.allowedCap ||
+          limit !== CAP_LIMIT[code] ||
+          receivedScore > limit,
+      ) ||
+      (options.uncappedScore != null &&
+        options.uncappedScore > receivedScore &&
+        result.caps_applied.length === 0)
     )
       return null;
-    return { score: result.score, band: result.band, reason, ...details };
+    return { score: receivedScore, band: result.band, reason, ...details };
   }
   if (
     result.band !== "no_data" ||
@@ -641,6 +718,8 @@ export function projectHealthB10(
     {
       projectId,
       scoredReason: "deliverables_scored",
+      allowedCap: "late_critical_deliverable",
+      uncappedScore: payload.deliverables.inputs.uncapped_score,
       notApplicableEvidence: Boolean(
         payload.deliverables.inputs.no_due_evidence,
       ),
@@ -652,6 +731,8 @@ export function projectHealthB10(
     {
       projectId,
       scoredReason: "contract_scored",
+      allowedCap: "critical_contract_failure",
+      uncappedScore: payload.contract_v1.inputs.uncapped_score,
       notApplicableEvidence: Boolean(
         payload.contract_v1.inputs.approved_contract &&
         payload.contract_v1.inputs.controls.length > 0 &&

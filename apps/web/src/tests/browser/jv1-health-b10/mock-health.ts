@@ -61,6 +61,8 @@ export const schedulePartial = {
       ...mixed.schedule.inputs.milestones,
       {
         id: "relative-milestone",
+        milestone_title: "Hito de estructura",
+        clause_code: "3.2",
         due: null,
         actual: null,
         forecast: null,
@@ -77,6 +79,38 @@ export const schedulePartial = {
   },
 };
 
+const privateId = "a1b2c3d4-5678-4abc-8000-a1234567890d";
+const uuidInjection = {
+  ...mixed,
+  cost: {
+    ...mixed.cost,
+    reason_text: `Motivo interno ${privateId}`,
+    inputs: {
+      ...mixed.cost.inputs,
+      lines: mixed.cost.inputs.lines.map((row) => ({
+        ...row,
+        id: privateId,
+        contracted: row.contracted && {
+          ...row.contracted,
+          source: { ...row.contracted.source, locator: `Origen ${privateId}` },
+        },
+      })),
+    },
+  },
+  schedule: {
+    ...mixed.schedule,
+    inputs: {
+      ...mixed.schedule.inputs,
+      milestones: mixed.schedule.inputs.milestones.map((row) => ({
+        ...row,
+        milestone_title: `Nombre ${privateId}`,
+        clause_code: privateId,
+        activity_code: privateId,
+      })),
+    },
+  },
+};
+
 export function healthHandler(options: URLSearchParams) {
   return http.get(`/api/v1/projects/${projectId}/health`, () => {
     if (options.has("sin-b10")) return HttpResponse.json(legacy);
@@ -84,24 +118,26 @@ export function healthHandler(options: URLSearchParams) {
       ...legacy,
       b10: options.has("b10-no-valido")
         ? { ...mixed, cost: null }
-        : {
-            ...mixed,
-            schedule: options.has("sin-cronograma")
-              ? scheduleMissing
-              : options.has("plazo-parcial")
-                ? schedulePartial
-                : mixed.schedule,
-            cost: options.has("coste-sin-total")
-              ? {
-                  ...costPartial,
-                  reason_code: "budget_forecast_missing",
-                  reason_text:
-                    "No comparable: falta el total de la previsión. Corrige el Excel y sube una revisión completa.",
-                }
-              : options.has("coste-parcial")
-                ? costPartial
-                : mixed.cost,
-          },
+        : options.has("ids-internos")
+          ? uuidInjection
+          : {
+              ...mixed,
+              schedule: options.has("sin-cronograma")
+                ? scheduleMissing
+                : options.has("plazo-parcial")
+                  ? schedulePartial
+                  : mixed.schedule,
+              cost: options.has("coste-sin-total")
+                ? {
+                    ...costPartial,
+                    reason_code: "budget_forecast_missing",
+                    reason_text:
+                      "No comparable: falta el total de la previsión. Corrige el Excel y sube una revisión completa.",
+                  }
+                : options.has("coste-parcial")
+                  ? costPartial
+                  : mixed.cost,
+            },
     });
   });
 }
