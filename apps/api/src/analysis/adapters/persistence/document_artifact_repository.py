@@ -935,6 +935,18 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         # project state must be materialized for exactly this artifact.
         await self._record_projection_obligation(row, materialization="pending")
         await self._session.flush()
+        if row.document_revision_id is not None and str(row.payload.get("doc_type", "")).lower() == "contract":
+            from src.alerts.adapters.persistence.contract_deadlines import (
+                current_date,
+                reevaluate_project,
+            )
+
+            # Deadlines staged from the pinned revision switch with the exact
+            # TRUSTED transition, inside the same approval transaction.
+            await reevaluate_project(
+                self._session, row.tenant_id, row.project_id, current_date(),
+                document_id=row.document_id, reason="contract_approved",
+            )
         return TrustedCommit(
             outcome=TrustedCommitOutcome.COMMITTED,
             binding=binding,

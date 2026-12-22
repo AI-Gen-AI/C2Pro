@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import epcEnglish from "../../../../../evals/fixtures/b12/epc-en.json";
 import { ReviewFindingsPanel } from "./ReviewFindingsPanel";
 import { reviewFindingsKey } from "./useReviewCapabilities";
 
@@ -277,6 +278,20 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita encontrada en el texto · página por confirmar/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
+    });
+
+    it("B12 keeps the English EPC penalty citation literal beside Spanish review text", async () => {
+      const [, quote] = epcEnglish.clauses[7];
+      list.mockResolvedValue(view({ findings: [finding(0, { risk: {
+        title: "Penalización por retraso", description: "Penalización diaria con un tope acumulado.",
+        category: "LEGAL", clause_ref: "8", source_quote: quote, source_quote_status: "VERIFIED",
+      } })] }));
+      renderPanel();
+      await screen.findByTestId("finding-0");
+      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("Referencia contractual: 8");
+      expect(screen.getByTestId("finding-quote-0").textContent).toContain(quote);
+      expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Análisis (generado por IA): Penalización diaria con un tope acumulado.");
+      expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(quote);
     });
 
     it("never shows text as a quotation unless the server verified it: a withheld quote says so", async () => {

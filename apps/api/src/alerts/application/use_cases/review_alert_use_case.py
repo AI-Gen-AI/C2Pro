@@ -12,6 +12,7 @@ from uuid import UUID
 from src.alerts.application.dtos import AlertResponse
 from src.alerts.application.mappers import AlertMapper
 from src.alerts.application.ports.alert_repository import IAlertRepository
+from src.alerts.domain.contract_deadline import require_generic_alert
 from src.alerts.domain.models import Alert
 
 PreReviewHandler = Callable[[UUID, UUID, str], Awaitable[None]]
@@ -62,6 +63,7 @@ class ReviewAlertUseCase:
 
         if marker(alert.alert_metadata or {}) is not None:
             raise StaleCandidateError("SELECTIVE_INDIVIDUAL_DECISION_REQUIRED")
+        require_generic_alert(alert.rule_id)
         alert.apply_review(user_id, decision, comment)
         alert.append_history("reviewed", user_id, decision=decision)
 

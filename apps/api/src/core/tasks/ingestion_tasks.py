@@ -395,50 +395,31 @@ _CONTRACT_LABEL_RE = re.compile(
 _CRORE_LAKH_RE = re.compile(r"\s*(crore|cr\.?|lakhs?|lac)\b", re.IGNORECASE)
 
 
-def _extract_contract_base_total(text: str) -> float | None:
-    """Extract contract base total from clause text.
+# End the token on a digit: sentence punctuation is not part of the amount.
+_CONTRACT_MONEY_NUMBER = r"\d(?:[\d,.]*\d)?"
+_CONTRACT_INR_AMOUNT = re.compile(rf"(?:₹|Rs\.?\s*|INR\s*)({_CONTRACT_MONEY_NUMBER})", re.I)
+_CONTRACT_FIRST_AMOUNT = re.compile(rf"(?<![\d₹])({_CONTRACT_MONEY_NUMBER})")
+_CONTRACT_MONEY_SENTENCE = re.compile(r"(?<!\bRs\.)(?<!\bU\.S\.)(?<=[.!?])\s+", re.I)
 
-    Handles Spanish + English labels, EUR/₹/Rs./INR currency markers, and INR
-    crore/lakh notation. Returns the largest labeled amount found, or None.
-    """
-    candidates: list[float] = []
-    for label_m in _CONTRACT_LABEL_RE.finditer(text):
-        window_start = label_m.start() + len(label_m.group(0))
-        window = text[window_start:window_start + 250]
 
-        # Prefer INR-prefixed number (₹, Rs., INR); fall back to bare number.
-        raw_num: str | None = None
-        num_end = 0
-        inr_m = re.search(
-            r"(?:₹|Rs\.?\s*|INR\s*)(\d[\d,.]*)", window, re.IGNORECASE
-        )
-        if inr_m:
-            raw_num = inr_m.group(1)
-            num_end = inr_m.end()
-        else:
-            bare_m = re.search(r"[^\d₹](\d[\d,.]*)", window)
-            if bare_m:
-                raw_num = bare_m.group(1)
-                num_end = bare_m.end()
-
-        if raw_num is None:
-            continue
-
-        after_num = window[num_end:num_end + 15]
-        crore_m = _CRORE_LAKH_RE.match(after_num)
-        if crore_m:
-            unit = crore_m.group(1).lower().rstrip(".")
-            multiplier = 1e7 if unit.startswith("cr") else 1e5
-            v = _parse_money_number(raw_num)
-            if v is not None:
-                candidates.append(v * multiplier)
-        else:
-            v = _parse_money_number(raw_num)
-            # Sanity: genuine contract totals exceed 10,000
-            if v is not None and v > 10_000:
-                candidates.append(v)
-
-    return max(candidates) if candidates else None
+def _extract_contract_base_total(text: str) -> tuple[float, str] | None:
+    """Largest labelled amount and the same source statement that names it."""
+    candidates: list[tuple[float, str]] = []
+    for sentence in _CONTRACT_MONEY_SENTENCE.split(text):
+        for label in _CONTRACT_LABEL_RE.finditer(sentence):
+            window = sentence[label.end():label.end() + 250]
+            match = _CONTRACT_INR_AMOUNT.search(window) or _CONTRACT_FIRST_AMOUNT.search(window)
+            if match is None:
+                continue
+            amount = _parse_money_number(match.group(1))
+            if amount is None:
+                continue
+            if scale := _CRORE_LAKH_RE.match(window[match.end():]):
+                multiplier = 1e7 if scale.group(1).lower().startswith("cr") else 1e5
+                candidates.append((amount * multiplier, sentence))
+            elif amount > 10_000:
+                candidates.append((amount, sentence))
+    return max(candidates, key=lambda candidate: candidate[0], default=None)
 
 
 def _detect_contract_currency(text: str) -> str:
@@ -654,7 +635,9 @@ def _extract_contract_completion_deadline(text: str) -> dict[str, Any] | None:
     }
 
 
-def _build_contract_clause_data(text: str, parsed_text: str) -> dict[str, Any]:
+def _build_contract_clause_data(
+    text: str, parsed_text: str, *, trust_local_contract_total_only: bool = False,
+) -> dict[str, Any]:
     clause_type = _infer_contract_clause_type(text)
     affected_categories = _contract_affected_categories(clause_type, text)
     data: dict[str, Any] = {
@@ -664,16 +647,23 @@ def _build_contract_clause_data(text: str, parsed_text: str) -> dict[str, Any]:
         "source": "contract_ingestion_deterministic",
     }
 
-    amount = (
-        _extract_contract_base_total(text)
-        or _extract_contract_base_total(parsed_text)
-        or _extract_numeric_money(text)
-        or _extract_numeric_money(parsed_text)
-    )
-    if amount is not None:
-        data["currency"], data["currency_source"] = _contract_currency_evidence(
-            text, parsed_text
-        )
+    # When a labelled total exists, only the original clause supplies it to
+    # coherence. A USD reimbursement cannot inherit the EUR amount (or its locator).
+    declared = _extract_contract_base_total(text)
+    if not trust_local_contract_total_only and declared is None:
+        declared = _extract_contract_base_total(parsed_text)
+    amount = None
+    currency_evidence: tuple[str, str] | None = None
+    if declared is not None:
+        amount, statement = declared
+        currency_evidence = _contract_currency_evidence(statement, "")
+    elif not trust_local_contract_total_only:
+        # Keep the existing unlabeled EUR fallback, but bind its denomination
+        # to the matched marker rather than to a different clause's currency.
+        amount = _extract_numeric_money(text) or _extract_numeric_money(parsed_text)
+        currency_evidence = ("EUR", "explicit") if amount is not None else None
+    if amount is not None and currency_evidence is not None:
+        data["currency"], data["currency_source"] = currency_evidence
         data["planned"] = amount
         data["total_amount"] = amount
 
@@ -1058,6 +1048,7 @@ def _extract_contract_clauses(
     revision_id: UUID | None = None,
 ) -> list[Clause]:
     clauses: list[Clause] = []
+    has_labelled_total = _extract_contract_base_total(parsed_text) is not None
     persistible_rows: list[tuple[str, int, int]] = []
     # Build offset index from text blocks if available
     text_blocks = parsed_payload.get("text_blocks", []) if isinstance(parsed_payload, dict) else []
@@ -1137,7 +1128,9 @@ def _extract_contract_clauses(
             "bbox": bbox,
             "normalized": bbox_normalized if bbox is not None else False,
         }
-        extracted = _build_contract_clause_data(segment, parsed_text)
+        extracted = _build_contract_clause_data(
+            segment, parsed_text, trust_local_contract_total_only=has_labelled_total,
+        )
         extracted["evidence_location"] = evidence_location
         clauses.append(
             Clause(
@@ -1930,6 +1923,7 @@ async def _analyze_owned(
     graph_n4_source_sha256: str | None = None
     graph_n4_coverage: dict[str, Any] | None = None
     n4_pilot_status: str | None = None
+    source_revision = None
     if n4_only_pilot and not requires_text_analysis(document.document_type, parsed_text):
         raise ValueError("N4-only pilot requires an extractable text contract")
     if isinstance(parsed_text, str) and requires_text_analysis(document.document_type, parsed_text):
@@ -2127,6 +2121,23 @@ async def _analyze_owned(
         ),
         outcome=result_status,
     )
+    if parsed_text and document.document_type == DocumentType.CONTRACT and (
+        completed or n4_pilot_complete or human_approval_required
+    ):
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date,
+            persist_revision_deadlines,
+        )
+
+        await session.execute(
+            text("SELECT set_config('app.current_tenant', :tenant, true)"),
+            {"tenant": str(tenant_id)},
+        )
+        await persist_revision_deadlines(
+            session, document=document, revision=source_revision, parsed_text=parsed_text,
+            tenant_id=tenant_id, project_id=document.project_id, document_id=document_id,
+            as_of=current_date(),
+        )
     await session.commit()
     logger.info(
         "document_analysis_task_finished",
@@ -2622,6 +2633,11 @@ async def _ingest_owned(
         # original schedule activities or budget line items. Strict evidence
         # parsing rejects unevaluated formulas, but ordinary ingestion remains
         # permitted with an explicit UNASSESSED source-unit status.
+        if document.document_type == DocumentType.SCHEDULE:
+            await session.execute(
+                text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                {"tenant": str(tenant_id)},
+            )
         unit_summary = await stage_structured_source_units(
             session=session,
             parser=file_parser.excel_parser,
@@ -2750,6 +2766,16 @@ async def _ingest_owned(
     # SAME transaction as every staged output, then hands the generation
     # over to ANALYSIS. A lost authority raises and nothing is committed.
     await processing_authority.finish_ingestion(session, grant)
+    if document.document_type == DocumentType.SCHEDULE and source_revision is not None:
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date,
+            reevaluate_project,
+        )
+
+        # Source units and proposals commit together, only while this upload is owned.
+        await reevaluate_project(
+            session, tenant_id, document.project_id, current_date(), reason="schedule_ingestion",
+        )
     await session.commit()
 
     if contract_clause_count:
