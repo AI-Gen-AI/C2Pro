@@ -3,10 +3,10 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, localcontext
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
 BudgetRole = Literal["contracted", "forecast"]
 BudgetFormat = Literal["xlsx", "bc3"]
@@ -53,8 +53,18 @@ class BudgetLineEvidence(BudgetSourceRef):
     locator: str
 
 
+# Keep the published decimal-string schema independent of the Pydantic default.
+# This only controls the response schema; arithmetic and serialization stay Decimal.
+_BudgetDecimal = Annotated[
+    Decimal,
+    WithJsonSchema(
+        {"type": "string", "pattern": r"^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$"}, mode="serialization"
+    ),
+]
+
+
 class BudgetMoney(BaseModel):
-    amount: Decimal
+    amount: _BudgetDecimal
     currency: str
 
 
@@ -81,9 +91,11 @@ class BudgetSourceTotal(BaseModel):
 
 
 class BudgetDeviation(BaseModel):
-    amount: Decimal
+    amount: _BudgetDecimal
     currency: str
-    percentage: Decimal | None = Field(description="Null when the contracted amount is zero.")
+    percentage: _BudgetDecimal | None = Field(
+        description="Null when the contracted amount is zero."
+    )
 
 
 class BudgetComparedItem(BaseModel):
