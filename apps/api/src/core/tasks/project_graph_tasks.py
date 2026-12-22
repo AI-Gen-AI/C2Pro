@@ -38,6 +38,7 @@ from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
 from src.core.tasks.project_graph_governance import ProjectGraphGovernance
 from src.core.tenants.types import TenantId, require_tenant_id
+from src.health.adapters.b10_runtime import integrated_b10_scoring
 from src.health.application.b10_scoring import B10ScoringService
 from src.temporal.adapters.persistence.project_snapshot_repository import (
     SqlAlchemyProjectSnapshotRepository,
@@ -559,6 +560,7 @@ async def _run_project_graph_async(
                     structured_source_units=rows,
                     structured_document_quotes=quotes,
                     snapshot_repository=SqlAlchemyProjectSnapshotRepository(session),
+                    b10_scoring=integrated_b10_scoring(session),
                     knowledge_graph_materializer=SqlAlchemyTrustedArtifactGraphMaterializer(
                         session
                     ),

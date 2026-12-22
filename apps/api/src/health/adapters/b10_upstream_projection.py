@@ -1,8 +1,8 @@
-"""TS-UD-HEALTH-B10-005: disconnected projections for the Plazos and Budget contracts.
+"""TS-UD-HEALTH-B10-005: source projections for the Plazos and Budget contracts.
 
-The future tenant-scoped readers will call these functions with structured data
-and separately resolved authority. There is no production registration here.
-A serialized response alone cannot approve a baseline or validate a forecast.
+The snapshot writers use the projections for tenant-scoped observations.
+Scorable evidence requires a separately resolved authority. A serialized
+response alone cannot approve a baseline or validate a forecast.
 """
 
 from datetime import date, datetime
