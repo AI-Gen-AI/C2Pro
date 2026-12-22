@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from openpyxl import Workbook
 
@@ -37,6 +38,23 @@ def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
     assert (ROOT / "supabase/migrations" / migration["SUPABASE_MIRROR"]).read_text() == migration[
         "supabase_sql"
     ]()
+
+
+def test_budget_migration_follows_the_integrated_deadline_chain() -> None:
+    scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
+    budget = scripts.get_revision("20261220_0004")
+    deadline_match = scripts.get_revision("20261220_0003")
+    deadlines = scripts.get_revision("20261220_0002")
+
+    assert budget is not None
+    assert deadline_match is not None
+    assert deadlines is not None
+    assert Path(budget.path).name == "20261220_0004_budget_forecast.py"
+    assert budget.down_revision == deadline_match.revision
+    assert Path(deadline_match.path).name == "20261220_0003_deadline_schedule_match.py"
+    assert deadline_match.down_revision == deadlines.revision
+    assert Path(deadlines.path).name == "20261220_0002_contract_deadlines.py"
+    assert (ROOT / "supabase/migrations/20261220000300_deadline_schedule_match.sql").is_file()
 
 
 @pytest.mark.asyncio
