@@ -57,6 +57,8 @@ def test_eur_and_usd_are_never_ranked_or_subtracted() -> None:
     after = snapshot("prevision.xlsx", [("01", "150", "USD")])
     result = summarize(uuid4(), before, after).model_dump(mode="json")
     assert (result["status"], result["reason"]) == ("not_comparable", "currency_mismatch")
+    assert result["contracted"]["is_partial"] is False
+    assert result["forecast"]["is_partial"] is False
     assert result["contracted"]["total"] == {"amount": "100", "currency": "EUR"}
     assert result["forecast"]["total"] == {"amount": "150", "currency": "USD"}
     assert result["deviation"] is None
@@ -265,7 +267,9 @@ def test_partial_workbook_lists_each_exclusion_without_claiming_a_total_or_ranki
     assert comparison.status == "partial" and comparison.reason == "excluded_rows_or_sheets"
     assert comparison.reason_text and "versión completa" in comparison.reason_text
     assert comparison.deviation is None and comparison.top_deviations == []
-    assert comparison.forecast is not None and comparison.forecast.total is None
+    assert comparison.contracted is not None and not comparison.contracted.is_partial
+    assert comparison.forecast is not None and comparison.forecast.is_partial
+    assert comparison.forecast.total is None
     assert comparison.forecast.totals_by_currency[0].amount == 50
     assert [
         (item.scope, item.locator, item.item_code, item.reason) for item in result.exclusions
@@ -313,3 +317,41 @@ def test_no_usable_source_total_is_not_comparable_and_explains_the_next_step(sid
     assert result.status == "not_comparable" and result.deviation is None
     assert result.reason == ("no_source_totals" if side == "both" else f"no_{side}_total")
     assert result.reason_text and "exclusiones" in result.reason_text
+    assert result.contracted is not None and result.contracted.is_partial == (side != "forecast")
+    assert result.forecast is not None and result.forecast.is_partial == (side != "contracted")
+
+
+@pytest.mark.parametrize(
+    ("other_currencies", "reason"),
+    [
+        (None, "missing_contracted"),
+        ([], "no_contracted_total"),
+        (["USD"], "currency_mismatch"),
+        (["EUR", "USD"], "mixed_currencies"),
+    ],
+)
+def test_forecast_exclusions_remain_partial_when_comparison_is_impossible(
+    other_currencies, reason
+) -> None:
+    inspection = extract_xlsx_budget(
+        xlsx([("Obra", [["Partida", "Importe (EUR)"], ["A.01", 50], ["A.02", "=5+5"]])])
+    )
+    partial = BudgetSnapshot(
+        snapshot("incompleto.xlsx", []).source, inspection.lines, inspection.exclusions
+    )
+    other = (
+        None
+        if other_currencies is None
+        else snapshot(
+            "contrato.xlsx",
+            [(str(i), "60", currency) for i, currency in enumerate(other_currencies)],
+        )
+    )
+    result = summarize(uuid4(), other, partial).model_dump(mode="json")
+    assert (result["status"], result["reason"]) == ("not_comparable", reason)
+    assert result["deviation"] is None and result["top_deviations"] == []
+    assert result["forecast"]["is_partial"] is True
+    assert result["forecast"]["total"] is None
+    assert result["forecast"]["exclusions"][0]["locator"] == "Obra!B3"
+    if other is not None:
+        assert result["contracted"]["is_partial"] is False

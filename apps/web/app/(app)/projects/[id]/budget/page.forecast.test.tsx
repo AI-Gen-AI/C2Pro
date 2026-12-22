@@ -63,6 +63,7 @@ const baseline: BudgetSourceTotal = {
   total: { amount: "100", currency: "EUR" },
   totals_by_currency: [{ amount: "100", currency: "EUR" }],
   line_count: 1,
+  is_partial: false,
   exclusions: [],
 };
 const forecast: BudgetSourceTotal = {
@@ -75,6 +76,7 @@ const forecast: BudgetSourceTotal = {
   total: { amount: "125", currency: "EUR" },
   totals_by_currency: [{ amount: "125", currency: "EUR" }],
   line_count: 1,
+  is_partial: false,
   exclusions: [],
 };
 const totalDelta = { amount: "25", currency: "EUR", percentage: "25.00" };
@@ -568,6 +570,7 @@ describe("Presupuesto contratado frente a previsión", () => {
       forecast: {
         ...forecast,
         total: null,
+        is_partial: true,
         exclusions: [
           {
             scope: "sheet",
@@ -628,13 +631,29 @@ describe("Presupuesto contratado frente a previsión", () => {
         total: null,
         totals_by_currency: [],
         line_count: 0,
+        is_partial: true,
+        exclusions: [
+          {
+            scope: "row",
+            sheet: "Partidas",
+            locator: "Partidas!D2",
+            item_code: "A.01",
+            reason: "unverified_xlsx_cell",
+            reason_text: "La celda contiene una fórmula.",
+          },
+        ],
       },
       reason: "no_forecast_total",
       reason_text: "Corrige el archivo y selecciona una nueva revisión.",
     };
     renderWithProviders(<ProjectBudgetPage />);
     await screen.findByRole("heading", { name: "No comparable" });
-    expect(screen.getByText("Sin total utilizable")).toBeInTheDocument();
+    const forecastCard = within(
+      screen.getByRole("region", { name: "Previsión" }),
+    );
+    expect(forecastCard.getByText("Fuente parcial")).toBeInTheDocument();
+    expect(forecastCard.getByText("Sin total utilizable")).toBeInTheDocument();
+    expect(screen.getAllByText("Fuente parcial")).toHaveLength(1);
     expect(
       screen.getByText("Corrige el archivo y selecciona una nueva revisión."),
     ).toBeInTheDocument();

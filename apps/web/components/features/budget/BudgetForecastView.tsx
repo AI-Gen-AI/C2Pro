@@ -105,6 +105,7 @@ function SourceCard({
   onChoose?: (role: BudgetRole) => void;
 }) {
   const Icon = role === "contracted" ? Wallet : FileSpreadsheet;
+  const isPartial = value?.is_partial ?? false;
   const exclusions = value?.exclusions ?? [];
   const totals = value?.totals_by_currency ?? [];
   return (
@@ -118,7 +119,10 @@ function SourceCard({
         </span>
         <h2 className="text-sm font-semibold">{LABELS[role]}</h2>
       </div>
-      {exclusions.length > 0 && totals.length > 0 && (
+      {isPartial && (
+        <p className="text-xs font-semibold text-foreground">Fuente parcial</p>
+      )}
+      {isPartial && totals.length > 0 && (
         <p className="text-xs font-medium text-muted-foreground">
           Subtotal de las partidas incluidas
         </p>
@@ -133,7 +137,7 @@ function SourceCard({
         <p className="text-base font-semibold">Sin total utilizable</p>
       ) : (
         <ul
-          aria-label={`${exclusions.length > 0 ? "Subtotales" : "Totales"} de ${LABELS[role].toLowerCase()} por moneda`}
+          aria-label={`${isPartial ? "Subtotales" : "Totales"} de ${LABELS[role].toLowerCase()} por moneda`}
           className="space-y-1 text-lg font-semibold tabular-nums"
         >
           {totals.map((total) => (

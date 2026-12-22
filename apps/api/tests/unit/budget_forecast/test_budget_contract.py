@@ -40,6 +40,11 @@ def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
     ]()
 
 
+def test_budget_candidate_has_a_single_global_alembic_head() -> None:
+    scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
+    assert scripts.get_heads() == ["20261220_0004"]
+
+
 def test_budget_migration_follows_the_integrated_deadline_chain() -> None:
     scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
     budget = scripts.get_revision("20261220_0004")

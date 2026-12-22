@@ -7809,6 +7809,11 @@ components:
         line_count:
           type: integer
           title: Line Count
+        is_partial:
+          description: True when rows or sheets are excluded, independent of comparison
+            status.
+          title: Is Partial
+          type: boolean
         exclusions:
           items:
             $ref: '#/components/schemas/BudgetSourceExclusion'
@@ -7820,6 +7825,7 @@ components:
       - total
       - totals_by_currency
       - line_count
+      - is_partial
       - exclusions
       title: BudgetSourceTotal
     BulkDocumentItem:

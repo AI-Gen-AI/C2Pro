@@ -47,5 +47,7 @@ export interface BudgetSourceTotal {
   total: BudgetMoney | null;
   totals_by_currency: BudgetMoney[];
   line_count: number;
+  /** True when rows or sheets are excluded, independent of comparison status. */
+  is_partial: boolean;
   exclusions: BudgetSourceExclusion[];
 }

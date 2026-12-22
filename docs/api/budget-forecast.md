@@ -28,7 +28,7 @@ Un editor activo selecciona cada fuente por separado. Primero se carga el docume
 | `project_id` | Proyecto del usuario autenticado. |
 | `status` | `comparable`, `partial` o `not_comparable`. |
 | `reason` | `null`, `currency_mismatch`, `mixed_currencies`, `missing_contracted`, `missing_forecast`, `missing_both_sources`, `no_contracted_total`, `no_forecast_total`, `no_source_totals` o `excluded_rows_or_sheets`. `reason_text` dice en español qué hacer. |
-| `contracted`, `forecast` | `source` (`document_id`, `revision_id`, `file`, `format`), `line_count`, `total`, `totals_by_currency` y `exclusions`. Un total se representa como `{amount, currency}`. Si ese lado falta, es `null`. Si es parcial, no hay importes utilizables o contiene varias monedas, `total` es `null`; `totals_by_currency` conserva solo los subtotales de las partidas incluidas. Cada exclusión indica `scope` (`sheet` o `row`), `sheet`, `locator`, `item_code` (si se conoce), `reason` y `reason_text`. |
+| `contracted`, `forecast` | `source` (`document_id`, `revision_id`, `file`, `format`), `line_count`, `total`, `totals_by_currency`, `is_partial` y `exclusions`. Un total se representa como `{amount, currency}`. Si ese lado falta, es `null`. Si es parcial, no hay importes utilizables o contiene varias monedas, `total` es `null`; `totals_by_currency` conserva solo los subtotales de las partidas incluidas. Cada exclusión indica `scope` (`sheet` o `row`), `sheet`, `locator`, `item_code` (si se conoce), `reason` y `reason_text`. |
 | `deviation` | `{amount, currency, percentage}`, o `null` si no se puede calcular. |
 | `top_deviations` | Hasta diez partidas con cambio, ordenadas por el valor absoluto de su desviación (desempate por código). Cada una incluye `item_code`, `description`, `contracted`, `forecast`, `deviation`, `contracted_evidence` y `forecast_evidence`. |
 
@@ -36,7 +36,7 @@ La desviación se calcula como **previsión − contratado**. Un importe positiv
 
 La evidencia XLSX de cada lado incluye archivo, documento y revisión, `sheet`, `cell` y `locator`, por ejemplo `Partidas!D2`. BC3 devuelve el localizador nativo `BC3:partida:<código>` y `sheet` y `cell` a `null` porque no es una hoja de cálculo.
 
-**Cobertura.** Si se excluyen hojas o partidas y las dos fuentes permiten subtotales en la misma moneda, el estado es `partial`, sin desviación ni ranking. Si falta una fuente o un total utilizable, o no se pueden comparar las monedas, el estado es `not_comparable`. Las exclusiones se conservan en ambos casos.
+**Cobertura.** Si se excluyen hojas o partidas y las dos fuentes permiten subtotales en la misma moneda, el estado es `partial`, sin desviación ni ranking. Si falta una fuente o un total utilizable, o no se pueden comparar las monedas, el estado es `not_comparable`. Cada fuente seleccionada tiene `is_partial: true` si se excluyó alguna hoja o partida, aunque la comparación global sea `not_comparable`. Las exclusiones se conservan en ambos casos.
 
 **Sin cambio de divisa.** Por ejemplo, contratado `100 EUR` y previsión `150 USD` producen `status: "not_comparable"`, `reason: "currency_mismatch"`, ambos importes originales, `deviation: null` y `top_deviations: []`. Varias monedas dentro de una fuente producen `mixed_currencies`. No hay una clasificación común de importes en divisas distintas.
 

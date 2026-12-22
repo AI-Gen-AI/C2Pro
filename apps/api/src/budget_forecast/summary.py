@@ -74,6 +74,9 @@ class BudgetSourceTotal(BaseModel):
     )
     totals_by_currency: list[BudgetMoney]
     line_count: int
+    is_partial: bool = Field(
+        description="True when rows or sheets are excluded, independent of comparison status."
+    )
     exclusions: list[BudgetSourceExclusion]
 
 
@@ -129,11 +132,13 @@ class BudgetSnapshot:
             BudgetMoney(currency=currency, amount=amount)
             for currency, amount in sorted(amounts.items())
         ]
+        is_partial = bool(self.exclusions)
         return BudgetSourceTotal(
             source=self.source,
-            total=totals[0] if len(totals) == 1 and not self.exclusions else None,
+            total=totals[0] if len(totals) == 1 and not is_partial else None,
             totals_by_currency=totals,
             line_count=len(self.lines),
+            is_partial=is_partial,
             exclusions=self.exclusions,
         )
 
@@ -231,7 +236,7 @@ def summarize(
         currency = before.totals_by_currency[0].currency
         if currency != after.totals_by_currency[0].currency:
             return _with_reason(summary, "currency_mismatch")
-        if before.exclusions or after.exclusions:
+        if before.is_partial or after.is_partial:
             summary.status = "partial"
             return _with_reason(summary, "excluded_rows_or_sheets")
 

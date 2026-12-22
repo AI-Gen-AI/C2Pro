@@ -333,6 +333,8 @@ async def test_budget_summary_replaces_forecast_not_contracted_and_refuses_curre
         data = invalid.json()
         assert data["status"] == "not_comparable" and data["reason"] == "no_forecast_total"
         assert data["forecast"]["source"]["file"] == "mal.xlsx"
+        assert data["forecast"]["is_partial"] is True
+        assert data["contracted"]["is_partial"] is False
         assert data["forecast"]["total"] is None and data["forecast"]["totals_by_currency"] == []
         assert data["forecast"]["exclusions"][0]["locator"] == "Partidas!D2"
         assert "selecciona una nueva revisión" in data["reason_text"]
