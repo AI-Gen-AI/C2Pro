@@ -232,7 +232,7 @@ test("Salud: no revela UUID en etiquetas, motivos ni referencias", async ({
     .all()) {
     await detail.click();
   }
-  await expect(dimensions.getByText("Diferencia de partida (1)")).toBeVisible();
+  await expect(dimensions.getByText("Partida 1.1 · diferencia")).toBeVisible();
   await expect(
     dimensions.getByText("Fin del contrato: fecha contractual"),
   ).toBeVisible();
@@ -243,4 +243,50 @@ test("Salud: no revela UUID en etiquetas, motivos ni referencias", async ({
     /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i,
   );
   await expect(dimensions).not.toContainText("a1b2…890d");
+  const badCode = await openHealth(page, "?ids-internos=2");
+  const cost = badCode.getByRole("article", { name: "Coste" });
+  await cost.getByText("¿Por qué esta puntuación?").click();
+  await expect(cost.getByText("Diferencia de partida (1)")).toBeVisible();
+  await expect(badCode).not.toContainText(
+    /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i,
+  );
+});
+
+test("Salud: no muestra puntuaciones por encima de los topes de 59 y 39", async ({
+  page,
+}) => {
+  const cards = await openHealth(page, "?topes=validos");
+  const register = cards.getByRole("article", { name: "Entregables" });
+  const contract = cards.getByRole("article", { name: "Contrato" });
+  await expect(register.getByText("59", { exact: true })).toBeVisible();
+  await expect(contract.getByText("39", { exact: true })).toBeVisible();
+  for (const mode of ["supera-59", "supera-39"]) {
+    const invalid = await openHealth(page, `?topes=${mode}`);
+    await expect(invalid).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveText(
+      /No se pudieron mostrar las dimensiones de salud/,
+    );
+    await expect(
+      page.getByRole("region", { name: "Cobertura de riesgos" }),
+    ).toBeVisible();
+  }
+});
+
+test("Salud: si la fuente no aporta referencias, se explica sin inventarlas", async ({
+  page,
+}) => {
+  const cards = await openHealth(page, "?referencias-ausentes=1");
+  const schedule = cards.getByRole("article", { name: "Plazo" });
+  await schedule.getByText("¿Por qué esta puntuación?").click();
+  await expect(schedule.getByText("10/04/2027")).toBeVisible();
+  await expect(
+    schedule.getByText(/La fuente contractual no indica el nombre del hito/),
+  ).toBeVisible();
+  await expect(
+    schedule.getByText(/No constan el número y la página de la cláusula/),
+  ).toBeVisible();
+  await expect(
+    schedule.getByText(/No hay código de actividad en el cronograma aprobado/),
+  ).toBeVisible();
+  await expect(schedule).not.toContainText("FIN-01");
 });

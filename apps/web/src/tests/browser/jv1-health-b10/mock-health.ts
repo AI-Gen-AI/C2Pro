@@ -62,7 +62,7 @@ export const schedulePartial = {
       {
         id: "relative-milestone",
         milestone_title: "Hito de estructura",
-        clause_code: "3.2",
+        clause_reference: { number: "3.2", page: 1, page_end: 1 },
         due: null,
         actual: null,
         forecast: null,
@@ -104,16 +104,85 @@ const uuidInjection = {
       milestones: mixed.schedule.inputs.milestones.map((row) => ({
         ...row,
         milestone_title: `Nombre ${privateId}`,
-        clause_code: privateId,
+        clause_reference: { number: privateId, page: 3, page_end: 3 },
         activity_code: privateId,
       })),
     },
   },
 };
 
+const cappedDeliverables = {
+  ...mixed.deliverables,
+  score: 59,
+  band: "at_risk",
+  confidence: "verified",
+  reason_code: "deliverables_scored",
+  reason_text: "Un entregable crítico se aceptó tarde.",
+  inputs: { ...mixed.deliverables.inputs, uncapped_score: 75 },
+  caps_applied: [
+    { code: "late_critical_deliverable", limit: 59, evidence_ids: ["E-01"] },
+  ],
+};
+
+function capsExample(mode: string) {
+  return {
+    ...mixed,
+    deliverables:
+      mode === "supera-59"
+        ? { ...cappedDeliverables, score: 60, band: "watch" }
+        : cappedDeliverables,
+    contract_v1:
+      mode === "supera-39"
+        ? { ...mixed.contract_v1, score: 40, band: "at_risk" }
+        : mixed.contract_v1,
+  };
+}
+
 export function healthHandler(options: URLSearchParams) {
   return http.get(`/api/v1/projects/${projectId}/health`, () => {
     if (options.has("sin-b10")) return HttpResponse.json(legacy);
+    if (options.has("referencias-ausentes"))
+      return HttpResponse.json({
+        ...legacy,
+        b10: {
+          ...mixed,
+          schedule: {
+            ...mixed.schedule,
+            inputs: {
+              ...mixed.schedule.inputs,
+              milestones: mixed.schedule.inputs.milestones.map((row) => ({
+                ...row,
+                milestone_title: null,
+                milestone_title_missing_reason: "milestone_title_missing",
+                clause_reference: null,
+                clause_reference_missing_reason: "clause_reference_missing",
+                activity_code: null,
+                activity_code_missing_reason: "approved_activity_missing",
+              })),
+            },
+          },
+        },
+      });
+    const capMode = options.get("topes");
+    if (capMode)
+      return HttpResponse.json({ ...legacy, b10: capsExample(capMode) });
+    if (options.get("ids-internos") === "2")
+      return HttpResponse.json({
+        ...legacy,
+        b10: {
+          ...uuidInjection,
+          cost: {
+            ...uuidInjection.cost,
+            inputs: {
+              ...uuidInjection.cost.inputs,
+              lines: uuidInjection.cost.inputs.lines.map((line) => ({
+                ...line,
+                item_code: privateId,
+              })),
+            },
+          },
+        },
+      });
     return HttpResponse.json({
       ...legacy,
       b10: options.has("b10-no-valido")

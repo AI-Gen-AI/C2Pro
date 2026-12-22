@@ -39,8 +39,12 @@
             "comparison_basis": "forecast",
             "delay_days": 9,
             "milestone_title": "Fin del contrato",
-            "clause_code": "3.1",
-            "activity_code": "FIN-01"
+            "activity_code": "FIN-01",
+            "clause_reference": {
+              "number": "3.1",
+              "page": 3,
+              "page_end": 3
+            }
           }
         ],
         "inventory_complete": true,
@@ -96,7 +100,7 @@
         "mixed_currencies": false,
         "lines": [
           {
-            "id": "1.1",
+            "id": "00000000-0000-4000-8000-000000000011",
             "contracted": {
               "amount": "100.00",
               "currency": "EUR",
@@ -115,7 +119,8 @@
                 "observed_at": "2027-04-01T00:00:00Z"
               }
             },
-            "deviation_amount": "6.00"
+            "deviation_amount": "6.00",
+            "item_code": "1.1"
           }
         ],
         "overrun_threshold": "0.10",

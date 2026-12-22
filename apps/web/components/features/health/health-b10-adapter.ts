@@ -77,6 +77,24 @@ const common = z.object({
   caps_applied: caps,
   formula_version: text,
 });
+const missingReferenceLabel = {
+  contract_reference_unverified:
+    "La referencia contractual no está verificada.",
+  milestone_title_missing:
+    "La fuente contractual no indica el nombre del hito.",
+  clause_reference_missing: "No constan el número y la página de la cláusula.",
+  approved_activity_missing:
+    "No hay código de actividad en el cronograma aprobado.",
+  activity_not_applicable: "No aplica a un plazo sin fecha fija.",
+  commercial_item_code_missing:
+    "La partida no tiene un código comercial disponible.",
+} as const;
+const missingReference = z.enum(
+  Object.keys(missingReferenceLabel) as [
+    keyof typeof missingReferenceLabel,
+    ...(keyof typeof missingReferenceLabel)[],
+  ],
+);
 const relativeReason = "Plazo sin fecha fija: depende de un hito";
 const schedule = common.extend({
   inputs: z.object({
@@ -88,8 +106,18 @@ const schedule = common.extend({
         z.object({
           id: text,
           milestone_title: text.nullish(),
-          clause_code: text.nullish(),
+          milestone_title_missing_reason: missingReference.nullish(),
+          clause_reference: z
+            .object({
+              number: text,
+              page: count.min(1),
+              page_end: count.min(1),
+            })
+            .refine(({ page, page_end }) => page_end >= page)
+            .nullish(),
+          clause_reference_missing_reason: missingReference.nullish(),
           activity_code: text.nullish(),
+          activity_code_missing_reason: missingReference.nullish(),
           due: dated.nullish(),
           forecast: dated.nullish(),
           actual: dated.nullish(),
@@ -128,6 +156,8 @@ const cost = common.extend({
       .array(
         z.object({
           id: text,
+          item_code: text.nullish(),
+          item_code_missing_reason: missingReference.nullish(),
           contracted: amount.nullish(),
           forecast: amount.nullish(),
           deviation_amount: decimal.nullish(),
@@ -319,10 +349,16 @@ function scheduleRows(inputs: z.infer<typeof schedule>["inputs"]): AuditRow[] {
         (item.id === inputs.completion_milestone_id
           ? "Fin del contrato"
           : "Hito contractual (sin nombre disponible)");
-      const clause = buyerText(item.clause_code);
+      const clause = buyerText(item.clause_reference?.number);
       const activity = buyerText(item.activity_code);
       const contracted = item.due?.source ?? item.relative_contract_source;
-      const pages = contracted?.locator.match(/^p\. \d+(?:[–-]\d+)?\b/)?.[0];
+      const ref = item.clause_reference;
+      const pages =
+        ref && clause
+          ? `p. ${ref.page}${ref.page_end === ref.page ? "" : `–${ref.page_end}`}`
+          : item.clause_reference_missing_reason
+            ? undefined
+            : contracted?.locator.match(/^p\. \d+(?:[–-]\d+)?\b/)?.[0];
       const contractReference = [
         clause ? `Cláusula ${clause}` : undefined,
         pages,
@@ -337,6 +373,27 @@ function scheduleRows(inputs: z.infer<typeof schedule>["inputs"]): AuditRow[] {
       ]
         .filter(Boolean)
         .join(" · ");
+      const missing = [
+        ...new Set(
+          [
+            title ? null : item.milestone_title_missing_reason,
+            clause ? null : item.clause_reference_missing_reason,
+            activity || item.exclusion_reason
+              ? null
+              : item.activity_code_missing_reason,
+          ].filter((reason) => reason != null),
+        ),
+      ];
+      const notes = missing.length
+        ? [
+            {
+              label: `${label}: datos no disponibles`,
+              value: missing
+                .map((reason) => missingReferenceLabel[reason])
+                .join(" "),
+            },
+          ]
+        : [];
       return item.exclusion_reason
         ? [
             {
@@ -351,8 +408,10 @@ function scheduleRows(inputs: z.infer<typeof schedule>["inputs"]): AuditRow[] {
                   },
                 ]
               : []),
+            ...notes,
           ]
         : [
+            ...notes,
             ...dateRow(
               `${label}: fecha contractual`,
               item.due,
@@ -467,17 +526,23 @@ function costRows(result: z.infer<typeof cost>): AuditRow[] {
             line.contracted.currency !== line.forecast.currency
           )
             return [];
+          const code = buyerText(line.item_code);
           const change = formatMoney(
             line.deviation_amount,
             line.contracted.currency,
           );
           return [
             {
-              label: `Diferencia de partida (${index + 1})`,
+              label: code
+                ? `Partida ${code} · diferencia`
+                : `Diferencia de partida (${index + 1})`,
               value: [
                 change,
                 buyerText(line.contracted.source.locator),
                 buyerText(line.forecast.source.locator),
+                !code && line.item_code_missing_reason
+                  ? missingReferenceLabel[line.item_code_missing_reason]
+                  : undefined,
               ]
                 .filter(Boolean)
                 .join(" · "),

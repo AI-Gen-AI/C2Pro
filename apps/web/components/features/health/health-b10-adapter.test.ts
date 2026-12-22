@@ -418,7 +418,7 @@ describe("T3 2a164bb9 a tarjetas de Salud", () => {
           value: expect.stringContaining("9.007.199.254.740.993,13"),
         }),
         expect.objectContaining({
-          label: "Diferencia de partida (1)",
+          label: "Partida 1.1 · diferencia",
           value: expect.stringContaining("6,00"),
         }),
       ]),
