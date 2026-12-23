@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useId, useState } from "react";
 import {
   Activity, AlertTriangle, CalendarClock, ChevronDown, ClipboardCheck,
-  FileText, Gauge, LayoutDashboard, ListTree, ScrollText, Settings, Wallet,
+  FileText, Gauge, LayoutDashboard, ListTree, Package, ScrollText, Settings, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,7 @@ const sections = [
   { segment: "budget", label: "Presupuesto", icon: Wallet },
   { segment: "schedule", href: "/schedule/changes", label: "Plazos y cambios", icon: CalendarClock },
   { segment: "wbs", label: "WBS", icon: ListTree },
+  { segment: "procurement-plan", label: "Compras", icon: Package },
   { segment: "documents", label: "Documentos", icon: FileText },
   { segment: "report", label: "Informes", icon: ScrollText },
 ] as const;
