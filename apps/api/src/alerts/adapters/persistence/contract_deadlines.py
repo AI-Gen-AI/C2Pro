@@ -54,6 +54,12 @@ _DISPLAY_CLAUSE = (
 _CANONICAL_DEADLINE = "current_contract.canonical AND current_contract.revision_id = d.revision_id"
 
 
+def _deadline_evidence_projection(include_verified_clause: bool) -> tuple[str, str]:
+    # Only evidence views need permission to read the clause table. Internal
+    # consumers of deadline dates and status keep their narrower permissions.
+    return (f", {_DISPLAY_CLAUSE}", _DEADLINE_CLAUSE) if include_verified_clause else ("", "")
+
+
 def canonical_deadline_alert_filter() -> TextClause:
     """Filter general alert lists without changing the visibility of other alert rules."""
     return text(f"""
@@ -379,10 +385,12 @@ async def get_deadline(
     deadline_id: UUID,
     *,
     lock: bool = False,
+    include_verified_clause: bool = False,
 ) -> DeadlineRow | None:
+    columns, join = _deadline_evidence_projection(include_verified_clause)
     query = f"""
-        SELECT d.*, {_DISPLAY_CLAUSE} FROM contract_deadlines d
-        {_DEADLINE_CLAUSE} {_CURRENT_CONTRACT}
+        SELECT d.*{columns} FROM contract_deadlines d
+        {join} {_CURRENT_CONTRACT}
         WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND d.id=:deadline_id
             AND NOT d.retired AND {_CANONICAL_DEADLINE}
     """
@@ -403,14 +411,15 @@ async def get_deadline(
 
 
 async def list_deadlines(
-    session: AsyncSession, tenant_id: UUID, project_id: UUID
+    session: AsyncSession, tenant_id: UUID, project_id: UUID, *, include_verified_clause: bool = False
 ) -> list[DeadlineRow]:
+    columns, join = _deadline_evidence_projection(include_verified_clause)
     rows = (
         (
             await session.execute(
                 text(f"""
-            SELECT d.*, {_DISPLAY_CLAUSE} FROM contract_deadlines d
-            {_DEADLINE_CLAUSE} {_CURRENT_CONTRACT}
+            SELECT d.*{columns} FROM contract_deadlines d
+            {join} {_CURRENT_CONTRACT}
             WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id
                 AND NOT d.retired AND {_CANONICAL_DEADLINE}
             ORDER BY d.due_date NULLS LAST, d.id
@@ -431,6 +440,8 @@ async def change_status(
     comment: str | None,
     actor_id: UUID,
     as_of: date,
+    *,
+    include_verified_clause: bool = False,
 ) -> DeadlineRow | None:
     if status in {DeadlineStatus.AT_RISK, DeadlineStatus.COMPLETED} and not (comment or "").strip():
         raise ValueError("El comentario es obligatorio")
@@ -443,7 +454,10 @@ async def change_status(
         actor_id=actor_id,
         new_status=status,
     )
-    return await get_deadline(session, row["tenant_id"], row["project_id"], row["id"])
+    return await get_deadline(
+        session, row["tenant_id"], row["project_id"], row["id"],
+        include_verified_clause=include_verified_clause,
+    )
 
 
 async def reevaluate_project(

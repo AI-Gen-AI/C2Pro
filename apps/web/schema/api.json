@@ -25811,10 +25811,7 @@
             "title": "Clause Id"
           },
           "clause": {
-            "anyOf": [
-              {"type": "string"},
-              {"type": "null"}
-            ],
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
             "title": "Clause"
           },
           "quote": {

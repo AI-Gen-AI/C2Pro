@@ -147,7 +147,8 @@ async def get_project_deadlines(
     today = current_date()
     return ContractDeadlineListResponse(
         items=[
-            _response(row, today) for row in await list_deadlines(session, tenant_id, project_id)
+            _response(row, today)
+            for row in await list_deadlines(session, tenant_id, project_id, include_verified_clause=True)
         ]
     )
 
@@ -172,7 +173,9 @@ async def patch_deadline_status(
     if row is None:
         raise HTTPException(404, "Plazo no encontrado")
     today = current_date()
-    updated = await change_status(session, row, payload.status, payload.comment, user_id, today)
+    updated = await change_status(
+        session, row, payload.status, payload.comment, user_id, today, include_verified_clause=True
+    )
     if updated is None:
         raise HTTPException(409, "La revisión contractual ha cambiado")
     response = _response(updated, today)

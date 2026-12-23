@@ -228,14 +228,18 @@ async def test_temporal_history_override_and_rls(
                             )
                             == 1
                         )
-                    extracted = await get_deadline(session, tenant, project, deadline)
+                    extracted = await get_deadline(
+                        session, tenant, project, deadline, include_verified_clause=True
+                    )
                     assert extracted["quote"] == quote
                     assert _response(extracted, today=due).evidence.clause == "3.2"
                     await session.execute(
                         text("UPDATE clauses SET clause_code = 'AUTO-001' WHERE id=:clause"),
                         ids,
                     )
-                    (unnumbered,) = await list_deadlines(session, tenant, project)
+                    (unnumbered,) = await list_deadlines(
+                        session, tenant, project, include_verified_clause=True
+                    )
                     assert _response(unnumbered, today=due).evidence.clause is None
                     assert unnumbered["quote"] == quote
                     assert extracted["page"] == 1
