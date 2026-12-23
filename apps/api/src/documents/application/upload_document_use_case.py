@@ -22,6 +22,7 @@ from src.documents.domain.storage_keys import revision_object_key
 from src.documents.domain.upload_policy import (
     UploadFormatError,
     is_analysis_excluded,
+    is_health_schedule_csv,
     require_upload_extension,
 )
 from src.documents.ports.document_repository import IDocumentRepository
@@ -98,7 +99,7 @@ class UploadDocumentUseCase:
             )
 
         file_extension = os.path.splitext(filename)[1].lower()
-        if is_analysis_excluded(document_type):
+        if is_analysis_excluded(document_type) or is_health_schedule_csv(document_type, filename):
             # PC-2b.3: a WBS source accepts its own formats only (never granted to other types).
             try:
                 require_upload_extension(document_type, file_extension)

@@ -10,7 +10,16 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, DateTime, Enum, Float, String, Text, UniqueConstraint
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    Float,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -36,6 +45,7 @@ class ProjectORM(Base):
             + ")",
             name="ck_projects_project_phase",
         ),
+        CheckConstraint("wbs_max_levels BETWEEN 1 AND 5", name="ck_projects_wbs_max_levels"),
     )
 
     # Primary identifiers
@@ -70,6 +80,9 @@ class ProjectORM(Base):
 
     # Contractual phase is not inferred from status; legacy projects remain unknown.
     project_phase: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    # Project control policy for future WBS submissions and approvals.
+    wbs_max_levels: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="4")
 
     # Financial
     estimated_budget: Mapped[float | None] = mapped_column(Float, nullable=True)

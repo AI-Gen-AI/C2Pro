@@ -189,7 +189,7 @@ _OPEN_STRUCTURED_REVIEW_SQL = text(
         jsonb_build_object(
             'tenant_id', cast(:tenant_id as text), 'project_id', cast(:project_id as text),
             'document_id', cast(:document_id as text), 'review_type', 'analysis_critique',
-            'trust_kind', 'structured_source',
+            'trust_kind', 'structured_source', 'health_use', cast(:health_use as jsonb),
             cast(:bkey as text), cast(:binding as jsonb), cast(:mkey as text), true),
         NULL, cast(:project_id as uuid), cast(:document_id as uuid),
         'analysis_critique', (now() AT TIME ZONE 'utc'), (now() AT TIME ZONE 'utc')
@@ -361,6 +361,13 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         if payload.get(STRUCTURED_SOURCE_KEY) is None:
             # ADR-032: the optional field must not change legacy payloads/digests.
             payload.pop(STRUCTURED_SOURCE_KEY, None)
+        elif payload[STRUCTURED_SOURCE_KEY].get("health_use") is None:
+            # Health declarations extend only explicitly typed candidates.
+            payload[STRUCTURED_SOURCE_KEY].pop("health_use", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_schedule_rows", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_rows", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_exclusions", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_filename", None)
         if payload.get("decision_snapshot") is None:
             # Do not change the digest of legacy artifacts without N11 proposals.
             payload.pop("decision_snapshot", None)
@@ -1137,6 +1144,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "bkey": REVIEW_BINDING_KEY,
                 "mkey": TRUST_CANDIDATE_REQUIRED_KEY,
                 "binding": _json(binding.as_json()),
+                "health_use": _json(artifact.structured_source.health_use.model_dump(mode="json") if artifact.structured_source.health_use else None),
             },
         )
         return binding, review_id
@@ -1299,7 +1307,7 @@ def _binding_of(row: DocumentArtifactORM) -> CandidateBinding:
     )
 
 
-def _json(value: dict[str, Any]) -> str:
+def _json(value: dict[str, Any] | None) -> str:
     import json
 
     return json.dumps(value, sort_keys=True)

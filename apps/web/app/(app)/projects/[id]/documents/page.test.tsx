@@ -1098,6 +1098,26 @@ describe("ProjectDocumentsPage", () => {
     lifecycleStatus: "analyzed",
   };
 
+  it("shows the stored CSV and its version action without false analysis progress", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        ...analyzedContract, id: "doc-csv", name: "Plan.CSV", type: "schedule", extension: "csv",
+        status: "stored_for_review", lifecycleStatus: "uploaded", retryable: false, retryInProgress: false,
+        statusDetail: "Schedule source stored. Request review for this exact version.",
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const row = within(screen.getByTestId("document-row-doc-csv"));
+    expect(row.getByTestId("document-status-badge")).toHaveTextContent("Fuente guardada");
+    const checklist = within(screen.getByRole("region", { name: "Documentos para evaluar la coherencia" }));
+    expect(checklist.getByText("Fuente guardada")).toBeInTheDocument();
+    expect(checklist.queryByText("En proceso")).not.toBeInTheDocument();
+    expect(row.getByTestId("document-status-detail")).toHaveTextContent("Cronograma CSV guardado. Puedes pedir la validación de esta versión.");
+    expect(row.getByTestId("document-request-trust")).toBeInTheDocument();
+    expect(screen.queryByText("Analysis progress for proj_real_001")).not.toBeInTheDocument();
+    expect(row.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+  });
+
   it("offers a new-version upload on every document row", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [analyzedContract],

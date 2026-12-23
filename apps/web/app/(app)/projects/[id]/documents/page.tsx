@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog';
 import { AnalysisProgressTracker } from '@/components/features/analysis/AnalysisProgressTracker';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { isDocumentProcessingInFlight } from '@/lib/documents/processing-state';
 import { localizeStatusDetail } from '@/lib/documents/status-detail';
 import { selectiveStatusLabel } from '@/lib/pilot-review/selective-status';
 import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
@@ -157,27 +158,6 @@ function sortedUniqueTypes(rows: Array<{ type: string }>) {
   }
 
   return Array.from(types).sort((a, b) => a.localeCompare(b));
-}
-
-// #712: review_required / failed_retryable / needs_changes are durable
-// attention states, never active processing, even though their legacy
-// polling status still reads "processing"/"error" for backward compatibility.
-const TERMINAL_ATTENTION_LIFECYCLE_STATUSES = new Set<DocumentLifecycleStatus>([
-  'review_required',
-  'failed_retryable',
-  'needs_changes',
-]);
-
-function isInFlightStatus(
-  status: string | undefined,
-  lifecycleStatus: DocumentLifecycleStatus | undefined,
-): boolean {
-  if (lifecycleStatus && TERMINAL_ATTENTION_LIFECYCLE_STATUSES.has(lifecycleStatus)) {
-    return false;
-  }
-  return ['uploaded', 'queued', 'processing'].includes(
-    String(status ?? '').toLowerCase(),
-  );
 }
 
 function mutationFailureMessage(error: unknown, fallback: string): string {
@@ -347,6 +327,7 @@ export default function ProjectDocumentsPage() {
         const status = resolveLifecycle(doc.lifecycleStatus, doc.status ?? 'parsed');
         return {
           id: doc.id,
+          sourceStored: doc.status === 'stored_for_review',
           name: doc.name,
           type: labelType(doc.type || 'PDF'),
           structuredFamily: doc.type === 'budget' || doc.type === 'schedule' ? doc.type : null,
@@ -417,9 +398,7 @@ export default function ProjectDocumentsPage() {
     (row) => row.processingFailure || row.status === 'error' || row.status === 'failed_retryable',
   ).length;
   const hasBackendDocuments = rows.length > 0;
-  const hasInFlightDocuments = documents.some((doc) =>
-    doc.retryInProgress || isInFlightStatus(doc.status, doc.lifecycleStatus),
-  );
+  const hasInFlightDocuments = documents.some(isDocumentProcessingInFlight);
 
   return (
     <div className="space-y-6" data-testid="documents-page">
@@ -822,13 +801,13 @@ export default function ProjectDocumentsPage() {
                 </tr>
               ) : filteredRows.length > 0 ? (
                 filteredRows.map((doc) => {
-                  const retryIsActive = doc.retryInProgress || retryingDocumentId === doc.id;
+                  const retryIsActive = !doc.sourceStored && (doc.retryInProgress || retryingDocumentId === doc.id);
                   const displayedStatus = retryIsActive ? 'processing' : doc.status;
                   const StatusIcon = getStatusIcon(displayedStatus);
                   const failureTitle = doc.processingFailure || doc.status === 'error' || doc.status === 'failed_retryable'
                     ? processingFailureTitle(doc.processingFailure?.code, doc.statusDetail)
                     : undefined;
-                  const retryButton = doc.retryable && !doc.retryInProgress ? (
+                  const retryButton = !doc.sourceStored && doc.retryable && !doc.retryInProgress ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -870,7 +849,7 @@ export default function ProjectDocumentsPage() {
                           data-testid="document-status-badge"
                         >
                           <StatusIcon className="mr-1 h-3 w-3" />
-                          {retryIsActive ? 'Procesando…' : failureTitle ?? doc.selectiveLabel ?? LIFECYCLE_LABELS[doc.status]}
+                          {retryIsActive ? 'Procesando…' : doc.sourceStored ? 'Fuente guardada' : failureTitle ?? doc.selectiveLabel ?? LIFECYCLE_LABELS[doc.status]}
                         </Badge>
                         {retryIsActive ? (
                           <div className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">

@@ -91,6 +91,7 @@ class RagAnswer:
 class DocumentPollingStatus(StrEnum):
     """Polling status exposed to clients."""
     QUEUED = "queued"
+    STORED_FOR_REVIEW = "stored_for_review"
     PROCESSING = "processing"
     PARSED = "parsed"
     ERROR = "error"

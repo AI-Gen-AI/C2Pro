@@ -175,6 +175,10 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
         "20261220_0003_deadline_schedule_match.py", "fixture_deadline_schedule_match"
     )
 
+    budget_forecast = load_migration(
+        "20261220_0004_budget_forecast.py", "fixture_budget_forecast"
+    )
+
     def apply(sync_conn):
         operations = Operations(MigrationContext.configure(sync_conn))
         discovery.op = operations
@@ -203,6 +207,11 @@ async def provision_recovery_schema(conn: AsyncConnection) -> None:
         # Upload/analysis workers now touch deadline tables; create_all cannot
         # reproduce their migration-owned history, constraints and RLS.
         for statement in (*deadlines.UPGRADE_STATEMENTS, *schedule_match.UPGRADE_STATEMENTS):
+            operations.execute(statement)
+
+        # Health snapshot writers now read budget selections. Reuse the actual
+        # migration DDL, including the revision FKs and tenant RLS, in the ORM fixture.
+        for statement in budget_forecast.UPGRADE_STATEMENTS:
             operations.execute(statement)
 
     await conn.run_sync(apply)

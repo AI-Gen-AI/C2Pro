@@ -513,3 +513,144 @@ async def test_already_parsed_bc3_and_database_isolation(pg, tmp_path) -> None:
         0,
         0,
     ]
+
+
+@pytest.mark.asyncio
+async def test_selected_budget_observations_do_not_grant_b10_authority_in_either_writer(
+    pg, tmp_path
+):
+    from datetime import timedelta
+
+    from src.analysis.adapters.graph.project_coherence_result import ProjectCoherenceResult
+    from src.analysis.adapters.graph.project_graph import write_snapshot
+    from src.health.adapters.b10_runtime import integrated_b10_scoring
+    from src.health.adapters.http import router as health_module
+    from src.project_state.adapters.persistence.project_state_repository import (
+        SqlAlchemyProjectStateRepository,
+    )
+    from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
+    from src.temporal.adapters.persistence.project_snapshot_repository import (
+        SqlAlchemyProjectSnapshotRepository,
+    )
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+    from src.temporal.domain.project_snapshot import SnapshotTrigger
+
+    db, role = pg
+    await db.execute(
+        text(
+            f"GRANT SELECT ON contract_deadlines, document_artifacts, project_states, project_state_entities, review_items TO {role}"
+        )
+    )
+    await db.execute(text(f"GRANT SELECT, INSERT ON project_snapshots TO {role}"))
+    tenant, project = await tenant_and_project(db)
+    outsider, _ = await tenant_and_project(db)
+    storage = LocalFileStorageService(base_dir=tmp_path)
+    baseline = await upload_revision(
+        db, storage, tenant, project, "a.xlsx", workbook("EUR", "2400000")
+    )
+    forecast = await upload_revision(
+        db, storage, tenant, project, "f.xlsx", workbook("EUR", "2544000")
+    )
+    async with api(db, role, storage) as client:
+        for name, revision in (("contracted", baseline), ("forecast", forecast)):
+            answer = await client.put(
+                endpoint(project, f"sources/{name}"),
+                json=source(revision),
+                headers={"X-Test-Tenant": str(tenant)},
+            )
+            assert answer.status_code == 200, answer.text
+        assert answer.json()["status"] == "comparable"
+        assert answer.json()["deviation"]["percentage"] == "6.00"
+
+    # Derive the boundaries from the actual HTTP selections, not seeded evidence.
+    first_selected, last_selected = (
+        await db.execute(
+            text(
+                "SELECT min(selected_at), max(selected_at) FROM budget_forecast_sources "
+                "WHERE tenant_id=:tenant AND project_id=:project"
+            ),
+            {"tenant": tenant, "project": project},
+        )
+    ).one()
+    assert first_selected is not None and last_selected is not None
+    await actor_context(db, role, tenant)
+    async with AsyncSession(bind=db, join_transaction_mode="create_savepoint") as scoped:
+        from src.budget_forecast.repository import BudgetForecastRepository
+
+        selected = BudgetForecastRepository(scoped, tenant, project)
+        assert (
+            await selected.snapshots(selected_by_cutoff=first_selected - timedelta(microseconds=1))
+            == {}
+        )
+        assert set(await selected.snapshots(selected_by_cutoff=last_selected)) == {
+            "contracted",
+            "forecast",
+        }
+        snapshots = SqlAlchemyProjectSnapshotRepository(scoped)
+        scoring = integrated_b10_scoring(scoped)
+        first = await SnapshotWriter(
+            project_state_repository=SqlAlchemyProjectStateRepository(scoped),
+            snapshot_repository=snapshots,
+            b10=scoring,
+        ).write_snapshot(project, tenant, SnapshotTrigger.REVISION_INGESTED)
+        v0 = {key: value for key, value in first.health_vector.items() if key != "b10"}
+        result = await write_snapshot(
+            {
+                "project_id": project,
+                "tenant_id": tenant,
+                "artifacts": [],
+                "coherence_result": ProjectCoherenceResult(
+                    overall_score=None,
+                    signal_count=0,
+                    finding_count=0,
+                    artifact_count=0,
+                    llm_on=False,
+                ),
+                "health_result": v0,
+                "snapshot_repository": snapshots,
+                "b10_scoring": scoring,
+            }
+        )
+        latest = await snapshots.latest(project, tenant)
+        assert result["snapshot_id"] is not None
+        assert (
+            latest is not None and latest.snapshot_id == result["snapshot_id"] != first.snapshot_id
+        )
+        for snapshot in (first, latest):
+            report = snapshot.health_vector["b10"]
+            assert all(
+                report[key]["score"] is None
+                for key in ("schedule", "cost", "deliverables", "contract_v1")
+            )
+            assert report["cost"]["reason_code"] == "budget_contracted_missing"
+            assert report["cost"]["inputs"]["deviation_amount"] is None
+            assert {
+                key: value for key, value in snapshot.health_vector.items() if key != "b10"
+            } == v0
+
+        async def test_actor(request: Request) -> User:
+            return User(
+                id=uuid4(),
+                tenant_id=UUID(request.headers["X-Test-Tenant"]),
+                is_active=True,
+                role=UserRole.USER,
+            )
+
+        app = FastAPI()
+        app.include_router(health_module.router, prefix="/api/v1")
+        app.dependency_overrides.update(
+            {
+                get_current_user: test_actor,
+                health_module.get_snapshot_repository: lambda: snapshots,
+                health_module.get_project_repository: lambda: SQLAlchemyProjectRepository(scoped),
+            }
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            health_path = f"/api/v1/projects/{project}/health"
+            own = await client.get(health_path, headers={"X-Test-Tenant": str(tenant)})
+            assert own.status_code == 200, own.text
+            assert own.json()["b10"]["cost"]["score"] is None
+            assert (
+                await client.get(health_path, headers={"X-Test-Tenant": str(outsider)})
+            ).status_code == 404
+        await scoped.rollback()

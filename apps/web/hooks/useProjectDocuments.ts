@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getProjectDocuments } from '@/lib/api';
 import type { DocumentListResponse } from '@/types/backend';
 import type { DocumentInfo } from '@/types/document';
+import { isDocumentProcessingInFlight } from '@/lib/documents/processing-state';
 
 interface UseProjectDocumentsResult {
   documents: DocumentInfo[];
@@ -34,7 +35,7 @@ const documentTypeMap: Record<string, DocumentInfo['type']> = {
 function transformDocument(doc: DocumentListResponse): DocumentInfo {
   // Map file format to extension based on filename
   const extension = doc.filename?.split('.').pop()?.toLowerCase() || 'pdf';
-  const validExtension = ['pdf', 'xlsx', 'docx', 'bc3', 'dwg'].includes(extension)
+  const validExtension = ['pdf', 'xlsx', 'docx', 'bc3', 'dwg', 'csv'].includes(extension)
     ? extension as DocumentInfo['extension']
     : 'pdf';
 
@@ -62,33 +63,6 @@ function transformDocument(doc: DocumentListResponse): DocumentInfo {
   };
 }
 
-// #712: a document whose lifecycle state is a durable attention state
-// (waiting on a human decision, exhausted and retryable, or a recorded
-// rejection) is NOT active processing, even though its legacy polling
-// `status` still reads "processing"/"error" for backward compatibility.
-// Polling it every 5s would never stop, and the spinner would lie about
-// work that already finished (or paused for a human).
-const TERMINAL_ATTENTION_LIFECYCLE_STATUSES = new Set([
-  'review_required',
-  'failed_retryable',
-  'needs_changes',
-  'analyzed',
-  'error',
-]);
-
-function hasInFlightDocs(documents: DocumentInfo[] | undefined): boolean {
-  return (documents ?? []).some((doc) => {
-    if (doc.retryInProgress) return true;
-    const lifecycle = String(doc.lifecycleStatus ?? '').toLowerCase();
-    if (lifecycle && TERMINAL_ATTENTION_LIFECYCLE_STATUSES.has(lifecycle)) {
-      return false;
-    }
-    return ['uploaded', 'queued', 'processing'].includes(
-      String(doc.status ?? '').toLowerCase(),
-    );
-  });
-}
-
 /**
  * Hook to fetch documents for a specific project
  */
@@ -105,7 +79,7 @@ export function useProjectDocuments(projectId: string | null): UseProjectDocumen
       return fetchedDocs.map(transformDocument);
     },
     refetchInterval: (query) =>
-      hasInFlightDocs(query.state.data) ? 5000 : false,
+      query.state.data?.some(isDocumentProcessingInFlight) ? 5000 : false,
   });
 
   const error =
