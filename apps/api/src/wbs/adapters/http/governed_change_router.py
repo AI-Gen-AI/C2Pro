@@ -375,7 +375,7 @@ async def approve_wbs_change_set(
     try:
         await service.session.commit()
     except IntegrityError as exc:
-        cause = exc.orig.__cause__
+        cause = exc.orig.__cause__ if exc.orig is not None else None
         if getattr(cause, "constraint_name", None) not in {
             "trg_procurement_baseline_require_links", "fk_procurement_package_current_wbs",
         }:
