@@ -21,8 +21,6 @@ from src.wbs.domain.governance import ActorKind, CandidateNode
 from src.wbs.domain.governed_change import exceeds_wbs_level_limit
 
 
-
-
 def _chain(depth: int) -> list[CandidateNode]:
     ids = [uuid4() for _ in range(depth)]
     return [CandidateNode(node_id=n, parent_id=ids[i - 1] if i else None, sort_order=1, code=None, name=f"n{i}")
