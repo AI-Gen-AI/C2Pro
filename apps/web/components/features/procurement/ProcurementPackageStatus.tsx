@@ -1,0 +1,193 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type {
+  PackageStatus,
+  ProcurementPackageView,
+} from "@/lib/api/generated/models";
+import { recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost as recordStatus } from "@/lib/api/generated/procurement-plan/procurement-plan";
+
+const LABELS: Record<PackageStatus, string> = {
+  pending_offers: "Pendiente de pedir ofertas",
+  in_offers: "En ofertas",
+  awarded: "Adjudicado",
+  order_issued: "Pedido emitido",
+  in_fabrication: "En fabricación",
+  in_transit: "En tránsito",
+  received_on_site: "Recibido en obra",
+};
+const OPTIONS = Object.entries(LABELS) as [PackageStatus, string][];
+const DATE = new Intl.DateTimeFormat("es-ES", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+export function ProcurementPackageStatus({
+  item,
+  asOf,
+  projectId,
+  canEdit,
+  refresh,
+}: {
+  item: Pick<
+    ProcurementPackageView,
+    "id" | "current_status" | "status_history"
+  >;
+  asOf: string;
+  projectId: string;
+  canEdit: boolean;
+  refresh: () => Promise<unknown>;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState<PackageStatus | "">("");
+  const [date, setDate] = useState("");
+  const [saved, setSaved] = useState(false);
+  const mutation = useMutation({
+    mutationFn: () => {
+      if (!stage || !date || date > asOf)
+        throw new Error("A recorded status requires a valid effective date");
+      return recordStatus(projectId, item.id, {
+        status: stage,
+        effective_on: date,
+      });
+    },
+    onSuccess: async () => {
+      setOpen(false);
+      setStage("");
+      setDate("");
+      setSaved(true);
+      await refresh();
+    },
+  });
+
+  return (
+    <section
+      aria-labelledby={`${id}-heading`}
+      className="space-y-2 rounded-md border p-3 text-sm"
+    >
+      <h4 id={`${id}-heading`} className="font-semibold">
+        Estado de compra
+      </h4>
+      {item.current_status ? (
+        <p className="break-words">
+          {LABELS[item.current_status.status]} ·{" "}
+          <time dateTime={item.current_status.effective_on}>
+            {DATE.format(new Date(item.current_status.effective_on))}
+          </time>
+        </p>
+      ) : (
+        <p className="text-muted-foreground">Sin estado registrado</p>
+      )}
+      {item.status_history.length ? (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            Historial de estados ({item.status_history.length})
+          </summary>
+          <ol className="mt-1 divide-y">
+            {item.status_history.map((event) => (
+              <li
+                key={event.id}
+                className="flex flex-wrap justify-between gap-x-3 py-2"
+              >
+                <span>{LABELS[event.status]}</span>
+                <time
+                  dateTime={event.effective_on}
+                  className="text-muted-foreground"
+                >
+                  {DATE.format(new Date(event.effective_on))}
+                </time>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      {saved ? <p role="status">Estado registrado.</p> : null}
+      {canEdit && !open ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            mutation.reset();
+            setSaved(false);
+            setOpen(true);
+          }}
+        >
+          Registrar estado
+        </Button>
+      ) : null}
+      {canEdit && open ? (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!mutation.isPending && stage && date && date <= asOf)
+              mutation.mutate();
+          }}
+        >
+          <label htmlFor={`${id}-stage`} className="block">
+            Estado registrado
+          </label>
+          <select
+            id={`${id}-stage`}
+            className="min-h-10 w-full rounded-md border bg-background px-2"
+            required
+            value={stage}
+            onChange={(event) =>
+              setStage(event.currentTarget.value as PackageStatus | "")
+            }
+          >
+            <option value="">Selecciona un estado</option>
+            {OPTIONS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={`${id}-date`} className="block">
+            Fecha efectiva
+          </label>
+          <input
+            id={`${id}-date`}
+            type="date"
+            max={asOf}
+            className="min-h-10 w-full rounded-md border bg-background px-2"
+            required
+            value={date}
+            onChange={(event) => setDate(event.currentTarget.value)}
+          />
+          {mutation.isError ? (
+            <p role="alert">
+              No se pudo registrar el estado. Tus datos se conservan.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={mutation.isPending || !stage || !date || date > asOf}
+            >
+              {mutation.isPending ? "Guardando…" : "Guardar estado"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={mutation.isPending}
+              onClick={() => {
+                setOpen(false);
+                setStage("");
+                setDate("");
+              }}
+            >
+              Cancelar
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}

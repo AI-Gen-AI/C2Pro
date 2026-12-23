@@ -1,3 +1,4 @@
+import { ProcurementPackageStatus } from "./ProcurementPackageStatus";
 import type {
   PackageSourcingStrategy,
   ProcurementPackageView,
@@ -11,8 +12,15 @@ export const SOURCING_LABELS: Record<PackageSourcingStrategy, string> = {
 
 export function ProcurementPackageCards({
   packages,
+  statusContext,
 }: {
   packages: ProcurementPackageView[];
+  statusContext: {
+    projectId: string;
+    asOf: string;
+    canEdit: boolean;
+    refresh: () => Promise<unknown>;
+  };
 }) {
   if (!packages.length) {
     return (
@@ -58,6 +66,7 @@ export function ProcurementPackageCards({
                 </dd>
               </div>
             </dl>
+            <ProcurementPackageStatus item={item} {...statusContext} />
             <div>
               <h4 className="mb-1 text-sm font-semibold">Componentes</h4>
               {!item.components.length ? (
