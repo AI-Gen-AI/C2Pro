@@ -123,7 +123,7 @@ async def test_the_surface_is_minimal() -> None:
     routes = {(method, route.path) for route in intelligence_router.routes for method in route.methods}  # type: ignore[attr-defined]
     base = "/projects/{project_id}/wbs-intelligence/runs"
     assert routes == {
-        ("POST", base), ("GET", f"{base}/{{run_id}}"), ("POST", f"{base}/{{run_id}}/cancel"),
+        ("POST", base), ("POST", f"{base}/review"), ("GET", f"{base}/{{run_id}}"), ("POST", f"{base}/{{run_id}}/cancel"),
         ("GET", f"{base}/{{run_id}}/items"), ("POST", f"{base}/{{run_id}}/preview"),
         ("POST", f"{base}/{{run_id}}/decisions"),
     }

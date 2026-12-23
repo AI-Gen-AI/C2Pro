@@ -37,23 +37,51 @@
  *
  * OpenAPI spec version: 1.0.0
  */
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult,
 } from "@tanstack/react-query";
 
 import type {
   HTTPValidationError,
+  WBSModelCandidateRequest,
   WBSProposalCandidateRequest,
   WBSProposalCandidateResponse,
   WBSProposalPreviewRequest,
   WBSProposalPreviewResponse,
+  WBSProposalProvidersResponse,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
+
+const withQueryKey = <T extends object, K>(
+  query: T,
+  queryKey: K,
+): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === "queryKey") continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
 
 /**
  * @summary Preview Initial Wbs
@@ -285,6 +313,366 @@ export const useCreateWbsFromDeterministicProposalApiV1ProjectsProjectIdWbsPropo
   > => {
     return useMutation(
       getCreateWbsFromDeterministicProposalApiV1ProjectsProjectIdWbsProposalsCandidatesPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Wbs Proposal Providers
+ */
+export const wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<WBSProposalProvidersResponse>({
+      url: `/api/v1/projects/${projectId}/wbs-proposals/providers`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/wbs-proposals/providers`] as const;
+  };
+
+export const getWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+        >
+      >
+    > = ({ signal }) =>
+      wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type WbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+      >
+    >
+  >;
+export type WbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryError =
+  HTTPValidationError;
+
+export function useWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet<
+  TData = Awaited<
+    ReturnType<
+      typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet<
+  TData = Awaited<
+    ReturnType<
+      typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet<
+  TData = Awaited<
+    ReturnType<
+      typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Wbs Proposal Providers
+ */
+
+export function useWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet<
+  TData = Awaited<
+    ReturnType<
+      typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof wbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getWbsProposalProvidersApiV1ProjectsProjectIdWbsProposalsProvidersGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Create Wbs From Model Proposal
+ */
+export const createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost =
+  (
+    projectId: string,
+    wBSModelCandidateRequest: WBSModelCandidateRequest,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<WBSProposalCandidateResponse>({
+      url: `/api/v1/projects/${projectId}/wbs-proposals/model-candidates`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: wBSModelCandidateRequest,
+      signal,
+    });
+  };
+
+export const getCreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+        >
+      >,
+      TError,
+      { projectId: string; data: WBSModelCandidateRequest },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSModelCandidateRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      "createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+        >
+      >,
+      { projectId: string; data: WBSModelCandidateRequest }
+    > = (props) => {
+      const { projectId, data } = props ?? {};
+
+      return createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost(
+        projectId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type CreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+      >
+    >
+  >;
+export type CreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPostMutationBody =
+  WBSModelCandidateRequest;
+export type CreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPostMutationError =
+  HTTPValidationError;
+
+/**
+ * @summary Create Wbs From Model Proposal
+ */
+export const useCreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+          >
+        >,
+        TError,
+        { projectId: string; data: WBSModelCandidateRequest },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof createWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPost
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSModelCandidateRequest },
+    TContext
+  > => {
+    return useMutation(
+      getCreateWbsFromModelProposalApiV1ProjectsProjectIdWbsProposalsModelCandidatesPostMutationOptions(
         options,
       ),
       queryClient,

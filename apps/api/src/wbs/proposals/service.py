@@ -25,7 +25,13 @@ from src.wbs.application.governed_change_service import (
     WBSGovernedChangeService,
     WBSProjectNotFoundError,
 )
-from src.wbs.domain.governance import AuthorityState, ControlLevel, EntryMode, can_author
+from src.wbs.domain.governance import (
+    AuthorityState,
+    ChangeSetOrigin,
+    ControlLevel,
+    EntryMode,
+    can_author,
+)
 from src.wbs.proposals.contracts import (
     ProposalContext,
     ProposalProvider,
@@ -58,7 +64,7 @@ class InitialProposalService:
         self.session = session
         self.providers = {"deterministic": DeterministicProposalProvider()} if providers is None else providers
 
-    async def _context(
+    async def approved_context(
         self, *, tenant: UUID, project: UUID, profile: str | None, lock: bool,
     ) -> ProposalContext:
         query = select(ProjectORM.project_type, ProjectORM.wbs_max_levels).where(
@@ -112,7 +118,7 @@ class InitialProposalService:
         implementation = self.providers.get(provider)
         if implementation is None:
             raise ProposalConflict("WBS_PROPOSAL_PROVIDER_UNAVAILABLE")
-        context = await self._context(tenant=tenant, project=project, profile=profile, lock=lock)
+        context = await self.approved_context(tenant=tenant, project=project, profile=profile, lock=lock)
         try:
             proposal = await implementation.propose(context)
             validate_proposal(proposal, context)
@@ -131,10 +137,22 @@ class InitialProposalService:
         )
         if digest != expected_digest:
             raise ProposalConflict("WBS_PROPOSAL_STALE")
+        return await self.stage_reviewed(
+            tenant=tenant, project=project, actor=actor, proposal=proposal, digest=digest, title=title,
+        )
+
+    async def stage_reviewed(
+        self, *, tenant: UUID, project: UUID, actor: Actor, proposal: WBSInitialProposal, digest: str,
+        title: str, model_preview_id: UUID | None = None,
+    ) -> tuple[UUID, int]:
         governed = WBSGovernedChangeService(self.session)
+        refs = [f"wbs-initial-proposal:{digest}"]
+        if model_preview_id is not None:
+            refs.append(f"wbs-model-preview:{model_preview_id}")
         candidate = await governed.create_change_set(
             project_id=project, tenant_id=tenant, actor=actor, title=title, entry_mode=EntryMode.GENERATE,
-            evidence_refs=[f"wbs-initial-proposal:{digest}"] + sorted({
+            origin=ChangeSetOrigin.AI if proposal.provider == "model" else ChangeSetOrigin.MANUAL,
+            evidence_refs=refs + sorted({
                 f"{origin.family}:{origin.document_id}:{origin.revision_id}"
                 for node in proposal.nodes for origin in node.origins
             }),
@@ -149,6 +167,8 @@ class InitialProposalService:
                 return AddNode(spec=spec, parent_id=parent_id), {
                     "provider": proposal.provider, "profile": proposal.profile, "digest": digest,
                     "ref": node.ref, "rationale": node.rationale,
+                    **({"label": "propuesto por C2Pro", "preview_id": str(model_preview_id)}
+                       if model_preview_id is not None else {}),
                     "origins": [origin.model_dump(mode="json") for origin in node.origins],
                 }
             return build

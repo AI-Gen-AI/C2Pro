@@ -398,11 +398,13 @@ async def test_cr_final_a_dni_with_a_spaced_control_letter_is_redacted(text: str
 
 # SEC-final-2: the live privacy gate also guards a direct pipeline call, not only the service constructor.
 async def test_sec_final_the_pipeline_enforces_the_live_privacy_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.wbs.intelligence.reviewer import model_port, pipeline, privacy
+    from src.config import settings
+    from src.wbs.adapters.ai.live_gateway import LiveWBSReviewerAdapter
+    from src.wbs.intelligence.reviewer import pipeline, privacy
 
-    monkeypatch.setattr(model_port, "LIVE_MODEL_EXECUTION_AUTHORIZED", True)  # simulate a future live authorisation
-    impostor = _Impostor()
+    monkeypatch.setattr(settings, "wbs_live_model_enabled", True)
+    monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-unused-key")
+    adapter = LiveWBSReviewerAdapter()
     inputs = _inputs()
     with pytest.raises(privacy.LivePrivacyTierMissing):
-        await pipeline.run_review_pipeline(replace(inputs, anonymize=lambda s: s), impostor)  # type: ignore[arg-type]
-    assert impostor.calls == []
+        await pipeline.run_review_pipeline(replace(inputs, anonymize=lambda s: s), adapter)

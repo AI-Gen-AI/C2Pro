@@ -84,6 +84,13 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
         assert (tenant, project, revision) == (s.tenant, s.project, contract.revision_id)
         return contract
 
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tenant_session(_tenant):
+        yield db
+
+    monkeypatch.setattr("src.wbs.adapters.http.proposal_router.get_session_with_tenant", tenant_session)
     monkeypatch.setattr("src.wbs.proposals.service.read_health_source_receipts", read_receipts)
     monkeypatch.setattr("src.wbs.proposals.service.contract_receipt", read_contract)
     app = FastAPI()
@@ -99,7 +106,7 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
     body = {"provider": "deterministic", "profile": profile}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
         assert (await client.post(root + "/preview", json=body)).json()["error_code"] == "WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED"
-        assert (await client.post(root + "/preview", json={**body, "provider": "model"})).json()["error_code"] == "WBS_PROPOSAL_PROVIDER_UNAVAILABLE"
+        assert (await client.post(root + "/preview", json={**body, "provider": "model", "request_id": str(uuid4())})).json()["error_code"] == "WBS_PROPOSAL_PROVIDER_UNAVAILABLE"
         assert (await client.post(f"/projects/{other.project}/wbs-proposals/preview", json=body)).status_code == 404
         principal.role = api.role
         assert (await client.post(root + "/preview", json=body)).status_code == 403
@@ -132,5 +139,88 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
     assert change is not None and change.status == "DRAFT" and change.submitted_at is None
     node = await db.scalar(select(WBSChangeSetNodeORM))
     assert node is not None and node.provenance["proposal"]["origins"] == leaf["origins"]
+    assert not await db.scalar(select(func.count()).select_from(WBSBaselineORM))
+    assert not await db.scalar(select(func.count()).select_from(WBSNodeORM))
+
+
+async def test_model_preview_never_approves_and_every_human_decision_is_explicit(db: AsyncSession, monkeypatch) -> None:
+    from contextlib import asynccontextmanager
+
+    from src.config import settings
+    from src.temporal.adapters.persistence.models import ProjectEventORM
+    from src.wbs.proposals.contracts import WBSInitialProposal, WBSProposedNode
+
+    s = await _scope(db)
+    schedule, budget, contract = _fixture("Montaje sintético")
+    calls = []
+
+    async def read_receipts(_db, tenant, project, _cutoff):
+        assert (tenant, project) == (s.tenant, s.project)
+        return (schedule, budget)
+
+    async def read_contract(_db, tenant, project, revision, _cutoff):
+        assert (tenant, project, revision) == (s.tenant, s.project, contract.revision_id)
+        return contract
+
+    class Model:
+        def __init__(self, request_id):
+            self.request_id = request_id
+
+        async def propose(self, context):
+            calls.append(self.request_id)
+            origins = tuple(row.origin for row in context.rows)
+            return WBSInitialProposal(provider="model", profile="epc", nodes=(
+                WBSProposedNode(ref="n1", name="Obra", work_package=False, rationale="Alcance agrupado", origins=origins),
+                WBSProposedNode(ref="n2", parent_ref="n1", name="Montaje", work_package=True, rationale="Dos fuentes", origins=origins),
+                WBSProposedNode(ref="n3", parent_ref="n1", name="Ensayo", work_package=True, rationale="Fuente de obra", origins=origins),
+            ))
+
+    @asynccontextmanager
+    async def tenant_session(tenant):
+        assert tenant == s.tenant
+        yield db
+
+    monkeypatch.setattr(settings, "wbs_live_model_enabled", True)
+    monkeypatch.setattr(settings, "anthropic_api_key", "unused-synthetic-test-value")
+    monkeypatch.setattr("src.wbs.proposals.model_workflow.ModelProposalProvider", Model)
+    monkeypatch.setattr("src.wbs.proposals.model_workflow.get_session_with_tenant", tenant_session)
+    monkeypatch.setattr("src.wbs.adapters.http.proposal_router.get_session_with_tenant", tenant_session)
+    monkeypatch.setattr("src.wbs.proposals.service.read_health_source_receipts", read_receipts)
+    monkeypatch.setattr("src.wbs.proposals.service.contract_receipt", read_contract)
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(router)
+    principal = SimpleNamespace(tenant_id=s.tenant, id=s.author.user_id, role=s.author.role)
+    app.dependency_overrides[get_current_user] = lambda: principal
+    root = f"/projects/{s.project}/wbs-proposals"
+    request_id = str(uuid4())
+    body = {"provider": "model", "profile": "epc", "request_id": request_id}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        assert (await client.get(root + "/providers")).json()["providers"] == ["deterministic", "model"]
+        first = await client.post(root + "/preview", json=body)
+        assert first.status_code == 200, first.text
+        preview = first.json()
+        assert (await client.post(root + "/preview", json=body)).json() == preview and len(calls) == 1
+        assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
+        event = await db.scalar(select(ProjectEventORM).where(ProjectEventORM.event_type == "wbs.proposal.previewed"))
+        assert event is not None and event.payload["proposal"] == preview["proposal"]
+        request = {"request_id": request_id, "expected_digest": preview["digest"], "title": "Revisión humana",
+                   "profile": "epc"}
+        choices = [{"ref": "n1", "decision": "accept"}, {"ref": "n2", "decision": "edit", "name": "Montaje revisado"},
+                   {"ref": "n3", "decision": "discard"}]
+        stage = root + "/model-candidates"
+        assert (await client.post(stage, json={**request, "decisions": choices[:2]})).json()["error_code"] == "WBS_PROPOSAL_EXPLICIT_DECISIONS_REQUIRED"
+        assert (await client.post(stage, json={**request, "decisions": [dict(choices[0], decision="discard"), *choices[1:]]})).json()["error_code"] == "WBS_PROPOSAL_DISCARDED_PARENT"
+        principal.id = s.admin.user_id
+        assert (await client.post(stage, json={**request, "decisions": choices})).json()["error_code"] == "WBS_PROPOSAL_PREVIEW_UNAVAILABLE"
+        principal.id = s.author.user_id
+        assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
+        assert (await client.post(stage, json={**request, "decisions": choices, "approve": True})).status_code == 422
+        created = await client.post(stage, json={**request, "decisions": choices})
+        assert created.status_code == 201 and created.json()["status"] == "DRAFT", created.text
+        assert (await client.post(stage, json={**request, "decisions": choices})).json()["error_code"] == "WBS_PROPOSAL_ALREADY_STAGED"
+    nodes = list((await db.scalars(select(WBSChangeSetNodeORM))).all())
+    assert {node.name for node in nodes} == {"Obra", "Montaje revisado"}
+    assert all(node.provenance["proposal"]["label"] == "propuesto por C2Pro" for node in nodes)
     assert not await db.scalar(select(func.count()).select_from(WBSBaselineORM))
     assert not await db.scalar(select(func.count()).select_from(WBSNodeORM))

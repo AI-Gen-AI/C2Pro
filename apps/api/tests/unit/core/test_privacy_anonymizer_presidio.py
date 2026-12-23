@@ -29,6 +29,7 @@ def _reset_singleton(monkeypatch: pytest.MonkeyPatch, *, presidio_available: boo
     monkeypatch.setattr(anonymizer_module.PiiAnonymizerService, "_initialized", False)
     monkeypatch.setattr(anonymizer_module.PiiAnonymizerService, "_analyzer", None)
     monkeypatch.setattr(anonymizer_module.PiiAnonymizerService, "_analyzer_load_failed", False)
+    monkeypatch.setattr(anonymizer_module, "find_spec", lambda _: object())
 
 
 def _recognizer_result(entity_type: str, start: int, end: int, score: float = 0.85):

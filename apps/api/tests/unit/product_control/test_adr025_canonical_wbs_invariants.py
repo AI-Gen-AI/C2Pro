@@ -206,6 +206,8 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
     assert {(methods, path) for (methods, path), module in wbs_routes.items() if module == proposals} == {
         (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/preview"),
         (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/candidates"),
+        (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/model-candidates"),
+        (("GET",), "/api/v1/projects/{project_id}/wbs-proposals/providers"),
     }
     # Review remains audit-only. Canonical approval is a separate explicit POST;
     # its GET only reads persisted approvals and must never grant authority itself.

@@ -42,4 +42,5 @@ import type { WBSProposalPreviewRequestProvider } from "./wBSProposalPreviewRequ
 export interface WBSProposalPreviewRequest {
   provider: WBSProposalPreviewRequestProvider;
   profile?: string | null;
+  request_id?: string | null;
 }
