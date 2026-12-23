@@ -81,7 +81,7 @@ export interface DocumentListResponse {
   id: string;
   filename: string;
   document_type?: string | null;
-  status: 'queued' | 'processing' | 'parsed' | 'error';
+  status: 'queued' | 'processing' | 'parsed' | 'error' | 'stored_for_review';
   status_detail?: string;
   /** Honest lifecycle state; absent in older payloads. */
   lifecycle_status?:
