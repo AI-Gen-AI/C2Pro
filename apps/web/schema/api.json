@@ -9329,6 +9329,118 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/wbs-proposals/preview": {
+      "post": {
+        "tags": ["WBS proposals"],
+        "summary": "Preview Initial Wbs",
+        "operationId": "preview_initial_wbs_api_v1_projects__project_id__wbs_proposals_preview_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WBSProposalPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WBSProposalPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/wbs-proposals/candidates": {
+      "post": {
+        "tags": ["WBS proposals"],
+        "summary": "Create Wbs From Deterministic Proposal",
+        "operationId": "create_wbs_from_deterministic_proposal_api_v1_projects__project_id__wbs_proposals_candidates_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WBSProposalCandidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WBSProposalCandidateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -25925,6 +26037,193 @@
         "type": "object",
         "required": ["items"],
         "title": "ContractDeadlineListResponse"
+      },
+      "WBSInitialProposal": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["deterministic", "model"],
+            "title": "Provider"
+          },
+          "profile": {
+            "type": "string",
+            "title": "Profile"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/WBSProposedNode"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Nodes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["provider", "profile", "nodes"],
+        "title": "WBSInitialProposal"
+      },
+      "WBSProposalCandidateRequest": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,40}$",
+            "title": "Profile"
+          },
+          "expected_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Expected Digest"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["profile", "expected_digest", "title"],
+        "title": "WBSProposalCandidateRequest"
+      },
+      "WBSProposalCandidateResponse": {
+        "properties": {
+          "change_set_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Change Set Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "const": "DRAFT",
+            "title": "Status",
+            "default": "DRAFT"
+          }
+        },
+        "type": "object",
+        "required": ["change_set_id", "revision"],
+        "title": "WBSProposalCandidateResponse"
+      },
+      "WBSProposalOrigin": {
+        "properties": {
+          "family": {
+            "type": "string",
+            "enum": ["schedule", "budget"],
+            "title": "Family"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "locator": {
+            "type": "string",
+            "title": "Locator"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["family", "document_id", "revision_id", "locator"],
+        "title": "WBSProposalOrigin"
+      },
+      "WBSProposalPreviewRequest": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["deterministic", "model"],
+            "title": "Provider"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{1,40}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["provider"],
+        "title": "WBSProposalPreviewRequest"
+      },
+      "WBSProposalPreviewResponse": {
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/WBSInitialProposal"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          }
+        },
+        "type": "object",
+        "required": ["proposal", "digest"],
+        "title": "WBSProposalPreviewResponse"
+      },
+      "WBSProposedNode": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Ref"
+          },
+          "parent_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Ref"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "work_package": {
+            "type": "boolean",
+            "title": "Work Package"
+          },
+          "rationale": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Rationale"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/WBSProposalOrigin"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Origins"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["ref", "name", "work_package", "rationale", "origins"],
+        "title": "WBSProposedNode"
       }
     },
     "securitySchemes": {
