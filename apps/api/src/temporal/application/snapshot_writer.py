@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 from src.analysis.ports.analysis_repository import IAnalysisRepository
 from src.core.tenants.types import TenantId
+from src.health.application.b10_scoring import B10ScoringService, snapshot_cutoff
 from src.health.application.contract_scorer import score_contract_dimension
 from src.health.application.documentation_scorer import score_documentation_dimension
 from src.health.application.governance_scorer import score_governance_dimension
@@ -103,6 +104,8 @@ class SnapshotWriter:
         event_repository: IProjectEventRepository | None = None,
         analysis_repository: IAnalysisRepository | None = None,
         clock: Callable[[], datetime] | None = None,
+        *,
+        b10: B10ScoringService | None = None,
     ) -> None:
         self._project_state_repository = project_state_repository
         self._snapshot_repository = snapshot_repository
@@ -111,6 +114,7 @@ class SnapshotWriter:
         self._event_repository = event_repository
         self._analysis_repository = analysis_repository
         self._clock = clock or _utcnow
+        self._b10 = b10 if b10 is not None else B10ScoringService()
 
     async def write_snapshot(
         self,
@@ -188,6 +192,8 @@ class SnapshotWriter:
             single_document_classification_method_version=resolved_assessment.method_version,
             risk_coverage=risk_coverage,
         )
+        report = await self._b10.evaluate(project_id, tenant_id, snapshot_cutoff(now))
+        health_vector = health_vector.model_copy(update={"b10": report})
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=project_id,

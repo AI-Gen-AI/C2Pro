@@ -118,6 +118,7 @@ from src.documents.domain.upload_policy import (
     WBS_ANALYSIS_EXCLUDED_DETAIL,
     UploadFormatError,
     is_analysis_excluded,
+    is_health_schedule_csv,
     require_upload_extension,
 )
 from src.documents.ports.storage_service import IStorageService
@@ -266,6 +267,9 @@ def _enqueue_document_processing(
             error=str(exc),
         )
         return None
+
+
+_SCHEDULE_CSV_STORED_DETAIL = "Schedule source stored. Request review for this exact version."
 
 
 def _normalize_document_status_for_polling(status: DocumentStatus) -> DocumentPollingStatus:
@@ -670,6 +674,11 @@ async def upload_document_for_processing(
         tenant_id=tenant_id,
     )
     response_data = DocumentResponse.model_validate(document).model_dump()
+    if is_health_schedule_csv(document_type, file.filename):
+        response_data["task_id"] = None
+        response_data["processing_status"] = DocumentPollingStatus.STORED_FOR_REVIEW
+        response_data["status_detail"] = _SCHEDULE_CSV_STORED_DETAIL
+        return DocumentQueuedResponse(**response_data)
     if is_analysis_excluded(document_type):
         # PC-2b.3: a WBS source is never ingested or analysed -- nothing is enqueued.
         response_data["task_id"] = None
@@ -1231,11 +1240,16 @@ async def list_documents_for_project(
         if not blocker_code and doc.id in budget_missing:
             blocker_code = "N4_BUDGET_NOT_CONFIGURED"
         wbs_source = is_analysis_excluded(doc.document_type)
+        schedule_csv_stored = doc.upload_status == DocumentStatus.UPLOADED and is_health_schedule_csv(
+            doc.document_type, doc.filename
+        )
         context = contexts.get(doc.id, RetryContext(unavailable=True))
         failure = None if wbs_source else public_processing_failure(
             doc, lifecycle, blocker_code=blocker_code, context=context,
         )
-        if wbs_source:
+        if schedule_csv_stored:
+            detail = _SCHEDULE_CSV_STORED_DETAIL
+        elif wbs_source:
             detail = _wbs_source_status_detail(doc.upload_status)
         elif failure and not failure.retryable and not blocker_code:
             detail = failure.message
@@ -1252,17 +1266,21 @@ async def list_documents_for_project(
                 id=doc.id,
                 filename=doc.filename,
                 document_type=doc.document_type.value if doc.document_type is not None else None,
-                status=_normalize_document_status_for_polling(doc.upload_status),
+                status=(DocumentPollingStatus.STORED_FOR_REVIEW if schedule_csv_stored else
+                        _normalize_document_status_for_polling(doc.upload_status)),
                 status_detail=detail,
                 lifecycle_status=lifecycle,
-                retryable=failure.retryable if failure else (
-                    retry_denial(doc, lifecycle, context, blocker_code=blocker_code) is None
+                retryable=False if schedule_csv_stored else (
+                    failure.retryable if failure else (
+                        retry_denial(doc, lifecycle, context, blocker_code=blocker_code) is None
+                    )
                 ),
                 review_count=review_count or None,
                 review_item_id=review_item_id if review_count else None,
                 processing_failure=failure,
                 retry_in_progress=(
-                    not wbs_source and lifecycle in _RETRY_IN_PROGRESS_LIFECYCLES
+                    not wbs_source and not schedule_csv_stored
+                    and lifecycle in _RETRY_IN_PROGRESS_LIFECYCLES
                     and metadata.get(_PROCESSING_RETRY_VERSION_KEY) == doc.version
                 ),
                 error_message=failure.message if failure else None,

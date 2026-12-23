@@ -18,7 +18,11 @@ from src.documents.application.document_coverage import (
 from src.documents.application.document_source import fetch_source_file, resolve_source_revision
 from src.documents.application.page_span_lineage import record_revision_page_spans
 from src.documents.domain.models import DocumentStatus, DocumentType
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.document_repository import IDocumentRepository
 from src.documents.ports.entity_extraction_service import IEntityExtractionService
 from src.documents.ports.file_parser_service import IFileParserService
@@ -159,6 +163,8 @@ class ParseDocumentUseCase:
         document = await self.document_repository.get_by_id(scoped_tenant_id, document_id)
         if not document:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or access denied.")
+        if is_health_schedule_csv(document.document_type, getattr(document, "filename", None)):
+            raise HTTPException(status_code=409, detail="Schedule CSV uses the version review flow.")
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source is parsed only by the deterministic WBS importer.
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=WBS_ANALYSIS_EXCLUDED_DETAIL)

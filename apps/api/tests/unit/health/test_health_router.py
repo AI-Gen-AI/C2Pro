@@ -129,6 +129,8 @@ async def test_project_health_returns_latest_snapshot_vector() -> None:
     assert body["tenant_id"] == str(tenant_id)
     assert body["composite_score"] == 88
     assert body["composite_trend"] == "up"
+    assert body["b10"]["schedule"]["reason_code"] == "snapshot_not_assessed"
+    assert body["b10"]["contract_v1"]["score"] is None
 
 
 @pytest.mark.asyncio
@@ -164,6 +166,8 @@ async def test_project_health_no_snapshot_returns_honest_insufficient_data_vecto
     body = response.json()
     assert body["composite_score"] is None
     assert body["composite_band"] == HealthBand.UNKNOWN.value
+    assert body["b10"]["schedule"]["reason_code"] == "schedule_missing"
+    assert body["b10"]["cost"]["band"] == "no_data"
     dimensions = {item["dimension"]: item for item in body["dimensions"]}
     assert set(dimensions) == {
         HealthDimension.CONTRACT.value,

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -64,6 +65,7 @@ _READ = text("""
       FROM public.budget_forecast_sources s
       LEFT JOIN public.budget_forecast_lines l USING (tenant_id, project_id, role, revision_id)
      WHERE s.tenant_id = :tenant_id AND s.project_id = :project_id
+       AND (CAST(:selected_by_cutoff AS timestamptz) IS NULL OR s.selected_at <= :selected_by_cutoff)
      ORDER BY s.role, l.item_code
 """)
 
@@ -140,11 +142,15 @@ class BudgetForecastRepository:
                 ],
             )
 
-    async def snapshots(self) -> dict[BudgetRole, BudgetSnapshot]:
+    async def snapshots(
+        self, *, selected_by_cutoff: datetime | None = None
+    ) -> dict[BudgetRole, BudgetSnapshot]:
         snapshots: dict[BudgetRole, BudgetSnapshot] = {}
         # The entire summary input uses one MVCC statement, never a mixture of
-        # one source before and one source after a concurrent update.
-        for row in (await self.session.execute(_READ, self.scope)).mappings():
+        # one source before and one source after a concurrent update. Current
+        # selections newer than the cutoff are withheld, not reconstructed.
+        bindings = {**self.scope, "selected_by_cutoff": selected_by_cutoff}
+        for row in (await self.session.execute(_READ, bindings)).mappings():
             role = cast(BudgetRole, row["role"])
             if role not in snapshots:
                 source = BudgetSourceRef(

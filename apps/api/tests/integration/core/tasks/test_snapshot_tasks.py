@@ -41,8 +41,9 @@ async def test_write_project_snapshot_async_commits_once(monkeypatch) -> None:
         yield session
 
     class FakeWriter:
-        def __init__(self, **_kwargs) -> None:
-            pass
+        def __init__(self, *, b10, **_kwargs) -> None:
+            assert b10._cost is b10._schedule
+            assert b10._cost._session is session
 
         async def write_snapshot(self, **kwargs):
             return SimpleNamespace(snapshot_id=uuid4(), **kwargs)
