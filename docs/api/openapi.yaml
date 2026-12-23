@@ -6350,6 +6350,105 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-intelligence/runs/review:
+    post:
+      tags:
+      - WBS intelligence
+      summary: Request Live Wbs Review
+      operationId: request_live_wbs_review_api_v1_projects__project_id__wbs_intelligence_runs_review_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WBSLiveReviewRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSLiveReviewResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-proposals/providers:
+    get:
+      tags:
+      - WBS proposals
+      summary: Wbs Proposal Providers
+      operationId: wbs_proposal_providers_api_v1_projects__project_id__wbs_proposals_providers_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSProposalProvidersResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-proposals/model-candidates:
+    post:
+      tags:
+      - WBS proposals
+      summary: Create Wbs From Model Proposal
+      operationId: create_wbs_from_model_proposal_api_v1_projects__project_id__wbs_proposals_model_candidates_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WBSModelCandidateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSProposalCandidateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AIFeedbackCreate:
@@ -18234,6 +18333,12 @@ components:
             pattern: ^[a-z][a-z0-9_]{1,40}$
           - type: 'null'
           title: Profile
+        request_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Request Id
       additionalProperties: false
       type: object
       required:
@@ -18291,6 +18396,129 @@ components:
       - rationale
       - origins
       title: WBSProposedNode
+    WBSLiveReviewRequest:
+      properties:
+        target_kind:
+          type: string
+          enum:
+          - IMPORT_REVIEW
+          - DRAFT
+          - REVIEW_OPTIMIZE
+          title: Target Kind
+        change_set_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Change Set Id
+        baseline_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Baseline Id
+        rerun:
+          type: boolean
+          title: Rerun
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - target_kind
+      title: WBSLiveReviewRequest
+    WBSLiveReviewResponse:
+      properties:
+        run_id:
+          type: string
+          format: uuid
+          title: Run Id
+        status:
+          type: string
+          title: Status
+        reused:
+          type: boolean
+          title: Reused
+      type: object
+      required:
+      - run_id
+      - status
+      - reused
+      title: WBSLiveReviewResponse
+    WBSModelCandidateRequest:
+      properties:
+        profile:
+          type: string
+          pattern: ^[a-z][a-z0-9_]{1,40}$
+          title: Profile
+        expected_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+          title: Expected Digest
+        title:
+          type: string
+          maxLength: 300
+          minLength: 1
+          title: Title
+        request_id:
+          type: string
+          format: uuid
+          title: Request Id
+        decisions:
+          items:
+            $ref: '#/components/schemas/WBSModelNodeDecision'
+          type: array
+          maxItems: 80
+          minItems: 1
+          title: Decisions
+      additionalProperties: false
+      type: object
+      required:
+      - profile
+      - expected_digest
+      - title
+      - request_id
+      - decisions
+      title: WBSModelCandidateRequest
+    WBSModelNodeDecision:
+      properties:
+        ref:
+          type: string
+          pattern: ^n[1-9][0-9]{0,2}$
+          title: Ref
+        decision:
+          type: string
+          enum:
+          - accept
+          - edit
+          - discard
+          title: Decision
+        name:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+          title: Name
+      additionalProperties: false
+      type: object
+      required:
+      - ref
+      - decision
+      title: WBSModelNodeDecision
+    WBSProposalProvidersResponse:
+      properties:
+        providers:
+          items:
+            type: string
+            enum:
+            - deterministic
+            - model
+          type: array
+          title: Providers
+      type: object
+      required:
+      - providers
+      title: WBSProposalProvidersResponse
   securitySchemes:
     HTTPBearer:
       type: http
