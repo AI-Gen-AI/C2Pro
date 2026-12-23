@@ -407,3 +407,73 @@ async def test_prior_snapshot_coverage_is_never_inherited() -> None:
     snapshot, risk = await _write(state, prior=[prior])
     assert risk["score"] is None
     assert snapshot.health_vector["risk_coverage"]["status"] == "unknown"
+
+@pytest.mark.asyncio
+async def test_b10_pins_cutoff_and_does_not_change_v0_composite() -> None:
+    """TS-UD-HEALTH-B10-003: persist one report without affecting the v0 rollup."""
+    from datetime import UTC, timedelta
+    from decimal import Decimal
+
+    from src.health.application.b10_scoring import B10ScoringService
+    from src.health.domain.b10 import BudgetComparison, MoneyEvidence, RevisionEvidence
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    exact_cutoff = _now().replace(tzinfo=UTC)
+    before, after = uuid4(), uuid4()
+
+    class Cost:
+        async def read_cost(self, project, tenant, cutoff):
+            assert (project, tenant, cutoff) == (project_id, tenant_id, exact_cutoff)
+            return BudgetComparison(
+                contracted=MoneyEvidence(
+                    amount=Decimal(100),
+                    currency="EUR",
+                    source=RevisionEvidence(
+                        revision_id=before,
+                        locator="Accepted!F25",
+                        observed_at=cutoff,
+                    ),
+                ),
+                forecast=MoneyEvidence(
+                    amount=Decimal(110),
+                    currency="EUR",
+                    source=RevisionEvidence(
+                        revision_id=after,
+                        locator="Estimate!F25",
+                        observed_at=cutoff,
+                    ),
+                ),
+                forecast_update_due_at=cutoff + timedelta(days=1),
+                totals_complete=True,
+                scope_reconciled=True,
+                tax_basis_matches=True,
+            )
+
+    state = _ProjectStateRepo(_state(project_id, tenant_id))
+    baseline = await SnapshotWriter(state, _SnapshotRepo(), clock=_now).write_snapshot(
+        project_id,
+        tenant_id,
+        SnapshotTrigger.SCHEDULED,
+    )
+    snapshot = await SnapshotWriter(
+        state, _SnapshotRepo(), clock=_now, b10=B10ScoringService(cost=Cost())
+    ).write_snapshot(
+        project_id,
+        tenant_id,
+        SnapshotTrigger.SCHEDULED,
+    )
+    for key in (
+        "dimensions",
+        "composite_score",
+        "composite_band",
+        "composite_trend",
+        "risk_coverage",
+    ):
+        assert snapshot.health_vector[key] == baseline.health_vector[key]
+    audit = snapshot.health_vector["b10"]
+    assert audit["cutoff"] == "2026-06-16T09:00:00Z"
+    assert audit["schedule"]["score"] is None
+    assert audit["cost"]["score"] == 0
+    assert audit["cost"]["inputs"]["contracted"]["source"]["revision_id"] == str(before)
+    assert audit["cost"]["inputs"]["forecast"]["source"]["revision_id"] == str(after)

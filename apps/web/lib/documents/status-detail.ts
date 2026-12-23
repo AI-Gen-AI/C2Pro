@@ -8,6 +8,8 @@ const EXACT: Record<string, string> = {
     "El procesamiento superó el tiempo máximo; puedes reintentarlo.",
   "Upload accepted. Ingestion is queued; analysis has not started.":
     "Archivo recibido. Pendiente de lectura.",
+  "Schedule source stored. Request review for this exact version.":
+    "Cronograma CSV guardado. Puedes pedir la validación de esta versión.",
   "Document parsing is in progress. Analysis has not started.":
     "Se está leyendo el documento. El análisis no ha empezado.",
   "Document parsing and RAG ingestion completed. Analysis must be triggered separately.":

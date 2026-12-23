@@ -52,6 +52,7 @@ from src.coherence.models import (
     FindingSignal,
     SeverityLevel,
 )
+from src.health.application.b10_scoring import snapshot_cutoff
 from src.health.application.coherence_subscore import coherence_subscore_from_result
 from src.health.application.contract_scorer import score_contract_dimension
 from src.health.application.documentation_scorer import score_documentation_dimension
@@ -1004,6 +1005,24 @@ def snapshot_delta(state: ProjectGraphState) -> dict[str, object]:
     }
 
 
+def _snapshot_health_identity(vector: dict[str, object]) -> dict[str, object]:
+    """Compare immutable evidence and outcomes, not time elapsed on a graph retry."""
+    b10 = vector.get("b10")
+    if not isinstance(b10, dict):
+        return vector
+    return {**vector, "b10": {key: value for key, value in b10.items() if key != "cutoff"}}
+
+
+async def _health_for_graph_snapshot(
+    state: ProjectGraphState, health_vector: dict[str, object], captured_at: datetime,
+) -> dict[str, object]:
+    scoring = state.get("b10_scoring")
+    if scoring is None:
+        return health_vector
+    report = await scoring.evaluate(state["project_id"], state["tenant_id"], snapshot_cutoff(captured_at))
+    return {**health_vector, "b10": report.model_dump(mode="json")}
+
+
 async def write_snapshot(state: ProjectGraphState) -> dict[str, Any]:
     """Record the completed graph state without turning null coherence into a score."""
     repository = state.get("snapshot_repository")
@@ -1037,19 +1056,20 @@ async def write_snapshot(state: ProjectGraphState) -> dict[str, Any]:
     if health_vector is None:
         raise ValueError("cannot persist a snapshot without a health result")
     try:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        health_vector = await _health_for_graph_snapshot(state, health_vector, now)
         previous = await repository.latest(state["project_id"], state["tenant_id"])
         if (
             previous is not None
             and previous.trigger is SnapshotTrigger.GRAPH_COMPLETED
             and previous.counts == counts
-            and previous.health_vector == health_vector
+            and _snapshot_health_identity(previous.health_vector) == _snapshot_health_identity(health_vector)
             and previous.coherence_subscore == coherence.overall_score
         ):
             return {
                 "snapshot_id": previous.snapshot_id,
                 "node_results": _ok("write_snapshot", {"snapshot_reused": True}),
             }
-        now = datetime.now(UTC).replace(tzinfo=None)
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=state["project_id"],

@@ -260,7 +260,7 @@ export async function uploadDocument(
     token?: string | null;
     tenantId?: string | null;
   },
-): Promise<{ id: string; task_id: string }> {
+): Promise<{ id: string; task_id: string | null }> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("document_type", documentType);

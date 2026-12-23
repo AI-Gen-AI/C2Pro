@@ -364,3 +364,6 @@ async def test_run_project_graph_async_wires_same_session_runner(monkeypatch) ->
     assert isinstance(runner, SqlAlchemyCoherenceAlertCorrelationRunner)
     assert runner._session is session
     assert (runner._project_id, runner._tenant_id) == (project_id, tenant_id)
+    b10 = captured["b10_scoring"]
+    assert b10._cost is b10._schedule
+    assert b10._cost._session is session

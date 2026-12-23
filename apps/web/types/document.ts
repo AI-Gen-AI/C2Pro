@@ -6,7 +6,7 @@
 export type DocumentType = 'contract' | 'schedule' | 'budget' | 'specification' | 'technical_spec' | 'drawing' | 'other';
 
 /** Processing status for documents */
-export type DocumentProcessingStatus = 'queued' | 'processing' | 'parsed' | 'error';
+export type DocumentProcessingStatus = 'queued' | 'processing' | 'parsed' | 'error' | 'stored_for_review';
 
 /**
  * User-facing lifecycle state. Unlike the polling status, it keeps
@@ -38,7 +38,7 @@ export interface DocumentInfo {
   /** Document type */
   type: DocumentType;
   /** File extension */
-  extension: 'pdf' | 'xlsx' | 'bc3' | 'docx' | 'dwg';
+  extension: 'pdf' | 'xlsx' | 'bc3' | 'docx' | 'dwg' | 'csv';
   /** URL or path to the document */
   url: string;
   /** Total number of pages (for PDFs) */
