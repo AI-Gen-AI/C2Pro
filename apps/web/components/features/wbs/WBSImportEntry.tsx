@@ -1,9 +1,15 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  WBS_TEMPLATE_CSV,
+  describeDiagnostic,
+  describeSourceRef,
+  plural,
+} from "./wbsImportMessages";
 import { uploadDocument } from "@/lib/api";
 import { getAuthContextKey } from "@/lib/api/auth-refresh";
 import { listDocumentRevisionStatusesEndpointApiV1DocumentsDocumentIdRevisionsGet as listRevisions } from "@/lib/api/generated/documents/documents";
@@ -58,6 +64,18 @@ export function WBSImportEntry({
   const [draftCreated, setDraftCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [templateUrl, setTemplateUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof URL.createObjectURL !== "function") return;
+    const url = URL.createObjectURL(
+      new Blob(["\uFEFF", WBS_TEMPLATE_CSV], {
+        type: "text/csv;charset=utf-8",
+      }),
+    );
+    setTemplateUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, []);
   useLayoutEffect(() => () => inFlight.current?.abort(), []);
 
   function start() {
@@ -218,15 +236,28 @@ export function WBSImportEntry({
       <div className="space-y-2">
         <Label htmlFor="wbs-import-file">Archivo de estructura</Label>
         <div className="flex flex-wrap items-center gap-2">
-          <Input
+          <input
+            ref={picker}
             id="wbs-import-file"
             type="file"
             accept=".xlsx,.csv,.json"
             aria-describedby="wbs-import-help"
-            className="min-w-0 max-w-sm"
+            className="sr-only"
+            tabIndex={-1}
             disabled={disabled || busy !== null}
             onChange={(event) => selectFile(event.target.files?.[0] ?? null)}
           />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => picker.current?.click()}
+            disabled={disabled || busy !== null}
+          >
+            Seleccionar archivo
+          </Button>
+          <span className="min-w-0 break-words text-sm text-muted-foreground">
+            {file ? file.name : "Ningún archivo seleccionado"}
+          </span>
           {!result ? (
             <Button
               type="button"
@@ -241,6 +272,18 @@ export function WBSImportEntry({
         <p id="wbs-import-help" className="text-xs text-muted-foreground">
           XLSX, CSV o JSON (hasta 10 MB). En Excel o CSV, usa la columna name y,
           para indicar la jerarquía, level o parent_code.
+          {templateUrl ? (
+            <>
+              {" "}
+              <a
+                href={templateUrl}
+                download="plantilla-wbs.csv"
+                className="underline"
+              >
+                Descargar plantilla de ejemplo
+              </a>
+            </>
+          ) : null}
         </p>
       </div>
       {busy ? (
@@ -260,8 +303,11 @@ export function WBSImportEntry({
               Vista previa: {file?.name}
             </h4>
             <p role="status" className="text-sm text-muted-foreground">
-              {result.row_count} filas · {result.warning_count} avisos ·{" "}
-              {result.blocking_count} errores que impiden crear el borrador
+              {plural(result.row_count, "fila", "filas")} ·{" "}
+              {plural(result.warning_count, "aviso", "avisos")} ·{" "}
+              {result.blocking_count === 1
+                ? "1 error que impide crear el borrador"
+                : `${result.blocking_count} errores que impiden crear el borrador`}
             </p>
           </div>
           {result.diagnostics.length ? (
@@ -276,8 +322,7 @@ export function WBSImportEntry({
                     <strong>
                       {item.severity === "WARNING" ? "Aviso" : "Error"}:
                     </strong>{" "}
-                    {item.source_ref ? `${item.source_ref}: ` : ""}
-                    {item.message}
+                    {describeDiagnostic(item)}
                   </li>
                 ))}
               {result.diagnostics.length > DIAGNOSTIC_LIMIT ? (
@@ -298,8 +343,11 @@ export function WBSImportEntry({
                     {row.code}: {row.name}
                   </span>{" "}
                   <span className="text-xs text-muted-foreground">
-                    ({row.ref}
-                    {row.parent ? `, depende de ${row.parent}` : ""})
+                    ({describeSourceRef(row.ref) ?? row.ref}
+                    {row.parent
+                      ? `, depende de ${describeSourceRef(row.parent) ?? row.parent}`
+                      : ""}
+                    )
                   </span>
                 </li>
               ))}

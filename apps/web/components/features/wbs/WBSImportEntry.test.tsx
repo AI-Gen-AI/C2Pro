@@ -41,12 +41,12 @@ const imported = {
   diagnostics: [],
   snapshot: {
     rows: [
-      { source_ref: "csv:2", normalized_code: "01", name: "Engineering" },
+      { source_ref: "row:2", normalized_code: "01", name: "Engineering" },
       {
-        source_ref: "csv:3",
+        source_ref: "row:3",
         normalized_code: "01.1",
         name: "Design",
-        parent_source_ref: "csv:2",
+        parent_source_ref: "row:2",
       },
     ],
   },
@@ -98,7 +98,7 @@ describe("WBS upload and explicit candidate entry", () => {
     const file = choose();
     load();
     expect(await screen.findByText("01: Engineering")).toBeInTheDocument();
-    expect(screen.getByText(/depende de csv:2/)).toBeInTheDocument();
+    expect(screen.getByText(/depende de Fila 2/)).toBeInTheDocument();
     expect(api.upload).toHaveBeenCalledWith("project-a", file, "wbs");
     expect(api.revisions).toHaveBeenCalledWith(
       "doc-a",
@@ -135,8 +135,9 @@ describe("WBS upload and explicit candidate entry", () => {
       diagnostics: [
         {
           severity: "BLOCKING_ERROR",
-          source_ref: "csv:3",
-          message: "Parent not found",
+          source_ref: "row:4",
+          code: "PARENT_UNRESOLVED",
+          message: "parent code 'S.9' matches no row",
         },
       ],
     });
@@ -150,7 +151,9 @@ describe("WBS upload and explicit candidate entry", () => {
     choose();
     load();
     expect(
-      await screen.findByText(/csv:3: Parent not found/),
+      await screen.findByText(
+        /Fila 4: el código padre «S\.9» no existe en el archivo\./,
+      ),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Crear borrador editable" }),
@@ -292,5 +295,49 @@ describe("WBS upload and explicit candidate entry", () => {
       release({ id: "doc-a" });
     });
     expect(api.revisions).not.toHaveBeenCalled();
+  });
+
+  it("uses singular counts, a custom file button and a downloadable example template", async () => {
+    const create = vi.fn(() => "blob:template");
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    api.parse.mockResolvedValue({
+      ...imported,
+      status: "INVALID",
+      row_count: 1,
+      warning_count: 1,
+      blocking_count: 1,
+      diagnostics: [
+        {
+          severity: "BLOCKING_ERROR",
+          code: "NAME_REQUIRED",
+          source_ref: "row:5",
+          message: "x",
+        },
+      ],
+    });
+    render(
+      <WBSImportEntry
+        projectId="project-a"
+        disabled={false}
+        onDraftCreated={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Seleccionar archivo" }),
+    ).toBeEnabled();
+    expect(screen.getByText("Ningún archivo seleccionado")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Descargar plantilla de ejemplo" }),
+    ).toHaveAttribute("download", "plantilla-wbs.csv");
+    choose();
+    load();
+    expect(
+      await screen.findByText(
+        /1 fila · 1 aviso · 1 error que impide crear el borrador/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Fila 5: falta el nombre del elemento\./),
+    ).toBeInTheDocument();
   });
 });
