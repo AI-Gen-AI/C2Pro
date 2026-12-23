@@ -18,10 +18,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
 
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
+from src.core.exceptions import C2ProException
 from src.core.tenants.types import require_tenant_id
 from src.wbs.adapters.http.governance_router import WBSChangeSetSummary, change_set_summary
 from src.wbs.adapters.persistence.governance_repository import Actor
@@ -370,7 +372,19 @@ async def approve_wbs_change_set(
         project_id=project_id, change_set_id=change_set_id, tenant_id=tenant_id, actor=_actor(current_user),
         expected_revision=body.expected_revision, expected_digest=body.expected_digest,
     )
-    await service.session.commit()
+    try:
+        await service.session.commit()
+    except IntegrityError as exc:
+        cause = exc.orig.__cause__
+        if getattr(cause, "constraint_name", None) not in {
+            "trg_procurement_baseline_require_links", "fk_procurement_package_current_wbs",
+        }:
+            raise
+        await service.session.rollback()
+        raise C2ProException(
+            message="Reasigna los paquetes de compra enlazados a los nodos retirados antes de aplicar la WBS.",
+            code="PROCUREMENT_WBS_REASSIGNMENT_REQUIRED", status_code=409,
+        ) from exc
     enqueued = enqueue_baseline_snapshot(project_id=project_id, tenant_id=tenant_id, result=result)
     return WBSApplyResponse(
         change_set_id=result.change_set_id, baseline_id=result.baseline_id, baseline_no=result.baseline_no,
