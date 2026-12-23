@@ -3,12 +3,13 @@
 The existing offline HITL harness supplies a source-backed finding in place of
 the external AI provider. The test captures transport calls, then invokes the
 real ingestion / approved-evaluation consumers with their published identity.
-It checks the comparison and authoritative contractual-deadline endpoint.
-It does not exercise the B10 dimensions or the Plazos page.
+It checks comparison, the synchronous deadline switch, and the B10 schedule
+score after the real snapshot task consumes the emitted approval jobs.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -17,9 +18,12 @@ import pytest
 from fastapi import Depends
 from sqlalchemy import text
 
+from src.analysis.adapters.http import structured_source_trust_router as structured_routes
 from src.analysis.adapters.persistence.document_artifact_repository import (
     SqlAlchemyDocumentArtifactRepository,
 )
+from src.analysis.application import structured_source_trust as structured_service
+from src.analysis.application.structured_source_trust import ImmutableStructuredSourceVerifier
 from src.analysis.domain.contracts import DocumentArtifact, RiskItem
 from src.analysis.domain.trust import TrustState
 from src.coherence.application.approved_evaluation import (
@@ -28,17 +32,28 @@ from src.coherence.application.approved_evaluation import (
     load_outcome,
     run_evaluation,
 )
+from src.core.auth.models import User
 from src.core.tasks import approved_evaluation as approved_evaluation_task
-from src.core.tasks import ingestion_tasks
+from src.core.tasks import ingestion_tasks, snapshot_tasks
+from src.core.tenants.types import require_tenant_id
 from src.documents.adapters.http import router as docs_router
+from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
+from src.health.adapters.b10_source_receipts import contract_receipt, read_health_source_receipts
+from src.health.adapters.http import router as health_module
 from src.modules.hitl.adapters.checkpoint_service import CheckpointService
 from src.modules.hitl.adapters.http.dependencies import (
     get_hitl_service,
     get_resume_workflow_use_case,
 )
+from src.modules.hitl.adapters.persistence import resume_ownership
 from src.modules.hitl.adapters.persistence.repository import SqlAlchemyReviewQueueRepository
 from src.modules.hitl.application.resume_workflow_use_case import ResumeWorkflowUseCase
 from src.temporal.adapters.http import router as temporal_router
+from src.temporal.adapters.persistence.project_snapshot_repository import (
+    SqlAlchemyProjectSnapshotRepository,
+)
+from src.temporal.application import project_snapshot_trigger
+from src.temporal.application import snapshot_writer as worker_clock
 from tests.integration.document_flow import test_758_checkpoint_lineage_authority_fence as lineage
 from tests.integration.document_flow.test_758_checkpoint_lineage_authority_fence import (
     _clean_recovery_discovery_rows,  # noqa: F401
@@ -64,11 +79,35 @@ from tests.modules.integration.test_p0b_crash_safe_resume_recovery import (
     independent_sessions,  # noqa: F401
 )
 
+REAL_SNAPSHOT_ENQUEUE = project_snapshot_trigger.enqueue_project_snapshot
+
 FIXTURES = Path(__file__).resolve().parents[4] / "web/src/tests/e2e/test-data/pj01"
+
+# Synthetic dates corresponding to the existing PJ01 A/C contract PDFs.
+CUTOFFS = {
+    "base_A": "2025-12-20T10:00:00Z",
+    "C_propuesta": "2025-12-20T11:00:00Z",
+    "C_aprobada": "2025-12-20T12:00:00Z",
+    "caducidad_prevision": "2025-12-20T13:00:00Z",
+}
+SCHEDULE_SOURCES = {
+    "cronograma-base.csv": (
+        "Hito,Cláusula PJ01 p.1,Fecha de referencia,Regla\r\n"
+        "INICIO,3.1,2025-06-01,Obligación de inicio; enlace separado\r\n"
+        "ESTRUCTURA,3.2,2025-09-29,120 días naturales desde el inicio documentado; no sustituye un vencimiento no resuelto\r\n"
+        "FIN,3.1,2025-12-31,Practical Completion; la revisión contractual C no modifica este cronograma base\r\n"
+    ),
+    "cronograma-prevision.csv": (
+        "Hito,Fecha,Dato,Documento/locator\r\n"
+        "INICIO,2025-06-01,fecha real propuesta,acta-hitos fila INICIO\r\n"
+        "ESTRUCTURA,2025-09-29,fecha real propuesta,acta-hitos fila ESTRUCTURA\r\n"
+        "FIN,2026-01-15,fecha prevista fija en A y C,cronograma-prevision fila FIN\r\n"
+    ),
+}
 
 
 @pytest.mark.asyncio
-async def test_approved_a_to_new_c_real_http_and_pg(
+async def test_pj01_contract_approval_emits_scored_snapshot(
     app,
     client,
     db,
@@ -84,11 +123,42 @@ async def test_approved_a_to_new_c_real_http_and_pg(
     monkeypatch.setenv("C2PRO_AI_MOCK", "1")
     monkeypatch.setattr(lineage, "_build_interrupting_graph", _build_graph_with_durable_persistence)
     monkeypatch.setattr(temporal_router, "get_session_with_tenant", independent_sessions)
+    monkeypatch.setattr(health_module, "get_session_with_tenant", independent_sessions)
     app.dependency_overrides[docs_router.get_storage_service] = lambda: worker
+
+    class TestClock(datetime):
+        current = datetime.fromisoformat(CUTOFFS["base_A"])
+
+        @classmethod
+        def now(cls, tz=None):
+            value = cls.current
+            return value.replace(tzinfo=None) if tz is None else value.astimezone(tz)
+
+        @classmethod
+        def move(cls, stage, tick=0):
+            cls.current = datetime.fromisoformat(CUTOFFS[stage]) + timedelta(microseconds=tick)
+
+    monkeypatch.setattr(health_module, "datetime", TestClock)
+    monkeypatch.setattr(structured_service, "datetime", TestClock)
+    monkeypatch.setattr(structured_routes, "get_session_with_tenant", independent_sessions)
+    monkeypatch.setattr(
+        structured_routes,
+        "_verifier",
+        lambda: ImmutableStructuredSourceVerifier(storage=worker, parser=ExcelFileParser()),
+    )
     await _apply_finding_ledger_schema(db)
     await apply_grants_schema(db)
+    await db.commit()
     pending = []
     approval_jobs = []
+    snapshot_jobs = []
+
+    def capture_snapshot_job(**kwargs):
+        snapshot_jobs.append(kwargs)
+
+    monkeypatch.setattr(snapshot_tasks.write_project_snapshot, "delay", capture_snapshot_job)
+    monkeypatch.setattr(project_snapshot_trigger, "enqueue_project_snapshot", REAL_SNAPSHOT_ENQUEUE)
+    monkeypatch.setattr(worker_clock, "_utcnow", TestClock.now)
 
     def capture_approval_job(*, kwargs, retry):
         assert retry is False
@@ -132,7 +202,14 @@ async def test_approved_a_to_new_c_real_http_and_pg(
     tenant_id = test_user.tenant_id
     actors = Actors(db, SimpleNamespace(tenant_id=tenant_id, project_id=project_id))
     await actors.mode("enforce")
+    test_user.clerk_user_id = f"clerk_t8_requester_{test_user.id.hex}"
+    await db.commit()
     await actors.grant(test_user, READ, FIND, APPROVE)
+    reviewer = await actors.user(label="independent_source_approver")
+    await actors.grant(reviewer, READ, APPROVE)
+    reviewer_row = await db.get(User, reviewer.id)
+    assert reviewer_row is not None and reviewer_row.id != test_user.id
+    reviewer_headers = get_auth_headers(user=reviewer_row)
     saver, register = real_saver
     base = await request(
         "POST",
@@ -222,7 +299,7 @@ async def test_approved_a_to_new_c_real_http_and_pg(
         await db.commit()
         return w
 
-    async def decide(w):
+    async def decide(w, stage):
         async def request_db():
             async with independent_sessions(tenant_id) as session:
                 yield session
@@ -243,10 +320,43 @@ async def test_approved_a_to_new_c_real_http_and_pg(
         app.dependency_overrides[get_hitl_service] = hitl
         app.dependency_overrides[get_resume_workflow_use_case] = resume
         await _decide(w, test_user, _submission(w, ordinal=0, expected=0))
-        result = await request(
-            "POST", f"/hitl/queue/{w.review_item_id}/approve", json={"row_id": str(w.review_row_id)}
+        TestClock.move(stage, tick=-20)
+        finalization = str(resume_ownership._FINALIZE_REVIEW_SQL)
+        assert finalization.count("approved_at = now()") == 1
+        # Test-clock only. The actual resumable live HTTP workflow writes its own
+        # authoritative timestamp once, directly in its normal transaction.
+        test_sql = text(
+            finalization.replace(
+                "approved_at = now()", "approved_at = cast(:test_approved_clock as timestamp)"
+            )
         )
+        with monkeypatch.context() as local:
+            local.setattr(
+                resume_ownership,
+                "_FINALIZE_REVIEW_SQL",
+                test_sql.bindparams(test_approved_clock=TestClock.now()),
+            )
+            result = await request(
+                "POST",
+                f"/hitl/queue/{w.review_item_id}/approve",
+                json={"row_id": str(w.review_row_id)},
+            )
         assert result["current_status"].lower() == "approved", result
+        async with independent_sessions(tenant_id) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT approved_at, approved_by FROM review_items WHERE id=cast(:r as uuid)"
+                    ),
+                    {"r": w.review_row_id},
+                )
+            ).one()
+            assert row.approved_at == TestClock.now() and row.approved_by, row
+            receipt = await contract_receipt(
+                session, tenant_id, project_id, w.revision_id, TestClock.now(UTC)
+            )
+            assert receipt is not None and receipt.revision_id == w.revision_id, (receipt, row)
+            assert receipt.observed_at == TestClock.now(UTC)
 
     async def verify_a17(w):
         assert len(approval_jobs) == 1, approval_jobs
@@ -287,12 +397,219 @@ async def test_approved_a_to_new_c_real_http_and_pg(
         ), rows
         return completion["id"]
 
+    async def approve_source_revision(doc, revision, purpose, health_use=None):
+        data = {
+            "idempotency_key": f"pj01-candidate-{purpose}",
+            "reason": "Revisión sintética de la fuente exacta",
+        }
+        if health_use is not None:
+            data["health_use"] = health_use
+        pending_source = await request(
+            "POST",
+            f"/documents/{doc}/revisions/{revision}/trust-candidate",
+            201,
+            json=data,
+        )
+        assert pending_source["trust_state"] == "proposed"
+        assert pending_source["revision_id"] == str(revision)
+        identifiers = {
+            name: pending_source[name]
+            for name in ("review_row_id", "artifact_id", "artifact_version", "artifact_hash")
+        }
+        decision = {
+            **identifiers,
+            "decision": "APPROVE",
+            "idempotency_key": f"pj01-approve-{purpose}",
+            "reason": "Revisión sintética independiente de la fuente exacta",
+        }
+        own_denial = await request(
+            "POST",
+            "/structured-source-trust/decisions",
+            403,
+            json={**decision, "idempotency_key": f"pj01-denied-{purpose}"},
+        )
+        assert own_denial["detail"]["code"] == "SEPARATION_OF_DUTIES_REQUIRED", own_denial
+        good = await request(
+            "POST", "/structured-source-trust/decisions", json=decision, headers=reviewer_headers
+        )
+        assert (
+            good["trust_state"] == "trusted" and good["independent"] and not good["self_approved"]
+        )
+        return good
+
+    async def upload_schedule(name):
+        uploaded = await request(
+            "POST",
+            project + "/documents",
+            202,
+            files={"file": (name, SCHEDULE_SOURCES[name].encode("utf-8-sig"), "text/csv")},
+            data={"document_type": "schedule"},
+        )
+        assert pending == [], "schedule CSV unexpectedly queued general analysis"
+        doc = uploaded["id"]
+        [revision] = await request("GET", f"/documents/{doc}/revisions")
+        return doc, revision["revision_id"]
+
+    async def approve_reviewed_sources(a):
+        await request(
+            "POST",
+            project + "/documents",
+            400,
+            files={
+                "file": (
+                    "cronograma-base.csv",
+                    SCHEDULE_SOURCES["cronograma-base.csv"].encode("utf-8-sig"),
+                    "text/csv",
+                )
+            },
+            data={"document_type": "contract"},
+        )
+        rows = (await request("GET", project + "/deadlines"))["items"]
+        assert all(row["evidence"]["revision_id"] == str(a.revision_id) for row in rows)
+        (fixed,) = [row for row in rows if row["due_date"]]
+        (relative,) = [row for row in rows if row["unresolved_reason"] == "relative_to_event"]
+        async with independent_sessions(tenant_id) as session:
+            read_code = text("SELECT clause_code FROM clauses WHERE id=cast(:id as uuid)")
+            fixed_code = await session.scalar(read_code, {"id": fixed["evidence"]["clause_id"]})
+            relative_code = await session.scalar(
+                read_code, {"id": relative["evidence"]["clause_id"]}
+            )
+        assert fixed_code.startswith("3") and relative_code.startswith("3")
+        baseline = await upload_schedule("cronograma-base.csv")
+        forecast = await upload_schedule("cronograma-prevision.csv")
+        cases = [
+            (
+                baseline,
+                {
+                    "role": "schedule_baseline",
+                    "contract_document_id": str(document_id),
+                    "milestones": [
+                        {
+                            "key": "FIN",
+                            "clause_code": fixed_code,
+                            "quote_contains": "Practical Completion",
+                            "completion": True,
+                        },
+                        {
+                            "key": "ESTRUCTURA",
+                            "clause_code": relative_code,
+                            "quote_contains": "structural milestone",
+                            "completion": False,
+                        },
+                    ],
+                },
+            ),
+            (
+                forecast,
+                {
+                    "role": "schedule_forecast",
+                    "baseline_revision_id": baseline[1],
+                    "valid_until": CUTOFFS["caducidad_prevision"],
+                },
+            ),
+        ]
+        for n, ((doc, rev), use) in enumerate(cases):
+            TestClock.move("base_A", tick=-10 + n)
+            decision = await approve_source_revision(doc, rev, use["role"], use)
+            async with independent_sessions(tenant_id) as session:
+                persisted = (
+                    await session.execute(
+                        text(
+                            "SELECT occurred_at, actor, payload FROM project_events WHERE event_id=cast(:id as uuid)"
+                        ),
+                        {"id": decision["event_id"]},
+                    )
+                ).one()
+                assert persisted.occurred_at == TestClock.now()
+                assert persisted.actor == f"user:{reviewer_row.id}"
+                assert persisted.payload["source_assessment"] == "HEALTH_USE_APPROVED"
+                assert persisted.payload["health_use"]["role"] == use["role"]
+                receipts = await read_health_source_receipts(
+                    session, tenant_id, project_id, TestClock.now(UTC)
+                )
+                assert len(receipts) == n + 1, receipts
+                assert sum(str(r.evidence.revision_id) == rev for r in receipts) == 1
+        return baseline, forecast
+
+    async def check_b10(approved, score, band, date, versions):
+        response = await request("GET", project + "/health")
+        schedule = response["b10"]["schedule"]
+        assert (schedule["score"], schedule["band"]) == (score, band), schedule
+        assert schedule["inputs"]["coverage"] == "partial", schedule
+        assert schedule["inputs"]["largest_delay_days"] == (15 if score == 50 else 0), schedule
+        assert schedule["inputs"]["approved_baseline"]["revision_id"] == versions[0][1], schedule
+        (fixed,) = [m for m in schedule["inputs"]["milestones"] if m["due"] is not None]
+        (relative,) = [m for m in schedule["inputs"]["milestones"] if m["due"] is None]
+        assert fixed["due"]["date"] == date and fixed["due"]["source"]["revision_id"] == str(
+            approved.revision_id
+        ), fixed
+        assert (
+            fixed["forecast"]["date"] == "2026-01-15"
+            and fixed["forecast"]["source"]["revision_id"] == versions[1][1]
+        ), fixed
+        assert relative["exclusion_reason"] == "Plazo sin fecha fija: depende de un hito", relative
+
+    async def deliver_approval(approved, stage):
+        approval_jobs = [
+            job for job in snapshot_jobs if job["trigger"] in {"graph_completed", "hitl_correction"}
+        ]
+        jobs_by_trigger = {j["trigger"]: j for j in approval_jobs}
+        assert len(approval_jobs) == len(jobs_by_trigger) == 2, snapshot_jobs
+        assert set(jobs_by_trigger) == {"graph_completed", "hitl_correction"}, snapshot_jobs
+        async with independent_sessions(tenant_id) as session:
+            for trigger, j in jobs_by_trigger.items():
+                assert j["tenant_id"] == str(tenant_id) and j["project_id"] == str(project_id), j
+                event = (
+                    await session.execute(
+                        text(
+                            "SELECT event_type, resume_operation_id FROM project_events WHERE event_id=cast(:i as uuid) AND project_id=cast(:p as uuid) AND tenant_id=cast(:t as uuid)"
+                        ),
+                        {"i": j["source_event_id"], "p": project_id, "t": tenant_id},
+                    )
+                ).one()
+                assert (
+                    event.event_type == trigger.replace("_", ".")
+                    and event.resume_operation_id is not None
+                ), event
+            assert await latest_approval(session, project_id, tenant_id) == ApprovedRevision(
+                approved.revision_id, approved.artifact_id
+            )
+        with monkeypatch.context() as local:
+            local.setattr(snapshot_tasks, "init_db", lambda: None)
+            local.setattr(
+                snapshot_tasks, "get_raw_session", lambda: independent_sessions(tenant_id)
+            )
+            for n, j in enumerate(jobs_by_trigger.values()):
+                TestClock.move(stage, tick=n)
+                payload = {
+                    "project_id": UUID(j["project_id"]),
+                    "tenant_id": require_tenant_id(j["tenant_id"]),
+                    "trigger": j["trigger"],
+                    "source_event_id": UUID(j["source_event_id"]),
+                }
+                written = await snapshot_tasks._write_project_snapshot_async(**payload)
+                assert written["status"] == "ok", written
+                replayed = await snapshot_tasks._write_project_snapshot_async(**payload)
+                assert replayed == written, (replayed, written)
+                async with independent_sessions(tenant_id) as session:
+                    snap = await SqlAlchemyProjectSnapshotRepository(session).latest(
+                        project_id, tenant_id
+                    )
+                    assert (
+                        str(snap.snapshot_id) == written["snapshot_id"]
+                        and str(snap.source_event_id) == j["source_event_id"]
+                    ), snap
+        snapshot_jobs.clear()
+
     a = await consume(1, "31/12/2025")
     assert not approval_jobs
     assert (await request("GET", project + "/deadlines"))["items"] == []
-    await decide(a)
+    await decide(a, "base_A")
     deadline_a = await check_deadlines(a, "2025-12-31", "31/12/2025")
     await verify_a17(a)
+    versions = await approve_reviewed_sources(a)
+    await deliver_approval(a, "base_A")
+    await check_b10(a, 50, "at_risk", "2025-12-31", versions)
     revisions = await request("GET", document + "/revisions")
     assert [(r["rev_no"], r["trust_state"], r["is_current"]) for r in revisions] == [
         (1, "trusted", True)
@@ -362,9 +679,17 @@ async def test_approved_a_to_new_c_real_http_and_pg(
             a.revision_id, a.artifact_id
         )
     assert await check_deadlines(a, "2025-12-31", "31/12/2025") == deadline_a
-    await decide(c)
+    assert all(j["trigger"] not in {"graph_completed", "hitl_correction"} for j in snapshot_jobs), (
+        snapshot_jobs
+    )
+    TestClock.move("C_propuesta")
+    await check_b10(a, 50, "at_risk", "2025-12-31", versions)
+    await decide(c, "C_aprobada")
     assert await check_deadlines(c, "2026-04-30", "30/04/2026") != deadline_a
     await verify_a17(c)
+    await check_b10(a, 50, "at_risk", "2025-12-31", versions)
+    await deliver_approval(c, "C_aprobada")
+    await check_b10(c, 100, "healthy", "2026-04-30", versions)
     async with independent_sessions(tenant_id) as session:
         assert (
             await run_evaluation(
@@ -383,5 +708,13 @@ async def test_approved_a_to_new_c_real_http_and_pg(
     assert approved_detail["revision_status"]["trust_state"] == "trusted"
     assert approved_detail["revision_status"]["is_current"] is True
     foreign_headers = get_auth_headers(user=test_user_2, tenant=test_tenant_2)
+    await request("GET", project + "/health", 404, headers=foreign_headers)
     await request("GET", detail_url, 404, headers=foreign_headers)
     await request("GET", project + "/deadlines", 404, headers=foreign_headers)
+    TestClock.move("caducidad_prevision", tick=1)
+    expired = await request("GET", project + "/health")
+    assert expired["b10"]["schedule"]["score"] is None
+    assert expired["b10"]["schedule"]["reason_code"] == "forecast_expired"
+    async with independent_sessions(tenant_id) as session:
+        latest = await SqlAlchemyProjectSnapshotRepository(session).latest(project_id, tenant_id)
+        assert latest is not None and latest.health_vector["b10"]["schedule"]["score"] == 100
