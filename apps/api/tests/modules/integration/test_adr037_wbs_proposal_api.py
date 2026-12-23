@@ -118,6 +118,17 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
         approved_contract = None
         assert (await client.post(root + "/preview", json=body)).json()["error_code"] == "WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED"
         approved_contract = contract
+        original_budget = receipts[-1]
+        for bad_description in (None, "  ", "100"):
+            incomplete = budget.source.health_budget_rows[0].model_copy(update={"description": bad_description})
+            receipts[-1] = UseReceipt(budget.document_id, budget.evidence, budget.source.model_copy(
+                update={"health_budget_rows": (incomplete,)},
+            ))
+            rejected = await client.post(root + "/preview", json=body)
+            assert rejected.status_code == 409
+            assert rejected.json()["error_code"] == "WBS_PROPOSAL_SOURCE_SCOPE_UNAVAILABLE"
+            assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
+        receipts[-1] = original_budget
         assert (await client.post(root + "/preview", json={**body, "profile": "unsupported"})).json()["error_code"] == "WBS_PROPOSAL_UNSUPPORTED_PROFILE"
         implicit_epc = (await client.post(root + "/preview", json={"provider": "deterministic"})).json()
         assert implicit_epc["proposal"]["profile"] == "epc"
@@ -128,12 +139,14 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
         result = preview.json()
         assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
         assert (await client.post(root + "/preview", json=body)).json()["digest"] == result["digest"]
-        grouping, leaf = result["proposal"]["nodes"]
-        assert grouping["name"] == group and leaf["name"] == label
-        assert leaf["parent_ref"] == grouping["ref"] and leaf["work_package"]
-        assert {origin["revision_id"] for origin in leaf["origins"]} == {
+        grouping, *leaves = result["proposal"]["nodes"]
+        assert grouping["name"] == group and len(leaves) == 2
+        assert all(leaf["name"] == label and leaf["parent_ref"] == grouping["ref"] and leaf["work_package"]
+                   for leaf in leaves)
+        assert {leaf["origins"][0]["revision_id"] for leaf in leaves} == {
             str(schedule.evidence.revision_id), str(budget.evidence.revision_id),
         }
+        assert all(len(leaf["origins"]) == 1 for leaf in leaves)
         draft = {"profile": profile, "expected_digest": result["digest"], "title": "Propuesta revisada"}
         await db.execute(update(ProjectORM).where(ProjectORM.id == s.project).values(wbs_max_levels=1))
         assert (await client.post(root + "/candidates", json=draft)).json()["error_code"] == "WBS_PROPOSAL_STALE"
@@ -147,11 +160,14 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
     change = await db.scalar(select(WBSChangeSetORM))
     assert change is not None and change.status == "DRAFT" and change.submitted_at is None
     nodes = list((await db.scalars(select(WBSChangeSetNodeORM))).all())
-    assert len(nodes) == 2
-    node = next(node for node in nodes if node.control_level == ControlLevel.WORK_PACKAGE.value)
-    parent = next(candidate for candidate in nodes if candidate.node_id == node.parent_id)
+    assert len(nodes) == 3
+    packages = [node for node in nodes if node.control_level == ControlLevel.WORK_PACKAGE.value]
+    parent = next(candidate for candidate in nodes if candidate.node_id == packages[0].parent_id)
     assert parent.name == group and parent.parent_id is None
-    assert node.provenance["proposal"]["origins"] == leaf["origins"]
+    assert all(package.parent_id == parent.node_id for package in packages)
+    assert {package.provenance["proposal"]["origins"][0]["locator"] for package in packages} == {
+        leaf["origins"][0]["locator"] for leaf in leaves
+    }
     assert not await db.scalar(select(func.count()).select_from(WBSBaselineORM))
     assert not await db.scalar(select(func.count()).select_from(WBSNodeORM))
 

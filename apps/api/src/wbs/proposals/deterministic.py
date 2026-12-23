@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import chain
 from types import MappingProxyType
 
 from src.wbs.proposals.contracts import (
@@ -52,8 +51,8 @@ def _category(key: str, rules: tuple[Category, ...]) -> int:
     return matches[0] if len(matches) == 1 else len(rules)
 
 
-def _order(row: SourceRow) -> tuple[str, str, str]:
-    return row.origin.family, row.origin.locator, row.label
+def _order(row: SourceRow) -> tuple[str, str, str, str, str]:
+    return (row.origin.family, row.origin.locator, row.label, str(row.origin.document_id), str(row.origin.revision_id))
 
 
 class DeterministicProposalProvider:
@@ -63,13 +62,15 @@ class DeterministicProposalProvider:
             raise ProposalRejected("WBS_PROPOSAL_UNSUPPORTED_PROFILE")
         if {row.origin.family for row in context.rows} != {"schedule", "budget"}:
             raise ProposalRejected("WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED")
-        groups: dict[int, dict[str, list[SourceRow]]] = defaultdict(lambda: defaultdict(list))
+        groups: dict[int, list[tuple[str, SourceRow]]] = defaultdict(list)
+        labels: Counter[str] = Counter()
         for row in sorted(context.rows, key=_order):
             key = _key(row.label)
-            if not key:
+            if not key or key.replace(" ", "").isdigit():
                 # A locator is not an executable scope. Do not invent scope for that row.
                 raise ProposalRejected("WBS_PROPOSAL_SOURCE_SCOPE_UNAVAILABLE")
-            groups[_category(key, rules)][key].append(row)
+            labels[key] += 1
+            groups[_category(key, rules)].append((key, row))
 
         count = sum(map(len, groups.values())) + (len(groups) if context.max_levels > 1 else 0)
         if count > MAX_PROPOSAL_NODES:
@@ -86,21 +87,23 @@ class DeterministicProposalProvider:
                     work_package=False,
                     rationale=("Agrupación por coincidencia con el perfil elegido." if index < len(rules)
                                else "El perfil no identifica una categoría inequívoca para estas fuentes."),
-                    origins=tuple(dict.fromkeys(r.origin for r in chain.from_iterable(packages.values()))),
+                    origins=tuple(dict.fromkeys(row.origin for _, row in packages)),
                 ))
-            for position, rows in enumerate(packages[key] for key in sorted(packages)):
-                # Prefer a schedule designation over a budget description for the same scope.
-                name = next((row.label for row in rows if row.origin.family == "schedule"), rows[0].label)
-                origins = tuple(dict.fromkeys(row.origin for row in rows))
+            for position, (key, row) in enumerate(sorted(packages, key=lambda item: (item[0], _order(item[1])))):
+                # Different approved rows are separate candidates until a human reconciles their scope.
+                rationale = (
+                    "Coincidencia textual sugerida; la equivalencia de alcance no está acreditada. "
+                    "Revisar las filas por separado."
+                    if labels[key] > 1 else
+                    "Alcance de una fuente aprobada; revisar su alcance ejecutable y contratable."
+                )
                 nodes.append(WBSProposedNode(
                     ref=f"package-{index + 1}-{position + 1}",
                     parent_ref=parent_ref,
-                    name=" ".join(name.split())[:255],
+                    name=" ".join(row.label.split())[:255],
                     work_package=True,
-                    rationale=("Coincide el alcance en las dos fuentes aprobadas."
-                               if len({origin.family for origin in origins}) == 2 else
-                               "Alcance de una fuente aprobada; revisar su alcance ejecutable y contratable."),
-                    origins=origins,
+                    rationale=rationale,
+                    origins=(row.origin,),
                 ))
         result = WBSInitialProposal(provider="deterministic", profile=context.profile, nodes=tuple(nodes))
         validate_proposal(result, context)

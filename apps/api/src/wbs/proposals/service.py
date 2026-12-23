@@ -93,14 +93,17 @@ class InitialProposalService:
                 label=row.key,
             )
             for row in schedule.source.health_schedule_rows if row.basis == "reference"
-        ] + [
-            SourceRow(
+        ]
+        for row in budget.source.health_budget_rows:
+            label = (row.description or "").strip()
+            if not label or label.casefold() == row.item_code.strip().casefold():
+                # An approved identifier is not evidence of executable scope. Fail before preview or draft.
+                raise ProposalConflict("WBS_PROPOSAL_SOURCE_SCOPE_UNAVAILABLE")
+            rows.append(SourceRow(
                 origin=WBSProposalOrigin(family="budget", document_id=budget.document_id,
                               revision_id=budget.evidence.revision_id, locator=row.locator),
-                label=row.description or row.item_code,
-            )
-            for row in budget.source.health_budget_rows
-        ]
+                label=label,
+            ))
         rows.sort(key=lambda row: (row.origin.family, row.origin.locator, row.label))
         return ProposalContext(tenant_id=tenant, project_id=project, profile=profile, max_levels=max_levels, rows=tuple(rows))
 
