@@ -225,6 +225,27 @@ describe("ProjectDocumentsPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    [1, "<1 KB"],
+    [51, "<1 KB"],
+    [512, "<1 KB"],
+    [1023, "<1 KB"],
+    [1024, "1 KB"],
+    [2048, "2 KB"],
+    [1024 * 1024, "1.0 MB"],
+    [undefined, "Unknown size"],
+  ])("shows %s bytes as %s in the Documents table", (fileSize, expected) => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-size", name: "Sintetico.xlsx", type: "schedule", status: "parsed", fileSize }],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const row = within(screen.getByTestId("document-row-doc-size"));
+    expect(row.getByRole("cell", { name: expected })).toBeInTheDocument();
+  });
+
   it("labels a real technical_spec document distinctly instead of Other", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [

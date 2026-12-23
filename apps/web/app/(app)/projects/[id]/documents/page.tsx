@@ -381,7 +381,9 @@ export default function ProjectDocumentsPage() {
                 : `/projects/${projectId}/review`
               : undefined,
           uploadedAt: doc.uploadedAt,
-          size: formatFileSize(doc.fileSize),
+          size: doc.fileSize && doc.fileSize > 0 && doc.fileSize < 1024
+            ? '<1 KB'
+            : formatFileSize(doc.fileSize),
         };
       }),
     [documents, projectId, byDocument]
