@@ -304,7 +304,11 @@ describe("ProjectWBSPage", () => {
   ] as const)("offers the initial WBS import only before a baseline (%s)", (state, expected) => {
     hookState.items = [];
     hookState.totalItems = 0;
-    hookState.authority = authority({ state, display_state: state, scope_label: state });
+    hookState.authority = authority({
+      state: state === "DRAFT_ONLY" ? "NO_WBS" : state,
+      display_state: state,
+      scope_label: state,
+    });
     renderWithProviders(<ProjectWBSPage />);
 
     expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute("data-allow-import", expected);
