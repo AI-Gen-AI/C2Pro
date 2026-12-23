@@ -106,12 +106,15 @@ vi.mock("@/components/features/wbs/GovernedWBSChangeSetsPanel", () => ({
   GovernedWBSChangeSetsPanel: ({
     projectId,
     legacyNodes,
+    allowInitialImport,
   }: {
     projectId: string;
     legacyNodes: GovernedWBSLegacyNode[];
+    allowInitialImport?: boolean;
   }) => (
     <div
       data-testid="governed-wbs-change-sets-mock"
+      data-allow-import={String(Boolean(allowInitialImport))}
       data-project-id={projectId}
       data-legacy-nodes={legacyNodes.map((node) => `${node.code}:${node.name}`).join(",")}
       data-legacy-hierarchy={JSON.stringify(legacyNodes.map(({ id, parentId, position }) => ({ id, parentId, position })))}
@@ -291,6 +294,20 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByTestId("wbs-authority-disclaimer")).toHaveTextContent(
       /no son un cronograma ni un coste aprobados/i,
     );
+  });
+
+  it.each([
+    ["NO_WBS", "true"],
+    ["DRAFT_ONLY", "true"],
+    ["LEGACY_UNGOVERNED", "false"],
+    ["APPROVED_BASELINE", "false"],
+  ] as const)("offers the initial WBS import only before a baseline (%s)", (state, expected) => {
+    hookState.items = [];
+    hookState.totalItems = 0;
+    hookState.authority = authority({ state, display_state: state, scope_label: state });
+    renderWithProviders(<ProjectWBSPage />);
+
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute("data-allow-import", expected);
   });
 
   it("shows APPROVED_BASELINE with its baseline number and approval date", () => {
