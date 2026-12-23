@@ -613,3 +613,25 @@ def test_legacy_api_root_test_runner_is_removed() -> None:
 
     repo_root = Path(__file__).resolve().parents[4]
     assert not (repo_root / "apps" / "api" / "test.py").exists()
+
+
+def test_migrated_integrity_database_is_separate_from_mutable_test_fixtures() -> None:
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[4]
+    workflow = yaml.safe_load((repo_root / ".github" / "workflows" / "ci.yml").read_text())
+    job = workflow["jobs"]["backend-migrations"]
+    steps = {step["name"]: step for step in job["steps"]}
+    setup = steps["Prepare migrated-schema integrity database"]
+    check = steps["Migrated-schema integrity tests (IR-6, ADR-025)"]
+    dsn = setup["env"]["MIGRATED_INTEGRITY_DSN"]
+    assert list(steps).index(setup["name"]) < list(steps).index(check["name"])
+    assert "CREATE DATABASE c2pro_migrated_schema_test" in setup["run"]
+    assert 'DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN"' in setup["run"]
+    assert "python -m alembic upgrade head" in setup["run"]
+    assert dsn.endswith("/c2pro_migrated_schema_test")
+    assert check["env"]["C2PRO_MIGRATED_TEST_DSN"] == dsn
+    assert check["env"]["C2PRO_MIGRATION_SCRATCH_DSN"] != dsn
+    assert check["env"]["C2PRO_REQUIRE_MIGRATED_TEST_DSN"] == "1"
+    assert "tests/integration/persistence tests/integration/product_control" in check["run"]
+    assert "backend-migrations" in workflow["jobs"]["ci-status"]["needs"]
