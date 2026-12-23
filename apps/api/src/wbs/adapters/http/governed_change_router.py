@@ -41,10 +41,12 @@ from src.wbs.application.governed_change_service import (
     enqueue_baseline_snapshot,
 )
 from src.wbs.domain.governance import ActorKind
+from src.wbs.domain.governed_change import MAX_WBS_LEVELS, MIN_WBS_LEVELS
 
 router = APIRouter(prefix="/projects", tags=["WBS governance"])
 
 _PREFIX = "/{project_id}/wbs-governance/change-sets"
+_LEVELS_PATH = "/{project_id}/wbs-governance/level-limit"
 
 
 class _Strict(BaseModel):
@@ -52,6 +54,10 @@ class _Strict(BaseModel):
 
 
 # ---------------------------------------------------------------------------- requests
+class WBSLevelLimit(_Strict):
+    max_levels: int = Field(strict=True, ge=MIN_WBS_LEVELS, le=MAX_WBS_LEVELS)
+
+
 class WBSNodeSpecRequest(_Strict):
     name: str = Field(min_length=1, max_length=255)
     code: str | None = Field(default=None, max_length=50)
@@ -235,6 +241,32 @@ def _command(body: CommandBody) -> EditCommand:
 
 
 # ---------------------------------------------------------------------------- endpoints
+@router.get(_LEVELS_PATH, response_model=WBSLevelLimit)
+async def get_wbs_level_limit(
+    project_id: UUID,
+    current_user: User = Depends(get_current_user),
+    service: WBSGovernedChangeService = Depends(get_governed_change_service),
+) -> WBSLevelLimit:
+    """Read the project level limit (the implicit project root is not counted)."""
+    levels = await service.get_max_wbs_levels(project_id, require_tenant_id(current_user.tenant_id))
+    return WBSLevelLimit(max_levels=levels)
+
+
+@router.put(_LEVELS_PATH, response_model=WBSLevelLimit)
+async def set_wbs_level_limit(
+    project_id: UUID,
+    body: WBSLevelLimit,
+    current_user: User = Depends(get_current_user),
+    service: WBSGovernedChangeService = Depends(get_governed_change_service),
+) -> WBSLevelLimit:
+    """A human admin may choose up to five levels, without modifying an approved baseline."""
+    levels = await service.set_max_wbs_levels(
+        project_id=project_id, tenant_id=require_tenant_id(current_user.tenant_id),
+        actor=_actor(current_user), max_levels=body.max_levels,
+    )
+    return WBSLevelLimit(max_levels=levels)
+
+
 @router.post(_PREFIX, response_model=WBSChangeSetSummary, status_code=status.HTTP_201_CREATED)
 async def create_wbs_change_set(
     project_id: UUID,
