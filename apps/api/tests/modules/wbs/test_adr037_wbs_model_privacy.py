@@ -8,12 +8,23 @@ import pytest
 from src.config import settings
 from src.core.privacy.anonymizer import PiiAnonymizerService, RequiredPrivacyTierUnavailable
 from src.wbs.adapters.ai import live_gateway
-from src.wbs.intelligence.reviewer.model_port import LiveModelExecutionBlocked
+from src.wbs.intelligence.contracts.run import PromptTemplateRef
+from src.wbs.intelligence.reviewer.model_port import (
+    LiveModelExecutionBlocked,
+    ModelCallRequest,
+    ReviewTask,
+)
 from src.wbs.proposals.contracts import ProposalRejected
 from src.wbs.proposals.model import ModelProposalProvider
 from tests.modules.wbs.test_adr037_proposal_provider import _context, _row
 
 pytestmark = pytest.mark.asyncio
+
+IBAN = "ES91 2100 0418 4502 0005 1332"
+NIE = "X-1.234.567-L"
+PHONE = "+34 612 345 678"
+CANARIES = f"IBAN {IBAN} para montaje; NIE {NIE}; tel. {PHONE}."
+
 
 
 class Analyzer:
@@ -32,9 +43,20 @@ def enabled(monkeypatch):
     monkeypatch.setattr(PiiAnonymizerService, "_get_analyzer", lambda *_: Analyzer())
 
 
-async def test_model_boundary_runs_real_n2_before_any_outbound_data(monkeypatch, enabled):
+@pytest.mark.parametrize("path", ["initial", "reviewer"])
+async def test_model_boundary_runs_real_n2_before_any_outbound_data(monkeypatch, enabled, path):
+    from src.analysis.adapters.graph import nodes_extended
+
+    n2_inputs = []
+    n2 = nodes_extended.pii_anonymizer_node
+
+    async def observe_n2(state):
+        n2_inputs.append(state["document_text"])
+        return await n2(state)
+
+    monkeypatch.setattr(nodes_extended, "pii_anonymizer_node", observe_n2)
     context = _context(_row("schedule", "Secret sheet!1", "Montaje Persona Caso Sintético"),
-                       _row("budget", "Secret sheet!2", "Obra demo@example.invalid"))
+                       _row("budget", "Secret sheet!2", f"Obra demo@example.invalid. {CANARIES}"))
     ledger = []
     calls = []
     output = '{"nodes":[{"ref":"n1","name":"Montaje","work_package":true,"rationale":"Montaje de obra","evidence":[{"ref":1,"quote":"Montaje"},{"ref":2,"quote":"Obra"}]}]}'
@@ -62,14 +84,32 @@ async def test_model_boundary_runs_real_n2_before_any_outbound_data(monkeypatch,
 
     monkeypatch.setattr(live_gateway, "execute_budgeted_legacy_call", escrow)
     monkeypatch.setattr(live_gateway, "AsyncAnthropic", Transport)
-    result = await ModelProposalProvider(uuid4()).propose(context)
+    if path == "initial":
+        result = await ModelProposalProvider(uuid4()).propose(context)
+        assert result.provider == "model"
+        assert set(result.nodes[0].origins) == {row.origin for row in context.rows}
+    else:
+        adapter = live_gateway.LiveWBSReviewerAdapter()
+        request = ModelCallRequest(
+            task=ReviewTask.MAP, tenant_id=context.tenant_id, project_id=context.project_id,
+            run_id=uuid4(), call_index=1, attempt=1, cluster_id="synthetic",
+            template=PromptTemplateRef(task="synthetic", version="1", digest="sha256:" + "0" * 64),
+            model=adapter.fingerprint, system="Static synthetic instructions.",
+            content=f"Persona Caso Sintético: demo@example.invalid; {CANARIES}",
+            excerpt_ids=(), max_input_tokens=4096, max_output_tokens=512,
+        )
+        assert (await adapter.complete(request)).raw == output
     body = calls[0]["messages"][0]["content"]
-    assert len(calls) == 1 and result.provider == "model"
-    assert "[REDACTED]" in body and "[PERSON_001]" in body
+    assert len(calls) == len(n2_inputs) == 1
+    assert "[PERSON_001]" in body
     assert "Persona Caso Sintético" not in body and "demo@example.invalid" not in body
     assert "Secret sheet" not in body and str(context.project_id) not in body
-    assert ledger[0]["source"] == f"wbs:initial:{context.project_id}" and ledger[0]["max_charge_usd"] > 0
-    assert set(result.nodes[0].origins) == {row.origin for row in context.rows}
+    for boundary in (n2_inputs[0], body):
+        for secret in (IBAN, NIE, PHONE, "ES91 2100", "0005 1332", "1.234.567", "612 345 678"):
+            assert secret not in boundary
+        assert all(token in boundary for token in ("<IBAN>", "<NIE>", "<PHONE_NUMBER>"))
+    assert ledger[0]["source"] == f"wbs:{'initial' if path == 'initial' else 'review'}:{context.project_id}"
+    assert ledger[0]["max_charge_usd"] > 0
 
 
 async def test_runtime_ner_failure_stops_before_booking_budget_or_calling_model(monkeypatch, enabled):

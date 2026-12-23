@@ -23,7 +23,11 @@ from src.wbs.intelligence.reviewer.model_port import (
     ModelPermanentError,
     ModelUsage,
 )
-from src.wbs.intelligence.reviewer.privacy import default_anonymizer, require_live_privacy
+from src.wbs.intelligence.reviewer.privacy import (
+    default_anonymizer,
+    redact_formatted_identifiers,
+    require_live_privacy,
+)
 
 _MAX_BYTES = 65_536
 _MAX_OUTPUT = 4_096
@@ -35,13 +39,14 @@ async def strict_n2_boundary(content: str) -> str:
     from src.analysis.adapters.graph.nodes_extended import pii_anonymizer_node
 
     require_live_privacy(default_anonymizer)
-    result = await pii_anonymizer_node(cast(ProjectState, {"document_text": content, "messages": []}))
+    scrubbed = redact_formatted_identifiers(content)
+    result = await pii_anonymizer_node(cast(ProjectState, {"document_text": scrubbed, "messages": []}))
     if result.get("pii_anonymization_complete") is not True or "anonymized_text" not in result:
         raise ModelPermanentError("N2 did not produce a completed privacy projection")
     # The N2 node covers structured IDs. Require names and locations to be scanned too;
     # never rehydrate the mapping, and never fall back to a regex-only pass on live calls.
     strict = await asyncio.to_thread(get_anonymizer().anonymize_document, result["anonymized_text"], require_ner=True)
-    return strict.anonymized_text
+    return redact_formatted_identifiers(strict.anonymized_text)
 
 
 @dataclass(frozen=True)
