@@ -68,7 +68,6 @@ function toDeadlineAlert(
   return {
     id: row.id,
     alertId: row.alert_id,
-    title: row.title,
     dueDate: row.due_date,
     daysRemaining: row.days_remaining,
     severity: row.severity,
