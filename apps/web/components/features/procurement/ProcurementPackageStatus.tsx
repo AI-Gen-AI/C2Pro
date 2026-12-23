@@ -24,6 +24,19 @@ const DATE = new Intl.DateTimeFormat("es-ES", {
   timeZone: "UTC",
 });
 
+function parseEffectiveDate(value: string): string | null {
+  const parts = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!parts) return null;
+  const [, day, month, year] = parts;
+  const iso = `${year}-${month}-${day}`;
+  const date = new Date(`${iso}T00:00:00Z`);
+  return Number(year) > 0 &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === iso
+    ? iso
+    : null;
+}
+
 export function ProcurementPackageStatus({
   item,
   asOf,
@@ -45,13 +58,14 @@ export function ProcurementPackageStatus({
   const [stage, setStage] = useState<PackageStatus | "">("");
   const [date, setDate] = useState("");
   const [saved, setSaved] = useState(false);
+  const effectiveDate = parseEffectiveDate(date);
   const mutation = useMutation({
     mutationFn: () => {
-      if (!stage || !date || date > asOf)
+      if (!stage || !effectiveDate || effectiveDate > asOf)
         throw new Error("A recorded status requires a valid effective date");
       return recordStatus(projectId, item.id, {
         status: stage,
-        effective_on: date,
+        effective_on: effectiveDate,
       });
     },
     onSuccess: async () => {
@@ -124,7 +138,12 @@ export function ProcurementPackageStatus({
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!mutation.isPending && stage && date && date <= asOf)
+            if (
+              !mutation.isPending &&
+              stage &&
+              effectiveDate &&
+              effectiveDate <= asOf
+            )
               mutation.mutate();
           }}
         >
@@ -152,13 +171,20 @@ export function ProcurementPackageStatus({
           </label>
           <input
             id={`${id}-date`}
-            type="date"
-            max={asOf}
+            type="text"
+            placeholder="dd/mm/aaaa"
+            maxLength={10}
+            aria-describedby={`${id}-date-format`}
             className="min-h-10 w-full rounded-md border bg-background px-2"
             required
             value={date}
             onChange={(event) => setDate(event.currentTarget.value)}
           />
+          <p id={`${id}-date-format`} className="text-xs text-muted-foreground">
+            {date && (!effectiveDate || effectiveDate > asOf)
+              ? "Introduce una fecha válida que no sea futura (dd/mm/aaaa)."
+              : "Formato: dd/mm/aaaa."}
+          </p>
           {mutation.isError ? (
             <p role="alert">
               No se pudo registrar el estado. Tus datos se conservan.
@@ -168,7 +194,12 @@ export function ProcurementPackageStatus({
             <Button
               type="submit"
               size="sm"
-              disabled={mutation.isPending || !stage || !date || date > asOf}
+              disabled={
+                mutation.isPending ||
+                !stage ||
+                !effectiveDate ||
+                effectiveDate > asOf
+              }
             >
               {mutation.isPending ? "Guardando…" : "Guardar estado"}
             </Button>

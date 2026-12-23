@@ -88,9 +88,13 @@ describe("Estado de compra", () => {
       "in_transit",
     );
     const date = screen.getByLabelText("Fecha efectiva");
-    fireEvent.change(date, { target: { value: "2026-12-24" } });
+    expect(date).toHaveAttribute("placeholder", "dd/mm/aaaa");
+    fireEvent.change(date, { target: { value: "31/11/2026" } });
     expect(save).toBeDisabled();
-    fireEvent.change(date, { target: { value: "2026-12-18" } });
+    expect(screen.getByText(/Introduce una fecha válida/)).toBeInTheDocument();
+    fireEvent.change(date, { target: { value: "24/12/2026" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(date, { target: { value: "18/12/2026" } });
     await user.click(save);
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     expect(record).toHaveBeenCalledWith("p-1", "pkg-1", {
@@ -109,13 +113,13 @@ describe("Estado de compra", () => {
       "in_transit",
     );
     fireEvent.change(screen.getByLabelText("Fecha efectiva"), {
-      target: { value: "2026-12-18" },
+      target: { value: "18/12/2026" },
     });
     await user.click(screen.getByRole("button", { name: "Guardar estado" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Tus datos se conservan",
     );
-    expect(screen.getByLabelText("Fecha efectiva")).toHaveValue("2026-12-18");
+    expect(screen.getByLabelText("Fecha efectiva")).toHaveValue("18/12/2026");
     expect(refresh).not.toHaveBeenCalled();
   });
 });
