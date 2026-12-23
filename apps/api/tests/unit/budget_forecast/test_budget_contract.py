@@ -60,7 +60,9 @@ def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
 
 def test_budget_candidate_has_a_single_global_alembic_head() -> None:
     scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
-    assert scripts.get_heads() == ["20261223_0003"]
+    assert scripts.get_heads() == ["20261223_0004"]
+    statuses = scripts.get_revision("20261223_0004")
+    assert statuses is not None and statuses.down_revision == "20261223_0003"
     components = scripts.get_revision("20261223_0003")
     assert components is not None and components.down_revision == "20261223_0002"
     procurement = scripts.get_revision("20261223_0002")

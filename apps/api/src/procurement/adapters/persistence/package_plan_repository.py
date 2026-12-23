@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -28,7 +29,8 @@ class PackagePlanRepository:
             )
             SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
-                   COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history
+                   COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
+                   COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p
             CROSS JOIN current_wbs b
             JOIN wbs_baseline_nodes n ON n.baseline_id=b.id AND n.node_id=p.wbs_node_id
@@ -45,6 +47,13 @@ class PackagePlanRepository:
                 FROM procurement_package_wbs_history h
                 WHERE h.tenant_id=p.tenant_id AND h.project_id=p.project_id AND h.package_id=p.id
             ) h ON true
+            LEFT JOIN LATERAL (
+                SELECT jsonb_agg(jsonb_build_object('id', e.id, 'status', e.status, 'effective_on', e.effective_on,
+                    'recorded_at', e.recorded_at, 'actor_id', e.actor_id)
+                    ORDER BY e.effective_on DESC, e.recorded_at DESC, e.id DESC) AS items
+                FROM procurement_package_status_history e
+                WHERE e.tenant_id=p.tenant_id AND e.project_id=p.project_id AND e.package_id=p.id
+            ) e ON true
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
             ORDER BY p.reference, p.id
@@ -80,3 +89,17 @@ class PackagePlanRepository:
         """), {**self.scope, "package": package_id, "target": new_node_id,
                "expected": expected_node_id, "baseline": expected_baseline_id})
         return changed is not None
+
+    async def record_status(
+        self, package_id: UUID, *, event_id: UUID, actor_id: UUID, status: str, effective_on: date,
+    ) -> dict[str, Any] | None:
+        result = await self.db.execute(text("""
+            INSERT INTO procurement_package_status_history (id, tenant_id, project_id, package_id, status,
+                                                            effective_on, actor_id)
+            SELECT :event, p.tenant_id, p.project_id, p.id, :status, :effective_on, :actor
+            FROM procurement_packages p WHERE p.id=:package AND p.tenant_id=:tenant AND p.project_id=:project
+            RETURNING id, status, effective_on, recorded_at, actor_id
+        """), {**self.scope, "event": event_id, "package": package_id, "status": status,
+               "effective_on": effective_on, "actor": actor_id})
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
