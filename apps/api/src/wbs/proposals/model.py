@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated
+import re
+import unicodedata
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -24,12 +25,19 @@ _SYSTEM = (
     "No tienes herramientas, no puedes modificar ni aprobar WBS. No infieras hechos ni nombres de personas. "
     "La raíz del proyecto es implícita. Las hojas son paquetes de trabajo ejecutables y contratables. "
     "Devuelve exclusivamente JSON {\"nodes\":[{\"ref\":\"n1\",\"parent_ref\":null,\"name\":\"...\","
-    "\"work_package\":true,\"rationale\":\"...\",\"source_refs\":[1]}]}. "
+    "\"work_package\":true,\"rationale\":\"...\",\"evidence\":[{\"ref\":1,\"quote\":\"...\"}]}]}. "
     "Usa identificadores locales n1, n2, etc. Ordena padres antes de hijos e incluye justificación y evidencia "
-    "en cada nodo. source_refs solo acepta los números de las filas recibidas. Respeta max_levels."
+    "en cada nodo. Copia literalmente una frase no sensible de cada fila citada. Usa una palabra "
+    "distintiva de la frase en el nombre o la justificación; no cites marcadores anonimizados. Respeta max_levels."
 )
 _MAX_ROWS = 100
 _MAX_NODES = 80
+
+
+class _Evidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    ref: int = Field(ge=1)
+    quote: str = Field(min_length=4, max_length=255)
 
 
 class _Node(BaseModel):
@@ -39,12 +47,32 @@ class _Node(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     work_package: bool
     rationale: str = Field(min_length=1, max_length=1000)
-    source_refs: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=_MAX_ROWS)
+    evidence: list[_Evidence] = Field(min_length=1, max_length=_MAX_ROWS)
 
 
 class _Envelope(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     nodes: list[_Node] = Field(min_length=1, max_length=_MAX_NODES)
+
+
+_COMMON = {"para", "como", "sobre", "desde", "parte", "trabajo", "fuente", "alcance", "proyecto", "actividad", "aprobado"}
+
+
+def _words(text: str) -> set[str]:
+    flat = "".join(char for char in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(char))
+    return set(re.findall(r"[a-z0-9]{4,}", flat)) - _COMMON
+
+
+def _supported_refs(node: _Node, context: ProposalContext) -> list[int]:
+    refs = set()
+    work = _words(f"{node.name} {node.rationale}")
+    for evidence in node.evidence:
+        quote = " ".join(evidence.quote.split())
+        row = " ".join(context.rows[evidence.ref - 1].label.split())
+        if quote.casefold() not in row.casefold() or not (_words(quote) & work):
+            raise ProposalRejected("WBS_PROPOSAL_MODEL_INVALID")
+        refs.add(evidence.ref)
+    return sorted(refs)
 
 
 class ModelProposalProvider:
@@ -79,7 +107,7 @@ class ModelProposalProvider:
             nodes = tuple(WBSProposedNode(
                 ref=node.ref, parent_ref=node.parent_ref, name=" ".join(node.name.split()),
                 work_package=node.work_package, rationale=" ".join(node.rationale.split()),
-                origins=tuple(context.rows[ref - 1].origin for ref in sorted(set(node.source_refs))),
+                origins=tuple(context.rows[ref - 1].origin for ref in _supported_refs(node, context)),
             ) for node in result.nodes)
             proposal = WBSInitialProposal(provider="model", profile=context.profile, nodes=nodes)
             validate_proposal(proposal, context)

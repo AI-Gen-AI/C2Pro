@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -36,7 +37,7 @@ async def test_model_boundary_runs_real_n2_before_any_outbound_data(monkeypatch,
                        _row("budget", "Secret sheet!2", "Obra demo@example.invalid"))
     ledger = []
     calls = []
-    output = '{"nodes":[{"ref":"n1","name":"Montaje","work_package":true,"rationale":"Ambas filas","source_refs":[1,2]}]}'
+    output = '{"nodes":[{"ref":"n1","name":"Montaje","work_package":true,"rationale":"Montaje de obra","evidence":[{"ref":1,"quote":"Montaje"},{"ref":2,"quote":"Obra"}]}]}'
 
     async def escrow(**kwargs):
         ledger.append(kwargs)
@@ -93,9 +94,9 @@ async def test_feature_off_cannot_construct_live_gateway(monkeypatch):
 
 
 @pytest.mark.parametrize("response", [
-    '{"nodes":[{"ref":"n1","name":"Nodo","work_package":true,"rationale":"Prueba","source_refs":[3]}]}',
+    '{"nodes":[{"ref":"n1","name":"Nodo","work_package":true,"rationale":"Prueba","evidence":[{"ref":3,"quote":"Datos"}]}]}',
     '{"approve":true,"nodes":[]}',
-    '{"nodes":[{"ref":"n1","parent_ref":"n2","name":"Nodo","work_package":true,"rationale":"Prueba","source_refs":[1]}]}',
+    '{"nodes":[{"ref":"n1","parent_ref":"n2","name":"Nodo","work_package":true,"rationale":"Prueba","evidence":[{"ref":1,"quote":"Datos"}]}]}',
 ])
 async def test_unvalidated_model_output_cannot_create_a_proposal(response):
     class Gateway:
@@ -104,3 +105,40 @@ async def test_unvalidated_model_output_cannot_create_a_proposal(response):
     context = _context(_row("schedule", "S1", "Datos"), _row("budget", "B1", "Prueba"))
     with pytest.raises(ProposalRejected, match="MODEL_INVALID"):
         await ModelProposalProvider(uuid4(), Gateway()).propose(context)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_reference", [None, "neighbor", "unrelated"])
+async def test_each_model_node_cites_its_own_schedule_scope(bad_reference):
+    schedule = (
+        _row("schedule", "Cronograma!B2", "Obra y montaje"),
+        _row("schedule", "Cronograma!B3", "Montaje de estructura"),
+        _row("schedule", "Cronograma!B4", "Ensayo de carga"),
+    )
+    budget = _row("budget", "Presupuesto!C4", "Montaje de estructura")
+    context = _context(*schedule, budget)
+    nodes = [
+        {"ref": "n1", "name": "Obra y montaje", "work_package": False, "rationale": "Obra agrupada",
+         "evidence": [{"ref": 1, "quote": "Obra y montaje"}]},
+        {"ref": "n2", "parent_ref": "n1", "name": "Montaje de estructura", "work_package": True,
+         "rationale": "Montaje de estructura presupuestado", "evidence": [
+            {"ref": 2, "quote": "Montaje de estructura"}, {"ref": 4, "quote": "Montaje de estructura"}]},
+        {"ref": "n3", "parent_ref": "n1", "name": "Ensayo de carga", "work_package": True,
+         "rationale": "Ensayo del cronograma", "evidence": [{"ref": 3, "quote": "Ensayo de carga"}]},
+    ]
+    if bad_reference == "neighbor":
+        nodes[2]["evidence"] = [{"ref": 2, "quote": "Ensayo de carga"}]
+    elif bad_reference == "unrelated":
+        nodes[2]["evidence"] = [{"ref": 2, "quote": "Montaje de estructura"}]
+
+    class Gateway:
+        async def call(self, **_kwargs):
+            return live_gateway.BilledResponse(json.dumps({"nodes": nodes}), "synthetic", 100, 100, Decimal("0.01"), True)
+
+    provider = ModelProposalProvider(uuid4(), Gateway())  # type: ignore[arg-type]
+    if bad_reference:
+        with pytest.raises(ProposalRejected, match="MODEL_INVALID"):
+            await provider.propose(context)
+    else:
+        proposal = await provider.propose(context)
+        assert [(node.name, tuple(origin for origin in node.origins if origin.family == "schedule"))
+                for node in proposal.nodes] == [(row.label, (row.origin,)) for row in schedule]

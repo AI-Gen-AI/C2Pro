@@ -64,7 +64,9 @@ export function WBSProposalEntry({ projectId, disabled, onDraftCreated }: Props)
     return () => controller.abort();
   }, [projectId]);
   const reviewingModel = preview?.proposal.provider === "model";
-  const decisionsReady = !!preview && preview.proposal.nodes.every(({ ref }) => {
+  const discardedParentConflict = reviewingModel && preview?.proposal.nodes.some(({ ref, parent_ref }) =>
+    !!parent_ref && choices[parent_ref]?.decision === "discard" && choices[ref]?.decision !== "discard");
+  const decisionsReady = !discardedParentConflict && !!preview && preview.proposal.nodes.every(({ ref }) => {
     const choice = choices[ref];
     return choice && (choice.decision !== "edit" || choice.name?.trim());
   }) && Object.values(choices).some((choice) => choice.decision !== "discard");
@@ -209,6 +211,11 @@ export function WBSProposalEntry({ projectId, disabled, onDraftCreated }: Props)
               </li>
             ))}
           </ul>
+          {reviewingModel ? (
+            <p className="text-sm text-muted-foreground">
+              Si descartas un nodo padre, descarta también sus hijos o vuelve a incluir el padre. Ningún hijo se mueve ni se descarta automáticamente.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={continueToDraft} disabled={disabled || pending || (reviewingModel && !decisionsReady)}>Crear borrador para editar</Button>
             <Button type="button" variant="ghost" onClick={() => { retryModelId.current = null; setPreview(null); }} disabled={disabled || pending}>Descartar propuesta</Button>

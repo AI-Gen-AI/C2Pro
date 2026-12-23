@@ -107,13 +107,22 @@ describe("WBSProposalEntry", () => {
     mocked.providers.mockResolvedValue({ providers: ["deterministic", "model"] });
     const [first] = response.proposal.nodes;
     mocked.request.mockResolvedValue({ ...response, proposal: { ...response.proposal, provider: "model", nodes: [
-      first, { ...first, ref: "p2", name: "Pruebas" }, { ...first, ref: "p3", name: "Despliegue" },
+      first,
+      { ...first, ref: "p2", parent_ref: first.ref, name: "Pruebas", origins: [
+        { ...first.origins[0], locator: "Cronograma!3" },
+      ] },
+      { ...first, ref: "p3", parent_ref: first.ref, name: "Despliegue", origins: [
+        { ...first.origins[0], locator: "Cronograma!4" },
+      ] },
     ] } });
     mocked.createModel.mockResolvedValue({ change_set_id: "model-draft", revision: 1, status: "DRAFT" });
     const { created } = renderEntry();
     fireEvent.change(await screen.findByLabelText("Proveedor de propuestas"), { target: { value: "model" } });
     await preview();
     expect(screen.getAllByText("Propuesto por C2Pro")).toHaveLength(3);
+    for (const [name, locator] of [["Integración de datos", 2], ["Pruebas", 3], ["Despliegue", 4]] as const) {
+      expect(screen.getByText(name).closest("li")).toHaveTextContent(`Cronograma!${locator}`);
+    }
     expect(screen.getAllByText("Alcance confirmado en ambas fuentes.")).toHaveLength(3);
     const draft = screen.getByRole("button", { name: "Crear borrador para editar" });
     expect(draft).toBeDisabled();
@@ -122,6 +131,11 @@ describe("WBSProposalEntry", () => {
     fireEvent.change(screen.getByLabelText("Editar nombre de Pruebas"), { target: { value: "Pruebas de aceptación" } });
     expect(draft).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Decisión para Despliegue"), { target: { value: "discard" } });
+    fireEvent.change(screen.getByLabelText("Decisión para Integración de datos"), { target: { value: "discard" } });
+    expect(draft).toBeDisabled();
+    expect(screen.getByLabelText("Decisión para Pruebas")).toHaveValue("edit");
+    fireEvent.change(screen.getByLabelText("Decisión para Integración de datos"), { target: { value: "accept" } });
+    expect(draft).toBeEnabled();
     fireEvent.click(draft);
     await waitFor(() => expect(created).toHaveBeenCalledWith("model-draft"));
     expect(mocked.createModel).toHaveBeenCalledWith("project-1", expect.objectContaining({
