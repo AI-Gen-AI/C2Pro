@@ -65,3 +65,26 @@ def test_shared_validation_rejects_bad_provider_output():
     check((parent,), "INVALID_WORK_PACKAGE")
     check((parent, child), "DEPTH_LIMIT")
     check((parent, child.model_copy(update={"origins": (_row("schedule", "S2", "Gancho").origin,)})), "UNVERIFIED_ORIGIN")
+
+
+@pytest.mark.asyncio
+async def test_homonyms_do_not_merge_independent_rows_even_across_sources():
+    schedule = _row("schedule", "Cronograma!2", "Montaje de tubería")
+    budget_a = _row("budget", "Presupuesto!9", "Montaje de tubería")
+    budget_b = _row("budget", "Presupuesto!10", "montaje de tuberia")
+    ctx = _context(schedule, budget_a, budget_b)
+    provider = DeterministicProposalProvider()
+    result = await provider.propose(ctx)
+    packages = [node for node in result.nodes if node.work_package]
+    assert len(packages) == 3
+    assert {node.origins for node in packages} == {(row.origin,) for row in ctx.rows}
+    assert all("Coincidencia textual" in node.rationale and "no está acreditada" in node.rationale for node in packages)
+    assert result == await provider.propose(ctx.model_copy(update={"rows": tuple(reversed(ctx.rows))}))
+
+
+@pytest.mark.asyncio
+async def test_numeric_label_cannot_become_an_executable_work_package():
+    with pytest.raises(ProposalRejected, match="SOURCE_SCOPE_UNAVAILABLE"):
+        await DeterministicProposalProvider().propose(_context(
+            _row("schedule", "Cronograma!2", "Montaje"), _row("budget", "Presupuesto!3", "1.00"),
+        ))

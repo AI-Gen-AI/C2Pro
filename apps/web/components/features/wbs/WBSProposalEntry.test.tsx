@@ -17,8 +17,12 @@ const response: WBSProposalPreviewResponse = {
   digest: "sha256:" + "a".repeat(64),
   proposal: { provider: "deterministic", profile: "software", nodes: [{
     ref: "package-1-1", name: "Integración de datos", work_package: true,
-    rationale: "Alcance confirmado en ambas fuentes.", origins: [
+    rationale: "Coincidencia textual sugerida; la equivalencia de alcance no está acreditada.", origins: [
       { family: "schedule", document_id: "d1", revision_id: "r1", locator: "Cronograma!2" },
+    ],
+  }, {
+    ref: "package-1-2", name: "Integración de datos", work_package: true,
+    rationale: "Coincidencia textual sugerida; la equivalencia de alcance no está acreditada.", origins: [
       { family: "budget", document_id: "d2", revision_id: "r2", locator: "Presupuesto!2" },
     ],
   }] },
@@ -30,10 +34,10 @@ function renderEntry() {
   return { ...test, created };
 }
 
-async function preview() {
+async function preview(expectedRows = 2) {
   fireEvent.change(screen.getByLabelText("Tipo de proyecto"), { target: { value: "software" } });
   fireEvent.click(screen.getByRole("button", { name: "Generar propuesta" }));
-  await screen.findByText("Integración de datos");
+  expect(await screen.findAllByText("Integración de datos")).toHaveLength(expectedRows);
 }
 
 describe("WBSProposalEntry", () => {
@@ -44,12 +48,13 @@ describe("WBSProposalEntry", () => {
     mocked.create.mockResolvedValue({ change_set_id: "draft-1", revision: 2, status: "DRAFT" });
   });
 
-  it("shows the two sources without drafting until an explicit click", async () => {
+  it("keeps homonym origins visible as separate rows and drafts only after an explicit click", async () => {
     const { created } = renderEntry();
     await preview();
     expect(mocked.preview).toHaveBeenCalledWith("project-1", { provider: "deterministic", profile: "software" });
     expect(screen.getByText("Cronograma aprobado: Cronograma!2")).toBeVisible();
     expect(screen.getByText("Presupuesto aprobado: Presupuesto!2")).toBeVisible();
+    expect(screen.getAllByText(/la equivalencia de alcance no está acreditada/)).toHaveLength(2);
     expect(mocked.create).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Crear borrador para editar" }));
     await waitFor(() => expect(created).toHaveBeenCalledWith("draft-1"));
@@ -62,7 +67,7 @@ describe("WBSProposalEntry", () => {
     renderEntry();
     await preview();
     fireEvent.click(screen.getByRole("button", { name: "Descartar propuesta" }));
-    expect(screen.queryByText("Integración de datos")).toBeNull();
+    expect(screen.queryAllByText("Integración de datos")).toHaveLength(0);
     expect(mocked.create).not.toHaveBeenCalled();
   });
 
@@ -88,7 +93,7 @@ describe("WBSProposalEntry", () => {
   it("reuses the request ID after an ambiguous model transport failure", async () => {
     mocked.providers.mockResolvedValue({ providers: ["deterministic", "model"] });
     mocked.request.mockRejectedValueOnce(new Error("synthetic timeout")).mockResolvedValue({
-      ...response, proposal: { ...response.proposal, provider: "model" },
+      ...response, proposal: { ...response.proposal, provider: "model", nodes: [response.proposal.nodes[0]] },
     });
     renderEntry();
     fireEvent.change(await screen.findByLabelText("Proveedor de propuestas"), { target: { value: "model" } });
@@ -105,7 +110,7 @@ describe("WBSProposalEntry", () => {
 
   it("lets humans accept, edit or discard each model node before opening a draft", async () => {
     mocked.providers.mockResolvedValue({ providers: ["deterministic", "model"] });
-    const [first] = response.proposal.nodes;
+    const first = { ...response.proposal.nodes[0], rationale: "Alcance propuesto para revisión humana." };
     mocked.request.mockResolvedValue({ ...response, proposal: { ...response.proposal, provider: "model", nodes: [
       first,
       { ...first, ref: "p2", parent_ref: first.ref, name: "Pruebas", origins: [
@@ -118,12 +123,12 @@ describe("WBSProposalEntry", () => {
     mocked.createModel.mockResolvedValue({ change_set_id: "model-draft", revision: 1, status: "DRAFT" });
     const { created } = renderEntry();
     fireEvent.change(await screen.findByLabelText("Proveedor de propuestas"), { target: { value: "model" } });
-    await preview();
+    await preview(1);
     expect(screen.getAllByText("Propuesto por C2Pro")).toHaveLength(3);
     for (const [name, locator] of [["Integración de datos", 2], ["Pruebas", 3], ["Despliegue", 4]] as const) {
       expect(screen.getByText(name).closest("li")).toHaveTextContent(`Cronograma!${locator}`);
     }
-    expect(screen.getAllByText("Alcance confirmado en ambas fuentes.")).toHaveLength(3);
+    expect(screen.getAllByText("Alcance propuesto para revisión humana.")).toHaveLength(3);
     const draft = screen.getByRole("button", { name: "Crear borrador para editar" });
     expect(draft).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Decisión para Integración de datos"), { target: { value: "accept" } });
@@ -143,6 +148,16 @@ describe("WBSProposalEntry", () => {
       decisions: [{ ref: first.ref, decision: "accept" }, { ref: "p2", decision: "edit", name: "Pruebas de aceptación" },
         { ref: "p3", decision: "discard" }],
     }));
+    expect(mocked.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks a code-only row without offering draft creation", async () => {
+    mocked.preview.mockRejectedValue({ response: { data: { error_code: "WBS_PROPOSAL_SOURCE_SCOPE_UNAVAILABLE" } } });
+    renderEntry();
+    fireEvent.change(screen.getByLabelText("Tipo de proyecto"), { target: { value: "epc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generar propuesta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no identifica un alcance utilizable");
+    expect(screen.queryByRole("button", { name: "Crear borrador para editar" })).toBeNull();
     expect(mocked.create).not.toHaveBeenCalled();
   });
 });
