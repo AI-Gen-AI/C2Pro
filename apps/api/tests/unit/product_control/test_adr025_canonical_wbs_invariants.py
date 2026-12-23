@@ -188,10 +188,14 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
     assert set(wbs_routes.values()) <= allowed_handlers
     assert all(methods == ("GET",) for (methods, _), module in wbs_routes.items() if module in {governance, profiles})
     assert {path for (_, path), module in wbs_routes.items() if module == profiles} == {"/api/v1/wbs/profiles"}
-    governed_routes = {path for (methods, path), module in wbs_routes.items() if module == governed}
-    assert all(methods == ("POST",) for (methods, _), module in wbs_routes.items() if module == governed)
+    governed_routes = {path for (_, path), module in wbs_routes.items() if module == governed}
+    level_limit = "/api/v1/projects/{project_id}/wbs-governance/level-limit"
+    # ADR-037: the project level limit is a bounded setting, never a WBS row or a second store.
+    assert {m for (m, p), mod in wbs_routes.items() if mod == governed and p == level_limit} == {("GET",), ("PUT",)}
+    assert all(methods == ("POST",) for (methods, path), module in wbs_routes.items()
+               if module == governed and path != level_limit)
     assert governed_routes and all(path.startswith("/api/v1/projects/{project_id}/wbs-governance/change-sets")
-                                   for path in governed_routes)
+                                   for path in governed_routes - {level_limit})
     intelligence_routes = {path for (_, path), module in wbs_routes.items() if module == intelligence}
     assert intelligence_routes and all(path.startswith("/api/v1/projects/{project_id}/wbs-intelligence/runs")
                                        for path in intelligence_routes)
