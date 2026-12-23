@@ -1,6 +1,6 @@
 """ADR-037 first proposal: real HTTP, draft persistence and authority checks on PostgreSQL."""
 
-from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from uuid import uuid4
@@ -25,15 +25,19 @@ from src.health.domain.source_approval import (
     ScheduleBaselineUse,
 )
 from src.projects.adapters.persistence.models import ProjectORM
-from src.wbs.adapters.http.proposal_router import get_proposal_service, router
+from src.wbs.adapters.http.proposal_router import router
 from src.wbs.adapters.persistence.governance_models import (
     WBSBaselineORM,
     WBSChangeSetNodeORM,
     WBSChangeSetORM,
 )
 from src.wbs.adapters.persistence.models import WBSNodeORM
-from src.wbs.proposals.service import InitialProposalService
-from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope, _user
+from src.wbs.domain.governance import ControlLevel
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
+    _baseline_one,
+    _scope,
+    _user,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -74,6 +78,7 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
     api = await _user(db, s.tenant, UserRole.API)
     schedule, budget, contract = _fixture(label)
     receipts = [schedule]
+    approved_contract = contract
     principal = SimpleNamespace(tenant_id=s.tenant, id=s.author.user_id, role=s.author.role)
 
     async def read_receipts(_db, tenant, project, _cutoff):
@@ -82,25 +87,20 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
 
     async def read_contract(_db, tenant, project, revision, _cutoff):
         assert (tenant, project, revision) == (s.tenant, s.project, contract.revision_id)
-        return contract
+        return approved_contract
 
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def tenant_session(_tenant):
-        yield db
-
-    monkeypatch.setattr("src.wbs.adapters.http.proposal_router.get_session_with_tenant", tenant_session)
     monkeypatch.setattr("src.wbs.proposals.service.read_health_source_receipts", read_receipts)
     monkeypatch.setattr("src.wbs.proposals.service.contract_receipt", read_contract)
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(router)
 
-    async def service() -> AsyncIterator[InitialProposalService]:
-        yield InitialProposalService(db)
+    @asynccontextmanager
+    async def tenant_session(tenant):
+        assert tenant == s.tenant
+        yield db
 
-    app.dependency_overrides[get_proposal_service] = service
+    monkeypatch.setattr("src.wbs.adapters.http.proposal_router.get_session_with_tenant", tenant_session)
     app.dependency_overrides[get_current_user] = lambda: principal
     root = f"/projects/{s.project}/wbs-proposals"
     body = {"provider": "deterministic", "profile": profile}
@@ -115,6 +115,14 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
         receipts.extend((budget, budget))
         assert (await client.post(root + "/preview", json=body)).json()["error_code"] == "WBS_PROPOSAL_AMBIGUOUS_SOURCE"
         receipts.pop()
+        approved_contract = None
+        assert (await client.post(root + "/preview", json=body)).json()["error_code"] == "WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED"
+        approved_contract = contract
+        assert (await client.post(root + "/preview", json={**body, "profile": "unsupported"})).json()["error_code"] == "WBS_PROPOSAL_UNSUPPORTED_PROFILE"
+        implicit_epc = (await client.post(root + "/preview", json={"provider": "deterministic"})).json()
+        assert implicit_epc["proposal"]["profile"] == "epc"
+        await db.execute(update(ProjectORM).where(ProjectORM.id == s.project).values(project_type="infrastructure"))
+        assert (await client.post(root + "/preview", json={"provider": "deterministic"})).json()["error_code"] == "WBS_PROPOSAL_PROFILE_REQUIRED"
         preview = await client.post(root + "/preview", json=body)
         assert preview.status_code == 200, preview.text
         result = preview.json()
@@ -132,15 +140,36 @@ async def test_http_preview_and_explicit_draft(db: AsyncSession, monkeypatch, pr
         assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
         flat = (await client.post(root + "/preview", json=body)).json()
         assert flat["proposal"]["nodes"][0]["parent_ref"] is None
-        accept = await client.post(root + "/candidates", json={**draft, "expected_digest": flat["digest"]})
+        await db.execute(update(ProjectORM).where(ProjectORM.id == s.project).values(wbs_max_levels=4))
+        accept = await client.post(root + "/candidates", json=draft)
         assert accept.status_code == 201, accept.text
         assert accept.json()["status"] == "DRAFT"
     change = await db.scalar(select(WBSChangeSetORM))
     assert change is not None and change.status == "DRAFT" and change.submitted_at is None
-    node = await db.scalar(select(WBSChangeSetNodeORM))
-    assert node is not None and node.provenance["proposal"]["origins"] == leaf["origins"]
+    nodes = list((await db.scalars(select(WBSChangeSetNodeORM))).all())
+    assert len(nodes) == 2
+    node = next(node for node in nodes if node.control_level == ControlLevel.WORK_PACKAGE.value)
+    parent = next(candidate for candidate in nodes if candidate.node_id == node.parent_id)
+    assert parent.name == group and parent.parent_id is None
+    assert node.provenance["proposal"]["origins"] == leaf["origins"]
     assert not await db.scalar(select(func.count()).select_from(WBSBaselineORM))
     assert not await db.scalar(select(func.count()).select_from(WBSNodeORM))
+
+
+async def test_existing_baseline_is_refused_before_source_loading(db: AsyncSession, monkeypatch) -> None:
+    s = await _scope(db)
+    await _baseline_one(db, s)
+
+    async def never_read(*args):
+        pytest.fail("A first-WBS proposal must not load sources once a baseline exists")
+
+    from src.wbs.proposals.service import InitialProposalService, ProposalConflict
+
+    monkeypatch.setattr("src.wbs.proposals.service.read_health_source_receipts", never_read)
+    with pytest.raises(ProposalConflict) as exc:
+        await InitialProposalService(db).preview(tenant=s.tenant, project=s.project, actor=s.author,
+                                                provider="deterministic", profile="epc")
+    assert exc.value.code == "WBS_PROPOSAL_BASELINE_EXISTS"
 
 
 async def test_model_preview_never_approves_and_every_human_decision_is_explicit(db: AsyncSession, monkeypatch) -> None:
