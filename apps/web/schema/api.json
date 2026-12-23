@@ -9329,6 +9329,183 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan": {
+      "get": {
+        "tags": ["procurement-plan"],
+        "summary": "Read Procurement Plan",
+        "operationId": "read_procurement_plan_api_v1_projects__project_id__procurement_plan_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPlanView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages": {
+      "post": {
+        "tags": ["procurement-plan"],
+        "summary": "Create Procurement Package",
+        "operationId": "create_procurement_package_api_v1_projects__project_id__procurement_plan_packages_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProcurementPackage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPackageView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A package or component reference already exists"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/wbs-link": {
+      "put": {
+        "tags": ["procurement-plan"],
+        "summary": "Reassign Procurement Package",
+        "operationId": "reassign_procurement_package_api_v1_projects__project_id__procurement_plan_packages__package_id__wbs_link_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReassignProcurementPackage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPackageView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found"
+          },
+          "409": {
+            "description": "Package link or baseline changed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -25925,6 +26102,301 @@
         "type": "object",
         "required": ["items"],
         "title": "ContractDeadlineListResponse"
+      },
+      "CreateProcurementPackage": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "wbs_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Wbs Node Id"
+          },
+          "incoterm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcurementIncoterm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementComponentInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Components"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "wbs_node_id"],
+        "title": "CreateProcurementPackage"
+      },
+      "PackageSourcingStrategy": {
+        "type": "string",
+        "enum": [
+          "own_supply",
+          "subcontract_with_supply",
+          "subcontract_installation_only"
+        ],
+        "title": "PackageSourcingStrategy"
+      },
+      "ProcurementComponentInput": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/PackageSourcingStrategy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "strategy"],
+        "title": "ProcurementComponentInput"
+      },
+      "ProcurementComponentView": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/PackageSourcingStrategy"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "strategy", "id"],
+        "title": "ProcurementComponentView"
+      },
+      "ProcurementIncoterm": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "EXW",
+              "FCA",
+              "CPT",
+              "CIP",
+              "DAP",
+              "DPU",
+              "DDP",
+              "FAS",
+              "FOB",
+              "CFR",
+              "CIF"
+            ],
+            "title": "Code"
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Place"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["code", "place"],
+        "title": "ProcurementIncoterm"
+      },
+      "ProcurementPackageView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "wbs": {
+            "$ref": "#/components/schemas/ProcurementWBSLinkView"
+          },
+          "incoterm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcurementIncoterm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "wbs_history": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementWBSLinkHistory"
+            },
+            "type": "array",
+            "title": "Wbs History"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "name",
+          "wbs",
+          "incoterm",
+          "components",
+          "wbs_history"
+        ],
+        "title": "ProcurementPackageView"
+      },
+      "ProcurementPlanView": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementPackageView"
+            },
+            "type": "array",
+            "title": "Packages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["project_id", "as_of", "packages"],
+        "title": "ProcurementPlanView"
+      },
+      "ProcurementWBSLinkHistory": {
+        "properties": {
+          "link_revision": {
+            "type": "integer",
+            "title": "Link Revision"
+          },
+          "baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Baseline Id"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Node Id"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Linked At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["link_revision", "baseline_id", "node_id", "linked_at"],
+        "title": "ProcurementWBSLinkHistory"
+      },
+      "ProcurementWBSLinkView": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Node Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Baseline Id"
+          },
+          "baseline_no": {
+            "type": "integer",
+            "title": "Baseline No"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["node_id", "code", "name", "baseline_id", "baseline_no"],
+        "title": "ProcurementWBSLinkView"
+      },
+      "ReassignProcurementPackage": {
+        "properties": {
+          "expected_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Expected Node Id"
+          },
+          "expected_baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Expected Baseline Id"
+          },
+          "new_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "New Node Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["expected_node_id", "expected_baseline_id", "new_node_id"],
+        "title": "ReassignProcurementPackage"
       }
     },
     "securitySchemes": {

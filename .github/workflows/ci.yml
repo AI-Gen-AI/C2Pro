@@ -608,7 +608,26 @@ jobs:
               raise SystemExit("Contract deadline PostgreSQL regression failed or skipped")
           PY
 
-      - name: Upload deadline PostgreSQL coverage data
+      - name: Approved WBS purchasing plan on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_procurement_ci_test
+          C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
+          COVERAGE_FILE: .coverage.deadlinespg
+        run: |
+          set -euo pipefail
+          python -m pytest tests/integration/product_control/test_adr037_procurement_wbs_migration_db.py \
+            tests/integration/product_control/test_adr037_procurement_plan_api_db.py -q -ra \
+            --junit-xml=procurement-plan-pg.xml --cov=src --cov-append --cov-report=
+          python - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("procurement-plan-pg.xml").getroot().find("testsuite")
+          if (suite is None or int(suite.attrib["tests"]) < 2
+                  or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
+              raise SystemExit("Procurement plan PostgreSQL regression failed or skipped")
+          PYTHON
+
+      - name: Upload deadline and purchasing PostgreSQL coverage data
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           retention-days: 3
