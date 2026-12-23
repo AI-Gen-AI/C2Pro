@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import (
@@ -122,10 +122,10 @@ def _preview_id(tenant: UUID, project: UUID, actor: Actor, request_id: UUID) -> 
 
 
 async def _preview_event(db: AsyncSession, *, tenant: UUID, project: UUID, preview_id: UUID) -> ProjectEventORM | None:
-    return await db.scalar(select(ProjectEventORM).where(
+    return cast(ProjectEventORM | None, await db.scalar(select(ProjectEventORM).where(
         ProjectEventORM.event_id == preview_id, ProjectEventORM.project_id == project,
         ProjectEventORM.tenant_id == tenant, ProjectEventORM.event_type == _EVENT,
-    ))
+    )))
 
 
 def _bound_prior(prior: ProjectEventORM, actor: Actor, context: ProposalContext) -> tuple[WBSInitialProposal, str]:
