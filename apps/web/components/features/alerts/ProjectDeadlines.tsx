@@ -78,6 +78,7 @@ function toDeadlineAlert(
     evidence: {
       page: evidence.page,
       pageEnd: evidence.page_end,
+      clause: evidence.clause ?? undefined,
       quote: evidence.quote,
       href: `/projects/${encodeURIComponent(projectId)}/evidence?${params.toString()}`,
     },

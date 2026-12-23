@@ -36,7 +36,8 @@ def api(monkeypatch):
         "revision_id": uuid4(),
         "document_id": uuid4(),
         "clause_id": uuid4(),
-        "quote": "Completion date: 30 June 2027.",
+        "verified_clause": "3.2",
+        "quote": "3.1 Completion date: 30 June 2027.",
         "page": 2,
         "page_end": 2,
     }
@@ -71,6 +72,7 @@ async def test_list_deadlines_and_empty_results(api, monkeypatch):
     assert result["severity"] == "critical"
     assert result["forecast_status"] is None
     assert result["evidence"]["quote"] == row["quote"]
+    assert result["evidence"]["clause"] == "3.2"
     list_deadlines.assert_called_with(session, row["tenant_id"], row["project_id"])
 
 

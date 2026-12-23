@@ -13,12 +13,14 @@ const evidence = {
   revision_id: "rev-a",
   document_id: "doc-a",
   clause_id: "clause-a",
+  clause: "3.1",
   quote: "3.1 The Works shall achieve Practical Completion by 25 October 2026.",
   page: 8,
   page_end: 9,
 };
 const numberedEvidence = (code: string) => ({
   ...evidence,
+  clause: code,
   quote: `${code} The deadline is 25 October 2026.`,
 });
 function deadline(
@@ -233,10 +235,10 @@ describe("Deadline API integration", () => {
     async (mode) => {
       const relativeQuote =
         "3.2 The Contractor shall achieve the structural milestone within 120 days of commencement, as stated in clause 3.1.";
-      // The parser can preserve a shared heading from 3.1 even for the 3.2 obligation.
       const relativeEvidence = {
         ...evidence,
         clause_id: "clause-b",
+        clause: "3.2",
         quote: relativeQuote,
         page: 10,
         page_end: 10,
@@ -305,6 +307,7 @@ describe("Deadline API integration", () => {
         deadline({
           evidence: {
             ...evidence,
+            clause: null,
             quote: "3.2 días desde el inicio, según la cláusula 3.3.",
           },
         }),
@@ -317,6 +320,42 @@ describe("Deadline API integration", () => {
     expect(
       card.getByText("Cláusula contractual · Páginas 8 a 9"),
     ).toBeVisible();
+  });
+
+  it("does not treat a decimal followed by a capitalized word as a verified clause", async () => {
+    const quote = "3.2 Días hasta el inicio de la obra.";
+    api.mockResolvedValue({
+      items: [deadline({ evidence: { ...evidence, clause: null, quote } })],
+    });
+    start();
+    const card = within(
+      await screen.findByRole("article", { name: "Inicio de obra" }),
+    );
+    expect(
+      card.getByText("Cláusula contractual · Páginas 8 a 9"),
+    ).toBeVisible();
+    expect(card.getByRole("blockquote")).toHaveTextContent(quote);
+    expect(
+      screen.queryByRole("article", { name: /Cláusula 3\.2/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses the verified clause even when the citation starts with a different number", async () => {
+    const quote = "3.1 The Contractor shall achieve the structural milestone.";
+    api.mockResolvedValue({
+      items: [deadline({ evidence: { ...evidence, clause: "3.2", quote } })],
+    });
+    start();
+    const card = within(
+      await screen.findByRole("article", {
+        name: "Hito estructural · Cláusula 3.2",
+      }),
+    );
+    expect(card.getByText("Cláusula 3.2 · Páginas 8 a 9")).toBeVisible();
+    expect(card.getByRole("blockquote")).toHaveTextContent(quote);
+    expect(
+      screen.queryByRole("article", { name: /Cláusula 3\.1/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("loads only the requested canonical history and shows real severity transitions", async () => {

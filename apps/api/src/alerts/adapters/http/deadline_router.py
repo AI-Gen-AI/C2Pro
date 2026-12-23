@@ -45,6 +45,7 @@ class DeadlineEvidence(BaseModel):
     revision_id: UUID
     document_id: UUID
     clause_id: UUID
+    clause: str | None = None
     quote: str
     page: int
     page_end: int
@@ -128,6 +129,7 @@ def _response(row: DeadlineRow, today: date) -> ContractDeadlineResponse:
             revision_id=row["revision_id"],
             document_id=row["document_id"],
             clause_id=row["clause_id"],
+            clause=row.get("verified_clause"),
             quote=row["quote"],
             page=row["page"],
             page_end=row["page_end"],

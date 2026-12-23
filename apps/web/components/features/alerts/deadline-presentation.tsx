@@ -61,9 +61,6 @@ export type DeadlineAlert = {
   };
 };
 
-// A number must introduce the cited text; a number mentioned in the quote
-// (including a date or a cross-reference) does not identify its clause.
-const NUMBERED_CITATION = /^(\d+(?:\.\d+)+)[ \t]+(?=\p{Lu})/u;
 const DEADLINE_LABELS = [
   [/\b(?:structural milestone|hito estructural)\b/i, "Hito estructural"],
   [
@@ -76,8 +73,8 @@ const DEADLINE_LABELS = [
 ] as const;
 
 export function deadlineHeading(evidence: DeadlineAlert["evidence"]) {
-  const quote = evidence?.quote.trimStart() ?? "";
-  const clause = NUMBERED_CITATION.exec(quote)?.[1] ?? evidence?.clause;
+  const quote = evidence?.quote ?? "";
+  const clause = evidence?.clause;
   const citation = clause ? `Cláusula ${clause}` : null;
   const label =
     DEADLINE_LABELS.find(([pattern]) => pattern.test(quote))?.[1] ??

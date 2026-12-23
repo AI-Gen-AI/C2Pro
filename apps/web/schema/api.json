@@ -25810,6 +25810,13 @@
             "format": "uuid",
             "title": "Clause Id"
           },
+          "clause": {
+            "anyOf": [
+              {"type": "string"},
+              {"type": "null"}
+            ],
+            "title": "Clause"
+          },
           "quote": {
             "type": "string",
             "title": "Quote"

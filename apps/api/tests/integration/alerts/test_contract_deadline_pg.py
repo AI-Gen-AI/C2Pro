@@ -102,7 +102,8 @@ async def test_temporal_history_override_and_rls(
                     """CREATE TABLE clauses (
                         id uuid PRIMARY KEY, tenant_id uuid, project_id uuid, document_id uuid,
                         revision_id uuid, title text, full_text text,
-                        text_start_offset integer, text_end_offset integer)""",
+                        text_start_offset integer, text_end_offset integer,
+                        clause_code text DEFAULT 'AUTO-001')""",
                     """CREATE TABLE document_revisions (
                         revision_id uuid PRIMARY KEY, document_id uuid, project_id uuid, tenant_id uuid,
                         valid_to timestamp, blob_hash text, rev_no integer NOT NULL DEFAULT 1,
@@ -159,7 +160,7 @@ async def test_temporal_history_override_and_rls(
                 await conn.execute(
                     text("""
                     INSERT INTO clauses VALUES (:clause,:tenant,:project,:document,:revision,
-                        'Delivery',:quote,0,:end)
+                        'Delivery',:quote,0,:end,'3.2')
                 """),
                     {**ids, "quote": quote, "end": len(quote)},
                 )
@@ -229,6 +230,14 @@ async def test_temporal_history_override_and_rls(
                         )
                     extracted = await get_deadline(session, tenant, project, deadline)
                     assert extracted["quote"] == quote
+                    assert _response(extracted, today=due).evidence.clause == "3.2"
+                    await session.execute(
+                        text("UPDATE clauses SET clause_code = 'AUTO-001' WHERE id=:clause"),
+                        ids,
+                    )
+                    (unnumbered,) = await list_deadlines(session, tenant, project)
+                    assert _response(unnumbered, today=due).evidence.clause is None
+                    assert unnumbered["quote"] == quote
                     assert extracted["page"] == 1
                     assert extracted["due_date"] == due
                     assert (

@@ -42,6 +42,15 @@ DeadlineRow = Mapping[str, Any]
 
 # C3a is the same trusted-current authority used by the other contract readers.
 _CURRENT_CONTRACT = f"CROSS JOIN LATERAL {current_revision_lateral('d.document_id', 'd.tenant_id')} AS current_contract"
+# The structured reference comes from the exact persisted source row, not its quote
+# or its title. Internal parser IDs (e.g. AUTO-001) are not clause numbers.
+_DEADLINE_CLAUSE = """LEFT JOIN clauses c ON c.id = d.clause_id
+    AND c.tenant_id = d.tenant_id AND c.project_id = d.project_id
+    AND c.document_id = d.document_id AND c.revision_id = d.revision_id"""
+_DISPLAY_CLAUSE = (
+    "CASE WHEN btrim(c.clause_code) ~ '^[0-9]+([.][0-9]+)*$' "
+    "THEN btrim(c.clause_code) END AS verified_clause"
+)
 _CANONICAL_DEADLINE = "current_contract.canonical AND current_contract.revision_id = d.revision_id"
 
 
@@ -372,7 +381,8 @@ async def get_deadline(
     lock: bool = False,
 ) -> DeadlineRow | None:
     query = f"""
-        SELECT d.* FROM contract_deadlines d {_CURRENT_CONTRACT}
+        SELECT d.*, {_DISPLAY_CLAUSE} FROM contract_deadlines d
+        {_DEADLINE_CLAUSE} {_CURRENT_CONTRACT}
         WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id AND d.id=:deadline_id
             AND NOT d.retired AND {_CANONICAL_DEADLINE}
     """
@@ -399,7 +409,8 @@ async def list_deadlines(
         (
             await session.execute(
                 text(f"""
-            SELECT d.* FROM contract_deadlines d {_CURRENT_CONTRACT}
+            SELECT d.*, {_DISPLAY_CLAUSE} FROM contract_deadlines d
+            {_DEADLINE_CLAUSE} {_CURRENT_CONTRACT}
             WHERE d.tenant_id=:tenant_id AND d.project_id=:project_id
                 AND NOT d.retired AND {_CANONICAL_DEADLINE}
             ORDER BY d.due_date NULLS LAST, d.id
