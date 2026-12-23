@@ -1,8 +1,8 @@
 """WBS intelligence runs, items, preview and human decisions (PC-2b.2 #921, ADR-030).
 
 Minimal surface: request a deterministic run, read it, cancel it, list its items, preview a
-selection (pure read) and decide items. There is NO generate, model, import, optimizer or
-auto-apply endpoint. The actor is ALWAYS the authenticated session user (request bodies forbid
+selection (pure read) and decide items. The separately configured live Reviewer generates suggestions only.
+There is no auto-apply endpoint. The actor is ALWAYS the authenticated session user (request bodies forbid
 unknown fields); only a human ``user`` or ``admin`` requests, cancels or decides -- never ``api``,
 AI or a service. A decision never approves anything: applying an item edits an EXISTING DRAFT
 through the governed commands, and the baseline still needs submit + human admin approve.
@@ -20,13 +20,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
-from src.core.database import get_session_with_tenant
+from src.core.database import get_session_factory, get_session_with_tenant
 from src.core.tenants.types import require_tenant_id
+from src.wbs.adapters.ai.live_gateway import LiveWBSReviewerAdapter
 from src.wbs.adapters.http.governed_change_router import _actor
 from src.wbs.adapters.persistence.intelligence_models import (
     WBSIntelligenceDecisionORM,
     WBSIntelligenceRunORM,
 )
+from src.wbs.domain.governance import can_author
 from src.wbs.intelligence.application.service import (
     DecideResult,
     Decision,
@@ -35,9 +37,14 @@ from src.wbs.intelligence.application.service import (
     HumanEdit,
     ItemView,
     PreviewResult,
+    WBSIntelligenceForbiddenError,
     WBSIntelligenceService,
+    WBSIntelligenceStateError,
 )
 from src.wbs.intelligence.contracts.run import TargetKind
+from src.wbs.intelligence.reviewer.model_port import LiveModelExecutionBlocked
+from src.wbs.intelligence.reviewer.privacy import LivePrivacyTierMissing
+from src.wbs.intelligence.reviewer.service import ReviewTargetKind, WBSReviewerService
 
 router = APIRouter(prefix="/projects", tags=["WBS intelligence"])
 
@@ -56,6 +63,19 @@ class RequestWBSIntelligenceRunRequest(_Strict):
     change_set_id: UUID | None = Field(default=None, description="the DRAFT change set (CANDIDATE)")
     baseline_id: UUID | None = Field(default=None, description="the current baseline (BASELINE)")
     rerun: bool = Field(default=False, description="always start a NEW run (the previous runs stay readable)")
+
+
+class WBSLiveReviewRequest(_Strict):
+    target_kind: Literal["IMPORT_REVIEW", "DRAFT", "REVIEW_OPTIMIZE"]
+    change_set_id: UUID | None = None
+    baseline_id: UUID | None = None
+    rerun: bool = False
+
+
+class WBSLiveReviewResponse(BaseModel):
+    run_id: UUID
+    status: str
+    reused: bool
 
 
 class WBSIntelligenceHumanEdit(_Strict):
@@ -293,6 +313,28 @@ async def request_wbs_intelligence_run(
     if result.reused:
         response.status_code = status.HTTP_200_OK
     return _run(result.run, await service.freshness(result.run), reused=result.reused)
+
+
+@router.post(f"{_PREFIX}/review", response_model=WBSLiveReviewResponse)
+async def request_live_wbs_review(
+    project_id: UUID,
+    body: WBSLiveReviewRequest,
+    current_user: User = Depends(get_current_user),
+) -> WBSLiveReviewResponse:
+    actor = _actor(current_user)
+    if not can_author(actor.kind, actor.role):
+        raise WBSIntelligenceForbiddenError("Only a human user or admin can request a WBS review")
+    try:
+        model = LiveWBSReviewerAdapter()
+        async with get_session_factory()() as db:
+            result = await WBSReviewerService(db, model=model).review(
+                project_id=project_id, tenant_id=require_tenant_id(current_user.tenant_id), actor=actor,
+                target=ReviewTargetKind(body.target_kind), change_set_id=body.change_set_id,
+                baseline_id=body.baseline_id, rerun=body.rerun,
+            )
+            return WBSLiveReviewResponse(run_id=result.run.id, status=result.run.status, reused=result.reused)
+    except (LiveModelExecutionBlocked, LivePrivacyTierMissing):
+        raise WBSIntelligenceStateError("Live WBS review is unavailable", code="WBS_REVIEWER_UNAVAILABLE") from None
 
 
 @router.get(f"{_PREFIX}/{{run_id}}", response_model=WBSIntelligenceRunResponse)

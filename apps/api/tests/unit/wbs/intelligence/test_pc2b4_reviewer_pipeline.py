@@ -52,7 +52,6 @@ from src.wbs.intelligence.reviewer.limits import (
     StopReason,
 )
 from src.wbs.intelligence.reviewer.model_port import (
-    LIVE_MODEL_EXECUTION_AUTHORIZED,
     LiveModelExecutionBlocked,
     ModelCallRequest,
     ModelCallResponse,
@@ -147,8 +146,6 @@ def _dims(result: Any) -> dict[QualificationDimension, Any]:
 
 # ---------------------------------------------------------------------------- the model boundary
 async def test_a_non_synthetic_adapter_is_refused_before_any_call() -> None:
-    assert LIVE_MODEL_EXECUTION_AUTHORIZED is False
-
     class _Live(FakeReviewerModelAdapter):
         is_synthetic = False
 

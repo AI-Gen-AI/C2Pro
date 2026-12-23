@@ -280,6 +280,8 @@ class Settings(BaseSettings):
         default=None, description="OpenAI API key para embeddings/RAG"
     )
 
+    wbs_live_model_enabled: bool = False  # ADR-037: explicitly enabled on the approved app environment
+
     # Model selection
     ai_model_default: str = "claude-sonnet-4-20250514"  # Sonnet 4 por defecto
     ai_model_fast: str = "claude-haiku-4-5"  # Haiku 4.5 for fast tasks (replaces haiku-4-20250514)

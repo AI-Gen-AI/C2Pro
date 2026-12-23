@@ -316,3 +316,75 @@ async def test_legacy_ledger_rls_isolates_tenants_and_rejects_delete():
             await conn.close()
     finally:
         await engine.dispose()
+
+
+async def test_wbs_model_cost_is_settled_once_against_its_project(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from src.config import settings
+    from src.core.ai import legacy_ai_governed_call
+    from src.wbs.adapters.ai import live_gateway
+
+    authority, project = await _seed()
+    engine = _engine()
+    outbound = []
+
+    @asynccontextmanager
+    async def tenant_session(tenant):
+        assert tenant == authority.tenant_id
+        async with AsyncSession(engine) as session, session.begin():
+            await session.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                                  {"tenant": str(tenant)})
+            yield session
+
+    async def privacy(raw):
+        assert raw == "Synthetic private input"
+        return "Synthetic filtered input"
+
+    class Vendor:
+        def __init__(self, **kwargs):
+            assert kwargs["max_retries"] == 0
+            self.messages = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def create(self, **kwargs):
+            assert kwargs["messages"][0]["content"] == "Synthetic filtered input"
+            # Observe the hold from a separate session, proving commit before transport.
+            async with tenant_session(authority.tenant_id) as db:
+                status = await db.scalar(text("SELECT status FROM legacy_ai_usage_reservations WHERE call_source=:tag"),
+                                         {"tag": f"wbs:initial:{project}"})
+                assert status == "RESERVED"
+            outbound.append(kwargs)
+            return SimpleNamespace(model=kwargs["model"], stop_reason="end_turn", usage=SimpleNamespace(
+                input_tokens=92, output_tokens=56), content=[SimpleNamespace(type="text", text='{"synthetic":true}')])
+
+    monkeypatch.setattr(settings, "wbs_live_model_enabled", True)
+    monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-key-not-a-real-credential")
+    monkeypatch.setattr(live_gateway, "strict_n2_boundary", privacy)
+    monkeypatch.setattr(live_gateway, "AsyncAnthropic", Vendor)
+    monkeypatch.setattr(legacy_ai_governed_call, "get_session_with_tenant", tenant_session)
+    gateway = live_gateway.WBSLiveGateway()
+    args = {"tenant": authority.tenant_id, "project": project, "call_key": f"wbs:test:{uuid4()}", "operation": "initial",
+            "system": "Synthetic static system", "content": "Synthetic private input",
+            "max_input_tokens": 2048, "max_output_tokens": 128}
+    try:
+        billed = await gateway.call(**args)
+        assert billed.complete and billed.cost_usd > 0
+        with pytest.raises(LegacyAIReservationError, match="not a second model request"):
+            await gateway.call(**args)
+        async with tenant_session(authority.tenant_id) as db:
+            row = (await db.execute(text("""
+                SELECT tenant_id, call_source, status, billed_usd, input_tokens, output_tokens
+                FROM legacy_ai_usage_reservations WHERE idempotency_key=:key
+            """), {"key": args["call_key"]})).one()
+            assert (row.tenant_id, row.call_source, row.status) == (authority.tenant_id, f"wbs:initial:{project}", "SETTLED")
+            assert row.billed_usd >= billed.cost_usd and (row.input_tokens, row.output_tokens) == (92, 56)
+        assert len(outbound) == 1
+    finally:
+        await engine.dispose()

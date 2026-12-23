@@ -6,23 +6,19 @@ limits and already-isolated, anonymised text -- and nothing else: no database se
 authorization token, no retrieval interface, no WBS mutation service, no human approval action and
 no tools. The model returns text; everything it says is validated by the server afterwards.
 
-Live execution is BLOCKED: ``LIVE_MODEL_EXECUTION_AUTHORIZED`` is False and
-``require_offline_adapter`` refuses any adapter that is not explicitly synthetic. A production
-adapter is connected only after a separate Orchestrator integration authorization (Wave 3.11
-tracing, #925 cache isolation, usage attribution and provider-boundary tests).
+Live execution is disabled by default. The exact call adapter may run only with the
+explicit feature flag and a configured credential. Self-declared synthetic adapters are refused.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from src.wbs.intelligence.contracts.proposal import PROPOSAL_CONTRACT_VERSION
 from src.wbs.intelligence.contracts.run import ModelFingerprint, PromptTemplateRef
-
-LIVE_MODEL_EXECUTION_AUTHORIZED: Final = False
 
 
 class ReviewTask(StrEnum):
@@ -99,14 +95,20 @@ def is_synthetic_adapter(model: object) -> bool:
 
 
 def require_offline_adapter(model: WBSReviewerModelPort) -> None:
-    """Refuse anything but the synthetic adapter while ``LIVE_MODEL_EXECUTION_AUTHORIZED`` is False."""
-    if not is_synthetic_adapter(model) and not LIVE_MODEL_EXECUTION_AUTHORIZED:
-        raise LiveModelExecutionBlocked(
-            "live WBS Reviewer model execution is not authorized (PC2B4_OFFLINE_ONLY): use the synthetic adapter")
+    """Allow exactly the synthetic adapter, or the opted-in, capped, N2-protected transport."""
+    if is_synthetic_adapter(model):
+        return
+    from src.config import settings
+    from src.wbs.adapters.ai.live_gateway import LiveWBSReviewerAdapter
+
+    if (type(model) is LiveWBSReviewerAdapter and "complete" not in vars(model)
+            and settings.wbs_live_model_enabled and settings.anthropic_api_key):
+        return
+    raise LiveModelExecutionBlocked(
+        "live WBS Reviewer model execution is not authorized for this adapter (PC2B4_OFFLINE_ONLY)")
 
 
 __all__ = [
-    "LIVE_MODEL_EXECUTION_AUTHORIZED",
     "LiveModelExecutionBlocked",
     "ModelCallRequest",
     "ModelCallResponse",

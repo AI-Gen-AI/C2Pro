@@ -1,4 +1,4 @@
-"""WBS Reviewer application service -- OFFLINE ONLY (PC-2b.4 #923, PC2B4_OFFLINE_ONLY).
+"""WBS Reviewer application service (PC-2b.4 / ADR-037).
 
 One explicit human request reviews ONE exact target:
 
@@ -26,8 +26,8 @@ lost is reused only within its lease (the time cap plus a grace); afterwards it 
 equivalent review opens a new run. An unexpected pipeline error is persisted as FAILED with a static
 reason. Contract and scope availability come from the TRUSTED excerpts the model actually sees.
 
-Live model execution is BLOCKED: the service refuses anything but the synthetic adapter itself (an
-adapter's own ``is_synthetic`` claim is not trusted). Provenance and usage derive ``synthetic`` from
+Live model execution requires the enabled exact N2-protected adapter (an adapter's own
+``is_synthetic`` claim is not trusted). Provenance and usage derive ``synthetic`` from
 the adapter, never from a constant; usage is attributed to tenant, project and run in an append-only
 ``wbs.intelligence.run_usage`` project event that carries counts only -- never evidence, prompts or
 model output, which are not logged either.
@@ -194,7 +194,7 @@ class WBSReviewerSessionNotOwnedError(WBSIntelligenceStateError):
 
 
 class WBSReviewerService:
-    """The offline Reviewer over a session it owns for each review (see the module docstring)."""
+    """The Reviewer over a session it owns for each review (see the module docstring)."""
 
     def __init__(
         self,
@@ -209,7 +209,7 @@ class WBSReviewerService:
         self.session = session
         self.model = model
         self.anonymize = anonymize or default_anonymizer
-        if not is_synthetic_adapter(model):  # live gate: never reached while live execution is blocked
+        if not is_synthetic_adapter(model):
             require_live_privacy(self.anonymize)
         self.limits = limits or ReviewLimits()
         self.clock = clock

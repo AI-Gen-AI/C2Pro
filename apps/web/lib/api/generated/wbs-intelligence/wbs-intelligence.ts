@@ -62,6 +62,8 @@ import type {
   WBSIntelligenceItemResponse,
   WBSIntelligencePreviewResponse,
   WBSIntelligenceRunResponse,
+  WBSLiveReviewRequest,
+  WBSLiveReviewResponse,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
@@ -1077,6 +1079,124 @@ export const useDecideWbsIntelligenceItemsApiV1ProjectsProjectIdWbsIntelligenceR
   > => {
     return useMutation(
       getDecideWbsIntelligenceItemsApiV1ProjectsProjectIdWbsIntelligenceRunsRunIdDecisionsPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Request Live Wbs Review
+ */
+export const requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost =
+  (
+    projectId: string,
+    wBSLiveReviewRequest: WBSLiveReviewRequest,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<WBSLiveReviewResponse>({
+      url: `/api/v1/projects/${projectId}/wbs-intelligence/runs/review`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: wBSLiveReviewRequest,
+      signal,
+    });
+  };
+
+export const getRequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+        >
+      >,
+      TError,
+      { projectId: string; data: WBSLiveReviewRequest },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSLiveReviewRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      "requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+        >
+      >,
+      { projectId: string; data: WBSLiveReviewRequest }
+    > = (props) => {
+      const { projectId, data } = props ?? {};
+
+      return requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost(
+        projectId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type RequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+      >
+    >
+  >;
+export type RequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPostMutationBody =
+  WBSLiveReviewRequest;
+export type RequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPostMutationError =
+  HTTPValidationError;
+
+/**
+ * @summary Request Live Wbs Review
+ */
+export const useRequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+          >
+        >,
+        TError,
+        { projectId: string; data: WBSLiveReviewRequest },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof requestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPost
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSLiveReviewRequest },
+    TContext
+  > => {
+    return useMutation(
+      getRequestLiveWbsReviewApiV1ProjectsProjectIdWbsIntelligenceRunsReviewPostMutationOptions(
         options,
       ),
       queryClient,

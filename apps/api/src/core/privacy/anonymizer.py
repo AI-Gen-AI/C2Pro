@@ -34,6 +34,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass
+from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -73,6 +74,10 @@ class AnonymizedResult:
     mapping: dict[str, str]
 
 
+class RequiredPrivacyTierUnavailable(RuntimeError):
+    """No text may leave the process if a required NER scan did not complete."""
+
+
 class PiiAnonymizerService:
     """Small singleton-compatible anonymizer used by legacy privacy imports."""
 
@@ -95,7 +100,7 @@ class PiiAnonymizerService:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def anonymize_document(self, text: str) -> AnonymizedResult:
+    def anonymize_document(self, text: str, *, require_ner: bool = False) -> AnonymizedResult:
         """Replace supported PII with stable placeholder tokens."""
         mapping: dict[str, str] = {}
         anonymized = text
@@ -110,14 +115,16 @@ class PiiAnonymizerService:
             mapping[token] = match
             anonymized = anonymized.replace(match, token, 1)
 
-        anonymized = self._apply_presidio(anonymized, mapping)
+        anonymized = self._apply_presidio(anonymized, mapping, require_ner=require_ner)
 
         return AnonymizedResult(anonymized_text=anonymized, mapping=mapping)
 
-    def _apply_presidio(self, text: str, mapping: dict[str, str]) -> str:
-        """Best-effort PERSON/LOCATION/PHONE_NUMBER pass. Never raises."""
+    def _apply_presidio(self, text: str, mapping: dict[str, str], *, require_ner: bool = False) -> str:
+        """PERSON/LOCATION/PHONE_NUMBER pass; strict callers cannot fall back."""
         analyzer = self._get_analyzer()
         if analyzer is None:
+            if require_ner:
+                raise RequiredPrivacyTierUnavailable("The required privacy analyzer is unavailable")
             return text
 
         original_text = text
@@ -158,6 +165,8 @@ class PiiAnonymizerService:
             mapping.update(presidio_mapping)
             return text
         except Exception as exc:  # pragma: no cover - defensive runtime fallback
+            if require_ner:
+                raise RequiredPrivacyTierUnavailable("The required privacy analysis failed") from None
             logger.warning("presidio_analysis_failed_fallback_to_regex", exc_info=exc)
             return original_text
 
@@ -172,6 +181,11 @@ class PiiAnonymizerService:
         with cls._analyzer_lock:
             if cls._analyzer is not None or cls._analyzer_load_failed:
                 return cls._analyzer
+            # Presidio otherwise auto-installs the model at runtime, even during offline reviews.
+            # Provision it at deployment; strict callers refuse rather than attempting a download.
+            if find_spec(_PRESIDIO_MODEL) is None:
+                cls._analyzer_load_failed = True
+                return None
             try:
                 provider = _NlpEngineProvider(
                     nlp_configuration={
