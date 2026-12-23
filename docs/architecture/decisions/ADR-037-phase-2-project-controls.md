@@ -1,6 +1,6 @@
 # ADR-037: Fase 2, WBS genérica, plan de compras y registro de roles y entidades con RACI
 
-**Estado:** Propuesto. Incorpora las decisiones finales de Jesús del 23/12/2026. Pendiente de su última revisión y aprobación expresa. No autoriza código de producto de Fase 2.
+**Estado:** Decisión inicial aprobada por Jesús el 23/12/2026 en `6acda044`, con autorización para empezar por la WBS mínima. Esta revisión incorpora las aclaraciones solicitadas ese mismo día; queda pendiente su revisión técnica, sin ampliar la autorización a las demás entregas.
 
 **Fecha:** 2026-12-23
 
@@ -19,7 +19,7 @@ El [inventario B1](https://github.com/AI-Gen-AI/C2Pro/pull/1453) separa las capa
 | Contrato y modificaciones aprobadas, cuando existan | Alcance, obligaciones, roles y entidades designados. Cada referencia conserva cláusula, página o sección. Una sugerencia no crea una obligación contractual. |
 | Cronograma aprobado | Actividades, fechas y plazos de referencia. Cuando se pueda identificar la actividad que necesita el suministro o trabajo, su inicio en la revisión aprobada fija la fecha en obra. Un plazo editado en el plan nunca modifica el cronograma. |
 | Presupuesto aprobado, cuando exista | Partidas e importes de referencia y evidencia de alcance. Dividir una partida para comprarla no cambia el presupuesto ni obliga a copiar su desglose. |
-| WBS aportada por el usuario, propuesta de IA o ambas | Origen de una propuesta, no una segunda WBS canónica. Solo la versión exacta aprobada por el usuario es canónica. |
+| WBS aportada por el usuario, propuesta determinista o de IA, o combinación | Origen de una propuesta, no una segunda WBS canónica. Solo la versión exacta aprobada por el usuario es canónica. |
 | Plazo del plan, estado y evidencia del proveedor | Datos operativos del plan con su procedencia. Se distinguen de la planificación aprobada y no reescriben contrato, cronograma ni presupuesto. |
 
 Se conserva la revisión y el localizador de cada evidencia. Una revisión propuesta no reemplaza la fuente aprobada ni sus referencias operativas. Al aprobarse una nueva revisión se reevalúan los enlaces y avisos afectados conservando historial. Un enlace ambiguo, obsoleto o ausente se indica; no se sustituye en silencio ni se supone «en plazo».
@@ -29,16 +29,20 @@ Se conserva la revisión y el localizador de cada evidencia. Una revisión propu
 Una sola WBS canónica por proyecto, con raíz implícita, identidad estable y cambios gobernados según [ADR-025](ADR-025-canonical-project-controls-wbs-backbone.md), [ADR-029](ADR-029-wbs-governance-identity-baseline.md) y [ADR-030](ADR-030-wbs-intelligence-proposals-qualification-profiles.md). El modelo de nodos no depende de un sector. Puede describir, por ejemplo, un montaje EPC o un paquete de desarrollo de software sin cambiar las reglas de identidad ni aprobación.
 
 1. **Cargar:** el usuario carga su WBS; la IA la revisa y propone mejoras.
-2. **Proponer:** la IA propone una WBS nueva usando las fuentes aprobadas disponibles: cronograma, alcance contractual y presupuesto.
+2. **Proponer:** el usuario elige en la misma interfaz de proveedor de propuestas entre dos vías. La determinista es la primera para la demo: usa el tipo de proyecto (EPC, software u otros perfiles) y el cronograma y presupuesto aprobados, con el origen de cada nodo. La vía con modelo usa el tipo y las fuentes aprobadas disponibles para proponer una WBS inicial; se desarrolla en paralelo y puede mostrarse como preliminar si no está completa. Cualquier dato del proyecto que llegue al modelo pasa primero por la anonimización N2, sin retorno a texto sin anonimizar, y se registra el coste de cada ejecución con cargo al proyecto. Cada nodo de IA se marca «propuesto por C2Pro», lleva justificación y se puede aceptar, editar o descartar.
 3. **Combinar:** se usa la WBS importada y se comparan o incorporan mejoras sustentadas por las fuentes aprobadas, sin crear otro árbol canónico.
 
-La propuesta explica el origen de cada nodo: fila o sección importada, evidencias de las fuentes aprobadas o edición manual, según corresponda. El usuario puede editar, aceptar el conjunto o elegir una parte para aprobar; solo se aplica el árbol válido y exacto que apruebe. Ni la importación ni la IA sobrescriben una WBS canónica existente.
+La propuesta explica el origen de cada nodo: fila o sección importada, evidencias de las fuentes aprobadas o edición manual, según corresponda. Aceptar o editar una sugerencia no aprueba nada: solo una acción humana explícita puede incorporarla a un borrador. Ni la importación, ni el proveedor determinista, ni la IA presentan o aprueban cambios, ni escriben en la WBS canónica.
+
+Según ADR-029/030, **solo un humano con permiso de aprobación** (`admin` en una sesión del tenant) puede aprobar. Se aplica la separación de funciones de ADR-029: aprobador distinto de quien presentó el candidato por defecto, con la excepción explícita para tenant de administrador único y registro de esa excepción. La aprobación queda ligada al digest exacto del conjunto de cambios presentado. Bajo el bloqueo del proyecto se verifica el digest y que la base sigue vigente; la aprobación y la aplicación del árbol válido, con su línea base, disposición de enlaces y eventos, se confirman en una sola transacción o no se aplica nada.
 
 La descomposición tiene **cuatro niveles por defecto, configurable por proyecto hasta cinco**. La raíz implícita del proyecto no es un nivel de descomposición guardado. Este es el límite del flujo de Fase 2 por proyecto, no una taxonomía universal ni una creación de otra raíz. Un **nodo final es una pieza ejecutable y contratable**. Si una importación o una propuesta supera el límite del proyecto, el usuario debe resolverlo antes de aprobar: no se trunca en silencio. Actividades y partidas se vinculan con evidencia, no se convierten en nodos de forma automática. Las mejoras avanzadas de WBS podrán explicar la cobertura: partida sin actividad, actividad sin partida y alcance contractual sin nodo. Si la fuente falta, se muestra «no evaluado». No se exponen identificadores internos.
 
 ## D2 · Paquetes de compra: archivo o propuesta de IA
 
-Los paquetes se cargan desde un archivo del usuario o los propone la IA para que el usuario los revise. **Cada paquete se enlaza a un nodo de la WBS del proyecto. El servidor rechaza cualquier alta o actualización que deje un paquete sin enlace válido.** Las filas de importación o propuestas sin resolver pueden señalarse para revisión, pero no se guardan como paquetes operativos sin nodo.
+Los paquetes se cargan desde un archivo del usuario o los propone la IA para que el usuario los revise. **Cada paquete operativo se enlaza a un nodo vigente de la WBS aprobada del mismo proyecto y tenant. El servidor rechaza cualquier alta o actualización sin ese enlace; tampoco valen nodos de borrador, retirados ni de otro proyecto o tenant.** Las filas de importación o propuestas sin resolver se pueden señalar para revisión, pero no se guardan como paquetes operativos sin nodo.
+
+Si un cambio de WBS retira el nodo, los paquetes operativos afectados requieren una reasignación explícita a un nodo válido del árbol resultante antes de aplicar el cambio. Si falta alguna, se bloquea su aplicación: ni reasignación automática ni paquete operativo huérfano. Se conserva en el historial el vínculo anterior con su nodo y línea base; un vínculo histórico no vale como enlace operativo.
 
 El plan no depende de la granularidad presupuestaria. Una partida se puede dividir en componentes, como suministro e instalación, y cada componente conserva su estrategia: **suministro propio**, **subcontrata con suministro** o **subcontrata solo montaje**. Si hay un reparto de cantidades o importes, se documenta sin duplicar la partida ni modificar el original. Una propuesta no envía ofertas, no adjudica y no emite pedidos. El plan y el Excel mantienen las mismas referencias legibles, componentes, estados, plazos y alertas.
 
@@ -88,13 +92,13 @@ Se reutilizan la evaluación por fecha de corte, el escalado y el ciclo de vida 
 | **D6 · RACI** | Sin cambios: una fila por paquete de la WBS o por obligación contractual clave, con R, A, C e I y un único A por fila válida. |
 | **D7 · Compras en plazo** | Plan y Alertas durante el piloto. Estudiar con datos reales si afecta a Salud, siguiendo ADR-036; no cambia la fórmula ahora. |
 
-**Además:** siete estados de paquete con fecha e historial. Orden de construcción: **WBS mínima → Compras → Roles y RACI → WBS avanzada**. El ADR completo espera la última aprobación expresa de Jesús.
+**Además:** siete estados de paquete con fecha e historial. Orden de construcción: **WBS mínima → Compras → Roles y RACI → WBS avanzada**. La revisión actual documenta las aclaraciones posteriores a la aprobación inicial.
 
 ## Orden de construcción y pruebas de aceptación
 
 Antes de construir se conserva el cierre de Fase 1: A1 y A2 con B1 y B2 en paralelo; A2 espera la fusión de #1450 y comprueba A aprobada → C propuesta → C aprobada, incluido el recálculo de Plazos y Salud y la exclusión motivada del hito de la cláusula 3.2. A3, A4, A5, A6 y los esquemas B3 siguen su encargo propio. B3 lleva datos simulados y no es código de producto.
 
-**Solo tras la aprobación final del ADR**, el orden de Fase 2 es el siguiente, con el objetivo de tener algo enseñable a mediados de enero, no como fecha de entrega comprometida:
+Tras la aprobación de `6acda044`, el orden de Fase 2 es el siguiente, con el objetivo de tener algo enseñable a mediados de enero, no como fecha de entrega comprometida:
 
 | Paso | Entrega y prueba mínima |
 | --- | --- |
@@ -105,4 +109,4 @@ Antes de construir se conserva el cierre de Fase 1: A1 y A2 con B1 y B2 en paral
 
 La prueba final del piloto va en `docs/runbooks/` para G2 y no reordena los cuatro pasos. Solo se usan datos sintéticos en construcción, CI y demostración; nunca se suben documentos reales. Cualquier tabla nueva exige RLS y pruebas en PostgreSQL; la numeración de migraciones se comprueba en Alembic y su espejo en Supabase. Una rama y una PR por tarea contra `integration/journey-v1`, sin forzar push. Actions, Codecov ≥ 80 % cuando hay líneas medibles y SonarCloud, sin bajar umbrales. Cada entrega incluye `c2pro-implementation-result-v1` y capturas si cambia la interfaz. G5 revisa; G2 fusiona.
 
-**Bloqueo de producto:** no se empieza la Fase 2 hasta que Jesús revise y apruebe expresamente esta versión. Un CI verde o una revisión técnica no equivalen a su aprobación. Esta PR solo cambia documentación: no cambia producto, interfaz, API, tablas, migraciones ni CI.
+**Alcance:** Jesús aprobó el inicio de la WBS mínima. Un CI verde o una revisión técnica no equivalen a aprobación de otras entregas. Esta PR solo cambia documentación: no cambia producto, interfaz, API, tablas, migraciones ni CI.
