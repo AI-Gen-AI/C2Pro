@@ -1,6 +1,6 @@
-# ADR-037: Fase 2, WBS enlazada, plan de compras y stakeholders/RACI
+# ADR-037: Fase 2, WBS enlazada, plan de compras y registro de roles y entidades con RACI
 
-**Estado:** Propuesto, pendiente de aprobación expresa de Jesús. Esta PR es solo de documentación. No autoriza código de producto de Fase 2.
+**Estado:** Propuesto. Incorpora la respuesta de Jesús del 23/12/2026. Pendiente de su revisión y aprobación final. No autoriza código de producto de Fase 2.
 
 **Fecha:** 2026-12-23
 
@@ -8,98 +8,98 @@
 
 ## Contexto y límites
 
-La Fase 1 ya define cómo aprobar contratos, cronogramas y presupuestos y cómo explicar plazos y Salud. La Fase 2 usa esas mismas fuentes para responder tres preguntas del comprador: qué trabajo cubre cada partida o cláusula, qué tiene que comprar y para cuándo, y quién responde por cada paquete u obligación. No vuelve a aprobar documentos, no crea otro presupuesto ni otro cronograma y no añade una segunda WBS.
+La Fase 1 gobierna las revisiones de contrato, cronograma y presupuesto y muestra plazos, alertas y Salud. La Fase 2 usa esas fuentes para proponer la estructura del trabajo, planificar las compras y relacionar los roles y entidades del contrato con los responsables. No vuelve a aprobar documentos, no crea otro presupuesto ni otro cronograma y no añade una segunda WBS.
 
-Este ADR propone una decisión de producto, no certifica capacidades desplegadas. El inventario B1 se verifica y se entrega aparte. La revisión de arquitectura sobre `78739fec` distingue estas piezas:
-
-- [N5](../../../apps/api/src/analysis/adapters/graph/nodes.py) aporta extracción y evidencia al estado del grafo; no escribe el árbol canónico. C1 usa el cronograma aprobado y el flujo de cambios WBS para obtener autoridad, no la salida de N5 como árbol publicado.
-- [N6 y N7](../../../apps/api/src/analysis/adapters/graph/nodes_extended.py) producen propuestas en el estado del grafo. N6 puede caer a texto sin anonimizar si no recibe texto anonimizado; esa ruta, por sí sola, no acredita que lea solo contratos aprobados ni que cumpla la privacidad de C3. El flujo propuesto se detiene si no puede verificar la aprobación de la fuente y la salida segura de N2; no usa el texto original como sustituto. N7 depende de las salidas de N5 y N6 y no sustituye el [flujo de RACI persistente](../../../apps/api/src/stakeholders/adapters/http/raci_router.py), que debe respetar sus propias reglas.
-- El [endpoint de planificación de compras](../../../apps/api/src/procurement/adapters/http/router.py) no es el plan de C2: el [adaptador actual de instantáneas](../../../apps/api/src/procurement/adapters/persistence/snapshot_repository.py) devuelve un artículo de ejemplo con un plazo fijo, no lee las fuentes aprobadas. B1 no encontró un plan de paquetes persistente ni una pantalla dedicada en el recorrido actual. Los servicios de presupuesto y BOM son piezas distintas que pueden evaluarse para reutilización; ni sus registros ni los resultados de ejemplo crean paquetes de compra aprobados.
+El [inventario B1](https://github.com/AI-Gen-AI/C2Pro/pull/1453) separa las capacidades existentes de lo que falta por construir. [N5](../../../apps/api/src/analysis/adapters/graph/nodes.py) aporta extracción al grafo, no una WBS aprobada. [N6 y N7](../../../apps/api/src/analysis/adapters/graph/nodes_extended.py) generan salidas del grafo, no otorgan autoridad ni sustituyen el [flujo persistente de RACI](../../../apps/api/src/stakeholders/adapters/http/raci_router.py). N6 puede caer a texto sin anonimizar si no recibe texto seguro; no se reutiliza ese comportamiento. N7 no garantiza un único A. El [adaptador de planificación de compras](../../../apps/api/src/procurement/adapters/persistence/snapshot_repository.py) devuelve un ejemplo, no un plan persistente que lea fuentes aprobadas. Los servicios de presupuesto y BOM pueden aportar piezas reutilizables; no definen la estructura ni la granularidad de los paquetes de compra.
 
 ## Fuentes y autoridad
 
 | Fuente aprobada | Dato que aporta | Lo que no autoriza |
 | --- | --- | --- |
-| Contrato y modificaciones en vigor | Cláusulas de alcance, obligaciones clave y partes o entidades nombradas, cada una con cita y página o sección. Las fechas contractuales conservan su fuente contractual. | Una fecha de cronograma no modifica el contrato. Una mención no autoriza a importar datos de contacto ni a asignar responsabilidades. |
-| Cronograma aprobado | Jerarquía de actividades resumen para proponer el árbol; actividades vinculadas y fecha en obra respaldada por una actividad identificable. | Aprobar el cronograma no aprueba la WBS ni reemplaza sus nodos aprobados. Una revisión propuesta no recalcula la vista aprobada. |
-| Presupuesto aprobado | Partidas, alcance e importes del presupuesto referenciados al nodo y al paquete de compra. | El plan no crea otra partida ni edita el importe de origen. Una partida presupuestaria no es un nodo ni un artículo de BOM por sí sola. |
+| Contrato y modificaciones en vigor | Alcance, obligaciones y roles o entidades designados; cada referencia remite a su cláusula, página o sección. | Un cronograma no modifica obligaciones contractuales. Una mención no autoriza a extraer personas ni sus contactos. |
+| Cronograma aprobado | Estructura y actividades para formular la propuesta WBS. Para compras, el **inicio de la actividad que necesita el componente o paquete** fija la fecha en obra. | Aprobar el cronograma no aprueba la WBS ni reemplaza sus nodos canónicos. Un conflicto contractual no cambia ninguna fecha por sí solo. |
+| Presupuesto aprobado | Partidas e importes de referencia. Puede aportar evidencia de alcance a la propuesta WBS y trazabilidad a los componentes de compra. | Una partida no es un nodo, un componente ni un paquete por sí sola. El plan no edita el presupuesto ni queda limitado por sus filas. |
 
-Cada enlace conserva la revisión aprobada y su localizador verificable (página, cláusula, fila o actividad). Se distinguen línea base y previsión, y propuesta y aprobación. Al aprobar una nueva revisión se reevalúan los enlaces y los cálculos afectados, sin alterar el historial. Si el enlace queda obsoleto o ambiguo, se pide revisión; si falta un dato, se muestra el motivo. Nunca se elige otra fuente a escondidas ni se convierte «sin datos» en cero o en verde.
+Cada dato enlazado conserva la revisión aprobada y su localizador: cláusula, página, sección, fila o actividad. Una revisión propuesta no cambia las vistas aprobadas. Tras aprobar una revisión nueva, se reevalúan los enlaces y cálculos afectados y se conserva el historial. Si un enlace es ambiguo o queda obsoleto, se pide revisión. No se cambia de fuente sin indicarlo ni se presenta como «en plazo» algo que no se puede evaluar.
 
 ## Diseño propuesto
 
-### WBS enlazada
+### WBS: propuesta de C2Pro y aprobación humana
 
-Una sola WBS canónica por proyecto, con raíz implícita e identidad estable según [ADR-025](ADR-025-canonical-project-controls-wbs-backbone.md) y [ADR-029](ADR-029-wbs-governance-identity-baseline.md). Se propone el primer árbol a partir de las **actividades resumen** de la revisión aprobada del cronograma. Las actividades que no son de resumen se enlazan como actividades; no se convierten automáticamente en nodos. La propuesta entra en el cambio gobernado existente ([ADR-029](ADR-029-wbs-governance-identity-baseline.md) y [ADR-030](ADR-030-wbs-intelligence-proposals-qualification-profiles.md)): una persona revisa, edita y aprueba. Se conserva una WBS aprobada previa hasta que se apruebe un cambio explícito; una nueva revisión del cronograma puede proponer una reconciliación, no sobrescribir el árbol.
+Hay una sola WBS canónica por proyecto, con raíz implícita e identidad estable según [ADR-025](ADR-025-canonical-project-controls-wbs-backbone.md) y [ADR-029](ADR-029-wbs-governance-identity-baseline.md). C2Pro propone la WBS usando el **cronograma, el alcance del contrato y el presupuesto aprobados**, y explica para **cada nodo** de qué fuente y referencia sale. Puede mostrar varias evidencias por nodo. Las actividades y las partidas siguen siendo entidades de sus fuentes: se enlazan, no se convierten automáticamente en nodos.
 
-Las partidas y las cláusulas de alcance se enlazan a nodos con su evidencia, sin copiar su contenido como dato editable. El comprador ve tres huecos distintos: **partida sin actividad**, **actividad sin partida** y **alcance contractual sin nodo**. Si faltan fuentes aprobadas, la cobertura se muestra como no evaluada, no como ausencia de huecos. La interfaz muestra nombres, códigos de negocio y referencias legibles, no identificadores internos.
+El usuario puede aceptar toda la propuesta, seleccionar solo una parte o editarla. El flujo de cambios gobernado de [ADR-029](ADR-029-wbs-governance-identity-baseline.md) y [ADR-030](ADR-030-wbs-intelligence-proposals-qualification-profiles.md) aplica únicamente el árbol exacto y válido que apruebe el usuario. Si se elige una parte, los nodos que queden fuera no se aplican; se resuelven los vínculos de jerarquía que necesite la parte seleccionada, sin añadir silenciosamente lo que no se eligió. Una edición queda identificada como tal y no hereda evidencias que ya no la respaldan. Si existía una WBS aprobada, sigue siendo la canónica hasta que se apruebe el cambio. La IA no aprueba ni escribe el árbol operativo.
 
-### Plan de compras
+La vista distingue **partida sin actividad**, **actividad sin partida** y **alcance contractual sin nodo**, con referencias legibles. Cuando no hay fuentes aprobadas suficientes, se muestra «no evaluado». No se muestran identificadores internos.
 
-Un **paquete de compra** agrupa partidas del presupuesto aprobado bajo un nodo de la WBS. Tipos: **equipo principal, material, subcontrato y servicio**. Los estados y parámetros de compra se gestionan en el paquete; las partidas, su importe y la actividad que fija la fecha en obra mantienen su fuente. El plan incluye fechas, estado, marca de suministro de plazo largo, alertas y exportación Excel con las mismas referencias y criterios que la vista. No envía ofertas ni adjudica automáticamente.
+### Paquetes de compra y estrategias de contratación
 
-- **Fecha en obra:** fecha respaldada por la actividad enlazada del cronograma aprobado. Si hay varias candidatas sin una relación inequívoca, se pide resolver el enlace y no se adivina la fecha.
-- **Límite de adjudicación** = fecha en obra − plazo de entrega.
-- **Límite para pedir ofertas** = fecha en obra − plazo de entrega − plazo de evaluación y adjudicación.
-- **Plazo de entrega:** valor inicial por categoría de la tabla que entregue Jesús, con modificación por paquete. Se conserva el origen del valor y se recalculan las fechas al editarlo.
-- **Evaluación y adjudicación:** se proponen cuatro semanas para equipo principal y dos para material. Son tiempos de evaluación y adjudicación, **no** de entrega. No se inventan valores para subcontrato o servicio. Si falta un valor necesario, no se publica un vencimiento ni un estado «en plazo».
+El **usuario define los paquetes de compra**, con ayuda de propuestas de la IA, y los relaciona con el alcance de la WBS. No tiene que copiar el desglose del presupuesto. Una partida se puede descomponer, por ejemplo, en suministro e instalación, y agrupar sus componentes de acuerdo con cómo se contratarán. Cada componente registra su propia estrategia:
 
-Como criterio inicial de cálculo se proponen fechas de calendario, una semana de siete días y el mismo corte de fecha del motor de Fase 1; no se desplaza una fecha por fines de semana o festivos sin una regla aprobada. Ejemplo sintético con los plazos de entrega definidos solo para la prueba: un equipo debe estar en obra el 30/06/2027, el plazo de entrega es de 21 días y se reservan cuatro semanas para evaluar y adjudicar. Se debe adjudicar a más tardar el 09/06 y pedir ofertas a más tardar el 12/05.
+- **Suministro propio**.
+- **Subcontrata con suministro**.
+- **Subcontrata solo montaje**.
 
-### Registro de stakeholders y RACI
+Se conserva la trazabilidad al presupuesto de origen cuando esté disponible. Una partición no modifica el importe original ni autoriza contarlo entero en varios componentes; si se reparten cantidades o importes, se muestra el reparto con su referencia y se evita duplicarlo. Las propuestas de la IA no crean compromisos, pedidos ni adjudicaciones. El plan y el Excel muestran el mismo desglose, estado de confirmación, fechas, alertas y evidencias legibles.
 
-El registro propone partes del contrato, ingeniero o dirección facultativa, subcontratistas nombrados y organismos, con su rol y evidencia de la revisión aprobada. Si el nombre identifica a una persona, se usa el rol o una referencia anonimizada a partir de N2. No se recuperan, sugieren ni guardan contactos extraídos del contrato, ni texto personal sin anonimizar en citas, resultados de extracción, trazas o exportaciones de esa extracción. Se conserva el localizador original y, cuando haga falta mostrar un fragmento, se usa texto seguro. El contacto es un dato separado, introducido o editado por el usuario autorizado, con acceso por organización/proyecto y sin incorporarlo a entradas de IA.
+### Fecha en obra y plazos por paquete
 
-Una fila de RACI representa un **paquete de la WBS** o una **obligación contractual clave**. Roles: **R** ejecuta, **A** responde por la fila, **C** es consultado e **I** es informado. Puede haber propuestas incompletas, pero una fila válida exige **exactamente un A**: la interfaz lo explica y el servidor rechaza guardar una fila operativa con cero o con varios A. Si la extracción o el intento de enlace no cumple el control de datos, no se guarda como propuesta operativa; el comprador puede completar el registro autorizado manualmente. N6 y N7 pueden aportar propuestas revisables donde B1 pruebe que encajan; ni la extracción ni un generador sustituyen una decisión humana. Un cambio de revisión señala filas afectadas para revisión sin reasignarlas en silencio.
+La **fecha en obra** viene del **inicio de la actividad del cronograma aprobado que necesita el suministro o trabajo**. El comprador ve la actividad y la revisión de origen. Si no se sabe cuál es la actividad que lo necesita, se pide resolver el enlace y no se inventa una fecha. La IA avisa si la fecha choca con una obligación del contrato aprobado, mostrando ambas referencias para revisión. El aviso no cambia la obligación ni la fecha aprobada.
 
-## Reutilización de alertas temporales y Salud
+**No hay plazos fijos ni tabla de plazos por categoría.** Por paquete se guardan el plazo de fabricación, el Incoterm, el transporte, la inspección o FAT (prueba de aceptación en fábrica) y aduanas cuando apliquen, y los tiempos de petición de ofertas y adjudicación. El Incoterm indica qué tramos o responsabilidades aplican, no es una duración. Se distinguen los pasos que no aplican de los que carecen de dato.
 
-**Un motor, sin mezclar fuentes.** Se reutilizan la evaluación por fecha de corte, el escalado y el ciclo de vida trazable de la Fase 1. Como punto de partida técnico, el [runbook T6](../../runbooks/journey-v1-pilot-deadline-escalation.md) demuestra el recorrido del plazo contractual y distingue el día de vencimiento del día siguiente. Compras aporta candidatos tipados con su propia procedencia y con el mismo patrón de reevaluación; no escribe plazos de compra como si fueran fechas de cláusulas. Una alerta se identifica por proyecto, paquete y regla y conserva el historial al volver a calcularse, sin duplicados; solo una adjudicación confirmada, un cambio aprobado que elimina la condición u otra evidencia suficiente puede resolverla. La falta de datos no prueba resolución.
+Se calcula hacia atrás desde la fecha en obra: el recorrido aplicable de fabricación, inspección/FAT, transporte y aduanas permite obtener el límite de adjudicación; los tiempos de petición de ofertas y adjudicación permiten obtener el límite para iniciar la petición. El cálculo debe respetar el orden y los solapes respaldados de esos pasos, sin sumar dos veces la misma espera. No se aplican valores fijos a ninguno. Si faltan datos para obtener un límite fiable, se explica el motivo y no se trata como fecha confirmada.
 
-C2 aporta la fecha de petición de ofertas al motor para el escalado antes y después del límite. C4 comprueba dos condiciones y conserva su motivo por separado:
+| Estado | Cómo se usa |
+| --- | --- |
+| Estimado por IA | La duración o fecha se marca como estimación y se muestra su fuente. Puede informar una previsión identificada como tal. No se confirma sola ni se presenta como compromiso. |
+| Confirmado por el usuario | El usuario acepta una estimación o introduce un dato. El plan conserva la confirmación y la distingue de una confirmación del proveedor. |
+| Fecha confirmada por el proveedor | Con evidencia de la confirmación se actualiza el plan y se conserva el valor previo con su origen. Se vuelven a evaluar fechas y alertas con el motor de Fase 1. No equivale a haber recibido ni aceptado el suministro. |
 
-1. **Límite de petición de ofertas vencido sin adjudicación.** Si el corte es posterior al límite y no hay adjudicación confirmada, la alerta muestra el límite incumplido y la situación de compra. No se da por cerrada porque se haya pedido oferta. Si coincide con el aviso de escalado, se actualiza la misma alerta y no se duplican tarjetas.
-2. **Llegada a obra inviable.** Antes de adjudicar, incluso adjudicando en la fecha evaluada, la entrega más temprana resultante del plazo de entrega supera la fecha en obra; si ya se adjudicó, se contrasta la llegada documentada o la previsión respaldada con esa fecha. Un dato ausente o una fecha no comparable se explica como tal, sin crear un incumplimiento falso.
+La marca de plazo largo sigue siendo una señal de planificación, no un valor por categoría. No se fija un corte en este ADR ni se pide una tabla: mientras no haya criterio acordado, se muestra el plazo del paquete y el margen respecto a la fecha en obra, sin etiquetarlo por un corte inventado.
 
-Ambas aparecen en **Alertas** y alimentan **Salud**. Se recomienda mostrarlas como evidencias diferenciadas de riesgo en **Entregables**, sin una dimensión nueva en el piloto ni cambios a la puntuación, topes, denominador o compuesta de [ADR-036](ADR-036-full-health-b10.md): una entrega de proveedor puede poner en riesgo una aceptación, pero no equivale a una aceptación incumplida. Se reaprovechan procedencia, revisión fijada, corte y motivo visible. No se cuenta dos veces una misma desviación en Plazo y Entregables. Darles peso o añadir una dimensión exige una decisión posterior y calibración aparte.
+### Registro contractual y RACI
 
-## Decisiones para Jesús
+El registro extrae **roles y entidades designados en el contrato, no personas**. Por ejemplo: coordinación de seguridad y salud, calidad, dirección facultativa, laboratorio, entidad de control o tercera parte. Cada entrada incluye su referencia contractual; si la cita contiene datos personales se muestra una versión segura, con el localizador original. La extracción solo usa el contrato aprobado con salida segura de N2. Si no puede verificarse, se detiene: no recurre a texto sin anonimizar. No guarda ni sugiere datos personales extraídos ni los incorpora a trazas o exportaciones de extracción. El usuario autorizado puede asignar opcionalmente una persona al rol; cualquier dato de contacto lo introduce o edita el usuario. La asignación manual es un dato separado, sujeto a permisos del proyecto y fuera de la entrada de IA.
 
-Cada «sí» acepta la recomendación de esa fila. La tabla inicial solicitada en D3 es un dato adicional que debe entregar Jesús; el «sí» no rellena valores que no ha dado.
+La decisión D6 se conserva: una fila por **paquete de la WBS** o por **obligación contractual clave**, con **R** (ejecuta), **A** (responde), **C** (se consulta) e **I** (se informa), y **exactamente un A** por fila válida. Una propuesta incompleta puede verse como borrador, pero la interfaz debe explicarlo y el servidor no deja guardar una fila operativa sin A o con más de un A. La IA no decide las asignaciones y una revisión de fuente nueva no las cambia en silencio.
 
-| Decisión | Recomendación | Pregunta (sí/no) |
-| --- | --- | --- |
-| **D1 · WBS canónica** | Partir de las actividades resumen del cronograma aprobado, aplicar la revisión y aprobación WBS existente y enlazar el contrato y el presupuesto al mismo árbol. | ¿Apruebas que las actividades resumen del cronograma aprobado sean el punto de partida de la única WBS canónica, con revisión y aprobación de la WBS antes de aplicarla? |
-| **D2 · Paquete de compra** | Agrupar partidas del presupuesto aprobado bajo un nodo WBS, con los cuatro tipos propuestos. | ¿Apruebas definir el paquete como una agrupación de partidas bajo un nodo WBS y usar los tipos equipo principal, material, subcontrato y servicio? |
-| **D3 · Plazos de entrega** | Usar tu tabla inicial por categoría, editable por paquete y sin valores inventados. La marca de plazo largo se apoya en un criterio explícito de la tabla. | ¿Apruebas usar como valores iniciales los de tu tabla por categoría y permitir que el usuario cambie el plazo de entrega de cada paquete? |
-| **D4 · Fechas y escalado** | Restar el plazo de entrega a la fecha en obra para hallar el límite de adjudicación y restar además evaluación y adjudicación para hallar el límite de petición de ofertas. Empezar con cuatro semanas para equipo principal y dos para material, en semanas de calendario, y escalar con el motor de Fase 1. | ¿Apruebas este cálculo, los valores iniciales de cuatro y dos semanas para evaluar y adjudicar, y que el límite de pedir ofertas use el mismo escalado de alertas? |
-| **D5 · Stakeholders y contactos** | Extraer del contrato aprobado las partes, el ingeniero o la dirección facultativa, los subcontratistas nombrados y los organismos; citar el origen, pasar por N2 y dejar los contactos exclusivamente a la entrada manual. | ¿Apruebas extraer esas entidades y sus referencias del contrato sin datos personales sin anonimizar, y que los contactos los introduzca siempre el usuario? |
-| **D6 · RACI** | Una fila por paquete WBS o por obligación contractual clave, con R, A, C e I y exactamente un A en toda fila válida. | ¿Apruebas ese alcance de la matriz y exigir un único A por fila? |
-| **D7 · Compras en Salud** | Mostrar las dos alertas C4 en Alertas y como evidencias de riesgo en Entregables, sin dimensión nueva ni cambio de puntuación durante el piloto. | ¿Apruebas que las dos alertas aparezcan en Alertas y que Salud las muestre bajo Entregables, sin cambiar las fórmulas del piloto? |
+## Alertas de Fase 1 e indicador de compras
 
-**Dato para D3:** tabla inicial por categoría con unidad, plazo de entrega y criterio de «plazo largo». Si también quieres un valor inicial de evaluación y adjudicación para subcontratos o servicios, indica esos dos valores. Hasta entonces el sistema pide ese dato para calcular, sin aplicarles los de equipo o material.
+Se reutilizan la evaluación por fecha de corte, el escalado y el ciclo de vida de [Fase 1](../../runbooks/journey-v1-pilot-deadline-escalation.md). Compras aporta alertas con su propia procedencia, sin escribir una fecha de compra como plazo contractual. El límite de petición de ofertas alimenta el escalado. Se mantienen las dos señales de C4: **límite de petición de ofertas vencido sin adjudicación** y **llegada a obra inviable** según la previsión o la confirmación disponible. La señal distingue una estimación de una fecha confirmada y no desaparece por falta de datos. Un cambio confirmado por el usuario o por el proveedor, o una revisión aprobada del cronograma, recalcula las señales; se conserva su historial sin duplicados.
+
+**Compras en plazo** muestra el porcentaje de paquetes que van bien para su fecha en obra y señala los paquetes que ponen en riesgo un hito, con enlace a la actividad o hito y el motivo. En el piloto se muestra **en el Plan de compras y en Alertas**. Como criterio de lectura para la revisión final, se propone mostrar el numerador, el denominador y cuántos paquetes no se pueden evaluar. Un paquete solo cuenta como en plazo cuando su previsión o fecha confirmada es compatible con la fecha en obra; sin evidencia no se trata como en plazo ni como atraso confirmado. La falta de enlace no demuestra que no haya riesgo para un hito.
+
+El indicador **no cambia la fórmula, los topes ni la compuesta de [Salud](ADR-036-full-health-b10.md)**. No se incorpora en el piloto como dimensión nueva ni como puntuación de Entregables. Las alertas de compra explican un riesgo operativo y no se convierten en atrasos de aceptación.
+
+## Decisiones para Jesús: versión revisada
+
+Resumen de la respuesta del 23/12/2026 incorporada al ADR. D6 queda aprobada tal cual; el **documento completo sigue pendiente de una última aprobación expresa**. No se solicita una tabla adicional de plazos por categoría.
+
+| Decisión | Texto incorporado para la última revisión |
+| --- | --- |
+| **D1 · WBS canónica** | C2Pro propone nodos desde el cronograma, el alcance contractual y el presupuesto y explica la evidencia de cada nodo. El usuario acepta todo, selecciona una parte o edita, y lo que aprueba pasa a ser la única WBS canónica. |
+| **D2 · Cómo se compra** | El usuario define paquetes con ayuda de IA, sin depender de la granularidad del presupuesto. Puede dividir una partida en componentes y asignar a cada uno suministro propio, subcontrata con suministro o subcontrata solo montaje. |
+| **D3 · Fecha en obra** | Se toma del inicio de la actividad que necesita el suministro o trabajo en el cronograma aprobado. La IA avisa de conflictos con obligaciones del contrato. Se retira la tabla de plazos por categoría. |
+| **D4 · Plazos y confirmación** | No hay plazos fijos. Se registran los tiempos y condiciones por paquete, con FAT y aduanas si aplican. La IA estima con fuente y etiqueta; el usuario confirma. Las fechas confirmadas por el proveedor actualizan el plan y recalculan alertas con el motor de Fase 1. |
+| **D5 · Roles y entidades** | Se registran los roles y entidades designados en el contrato con evidencia, no personas. Asignar una persona concreta queda como acción manual y opcional del usuario. |
+| **D6 · RACI (sin cambios)** | Por paquete de la WBS y por obligación contractual clave, roles R, A, C e I y un único A por fila válida. |
+| **D7 · Compras en plazo** | Porcentaje de paquetes que van bien para su fecha en obra y señal de paquetes que ponen en riesgo un hito. En el piloto se muestra en el Plan de compras y Alertas, sin cambios en la fórmula de Salud. |
 
 ## Orden y criterios de entrega
 
-1. **A1 → A2**, con **B1 y B2 en paralelo**: G5 revisa T3/T4; A2 espera la fusión de #1450 y cubre en integración A aprobada → C propuesta → C aprobada, con recálculo de Plazos y Salud y exclusión motivada del hito de la cláusula 3.2. B1 inventaría lo comprobado; B2 entrega este ADR para Jesús.
-2. Después, **A3 → A4 → A5 → A6 y B3**, según el paquete de trabajo. B3 es diseño de pantallas con datos simulados, no código de producto: árbol y cobertura, compras y alertas, registro y matriz. Puede solaparse con la revisión de B2 conforme al paquete.
-3. **Solo tras la aprobación expresa de Jesús:** **C1 → C2 → C3 → C4 → C5**. Una rama y una PR por tarea contra `integration/journey-v1`, sin forzar push; Actions, Codecov ≥ 80 % cuando hay líneas medibles y SonarCloud sin bajar umbrales. G5 revisa, G2 fusiona.
+1. **A1 → A2**, con **B1 y B2 en paralelo**. A1 atiende el G5 de T3/T4. A2 espera la fusión de #1450 y cubre en integración A aprobada → C propuesta → C aprobada, con recálculo de Plazos y Salud y exclusión motivada del hito de la cláusula 3.2. B1 y B2 son entregas separadas.
+2. Después, **A3 → A4 → A5 → A6 y B3**, según el paquete de trabajo. B3 son esquemas con datos simulados: árbol y cobertura, compras y alertas, registro de roles y entidades con su matriz. No es código de producto y puede solaparse con la revisión de B2 conforme al paquete.
+3. **Solo tras la aprobación expresa de Jesús de la versión revisada:** **C1 → C2 → C3 → C4 → C5**. Una rama y una PR por tarea contra `integration/journey-v1`, sin forzar push. Actions, Codecov ≥ 80 % cuando hay líneas medibles y SonarCloud, sin bajar umbrales. G5 revisa, G2 fusiona.
 
 | Entrega | Prueba mínima antes de revisión |
 | --- | --- |
-| **C1 · WBS enlazada** | Gate 0 sintético desde fuentes aprobadas: árbol único, aprobación WBS, enlaces con evidencia y los tres huecos; una revisión propuesta no cambia los resultados aprobados. |
-| **C2 · Plan de compras** | Caso sintético con edición del plazo, paquete atrasado y uno sin dato suficiente; coherencia entre vista, escalado y Excel; marcas de plazo largo según el criterio aprobado. |
-| **C3 · Stakeholders y RACI** | Extracción con cita anonimizada, contacto manual, rechazo de cero o dos A en una fila operativa y aislamiento RLS comprobado en PostgreSQL; no se persisten datos personales sin anonimizar procedentes de extracción. |
-| **C4 · Compras y cronograma** | Probar el día del límite y el siguiente, adjudicado y pendiente, llegada imposible y dato ausente; Alertas y Salud apuntan a la misma evidencia y no alteran la puntuación de ADR-036. |
-| **C5 · Demostración** | Guion en `docs/runbooks/` para G2: subir y aprobar tres fuentes sintéticas y verificar WBS, plan con alertas y RACI en el piloto. |
+| **C1 · WBS enlazada** | Gate 0 sintético con fuentes aprobadas: evidencia por nodo, selección parcial o edición antes de aprobar, árbol único, tres huecos de cobertura, y ninguna escritura canónica causada por una propuesta. |
+| **C2 · Plan de compras** | Paquete definido por el usuario con partida dividida y estrategia por componente; fecha en obra enlazada al inicio de actividad; tiempos por paquete, evidencia de estimación y confirmaciones diferenciadas; Excel y caso atrasado. |
+| **C3 · Registro y RACI** | Roles y entidades designados con cita segura y sin extraer personas; asignación manual opcional; rechazo de cero o dos A en una fila operativa y aislamiento RLS en PostgreSQL. |
+| **C4 · Compras, cronograma y alertas** | Aviso de conflicto con obligación, dos reglas de alerta y recálculo tras confirmación del proveedor. Indicador con casos en plazo, riesgo de hito y dato pendiente en Plan de compras y Alertas, sin alterar Salud. |
+| **C5 · Demostración** | Guion en `docs/runbooks/` para G2: subir y aprobar tres fuentes sintéticas y ver propuesta y WBS aprobada, plan, alertas e indicador, registro y RACI. |
 
-Solo se usan datos sintéticos; nunca se suben documentos reales. Cualquier tabla nueva requiere RLS con pruebas en PostgreSQL; la migración se numera comprobando el head de Alembic y su espejo en Supabase. Cada entrega incluye `c2pro-implementation-result-v1` y capturas si cambia la interfaz. B2 no cambia interfaz, API, tablas, migraciones, umbrales ni reglas de CI.
+Solo se usan datos sintéticos; nunca se suben documentos reales. Cualquier tabla nueva requiere RLS con pruebas en PostgreSQL; la numeración de migraciones se comprueba en Alembic y su espejo en Supabase. Cada entrega lleva `c2pro-implementation-result-v1` y capturas si cambia la interfaz.
 
-## Alternativas descartadas en la propuesta
-
-- Crear una WBS de compras, copiar las actividades del cronograma como nodos operativos o publicar un árbol sin aprobación: perdería la autoridad única y la trazabilidad de los cambios.
-- Crear un plan con partidas o fechas editables por duplicado: desincronizaría el comprador de las fuentes aprobadas. Los parámetros de compra se editan; la fuente se referencia.
-- Crear otro motor de alertas o convertir un riesgo de proveedor en una penalización automática de Salud: duplicaría señales y cambiaría el significado de Entregables.
-- Cargar contactos extraídos o dar por válida una RACI autogenerada: convertiría sugerencias y datos personales en registros operativos sin decisión humana.
-
-**Bloqueo de implementación:** hasta que Jesús apruebe este ADR no comienza C1 ni ninguna otra entrega de código de producto de Fase 2. Un CI verde o una revisión técnica no equivalen a esa aprobación.
+**Bloqueo:** hasta que Jesús apruebe esta versión no empieza el código de producto de Fase 2. Un CI verde o una revisión técnica no equivalen a su aprobación. Esta PR no cambia producto, interfaz, API, tablas, migraciones, umbrales ni reglas de CI.
