@@ -37,6 +37,7 @@ import type {
   WBSChangeSetSummary,
 } from "@/lib/api/generated/models";
 import { canonicalBaselinesQueryKey } from "./CanonicalWBSBaselinePanel";
+import { WBSImportEntry } from "./WBSImportEntry";
 import { LegacyWBSAdoptionControls } from "./LegacyWBSAdoptionControls";
 import { adoptLegacyStructure, type GovernedWBSLegacyNode } from "./legacyWbsAdoption";
 
@@ -106,9 +107,11 @@ function candidateParentLabel(node: WBSChangeSetDetailResponse["nodes"][number])
 export function GovernedWBSChangeSetsPanel({
   projectId,
   legacyNodes = [],
+  allowInitialImport = false,
 }: {
   projectId: string;
   legacyNodes?: GovernedWBSLegacyNode[];
+  allowInitialImport?: boolean;
 }) {
   const { orgId, userId, isLoaded } = useAuth();
   const queryClient = useQueryClient();
@@ -495,6 +498,13 @@ export function GovernedWBSChangeSetsPanel({
           <p role="status" data-testid="governed-wbs-snapshot-pending" className="text-muted-foreground">
             Baseline applied; project snapshot pending. Snapshot completion was not claimed.
           </p>
+        ) : null}
+
+        {canAuthor && allowInitialImport ? (
+          <WBSImportEntry key={scopeKey} projectId={projectId} disabled={busy} onDraftCreated={(id) => {
+            setSelectedChangeSetId(id);
+            void invalidateGovernedState();
+          }} />
         ) : null}
 
         {canAuthor ? (
