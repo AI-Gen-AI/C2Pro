@@ -101,3 +101,25 @@ def test_duration_is_nonnegative_whole_calendar_days(value):
 def test_timing_evidence_must_have_a_real_locator():
     with pytest.raises(ValueError, match="source reference"):
         TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "   ")
+
+
+@pytest.mark.parametrize("days", [1, 10**100])
+def test_award_outside_calendar_is_unknown_without_an_exception(days):
+    route = Route({**dict.fromkeys(Stage, NA), Stage.FABRICATION: RouteStep(
+        ProcurementDuration(days, USER_SOURCE), (),
+    )}, order_evidence=USER_SOURCE)
+    result = calculate_package_deadlines(
+        on_site=OnSiteDate(date.min, SITE_SOURCE), route=route, request_offers=NA, award=NA,
+    )
+    assert result.award_by is None and result.request_offers_by is None
+    assert result.missing_inputs == ("award_date_out_of_range",)
+
+
+def test_tender_underflow_keeps_independently_supported_award_and_provenance():
+    result = calculate_package_deadlines(
+        on_site=OnSiteDate(date.min, SITE_SOURCE), route=Route(dict.fromkeys(Stage, NA), None),
+        request_offers=ProcurementDuration(10**100, USER_SOURCE), award=NA,
+    )
+    assert result.award_by is not None and result.award_by.value == date.min
+    assert SITE_SOURCE in result.award_by.sources
+    assert result.request_offers_by is None and result.missing_inputs == ("request_offers_date_out_of_range",)
