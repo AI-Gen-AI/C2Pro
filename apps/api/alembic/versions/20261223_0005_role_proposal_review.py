@@ -80,13 +80,15 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_t
 DECLARE
     candidate public.{_PROPOSALS}%ROWTYPE;
     actor uuid;
+    contract_docs uuid[];
+    current_contract_docs uuid[];
+    cutoff timestamp;
     approved uuid[];
     ambiguous boolean;
 BEGIN
     IF TG_TABLE_NAME = '{_PROPOSALS}' THEN
         candidate := NEW;
         actor := NEW.proposed_by;
-        NEW.proposed_at := clock_timestamp();
     ELSE
         SELECT p.* INTO candidate FROM public.{_PROPOSALS} p
         WHERE (p.tenant_id, p.project_id, p.id, p.role_code)
@@ -95,29 +97,80 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'foreign_key_violation', MESSAGE = 'Role proposal unavailable';
         END IF;
         actor := NEW.accepted_by;
-        NEW.accepted_at := clock_timestamp();
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = actor
-        AND u.tenant_id = candidate.tenant_id AND u.is_active AND u.role::text IN ('admin', 'user')) THEN
+    IF candidate.tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant', true), '')::uuid THEN
+        RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = 'Role review tenant scope required';
+    END IF;
+    -- The validation after waiting must see committed replacements. Taking these locks in an
+    -- older snapshot cannot refresh the contract set, so do not operate in that isolation mode.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION USING ERRCODE = 'serialization_failure', MESSAGE = 'Role review requires READ COMMITTED';
+    END IF;
+
+    -- Same order as HITL finalization/materialization: document(s), then project, then evidence.
+    -- Canonical contract approvals/replacements hold the document before changing its review or artifact.
+    SELECT array_agg(locked.id ORDER BY locked.id) INTO contract_docs FROM (
+        SELECT d.id FROM public.documents d
+        WHERE (d.tenant_id, d.project_id) = (candidate.tenant_id, candidate.project_id)
+            AND d.document_type::text = 'contract'
+        ORDER BY d.id FOR SHARE OF d
+    ) locked;
+    PERFORM p.id FROM public.projects p
+        WHERE (p.tenant_id, p.id) = (candidate.tenant_id, candidate.project_id) FOR UPDATE OF p;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = 'Role review project unavailable';
+    END IF;
+    SELECT array_agg(d.id ORDER BY d.id) INTO current_contract_docs FROM public.documents d
+        WHERE (d.tenant_id, d.project_id) = (candidate.tenant_id, candidate.project_id)
+            AND d.document_type::text = 'contract';
+    IF current_contract_docs IS DISTINCT FROM contract_docs THEN
+        RAISE EXCEPTION USING ERRCODE = 'serialization_failure', MESSAGE = 'Role review contract scope changed';
+    END IF;
+
+    -- Keep authority rows stable through the caller's commit. Include pending review and artifact rows,
+    -- not just the rows that happen to be approved before we acquire the locks.
+    PERFORM r.id FROM public.review_items r
+        WHERE (r.tenant_id, r.project_id) = (candidate.tenant_id, candidate.project_id)
+            AND r.document_id = ANY(contract_docs) ORDER BY r.id FOR SHARE OF r;
+    PERFORM a.artifact_id FROM public.document_artifacts a
+        WHERE (a.tenant_id, a.project_id) = (candidate.tenant_id, candidate.project_id)
+            AND a.document_id = ANY(contract_docs) ORDER BY a.artifact_id FOR SHARE OF a;
+    PERFORM u.id FROM public.users u WHERE u.id = actor
+        AND u.tenant_id = candidate.tenant_id AND u.is_active AND u.role::text IN ('admin', 'user') FOR SHARE OF u;
+    IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege', MESSAGE = 'An active project editor is required';
     END IF;
+    PERFORM c.id FROM public.clauses c
+        WHERE (c.id, c.revision_id, c.document_id, c.tenant_id, c.project_id) =
+            (candidate.clause_id, candidate.revision_id, candidate.document_id, candidate.tenant_id, candidate.project_id)
+        FOR SHARE OF c;
+    cutoff := clock_timestamp() AT TIME ZONE 'UTC';
+    IF TG_TABLE_NAME = '{_PROPOSALS}' THEN
+        NEW.proposed_at := cutoff AT TIME ZONE 'UTC';
+    ELSE
+        NEW.accepted_at := cutoff AT TIME ZONE 'UTC';
+    END IF;
 
-    -- The D5 approval rule requires explicit active trusted lineage. Pending revisions do not
-    -- move it, and competing active trusted revisions of one contract make the set unusable.
-    SELECT array_agg(x.version_id), COALESCE(bool_or(x.version_count <> 1 OR NOT x.valid_lineage), false)
+    -- Frozen SQL equivalent of Health contract_receipt: exact reviewed revision, unique human
+    -- APPROVED/CLOSED record pinning id/version/hash, active trusted non-structured artifact, cutoff.
+    -- The approved_by record comes from the authorized HITL path; current grants are not retroactive.
+    SELECT array_agg(x.version_id), COALESCE(bool_or(x.receipt_count <> 1), false)
         INTO approved, ambiguous
     FROM (
-        SELECT (array_agg(DISTINCT a.document_revision_id))[1] AS version_id,
-            count(DISTINCT a.document_revision_id) AS version_count,
-            bool_and(v.revision_id IS NOT NULL) AS valid_lineage
+        SELECT (array_agg(v.revision_id))[1] AS version_id, count(*) AS receipt_count
         FROM public.documents d
         JOIN public.document_artifacts a ON (a.document_id, a.tenant_id, a.project_id) = (d.id, d.tenant_id, d.project_id)
-        LEFT JOIN public.document_revisions v ON (v.revision_id, v.document_id, v.tenant_id, v.project_id)
+        JOIN public.document_revisions v ON (v.revision_id, v.document_id, v.tenant_id, v.project_id)
             = (a.document_revision_id, d.id, d.tenant_id, d.project_id)
+        JOIN public.review_items r ON (r.tenant_id, r.project_id, r.document_id) = (d.tenant_id, d.project_id, d.id)
+            AND r.approved_by IS NOT NULL AND r.current_status::text IN ('APPROVED', 'CLOSED')
+            AND r.review_metadata->'candidate_binding'->>'artifact_id' = a.artifact_id::text
+            AND r.review_metadata->'candidate_binding'->>'artifact_version' = a.artifact_version::text
+            AND r.review_metadata->'candidate_binding'->>'artifact_hash' = a.artifact_hash
         WHERE (d.tenant_id, d.project_id) = (candidate.tenant_id, candidate.project_id)
-            AND d.document_type::text = 'contract' AND a.trust_state = 'trusted'
-            AND a.lifecycle_status = 'active' AND a.document_revision_id IS NOT NULL
+            AND d.document_type::text = 'contract' AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
+            AND NOT (a.payload ? 'structured_source') AND r.approved_at <= cutoff
         GROUP BY d.id
     ) x;
     IF ambiguous OR approved IS NULL OR cardinality(approved) <> cardinality(candidate.reviewed_revisions)
