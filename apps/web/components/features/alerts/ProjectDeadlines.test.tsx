@@ -18,17 +18,24 @@ const evidence = {
   revision_id: "rev-a",
   document_id: "doc-a",
   clause_id: "clause-a",
-  quote: "Submit drawings by October 25.",
+  clause: "3.1",
+  quote: "3.1 The Works shall achieve Practical Completion by 25 October 2026.",
   page: 8,
   page_end: 9,
 };
+const numberedEvidence = (code: string) => ({
+  ...evidence,
+  clause: code,
+  quote: `${code} The deadline is 25 October 2026.`,
+});
 function deadline(
   overrides: Partial<ContractDeadlineResponse> = {},
 ): ContractDeadlineResponse {
   return {
     id: "deadline-1",
     alert_id: "alert-1",
-    title: "Entrega de planos",
+    title:
+      "3.1 The Works shall commence and shall achieve Practical Completion",
     due_date: "2026-10-25",
     as_of: "2026-10-23",
     days_remaining: 2,
@@ -97,7 +104,9 @@ describe("Deadline API integration", () => {
     expect(screen.queryByText(/datos de ejemplo/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(
-      await screen.findByRole("article", { name: "Entrega de planos" }),
+      await screen.findByRole("article", {
+        name: "Fin de obra · Cláusula 3.1",
+      }),
     ).toBeVisible();
   });
 
@@ -110,7 +119,7 @@ describe("Deadline API integration", () => {
         }),
         deadline({
           id: "next",
-          title: "Prueba de carga",
+          evidence: numberedEvidence("4.1"),
           days_remaining: -2,
           status: "on_track",
           display_status: "vencido_sin_confirmar",
@@ -119,7 +128,7 @@ describe("Deadline API integration", () => {
         }),
         deadline({
           id: "done",
-          title: "Acta firmada",
+          evidence: numberedEvidence("4.2"),
           days_remaining: -3,
           status: "completed",
           display_status: "completed",
@@ -127,7 +136,7 @@ describe("Deadline API integration", () => {
         }),
         deadline({
           id: "done-no-severity",
-          title: "Visita completada",
+          evidence: numberedEvidence("4.3"),
           days_remaining: -3,
           status: "completed",
           display_status: "completed",
@@ -135,23 +144,23 @@ describe("Deadline API integration", () => {
         }),
         deadline({
           id: "today",
-          title: "Control de hoy",
+          evidence: numberedEvidence("4.4"),
           days_remaining: 0,
           severity: "critical",
         }),
         deadline({
           id: "schedule",
-          title: "Retraso previsto",
+          evidence: numberedEvidence("4.5"),
           display_status: "at_risk_by_schedule",
         }),
         deadline({
           id: "unvalidated",
-          title: "No figura en el cronograma",
+          evidence: numberedEvidence("4.6"),
           display_status: "unvalidated",
         }),
         deadline({
           id: "overdue-risk",
-          title: "Otro hito vencido",
+          evidence: numberedEvidence("4.7"),
           days_remaining: -3,
           severity: "critical",
           status: "at_risk",
@@ -160,7 +169,7 @@ describe("Deadline API integration", () => {
         }),
         deadline({
           id: "at-risk",
-          title: "En riesgo previo",
+          evidence: numberedEvidence("4.8"),
           status: "at_risk",
           display_status: "at_risk",
           forecast_status: "at_risk",
@@ -171,7 +180,7 @@ describe("Deadline API integration", () => {
     start();
     expect(await screen.findAllByText("Vencido sin confirmar")).toHaveLength(3);
     const overdue = within(
-      screen.getByRole("article", { name: "Prueba de carga" }),
+      screen.getByRole("article", { name: "Plazo contractual · Cláusula 4.1" }),
     );
     expect(overdue.getByText("Vencido sin confirmar")).toBeVisible();
     expect(overdue.getByText("Gravedad crítica")).toBeVisible();
@@ -179,75 +188,179 @@ describe("Deadline API integration", () => {
       "En plazo",
     );
     const otherOverdue = within(
-      screen.getByRole("article", { name: "Otro hito vencido" }),
+      screen.getByRole("article", { name: "Plazo contractual · Cláusula 4.7" }),
     );
     expect(
       otherOverdue.getByText("Previsión").nextElementSibling,
     ).toHaveTextContent("En riesgo");
     const scheduled = within(
-      screen.getByRole("article", { name: "Retraso previsto" }),
+      screen.getByRole("article", { name: "Plazo contractual · Cláusula 4.5" }),
     );
     expect(scheduled.getByText("En riesgo según cronograma")).toBeVisible();
     expect(scheduled.queryByText("Previsión")).not.toBeInTheDocument();
     expect(
       within(
-        screen.getByRole("article", { name: "No figura en el cronograma" }),
+        screen.getByRole("article", {
+          name: "Plazo contractual · Cláusula 4.6",
+        }),
       ).getByText("Sin validar"),
     ).toBeVisible();
-    const done = screen.getByRole("article", { name: "Acta firmada" });
+    const done = screen.getByRole("article", {
+      name: "Plazo contractual · Cláusula 4.2",
+    });
     expect(within(done).getByText("Cumplido")).toBeVisible();
     expect(within(done).getByText("Indicado por el usuario")).toBeVisible();
     expect(within(done).getByText("Gravedad crítica")).toBeVisible();
     const doneWithoutSeverity = within(
-      screen.getByRole("article", { name: "Visita completada" }),
+      screen.getByRole("article", { name: "Plazo contractual · Cláusula 4.3" }),
     );
     expect(doneWithoutSeverity.getByText("Cumplido")).toBeVisible();
-    expect(doneWithoutSeverity.queryByText(/^Gravedad/)).not.toBeInTheDocument();
-    const atRisk = screen.getByRole("article", { name: "En riesgo previo" });
+    expect(
+      doneWithoutSeverity.queryByText(/^Gravedad/),
+    ).not.toBeInTheDocument();
+    const atRisk = screen.getByRole("article", {
+      name: "Plazo contractual · Cláusula 4.8",
+    });
     expect(
       within(atRisk).getByText("Estado del plazo").nextElementSibling,
     ).toHaveTextContent("En riesgo");
     expect(
       within(atRisk).getByText("Previsión").nextElementSibling,
     ).toHaveTextContent("En riesgo");
-    const today = screen.getByRole("article", { name: "Control de hoy" });
+    const today = screen.getByRole("article", {
+      name: "Plazo contractual · Cláusula 4.4",
+    });
     expect(within(today).getByText("Vence hoy")).toBeVisible();
     expect(within(today).getByText("Validado por C2Pro")).toBeVisible();
     expect(within(today).getByText("Gravedad crítica")).toBeVisible();
   });
 
-  it("separates unresolved relative deadlines and pins evidence to revision, clause and page", async () => {
+  it.each(["milestones", "alerts"] as const)(
+    "keeps the card heading, page, quote and link on the same clause in %s",
+    async (mode) => {
+      const relativeQuote =
+        "3.2 The Contractor shall achieve the structural milestone within 120 days of commencement, as stated in clause 3.1.";
+      const relativeEvidence = {
+        ...evidence,
+        clause_id: "clause-b",
+        clause: "3.2",
+        quote: relativeQuote,
+        page: 10,
+        page_end: 10,
+      };
+      api.mockResolvedValue({
+        items: [
+          deadline(),
+          deadline({
+            id: "relative",
+            alert_id: "alert-2",
+            due_date: null,
+            days_remaining: null,
+            severity: null,
+            unresolved_reason: "relative_to_event",
+            display_status: "unvalidated",
+            evidence: relativeEvidence,
+          }),
+        ],
+      });
+      start(mode);
+      const fixed = within(
+        await screen.findByRole("article", {
+          name: "Fin de obra · Cláusula 3.1",
+        }),
+      );
+      expect(fixed.getByText("Cláusula 3.1 · Páginas 8 a 9")).toBeVisible();
+      expect(fixed.getByRole("blockquote")).toHaveTextContent(
+        `«${evidence.quote}»`,
+      );
+      expect(
+        fixed.getByRole("link", { name: "Ver evidencia" }),
+      ).toHaveAttribute(
+        "href",
+        "/projects/project-1/evidence?documentId=doc-a&revisionId=rev-a&highlightId=clause-a&deadline=deadline-1",
+      );
+      const unresolved = within(
+        screen.getByRole("region", {
+          name: "Plazos sin fecha fija",
+        }),
+      );
+      const relative = within(
+        unresolved.getByRole("article", {
+          name: "Hito estructural · Cláusula 3.2",
+        }),
+      );
+      expect(relative.getByText("Cláusula 3.2 · Página 10")).toBeVisible();
+      expect(relative.getByRole("blockquote")).toHaveTextContent(
+        `«${relativeQuote}»`,
+      );
+      expect(
+        relative.queryByText(/Gravedad|Quedan|Venció hace/),
+      ).not.toBeInTheDocument();
+      expect(
+        relative.getByRole("link", { name: "Ver evidencia" }),
+      ).toHaveAttribute(
+        "href",
+        "/projects/project-1/evidence?documentId=doc-a&revisionId=rev-a&highlightId=clause-b&deadline=relative",
+      );
+      expect(screen.queryByText(deadline().title)).not.toBeInTheDocument();
+    },
+  );
+
+  it("does not borrow a clause number from the heading or a reference in an unnumbered quote", async () => {
     api.mockResolvedValue({
       items: [
-        deadline(),
         deadline({
-          id: "relative",
-          alert_id: "alert-2",
-          title: "Plan de seguridad",
-          due_date: null,
-          days_remaining: null,
-          severity: null,
-          unresolved_reason: "relative_to_event",
-          display_status: "unvalidated",
-          evidence: { ...evidence, quote: "30 días desde el acta." },
+          evidence: {
+            ...evidence,
+            clause: null,
+            quote: "3.2 días desde el inicio, según la cláusula 3.3.",
+          },
         }),
       ],
     });
     start();
-    const unresolved = await screen.findByRole("region", {
-      name: "Plazos sin fecha fija",
-    });
-    expect(within(unresolved).getByText(/30 días desde el acta/)).toBeVisible();
-    expect(
-      within(unresolved).queryByText(/Gravedad|Quedan|Venció hace/),
-    ).not.toBeInTheDocument();
-    expect(
-      within(unresolved).getByRole("link", { name: "Ver evidencia" }),
-    ).toHaveAttribute(
-      "href",
-      "/projects/project-1/evidence?documentId=doc-a&revisionId=rev-a&highlightId=clause-a&deadline=relative",
+    const card = within(
+      await screen.findByRole("article", { name: "Plazo contractual" }),
     );
-    expect(within(unresolved).getByText(/Páginas 8/)).toBeVisible();
+    expect(
+      card.getByText("Cláusula contractual · Páginas 8 a 9"),
+    ).toBeVisible();
+  });
+
+  it("does not treat a decimal followed by a capitalized word as a verified clause", async () => {
+    const quote = "3.2 Días hasta el inicio de la obra.";
+    api.mockResolvedValue({
+      items: [deadline({ evidence: { ...evidence, clause: null, quote } })],
+    });
+    start();
+    const card = within(
+      await screen.findByRole("article", { name: "Inicio de obra" }),
+    );
+    expect(
+      card.getByText("Cláusula contractual · Páginas 8 a 9"),
+    ).toBeVisible();
+    expect(card.getByRole("blockquote")).toHaveTextContent(quote);
+    expect(
+      screen.queryByRole("article", { name: /Cláusula 3\.2/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("uses the verified clause even when the citation starts with a different number", async () => {
+    const quote = "3.1 The Contractor shall achieve the structural milestone.";
+    api.mockResolvedValue({
+      items: [deadline({ evidence: { ...evidence, clause: "3.2", quote } })],
+    });
+    start();
+    const card = within(
+      await screen.findByRole("article", {
+        name: "Hito estructural · Cláusula 3.2",
+      }),
+    );
+    expect(card.getByText("Cláusula 3.2 · Páginas 8 a 9")).toBeVisible();
+    expect(card.getByRole("blockquote")).toHaveTextContent(quote);
+    expect(
+      screen.queryByRole("article", { name: /Cláusula 3\.1/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("loads only the requested canonical history and shows real severity transitions", async () => {
@@ -276,7 +389,7 @@ describe("Deadline API integration", () => {
     });
     const { user } = start();
     const card = await screen.findByRole("article", {
-      name: "Entrega de planos",
+      name: "Fin de obra · Cláusula 3.1",
     });
     expect(api).toHaveBeenCalledTimes(1);
     await user.click(within(card).getByText("Historial de escalado"));
@@ -307,7 +420,7 @@ describe("Deadline API integration", () => {
       );
       const { user } = start();
       const card = await screen.findByRole("article", {
-        name: "Entrega de planos",
+        name: "Fin de obra · Cláusula 3.1",
       });
       await user.click(
         within(card).getByRole("button", { name: "Cambiar estado" }),
@@ -357,7 +470,7 @@ describe("Deadline API integration", () => {
           deadline(),
           deadline({
             id: "d2",
-            title: "Segundo plazo",
+            evidence: numberedEvidence("4.9"),
             status: "at_risk",
             display_status: "at_risk",
             forecast_status: "at_risk",
@@ -372,7 +485,7 @@ describe("Deadline API integration", () => {
       );
     const { user } = start();
     const card = await screen.findByRole("article", {
-      name: "Entrega de planos",
+      name: "Fin de obra · Cláusula 3.1",
     });
     await user.click(
       within(card).getByRole("button", { name: "Cambiar estado" }),
@@ -406,16 +519,21 @@ describe("Deadline API integration", () => {
       "Los datos han cambiado",
     );
     expect(
-      within(screen.getByRole("article", { name: "Segundo plazo" })).getByText(
-        "Estado del plazo",
-      ).nextElementSibling,
+      within(
+        screen.getByRole("article", {
+          name: "Plazo contractual · Cláusula 4.9",
+        }),
+      ).getByText("Estado del plazo").nextElementSibling,
     ).toHaveTextContent("En riesgo");
   });
 
   it("keeps a successful sibling edit when a concurrent save fails", async () => {
     let fail!: (error: Error) => void;
     api.mockResolvedValueOnce({
-      items: [deadline(), deadline({ id: "d2", title: "Otro trámite" })],
+      items: [
+        deadline(),
+        deadline({ id: "d2", evidence: numberedEvidence("4.9") }),
+      ],
     });
     api.mockImplementationOnce(
       () =>
@@ -426,7 +544,7 @@ describe("Deadline API integration", () => {
     api.mockResolvedValueOnce(
       deadline({
         id: "d2",
-        title: "Otro trámite",
+        evidence: numberedEvidence("4.9"),
         status: "on_track",
         display_status: "on_track",
         forecast_status: "on_track",
@@ -435,9 +553,11 @@ describe("Deadline API integration", () => {
     );
     const { user } = start();
     const first = await screen.findByRole("article", {
-      name: "Entrega de planos",
+      name: "Fin de obra · Cláusula 3.1",
     });
-    const second = screen.getByRole("article", { name: "Otro trámite" });
+    const second = screen.getByRole("article", {
+      name: "Plazo contractual · Cláusula 4.9",
+    });
     await user.click(
       within(first).getByRole("button", { name: "Cambiar estado" }),
     );
@@ -493,7 +613,9 @@ describe("Deadline API integration", () => {
       );
     const { user } = start();
     const card = within(
-      await screen.findByRole("article", { name: "Entrega de planos" }),
+      await screen.findByRole("article", {
+        name: "Fin de obra · Cláusula 3.1",
+      }),
     );
     expect(card.getByText("Previsión")).toBeVisible();
     await user.click(card.getByRole("button", { name: "Cambiar estado" }));
@@ -529,20 +651,20 @@ describe("Deadline API integration", () => {
       items: [
         deadline({
           id: "later",
-          title: "Último",
+          evidence: numberedEvidence("5.1"),
           due_date: "2026-12-25",
           days_remaining: 63,
         }),
         deadline({
           id: "earlier",
-          title: "Primero",
+          evidence: numberedEvidence("5.2"),
           due_date: "2026-10-22",
           days_remaining: -1,
           display_status: "vencido_sin_confirmar",
         }),
         deadline({
           id: "middle",
-          title: "Segundo",
+          evidence: numberedEvidence("5.3"),
           due_date: "2026-11-25",
           days_remaining: 33,
           status: "at_risk",
@@ -552,17 +674,25 @@ describe("Deadline API integration", () => {
       ],
     });
     const { user } = start("milestones");
-    await screen.findByRole("article", { name: "Primero" });
+    await screen.findByRole("article", {
+      name: "Plazo contractual · Cláusula 5.2",
+    });
     expect(
       screen
         .getAllByRole("article")
         .map((article) => article.getAttribute("aria-labelledby"))
         .map((id) => document.getElementById(id!)!.textContent),
-    ).toEqual(["Primero", "Segundo", "Último"]);
+    ).toEqual([
+      "Plazo contractual · Cláusula 5.2",
+      "Plazo contractual · Cláusula 5.3",
+      "Plazo contractual · Cláusula 5.1",
+    ]);
     const filter = screen.getByLabelText("Filtrar por estado");
     await user.selectOptions(filter, "overdue");
     expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("article", { name: "Primero" })).toBeVisible();
+    expect(
+      screen.getByRole("article", { name: "Plazo contractual · Cláusula 5.2" }),
+    ).toBeVisible();
     await user.selectOptions(filter, "fulfilled");
     expect(screen.getByText("No hay plazos con este estado.")).toBeVisible();
   });

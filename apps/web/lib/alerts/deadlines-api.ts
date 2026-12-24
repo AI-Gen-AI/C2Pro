@@ -27,6 +27,7 @@ export interface DeadlineEvidence {
   revision_id: string;
   document_id: string;
   clause_id: string;
+  clause?: string | null;
   quote: string;
   page: number;
   page_end: number;
