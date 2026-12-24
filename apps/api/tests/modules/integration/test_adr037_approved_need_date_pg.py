@@ -21,15 +21,19 @@ from src.analysis.application.canonical_structured_wbs_links import (
     APPROVAL,
     ApproveStructuredWBSLinkService,
     ImmutableXLSXRowReader,
+    StructuredWBSLinkError,
 )
 from src.analysis.application.structured_source_trust import (
     RequestStructuredSourceTrustService,
+    StructuredTrustForbidden,
     StructuredTrustInvalid,
 )
+from src.core.auth.models import User, UserRole
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.persistence.models import DocumentORM
 from src.documents.domain.models import DocumentType
 from src.health.domain.source_approval import MilestoneLink, ScheduleBaselineUse
+from src.modules.hitl.application.project_review_authorization import ProjectCapability
 from src.procurement.adapters.persistence.approved_need_date import (
     ApprovedNeedDate,
     NeedDateMissing,
@@ -43,6 +47,9 @@ from src.procurement.domain.package_deadlines import (
     TimingEvidence,
     calculate_package_deadlines,
 )
+from src.wbs.adapters.persistence.governance_repository import Actor
+from src.wbs.application.governed_change_service import UpdateNode
+from src.wbs.domain.governance import ActorKind
 from tests.modules.integration.test_adr032_structured_source_trust_pg import (
     _approver,
     _decide,
@@ -53,6 +60,12 @@ from tests.modules.integration.test_adr032_structured_source_trust_pg import (
     _verifier,
     _world,
 )
+from tests.modules.integration.test_adr032_structured_source_trust_revocation_race_pg import (
+    _enforce_with_grants,
+    _revoke,
+)
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import Scope, _user
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import _approve, _cmd, _new, _submit
 
 pytestmark = pytest.mark.asyncio
 LOCATOR = "Sheet!2"
@@ -75,7 +88,7 @@ async def _request_with_role(factory, storage, w, doc):
         return candidate
 
 
-async def _schedule_world(db, factory, tmp_path, *, typed_approval=True, second_activity=False):
+async def _schedule_world(db, factory, tmp_path, *, typed_approval=True, second_activity=False, start_override=None):
     w, storage = await _world(db, tmp_path), _Storage()
     await db.execute(update(DocumentORM).where(DocumentORM.id == w["document"]).values(
         document_type=DocumentType.CONTRACT,
@@ -84,18 +97,19 @@ async def _schedule_world(db, factory, tmp_path, *, typed_approval=True, second_
     approver = await _approver(db, w)
     source = None
     linked_locator = LOCATOR
-    if second_activity:
+    if second_activity or start_override is not None:
         workbook = openpyxl.Workbook()
         sheet = workbook.active
         assert sheet is not None
         sheet.append(["Task", "Start Date", "End Date", "Duration", "Activity ID", "WBS Node ID"])
-        sheet.append(["Approved row", "2026-11-01", "2026-11-02", 2, "ACT-100", str(w["node"])])
-        sheet.append(["Linked row", "2026-12-02", "2026-12-04", 2, "ACT-200", str(w["node"])])
+        sheet.append(["Approved row", start_override or "2026-11-01", "2026-11-02", 2, "ACT-100", str(w["node"])])
+        if second_activity:
+            sheet.append(["Linked row", "2026-12-02", "2026-12-04", 2, "ACT-200", str(w["node"])])
+            linked_locator = "Sheet!3"
         path = tmp_path / "two-activities.xlsx"
         workbook.save(path)
         workbook.close()
         source = path.read_bytes()
-        linked_locator = "Sheet!3"
     schedule = await _document(db, w, tmp_path, storage, family="schedule", source_bytes=source)
     candidate = (await _request_with_role(factory, storage, w, schedule) if typed_approval
                  else await _request(factory, storage, w, schedule))
@@ -257,3 +271,110 @@ async def test_accepted_wbs_link_to_a_different_row_does_not_inherit_approval(db
     assert link.source_locator == "Sheet!3"
     async with test_session_factory() as session:
         assert await resolve_linked_approved_need_date(session, **_scope(w, reader, link)) is NeedDateMissing.UNAVAILABLE_MILESTONE
+
+
+async def _wait_for_pg_block(factory, pid):
+    """Wait for PostgreSQL's observation, not for an arbitrary scheduling delay."""
+    async with factory() as inspector:
+        async with asyncio.timeout(10):
+            while not await inspector.scalar(text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), {"pid": pid}):
+                await asyncio.sleep(0.02)
+
+
+@pytest.mark.parametrize("start_cell", [datetime(2026, 11, 1, 9, 35), "2026-11-01T00:00:00+01:00"])
+async def test_exact_approved_row_with_time_or_offset_is_not_an_on_site_calendar_date(
+    db, test_session_factory, tmp_path, start_cell,
+):
+    w, _, _, _, _, _, reader, link = await _schedule_world(db, test_session_factory, tmp_path, start_override=start_cell)
+    async with test_session_factory() as session:
+        assert await resolve_linked_approved_need_date(session, **_scope(w, reader, link)) is NeedDateMissing.UNAVAILABLE_MILESTONE
+
+
+async def test_revoked_grant_cannot_promote_schedule_and_viewer_cannot_authorize_a_link(db, test_session_factory, tmp_path):
+    w, storage, approver, schedule, _, _, reader, link = await _schedule_world(db, test_session_factory, tmp_path)
+    viewer = await _user(db, w["tenant"], UserRole.VIEWER)
+    person = await db.get(User, viewer.user_id)
+    assert person is not None
+    person.clerk_user_id = f"clerk-viewer-{viewer.user_id}"
+    await db.commit()
+    async with test_session_factory() as session:
+        with pytest.raises(StructuredWBSLinkError, match="human approver required"):
+            await ApproveStructuredWBSLinkService(session, reader).execute(
+                tenant_id=w["tenant"], project_id=w["project"], actor_user_id=viewer.user_id, family="schedule",
+                source_document_id=schedule["document"], source_revision_id=schedule["revision"],
+                expected_blob_hash=schedule["digest"], source_locator=LOCATOR,
+                expected_wbs_baseline_id=w["baseline"], expected_wbs_node_id=w["node"],
+                approval=APPROVAL, idempotency_key="need-viewer-denied", reason="Viewer cannot authorize this link",
+            )
+        await session.rollback()
+    next_schedule = await _document(db, w, tmp_path, storage, family="schedule")
+    pending = await _request_with_role(test_session_factory, storage, w, next_schedule)
+    read, approve = ProjectCapability.READ_REVIEW, ProjectCapability.APPROVE_CANDIDATE
+    grants = await _enforce_with_grants(db, w, approver, read, approve)
+    # Real grant revocation; it prevents a new trust decision, without pretending
+    # that a legitimate approval already settled in the past was retroactively revoked.
+    await _revoke(test_session_factory, w, grants[approve])
+    with pytest.raises(StructuredTrustForbidden) as denied:
+        await _decide(test_session_factory, storage, w, pending, "APPROVE", actor=approver, key=f"revoked-{uuid4()}")
+    assert denied.value.code == "project_capability_required"
+    async with test_session_factory() as session:
+        proposed = await session.get(DocumentArtifactORM, pending.artifact_id)
+        assert proposed is not None and proposed.trust_state == "proposed"
+        assert isinstance(await resolve_linked_approved_need_date(session, **_scope(w, reader, link)), ApprovedNeedDate)
+
+
+async def test_real_wbs_apply_waits_for_need_read_and_old_link_expires_after_rollback(db, test_session_factory, tmp_path):
+    w, _, approver, _, _, _, reader, link = await _schedule_world(db, test_session_factory, tmp_path)
+    author = Actor(w["actor"], ActorKind.HUMAN, UserRole.USER.value)
+    admin = Actor(approver, ActorKind.HUMAN, UserRole.ADMIN.value)
+    wbs = Scope(w["tenant"], w["project"], author, admin, admin)
+    change = await _new(db, wbs, "Next approved baseline")
+    await _cmd(db, wbs, change, UpdateNode(w["node"], {"name": "Revised synthetic node"}))
+    await _submit(db, wbs, change)
+    scope = _scope(w, reader, link)
+    async with test_session_factory() as consumer, test_session_factory() as writer:
+        assert isinstance(await resolve_linked_approved_need_date(consumer, **scope), ApprovedNeedDate)
+        pid = await writer.scalar(text("SELECT pg_backend_pid()"))
+        apply_task = asyncio.create_task(_approve(writer, wbs, change))
+        try:
+            await _wait_for_pg_block(test_session_factory, pid)
+            assert not apply_task.done()
+            await consumer.rollback()
+            result = await asyncio.wait_for(apply_task, timeout=10)
+            assert result.baseline_id != w["baseline"]
+        finally:
+            if not apply_task.done():
+                apply_task.cancel()
+                await asyncio.gather(apply_task, return_exceptions=True)
+    async with test_session_factory() as session:
+        assert await resolve_linked_approved_need_date(session, **scope) is NeedDateMissing.UNVERIFIED_LINK
+
+
+async def test_timeout_and_cancellation_leave_no_date_and_same_session_can_retry_after_rollback(
+    db, test_session_factory, tmp_path,
+):
+    w, _, _, _, _, _, reader, link = await _schedule_world(db, test_session_factory, tmp_path)
+    scope = _scope(w, reader, link)
+    async with test_session_factory() as writer, test_session_factory() as consumer:
+        await writer.execute(
+            text("SELECT id FROM projects WHERE id=:id FOR UPDATE"), {"id": w["project"]},
+        )
+        await consumer.execute(text("SET LOCAL lock_timeout TO '250ms'"))
+        with pytest.raises(DBAPIError) as timeout:
+            await resolve_linked_approved_need_date(consumer, **scope)
+        assert getattr(timeout.value.orig, "sqlstate", None) == "55P03"
+        await consumer.rollback()
+        pid = await consumer.scalar(text("SELECT pg_backend_pid()"))
+        pending = asyncio.create_task(resolve_linked_approved_need_date(consumer, **scope))
+        try:
+            await _wait_for_pg_block(test_session_factory, pid)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        finally:
+            if not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            await consumer.rollback()
+        await writer.rollback()
+        assert isinstance(await resolve_linked_approved_need_date(consumer, **scope), ApprovedNeedDate)
