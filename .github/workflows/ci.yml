@@ -292,8 +292,10 @@ jobs:
         id: spacy-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.spacy-meta.outputs.site }}/es_core_news_md
-          key: spacy-es-core-news-md-3.7.0-${{ runner.os }}
+          path: |
+            ${{ steps.spacy-meta.outputs.site }}/es_core_news_md
+            ${{ steps.spacy-meta.outputs.site }}/es_core_news_md-3.7.0.dist-info
+          key: spacy-es-core-news-md-3.7.0-installed-${{ runner.os }}
 
       - name: Install es_core_news_md 3.7.0 wheel (pinned, mirrors Dockerfile:39)
         if: steps.spacy-cache.outputs.cache-hit != 'true'
@@ -301,6 +303,8 @@ jobs:
 
       - name: Run Presidio NER gate tests (SEC-003)
         working-directory: apps/api
+        env:
+          C2PRO_REQUIRE_REAL_PRESIDIO: "1"
         run: |
           python -m pytest \
             tests/unit/core/test_privacy_anonymizer_presidio.py \
