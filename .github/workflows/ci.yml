@@ -1021,6 +1021,11 @@ jobs:
                   "src/analysis/adapters/persistence/n4_incremental_store.py"
               ).read_text(encoding="utf-8")
           )
+          egress_suite = pathlib.Path("tests/integration/analysis/test_n4_document_egress_pg.py")
+          egress_passed = any(
+              name.startswith(f"{egress_suite.stem}::") and result == "passed"
+              for name, result in results.items()
+          )
           a2_missing = [n for n in A2_REQUIRED if results.get(f"{A2_MODULE}::{n}") != "passed"]
           summary = (
               f"N4 PostgreSQL gate: tests={len(results)} passed={counts['passed']} "
@@ -1037,6 +1042,8 @@ jobs:
               errors.append("N4 PostgreSQL suites must run with 0 skips and 0 failures")
           if a2_present and a2_missing:
               errors.append(f"A2 acceptance cases not executed+passed: {a2_missing}")
+          if egress_suite.exists() and not egress_passed:
+              errors.append("document AI disclosure tests did not execute and pass")
           for error in errors:
               print(f"::error::{error}")
           if errors:

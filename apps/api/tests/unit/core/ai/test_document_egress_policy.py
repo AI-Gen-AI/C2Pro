@@ -1,8 +1,12 @@
 """TS-SEC-AI-EGRESS-001: project disclosure, provider evidence and synthetic custody."""
 
+import asyncio
 import json
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from hashlib import sha256
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -122,3 +126,51 @@ def test_bounded_minimum_requires_explicit_policy_and_actual_evidence():
     ):
         with pytest.raises(EgressBlocked):
             allow(config=attestation(retention=base | patch))
+
+
+@pytest.mark.asyncio
+async def test_cancelled_dispatch_keeps_interlock_until_provider_thread_exits(monkeypatch):
+    from src.core.ai import llm_client as llm
+
+    loop = asyncio.get_running_loop()
+    entered = asyncio.Event()
+    released = asyncio.Event()
+    finish_wire = Event()
+    observed_stop = []
+    client = llm.LLMClient.__new__(llm.LLMClient)
+    client.client = SimpleNamespace(base_url="https://api.anthropic.com", api_key=_KEY)
+
+    @asynccontextmanager
+    async def guard(**_wire):
+        try:
+            yield
+        finally:
+            released.set()
+
+    def fake_generation(_args, _request, *, stop_after_current_call):
+        loop.call_soon_threadsafe(entered.set)
+        assert finish_wire.wait(5), "test did not release the simulated provider call"
+        observed_stop.append(stop_after_current_call.is_set())
+        raise EgressBlocked()
+
+    monkeypatch.setattr(llm, "has_document_egress_scope", lambda: True)
+    monkeypatch.setattr(llm, "document_wire_guard", guard)
+    monkeypatch.setattr(client, "_complete_provider_generation", fake_generation)
+    caller = asyncio.create_task(
+        client._dispatch_provider_generation({}, SimpleNamespace(model="claude-fixture"))
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+        assert not released.is_set()
+    finally:
+        if not caller.done():
+            caller.cancel()
+            with suppress(asyncio.CancelledError):
+                await caller
+        finish_wire.set()
+        if entered.is_set():
+            await asyncio.wait_for(released.wait(), 3)
+    assert observed_stop == [True]

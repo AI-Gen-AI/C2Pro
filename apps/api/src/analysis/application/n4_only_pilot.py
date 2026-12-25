@@ -98,7 +98,7 @@ async def run_n4_only_pilot(initial_state: dict[str, Any]) -> dict[str, Any]:
         raise N4OnlyPilotDenied("no server-issued N4-only pilot marker")
     # Graph topology is fail-closed; N12 and HITL are not registered at all.
     # Graph state may contain original document text. Never export it to tracing.
-    with tracing_context(enabled=False):
+    with tracing_context(enabled=False, parent=False):
         result = await build_n4_only_workflow().compile().ainvoke(cast(ProjectState, initial_state))
     if result.get("workflow_terminated") is True:
         raise N4OnlyPilotIncomplete("N4 ledger incomplete or provider failed")

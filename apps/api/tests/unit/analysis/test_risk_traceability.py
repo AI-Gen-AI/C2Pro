@@ -8,6 +8,8 @@ quotes of the first pilot were two sentences stitched into one. No quote is ever
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
 
 from src.analysis.adapters.graph import nodes
@@ -114,6 +116,8 @@ async def test_the_risk_node_persists_quotes_only_when_they_are_in_the_document(
         ]
         return state
 
+    # This unit test starts after admission and never makes a provider request.
+    monkeypatch.setattr(nodes, "bind_document_egress", lambda *_: nullcontext())
     monkeypatch.setattr("src.core.ai.tools.get_tool", lambda *_a, **_k: fake_tool)
     state = {"document_text": CONTRACT, "node_results": [], "messages": []}
     out = await nodes.risk_extractor_node(state)  # type: ignore[arg-type]

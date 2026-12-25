@@ -305,3 +305,53 @@ async def test_n3_and_legacy_real_graph_send_only_n2_over_intercepted_anthropic_
                 assert len(calls) == 2
     finally:
         await engine.dispose()
+
+
+async def test_project_ai_audit_and_admin_tables_enforce_tenant_rls(monkeypatch):
+    """Exercise both FORCE RLS policies with an actual NOBYPASSRLS role."""
+    first, project, engine = await _prepare()
+    other, _, other_engine = await _prepare()
+    actor = uuid4()
+    reader = f"n2_test_reader_{uuid4().hex}"
+    table_names = ("project_ai_admin_assignments", "project_ai_authorization_events")
+    try:
+        _, tenant_session = await prepare_document_state(monkeypatch, first, project, engine)
+        async with tenant_session(first.tenant_id) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO public.users (id,tenant_id,email,role) VALUES (:actor,:tenant,:email,'user')"
+                ),
+                {"actor": actor, "tenant": first.tenant_id, "email": f"{actor}@example.test"},
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO public.project_ai_admin_assignments VALUES (:tenant,:project,:actor)"
+                ),
+                {"actor": actor, "tenant": first.tenant_id, "project": project},
+            )
+            await ProjectAiAuthorization(session).record(
+                tenant=first.tenant_id,
+                project=project,
+                actor=actor,
+                customer_authorization_ref=uuid4(),
+            )
+            await session.execute(text(f"CREATE ROLE {reader} NOLOGIN NOBYPASSRLS"))
+            for table in table_names:
+                await session.execute(text(f"GRANT SELECT ON public.{table} TO {reader}"))
+        try:
+            async with tenant_session(other.tenant_id) as session:
+                await session.execute(text(f"SET LOCAL ROLE {reader}"))
+                for table in table_names:
+                    assert await session.scalar(text(f"SELECT count(*) FROM public.{table}")) == 0
+            async with tenant_session(first.tenant_id) as session:
+                await session.execute(text(f"SET LOCAL ROLE {reader}"))
+                for table in table_names:
+                    assert await session.scalar(text(f"SELECT count(*) FROM public.{table}")) == 1
+        finally:
+            async with tenant_session(first.tenant_id) as session:
+                for table in table_names:
+                    await session.execute(text(f"REVOKE SELECT ON public.{table} FROM {reader}"))
+                await session.execute(text(f"DROP ROLE {reader}"))
+    finally:
+        await engine.dispose()
+        await other_engine.dispose()

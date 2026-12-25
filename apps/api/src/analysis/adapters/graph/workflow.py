@@ -939,7 +939,7 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
     # has been COMMITTED before N12 executes. LangGraph's async durability
     # mode can otherwise leave the N12 parent state not yet visible in PG.
     # Graph state may contain original document text. Never export it to tracing.
-    with tracing_context(enabled=False):
+    with tracing_context(enabled=False, parent=False):
         if os.getenv("C2PRO_N12_CHECKPOINT_ESCROW") == "1":
             result = await app.ainvoke(
                 cast(ProjectState, initial_state), config, durability="sync"

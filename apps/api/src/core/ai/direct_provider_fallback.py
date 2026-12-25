@@ -25,6 +25,7 @@ from src.analysis.domain.n4_compact_window_response import (
 )
 from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
 from src.core.ai.document_egress import document_wire_guard
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMPartialGenerationError, LLMRequest, LLMResponse
 
 logger = structlog.get_logger(__name__)
@@ -349,10 +350,13 @@ async def _invoke(
         }
         if request.system:
             body["systemInstruction"] = {"parts": [{"text": request.system}]}
+    store = body.get("store")
+    if store is not None and not isinstance(store, bool):
+        raise EgressBlocked()
     began = time.monotonic()
     try:
         async with document_wire_guard(
-            endpoint=url, model=route.model, credential=key, store=body.get("store"),
+            endpoint=url, model=route.model, credential=key, store=store,
         ):
             response = await client.post(url, headers=headers, json=body)
     except (httpx.TimeoutException, httpx.TransportError) as exc:

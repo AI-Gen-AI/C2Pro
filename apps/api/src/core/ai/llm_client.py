@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from threading import Event
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -51,6 +52,15 @@ from src.core.resilience import CircuitBreaker, CircuitBreakerConfig, CircuitBre
 from src.core.resilience.config import get_circuit_breaker_settings
 
 logger = structlog.get_logger()
+
+# Shielded generations must retain their revocation lock until the SDK thread stops.
+_PENDING_DOCUMENT_DISPATCHES: set[asyncio.Task[Any]] = set()
+
+
+def _finish_document_dispatch(task: asyncio.Task[Any]) -> None:
+    _PENDING_DOCUMENT_DISPATCHES.discard(task)
+    if not task.cancelled():
+        task.exception()
 
 # Application layers handle provider failures through these boundary aliases,
 # keeping Anthropic SDK imports confined to this client implementation.
@@ -645,24 +655,28 @@ class LLMClient:
     ) -> tuple[Message, str, int, int, int]:
         if not has_document_egress_scope():
             return await asyncio.to_thread(self._complete_provider_generation, api_kwargs, request)
-        endpoint = str(self.client.base_url).rstrip('/') + '/v1/messages'
-        async with document_wire_guard(endpoint=endpoint, model=request.model, credential=self.client.api_key or ''):
-            task = asyncio.create_task(asyncio.to_thread(self._complete_provider_generation, api_kwargs, request))
-            try:
-                return await asyncio.shield(task)
-            except asyncio.CancelledError:
-                # The synchronous SDK cannot be cancelled from asyncio. Hold
-                # revocation interlock until the continuation thread stops.
-                while not task.done():
-                    try:
-                        await asyncio.shield(task)
-                    except asyncio.CancelledError:
-                        continue
-                    except Exception:
-                        break
-                if task.done() and not task.cancelled():
-                    task.exception()
-                raise
+        endpoint = str(self.client.base_url).rstrip("/") + "/v1/messages"
+        stop_after_current_call = Event()
+
+        async def guarded_generation() -> tuple[Message, str, int, int, int]:
+            async with document_wire_guard(
+                endpoint=endpoint, model=request.model, credential=self.client.api_key or "",
+            ):
+                return await asyncio.to_thread(
+                    self._complete_provider_generation, api_kwargs, request,
+                    stop_after_current_call=stop_after_current_call,
+                )
+
+        task = asyncio.create_task(guarded_generation())
+        _PENDING_DOCUMENT_DISPATCHES.add(task)
+        task.add_done_callback(_finish_document_dispatch)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # The synchronous HTTP call may still be sending. The independent
+            # task owns the lock and no further continuation may start.
+            stop_after_current_call.set()
+            raise
 
     def _provider_message(self, api_kwargs: dict[str, Any]) -> Message:
         """Use SSE for high-capacity generations (SDK HTTP timeout requirement)."""
@@ -715,6 +729,8 @@ class LLMClient:
         self,
         api_kwargs: dict[str, Any],
         request: LLMRequest,
+        *,
+        stop_after_current_call: Event | None = None,
     ) -> tuple[Message, str, int, int, int]:
         """Continue a full-document response without dropping prior output.
 
@@ -741,6 +757,8 @@ class LLMClient:
 
         while True:
             try:
+                if stop_after_current_call is not None and stop_after_current_call.is_set():
+                    raise EgressBlocked()
                 response = self._provider_message(api_kwargs)
             except Exception as exc:
                 if input_tokens or output_tokens:

@@ -50,7 +50,7 @@ class LangGraphOrchestrator(AnalysisOrchestrator):
                 "metadata": {"thread_id": thread_id},
             }
             # Graph state may contain original document text. Never export it to tracing.
-            with tracing_context(enabled=False):
+            with tracing_context(enabled=False, parent=False):
                 result = await self._graph_app.ainvoke(initial_state, config)
         else:
             result = await run_orchestration(initial_state, thread_id)

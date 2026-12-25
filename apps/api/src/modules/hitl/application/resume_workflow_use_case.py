@@ -1303,7 +1303,7 @@ class ResumeWorkflowUseCase:
                 # descendant checkpoint, and N17's own write, belong to
                 # exactly this attempt.
                 # Graph state may contain original document text. Never export it to tracing.
-                with tracing_context(enabled=False):
+                with tracing_context(enabled=False, parent=False):
                     resumed_state = await graph_app.ainvoke(
                         Command(
                             resume={

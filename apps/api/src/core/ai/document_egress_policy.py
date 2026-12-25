@@ -75,7 +75,9 @@ def is_corpus_revision(*, blob_hash: str, operator_json: str | None) -> bool:
 
 def _path_attestation(path: EgressPath, raw: str | None) -> dict[str, Any]:
     routes = _parse_operator_json(raw)
-    entry = routes.get(path.value) if type(routes) is dict else None
+    if not isinstance(routes, dict):
+        raise EgressBlocked()
+    entry = routes.get(path.value)
     if type(entry) is not dict or entry.keys() != _POLICY_KEYS:
         raise EgressBlocked()
     return entry

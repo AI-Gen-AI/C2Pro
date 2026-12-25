@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.analysis.adapters.graph import n4_governed_bridge as bridge
 from src.analysis.application.n4_incremental_runner import N4ProviderReceipt, N4RunOutcome
 from src.core.processing_authority import bound_authority
-from tests.integration.analysis.test_document_egress_pg import prepare_document_state
+from tests.integration.analysis.test_n4_document_egress_pg import prepare_document_state
 from tests.integration.analysis.test_n4_window_runner_pg import (
     _prepare,
     _source,
