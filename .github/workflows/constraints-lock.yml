@@ -1,16 +1,10 @@
 name: Constraints Lock
+
 on:
   pull_request:
-    paths:
-      - '.github/workflows/constraints-lock.yml'
-      - 'apps/api/requirements.txt'
-      - 'apps/api/constraints.txt'
   push:
-    branches: [main, develop]
-    paths:
-      - '.github/workflows/constraints-lock.yml'
-      - 'apps/api/requirements.txt'
-      - 'apps/api/constraints.txt'
+    branches:
+      - '**'
 
 concurrency:
   group: constraints-lock-${{ github.event.pull_request.number || github.run_id }}
@@ -18,39 +12,98 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  classify-gate:
+    name: Classify Constraints Lock gate
+    runs-on: ubuntu-latest
+    outputs:
+      blocking: ${{ steps.push-policy.outputs.blocking || steps.pr-policy.outputs.blocking }}
+    steps:
+      - name: Classify push
+        id: push-policy
+        if: github.event_name == 'push'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" = "refs/heads/integration/journey-v1" ]; then
+            echo 'blocking=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'blocking=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Detect dependency files in pull request
+        id: changed-files
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            dependency_inputs:
+              - '**/package.json'
+              - '**/pnpm-lock.yaml'
+              - '**/package-lock.json'
+              - '**/yarn.lock'
+              - '**/bun.lock'
+              - '**/bun.lockb'
+
+      - name: Classify pull request
+        id: pr-policy
+        if: github.event_name == 'pull_request'
+        env:
+          DEPENDENCY_INPUTS: ${{ steps.changed-files.outputs.dependency_inputs }}
+        run: |
+          if [ "$DEPENDENCY_INPUTS" = "true" ]; then
+            echo 'blocking=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'blocking=false' >> "$GITHUB_OUTPUT"
+          fi
+
   verify-lock:
+    name: verify-lock
+    needs: classify-gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Blocking only for integration pushes and dependency-input pull requests.
+    # Failures elsewhere are reported as warnings and do not gate CI.
+    continue-on-error: ${{ needs.classify-gate.outputs.blocking != 'true' }}
     steps:
       - name: Checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
 
       - name: Set up uv
+        id: setup-uv
         uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           version: "0.12.19"
 
-      # Fresh resolution is advisory until the dependency refresh is reviewed.
-      # A failed checkout or tool setup still fails this job.
-      - name: Check fresh constraints resolution (advisory)
+      - name: Verify constraints resolution
         id: fresh-lock
-        continue-on-error: true
         working-directory: apps/api
         run: python scripts/verify_constraints_locked.py
 
-      - name: Report fresh lock advisory
-        if: ${{ !cancelled() && steps.fresh-lock.outcome == 'failure' }}
+      - name: Report constraints resolution result
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'failure' || steps.setup-python.outcome == 'failure' || steps.setup-uv.outcome == 'failure' || steps.fresh-lock.outcome == 'failure') }}
+        env:
+          LOCK_BLOCKING: ${{ needs.classify-gate.outputs.blocking }}
         run: |
-          echo '::warning title=Fresh constraints resolution (advisory)::Fresh resolution failed or differs from constraints.txt. See the check logs. Keep existing pins unless a dependency update is reviewed.'
-          printf '%s\n' \
-            '### Fresh constraints resolution: advisory' \
-            'The verifier returned a nonzero result. See **Check fresh constraints resolution (advisory)** for the cause.' \
-            'This does not block CI. Do not regenerate the lock without reviewing dependency changes.' \
-            >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LOCK_BLOCKING" = "true" ]; then
+            echo '::error title=Constraints Lock (blocking)::The resolver or its setup failed. See the check logs.'
+            printf '%s\n' \
+              '### Constraints Lock: blocking failure' \
+              'The resolver or its setup failed in a blocking context. See **Verify constraints resolution** for details.' \
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning title=Constraints Lock (informational)::The resolver or its setup failed. See the check logs.'
+            printf '%s\n' \
+              '### Constraints Lock: informational warning' \
+              'The resolver or its setup failed in an advisory context. This does not block CI. See **Verify constraints resolution** for details.' \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
