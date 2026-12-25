@@ -846,6 +846,11 @@ jobs:
         with:
           name: deadline-pg-coverage
           path: apps/api/coverage-data/deadline-pg
+      - name: Download D5 PostgreSQL coverage data
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: d5-pg-coverage
+          path: apps/api/coverage-data/d5-pg
       - name: Merge and enforce backend coverage ratchet
         working-directory: apps/api
         run: |
@@ -856,6 +861,7 @@ jobs:
           cp coverage-data/c25-c26-security/.coverage.c25_c26* .
           cp coverage-data/n4-pg/.coverage.n4pg .coverage.n4pg
           cp coverage-data/deadline-pg/.coverage.deadlinespg .coverage.deadlinespg
+          cp coverage-data/d5-pg/.coverage.d5pg .coverage.d5pg
           coverage combine
           coverage report --fail-under=70
           coverage xml -o merged-coverage.xml
@@ -924,6 +930,39 @@ jobs:
           C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_adr025_migration_test
           C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
         run: python -m pytest tests/integration/persistence tests/integration/product_control -q
+
+      # The general migrated-schema suite can reset c2pro_test. D5 always uses
+      # its own freshly migrated source, not the test_engine database.
+      - name: D5 closed contract role source on PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          D5_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          C2PRO_ROLE_SOURCE_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_d5_scratch_test
+          C2PRO_REQUIRE_ROLE_SOURCE_TEST_DSN: "1"
+          COVERAGE_FILE: .coverage.d5pg
+        run: |
+          set -euo pipefail
+          psql "$D5_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_d5_scratch_test'
+          DATABASE_URL="$C2PRO_ROLE_SOURCE_TEST_DSN" TEST_DATABASE_URL="$C2PRO_ROLE_SOURCE_TEST_DSN" \
+            python -m alembic upgrade head
+          python -m pytest tests/integration/stakeholders/test_role_contract_*_pg.py -q -rs \
+            --junit-xml=d5-pg-results.xml --cov=src --cov-report=
+          python - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+
+          cases = list(ET.parse("d5-pg-results.xml").getroot().iter("testcase"))
+          assert len(cases) >= 28, "D5 PostgreSQL tests were not all collected"
+          assert all(not list(case.iter("skipped")) for case in cases), "D5 PostgreSQL tests skipped"
+          PYTHON
+
+      - name: Upload D5 PostgreSQL coverage data
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: d5-pg-coverage
+          path: apps/api/.coverage.d5pg
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
       # JV1-A0c: the N4 ledger/bridge PostgreSQL suites (C2PRO_N4_SCRATCH_DSN) were
       # silently skipped in every CI lane. They need their OWN fresh Alembic-migrated

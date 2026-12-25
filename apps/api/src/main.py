@@ -416,8 +416,13 @@ def create_application() -> FastAPI:
             from src.stakeholders.adapters.http.raci_router import (
                 router as raci_router,
             )
+            from src.stakeholders.adapters.http.role_contract_router import (
+                router as role_contract_router,
+            )
+
             app.include_router(raci_global_router, prefix=api_v1_prefix)
             app.include_router(raci_router, prefix=api_v1_prefix)
+            app.include_router(role_contract_router, prefix=api_v1_prefix)
             logger.info("router_registered", feature="raci_generation")
         except ImportError:
             logger.warning("router_unavailable", feature="raci_generation", reason="module_not_ready")
