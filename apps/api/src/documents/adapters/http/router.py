@@ -397,6 +397,11 @@ def _document_status_detail(
     every lifecycle state that isn't one of #712's new truthful states, so
     existing copy for UPLOADED/PROCESSING/PARSED/ANALYSIS_PENDING/ANALYZED/
     ERROR is unchanged."""
+    if analysis_blocker_code == "DOCUMENT_AI_EGRESS_BLOCKED":
+        return (
+            "Document AI analysis is blocked by the project's processing policy. "
+            "Ask the project administrator to check customer authorization and provider settings."
+        )
     if analysis_blocker_code == "N4_PARTIAL_RESULTS":
         return (
             "Partial N4 findings are available but not approved. "

@@ -24,6 +24,7 @@ from src.analysis.domain.n4_compact_window_response import (
     N4WindowContractError,
 )
 from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
+from src.core.ai.document_egress import document_wire_guard
 from src.core.ai.llm_client import LLMPartialGenerationError, LLMRequest, LLMResponse
 
 logger = structlog.get_logger(__name__)
@@ -331,6 +332,7 @@ async def _invoke(
             "temperature": request.temperature,
         }
         if n4_openai:
+            body["store"] = False
             body.update(_n4_openai_tool_config())
     else:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{route.model}:generateContent"
@@ -349,7 +351,10 @@ async def _invoke(
             body["systemInstruction"] = {"parts": [{"text": request.system}]}
     began = time.monotonic()
     try:
-        response = await client.post(url, headers=headers, json=body)
+        async with document_wire_guard(
+            endpoint=url, model=route.model, credential=key, store=body.get("store"),
+        ):
+            response = await client.post(url, headers=headers, json=body)
     except (httpx.TimeoutException, httpx.TransportError) as exc:
         # A timeout AFTER sending a request is not proof of zero provider usage.
         raise ProviderUsageUnknown(f"{route.provider}: ambiguous network failure") from exc

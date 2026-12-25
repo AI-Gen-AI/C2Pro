@@ -28,10 +28,12 @@ from uuid import UUID, uuid4
 
 import anthropic
 import structlog
-from anthropic import Anthropic
+from anthropic import Anthropic, DefaultHttpxClient
 from anthropic.types import Message
 
 from src.config import settings
+from src.core.ai.document_egress import document_wire_guard, has_document_egress_scope
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.langsmith_client import LangSmithClient
 from src.core.ai.model_router import ModelRouter, ModelTier
 from src.core.ai.prompt_cache import (
@@ -259,6 +261,7 @@ class LLMClient:
             api_key=self.api_key,
             timeout=timeout_seconds,
             max_retries=0,
+            http_client=DefaultHttpxClient(follow_redirects=False, trust_env=False),
         )
         self.model_router = ModelRouter()
 
@@ -335,7 +338,7 @@ class LLMClient:
 
         # TS-AI-FLASH-001: Check flash cache first
         tenant_id_str = str(request.tenant_id) if request.tenant_id else ""
-        cache_enabled = not request.bypass_cache and request.tool_choice is None
+        cache_enabled = not has_document_egress_scope() and not request.bypass_cache and request.tool_choice is None
         cached_entry = None
         if cache_enabled:
             cached_entry = await self.flash_cache.get(
@@ -437,7 +440,7 @@ class LLMClient:
                     total_input_tokens,
                     total_output_tokens,
                     continuation_count,
-                ) = await asyncio.to_thread(self._complete_provider_generation, api_kwargs, request)
+                ) = await self._dispatch_provider_generation(api_kwargs, request)
 
                 # Success!
                 execution_time_ms = (time.perf_counter() - start_time) * 1000
@@ -530,6 +533,8 @@ class LLMClient:
                     continuations=continuation_count,
                 )
 
+            except EgressBlocked:
+                raise
             except Exception as e:
                 last_error = e
                 error_type = self._classify_error(e)
@@ -554,7 +559,7 @@ class LLMClient:
                     attempt=attempt + 1,
                     max_retries=self.max_retries + 1,
                     error_type=error_type.value,
-                    error=str(e),
+                    error=type(e).__name__ if has_document_egress_scope() else str(e),
                 )
 
                 # Retry attempts belong to one logical LLM request. Circuit-breaker
@@ -575,7 +580,7 @@ class LLMClient:
                         "llm_request_non_retryable_error",
                         request_id=request.request_id or str(uuid4()),
                         error_type=error_type.value,
-                        error=str(e),
+                        error=type(e).__name__ if has_document_egress_scope() else str(e),
                     )
                     break  # Non-retryable error
 
@@ -586,7 +591,7 @@ class LLMClient:
                     RetryAttempt(
                         attempt=attempt + 1,
                         error_type=error_type,
-                        error_message=str(e),
+                        error_message=type(e).__name__ if has_document_egress_scope() else str(e),
                         delay_seconds=delay,
                         timestamp=time.time(),
                     )
@@ -619,7 +624,7 @@ class LLMClient:
             model=request.model,
             total_attempts=len(retry_attempts) + 1,
             execution_time_ms=round(execution_time_ms, 2),
-            final_error=str(last_error),
+            final_error=type(last_error).__name__ if has_document_egress_scope() else str(last_error),
             circuit_breaker_state=self.circuit_breaker.state.value
             if self.circuit_breaker
             else None,
@@ -634,6 +639,30 @@ class LLMClient:
     # ===========================================
     # HELPER METHODS
     # ===========================================
+
+    async def _dispatch_provider_generation(
+        self, api_kwargs: dict[str, Any], request: LLMRequest,
+    ) -> tuple[Message, str, int, int, int]:
+        if not has_document_egress_scope():
+            return await asyncio.to_thread(self._complete_provider_generation, api_kwargs, request)
+        endpoint = str(self.client.base_url).rstrip('/') + '/v1/messages'
+        async with document_wire_guard(endpoint=endpoint, model=request.model, credential=self.client.api_key or ''):
+            task = asyncio.create_task(asyncio.to_thread(self._complete_provider_generation, api_kwargs, request))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                # The synchronous SDK cannot be cancelled from asyncio. Hold
+                # revocation interlock until the continuation thread stops.
+                while not task.done():
+                    try:
+                        await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception:
+                        break
+                if task.done() and not task.cancelled():
+                    task.exception()
+                raise
 
     def _provider_message(self, api_kwargs: dict[str, Any]) -> Message:
         """Use SSE for high-capacity generations (SDK HTTP timeout requirement)."""

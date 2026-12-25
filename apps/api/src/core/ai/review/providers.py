@@ -13,6 +13,8 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from src.core.ai.document_egress import document_wire_guard
+
 from .contracts import (
     InvalidReviewOutput,
     OutputTruncated,
@@ -96,7 +98,12 @@ def _observed_identifier(value: Any, maximum: int) -> str | None:
 
 async def _post(client: httpx.AsyncClient, url: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
-        response = await client.post(url, json=body)
+        authorization = client.headers.get("Authorization", "")
+        credential = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
+        async with document_wire_guard(
+            endpoint=url, model=str(body.get("model", "")), credential=credential, store=body.get("store"),
+        ):
+            response = await client.post(url, json=body)
         response.raise_for_status()
         result = response.json()
         if not isinstance(result, dict):

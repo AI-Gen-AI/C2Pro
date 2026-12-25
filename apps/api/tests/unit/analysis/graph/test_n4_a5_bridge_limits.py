@@ -15,6 +15,18 @@ class _MockTransportStop(BaseException):
     """Stop at the transport boundary without invoking fallback or settlement."""
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 @pytest.fixture
 def seam(monkeypatch):
     source = "Clause 1: The contractor shall provide a warranty of 24 months."

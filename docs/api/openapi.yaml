@@ -928,6 +928,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/grant:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Grant Project Ai
+      operationId: grant_project_ai_api_v1_projects__project_id__document_ai_authorization_grant_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantProjectAi'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/revoke:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Revoke Project Ai
+      operationId: revoke_project_ai_api_v1_projects__project_id__document_ai_authorization_revoke_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeProjectAi'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/health:
     get:
       tags:
@@ -12910,6 +12972,17 @@ components:
       required:
       - status
       title: GlobalV2
+    GrantProjectAi:
+      properties:
+        customer_authorization_ref:
+          type: string
+          format: uuid
+          title: Customer Authorization Ref
+      additionalProperties: false
+      type: object
+      required:
+      - customer_authorization_ref
+      title: GrantProjectAi
     HTTPValidationError:
       properties:
         detail:
@@ -15899,6 +15972,22 @@ components:
       required:
       - revision_id
       title: RevisionStatus
+    RevocationReason:
+      type: string
+      enum:
+      - customer_withdrew
+      - scope_changed
+      - policy_hold
+      title: RevocationReason
+    RevokeProjectAi:
+      properties:
+        reason:
+          $ref: '#/components/schemas/RevocationReason'
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: RevokeProjectAi
     RiskCoverage:
       properties:
         state_fingerprint:

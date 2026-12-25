@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from langsmith import tracing_context
+
 from src.analysis.ports.orchestrator import AnalysisOrchestrator
 
 
@@ -47,7 +49,9 @@ class LangGraphOrchestrator(AnalysisOrchestrator):
                 "tags": ["test"],
                 "metadata": {"thread_id": thread_id},
             }
-            result = await self._graph_app.ainvoke(initial_state, config)
+            # Graph state may contain original document text. Never export it to tracing.
+            with tracing_context(enabled=False):
+                result = await self._graph_app.ainvoke(initial_state, config)
         else:
             result = await run_orchestration(initial_state, thread_id)
 

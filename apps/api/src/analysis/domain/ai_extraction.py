@@ -26,6 +26,7 @@ from src.analysis.domain.prompts import (
     RACI_GENERATION_PROMPT,
     ROUTER_SYSTEM_PROMPT,
 )
+from src.core.ai.document_egress_policy import EgressBlocked
 
 
 class AIExtractionPort(Protocol):
@@ -60,6 +61,8 @@ class DocumentTypeClassificationService:
                 candidate = str(payload.get("doc_type", "")).strip().lower()
                 if candidate in DOC_TYPES:
                     return candidate
+        except EgressBlocked:
+            raise
         except Exception:
             pass
         return _fallback_doc_type(text)

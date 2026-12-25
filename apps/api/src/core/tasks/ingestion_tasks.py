@@ -1433,6 +1433,7 @@ async def _run_analysis_graph_best_effort(
             "analysis_blocker_code": blocker if blocker in (
                 "N4_BUDGET_NOT_CONFIGURED", "N4_BUDGET_EXCEEDED",
                 "N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
+                "DOCUMENT_AI_EGRESS_BLOCKED",
             ) else None,
             "n4_incremental_run_id": result.get("n4_incremental_run_id"),
             "n4_incremental_source_sha256": result.get("n4_incremental_source_sha256"),
@@ -2058,6 +2059,7 @@ async def _analyze_owned(
         terminal_incomplete and graph_blocker_code in (
             "N4_BUDGET_NOT_CONFIGURED", "N4_BUDGET_EXCEEDED",
             "N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
+            "DOCUMENT_AI_EGRESS_BLOCKED",
         )
     ) else None
     # A reviewable coverage pin is a single revision/run/source identity.

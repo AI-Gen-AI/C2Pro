@@ -59,6 +59,8 @@ from src.analysis.domain.n12_source_attestation import is_n12_source_attestation
 from src.analysis.domain.node_result import ErrorRecord, NodeResult, NodeStatus
 from src.analysis.domain.prompts import DOC_TYPES
 from src.analysis.domain.risk_provenance import classify_quote
+from src.core.ai.document_egress import bind_document_egress
+from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 from src.core.database import get_session_with_tenant
 from src.core.processing_authority import fence_current
 from src.documents.adapters.persistence.sqlalchemy_document_repository import (
@@ -284,10 +286,13 @@ async def router_node(state: ProjectState) -> ProjectState:
         ]
         state["messages"].append(AIMessage(content=_insufficient_extractable_text_message()))
         return state
-    use_case = ClassifyDocumentUseCase(ai=get_ai_service(state.get("tenant_id")))
-    doc_type = await use_case.execute(
-        ClassifyDocumentCommand(text=source_text)
-    )
+    try:
+        async with bind_document_egress(state, EgressPath.N3):
+            use_case = ClassifyDocumentUseCase(ai=get_ai_service(state.get("tenant_id")))
+            doc_type = await use_case.execute(ClassifyDocumentCommand(text=source_text))
+    except EgressBlocked:
+        state["analysis_blocker_code"] = "DOCUMENT_AI_EGRESS_BLOCKED"
+        doc_type = "classification_unassessed"
     state["doc_type"] = doc_type
     if doc_type == "classification_unassessed":
         state["node_results"] = [
@@ -377,11 +382,14 @@ async def risk_extractor_node(state: ProjectState) -> ProjectState:
                     if exc.stopped_reason == "N4BudgetNotConfigured"
                     else "N4_BUDGET_EXCEEDED"
                     if exc.stopped_reason == "N4BudgetExceeded"
+                    else "DOCUMENT_AI_EGRESS_BLOCKED"
+                    if exc.stopped_reason == "EgressBlocked"
                     else None
                 )
             else:
                 state["analysis_blocker_code"] = (
-                    "N4_BUDGET_NOT_CONFIGURED" if "N4BudgetNotConfigured" in str(exc)
+                    "DOCUMENT_AI_EGRESS_BLOCKED" if isinstance(exc, EgressBlocked)
+                    else "N4_BUDGET_NOT_CONFIGURED" if "N4BudgetNotConfigured" in str(exc)
                     else "N4_BUDGET_EXCEEDED" if "N4BudgetExceeded" in str(exc)
                     else None
                 )
@@ -455,9 +463,10 @@ async def risk_extractor_node(state: ProjectState) -> ProjectState:
     from src.core.ai.tools import get_tool
 
     try:
-        safe_text = llm_document_text(state)
-        original_chars = len(safe_text)
-        updated_state = await get_tool("risk_extraction", version="1.0")(state)
+        async with bind_document_egress(state, EgressPath.N4_LEGACY):
+            safe_text = llm_document_text(state)
+            original_chars = len(safe_text)
+            updated_state = await get_tool("risk_extraction", version="1.0")(state)
         risks = [
             _risk_contract_payload(item, safe_text)
             for item in (updated_state.get("extracted_risks") or [])
@@ -465,6 +474,8 @@ async def risk_extractor_node(state: ProjectState) -> ProjectState:
         updated_state["extracted_risks"] = risks
     # N4 must convert any tool/LLM failure into an honest empty extraction.
     except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, EgressBlocked):
+            state["analysis_blocker_code"] = "DOCUMENT_AI_EGRESS_BLOCKED"
         node_result = _failed_node_result("risk_extractor", exc)
         await _maybe_await(_persist_node_error(state, node_result))
         _mark_risk_extraction_honest_failure(
