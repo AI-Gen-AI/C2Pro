@@ -10,12 +10,10 @@ concurrency:
   group: constraints-lock-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  contents: read
-  pull-requests: read
-
 jobs:
   classify-gate:
+    permissions:
+      pull-requests: read
     name: Classify Constraints Lock gate
     runs-on: ubuntu-latest
     outputs:
@@ -61,6 +59,8 @@ jobs:
 
   verify-lock:
     name: verify-lock
+    permissions:
+      contents: read
     needs: classify-gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
