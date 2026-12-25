@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "C2Pro API",
-    "description": "\n        **C2Pro - Contract Intelligence Platform**\n\n        Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.\n\n        ## Características\n\n        - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto\n        - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción\n        - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos\n        - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders\n        - 📈 **Multi-tenant**: Aislamiento completo de datos por organización\n\n        ## Autenticación\n\n        La API usa JWT (JSON Web Tokens) para autenticación.\n\n        1. **Registro**: `POST /api/v1/auth/register`\n        2. **Login**: `POST /api/v1/auth/login`\n        3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`\n\n        ## Límites de Uso\n\n        - **Rate Limit**: 60 requests/minuto\n        - **AI Budget**: $50 USD/mes (plan free)\n        - **File Upload**: Max 50 MB\n\n        ## Soporte\n\n        - 📧 Email: support@c2pro.app\n        - 📖 Docs: https://docs.c2pro.app\n        - 💬 Discord: https://discord.gg/c2pro\n        ",
+    "description": "\n        **C2Pro - Contract Intelligence Platform**\n\n        Plataforma de inteligencia contractual para proyectos de construcci\u00f3n e ingenier\u00eda.\n\n        ## Caracter\u00edsticas\n\n        - \ud83d\udd0d **Auditor\u00eda Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto\n        - \ud83e\udd16 **IA Especializada**: Claude 4 entrenado en documentos de construcci\u00f3n\n        - \ud83d\udcca **Coherence Score**: Indicador 0-100 de alineaci\u00f3n entre documentos\n        - \ud83d\udc65 **Stakeholder Intelligence**: Extracci\u00f3n y mapeo autom\u00e1tico de stakeholders\n        - \ud83d\udcc8 **Multi-tenant**: Aislamiento completo de datos por organizaci\u00f3n\n\n        ## Autenticaci\u00f3n\n\n        La API usa JWT (JSON Web Tokens) para autenticaci\u00f3n.\n\n        1. **Registro**: `POST /api/v1/auth/register`\n        2. **Login**: `POST /api/v1/auth/login`\n        3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`\n\n        ## L\u00edmites de Uso\n\n        - **Rate Limit**: 60 requests/minuto\n        - **AI Budget**: $50 USD/mes (plan free)\n        - **File Upload**: Max 50 MB\n\n        ## Soporte\n\n        - \ud83d\udce7 Email: support@c2pro.app\n        - \ud83d\udcd6 Docs: https://docs.c2pro.app\n        - \ud83d\udcac Discord: https://discord.gg/c2pro\n        ",
     "version": "1.0.0"
   },
   "paths": {
@@ -1313,7 +1313,7 @@
       "get": {
         "tags": ["project-health"],
         "summary": "Get latest project health vector",
-        "description": "Return latest tenant-scoped project HealthVector or honest insufficient data.\n\nA project the caller cannot see is a 404, exactly as ``GET /projects/{project_id}``\nand its siblings behave: \"not found\" covers both \"does not exist\" and \"belongs to\nanother tenant\", so the response never reveals which. Returning 200 with an empty\nvector would make an authorization failure indistinguishable from a real project\nthat simply has no snapshot yet — and \"no data\" is a legitimate answer only for a\nproject the caller actually owns.",
+        "description": "Return latest tenant-scoped project HealthVector or honest insufficient data.\n\nA project the caller cannot see is a 404, exactly as ``GET /projects/{project_id}``\nand its siblings behave: \"not found\" covers both \"does not exist\" and \"belongs to\nanother tenant\", so the response never reveals which. Returning 200 with an empty\nvector would make an authorization failure indistinguishable from a real project\nthat simply has no snapshot yet \u2014 and \"no data\" is a legitimate answer only for a\nproject the caller actually owns.",
         "operationId": "get_project_health_api_v1_projects__project_id__health_get",
         "security": [
           {
@@ -5575,7 +5575,7 @@
             "description": "Plazo no encontrado"
           },
           "409": {
-            "description": "La revisión contractual ha cambiado"
+            "description": "La revisi\u00f3n contractual ha cambiado"
           },
           "422": {
             "description": "Validation Error",
@@ -7899,7 +7899,7 @@
       },
       "get": {
         "tags": ["Technical WBS review"],
-        "summary": "Read persisted Technical–WBS approvals with independently verified current authority",
+        "summary": "Read persisted Technical\u2013WBS approvals with independently verified current authority",
         "description": "No audit-only event is accepted as canonical, even after relogin.",
         "operationId": "list_canonical_technical_wbs_links_api_v1_projects__project_id__technical_wbs_canonical_links_get",
         "security": [
@@ -8323,7 +8323,7 @@
       "post": {
         "tags": ["MCP - Model Context Protocol"],
         "summary": "Query Vista Permitida",
-        "description": "Ejecuta una query sobre una vista permitida.\n\n    **Seguridad:**\n    - Solo vistas en allowlist\n    - Rate limiting por tenant\n    - Query limits (timeout, row count)\n    - Auditoría completa\n\n    **Vistas permitidas:**\n    - v_project_summary\n    - v_project_alerts\n    - v_project_clauses\n    - v_project_stakeholders\n    - v_project_wbs\n    - v_project_bom\n    - v_coherence_breakdown\n    - v_raci_matrix",
+        "description": "Ejecuta una query sobre una vista permitida.\n\n    **Seguridad:**\n    - Solo vistas en allowlist\n    - Rate limiting por tenant\n    - Query limits (timeout, row count)\n    - Auditor\u00eda completa\n\n    **Vistas permitidas:**\n    - v_project_summary\n    - v_project_alerts\n    - v_project_clauses\n    - v_project_stakeholders\n    - v_project_wbs\n    - v_project_bom\n    - v_coherence_breakdown\n    - v_raci_matrix",
         "operationId": "query_view_api_v1_mcp_query_view_post",
         "requestBody": {
           "content": {
@@ -8362,8 +8362,8 @@
     "/api/v1/mcp/call-function": {
       "post": {
         "tags": ["MCP - Model Context Protocol"],
-        "summary": "Llamar Función Permitida",
-        "description": "Ejecuta una función permitida.\n\n    **Seguridad:**\n    - Solo funciones en allowlist\n    - Validación de parámetros\n    - Rate limiting\n    - Auditoría\n\n    **Funciones permitidas:**\n    - fn_get_clause_by_id\n    - fn_get_stakeholder_by_id\n    - fn_get_neighbors (Knowledge Graph)\n    - fn_find_path (Knowledge Graph)\n    - fn_get_subgraph (Knowledge Graph)",
+        "summary": "Llamar Funci\u00f3n Permitida",
+        "description": "Ejecuta una funci\u00f3n permitida.\n\n    **Seguridad:**\n    - Solo funciones en allowlist\n    - Validaci\u00f3n de par\u00e1metros\n    - Rate limiting\n    - Auditor\u00eda\n\n    **Funciones permitidas:**\n    - fn_get_clause_by_id\n    - fn_get_stakeholder_by_id\n    - fn_get_neighbors (Knowledge Graph)\n    - fn_find_path (Knowledge Graph)\n    - fn_get_subgraph (Knowledge Graph)",
         "operationId": "call_function_api_v1_mcp_call_function_post",
         "requestBody": {
           "content": {
@@ -9543,6 +9543,252 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan": {
+      "get": {
+        "tags": ["procurement-plan"],
+        "summary": "Read Procurement Plan",
+        "operationId": "read_procurement_plan_api_v1_projects__project_id__procurement_plan_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPlanView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages": {
+      "post": {
+        "tags": ["procurement-plan"],
+        "summary": "Create Procurement Package",
+        "operationId": "create_procurement_package_api_v1_projects__project_id__procurement_plan_packages_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProcurementPackage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPackageView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A package or component reference already exists"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/wbs-link": {
+      "put": {
+        "tags": ["procurement-plan"],
+        "summary": "Reassign Procurement Package",
+        "operationId": "reassign_procurement_package_api_v1_projects__project_id__procurement_plan_packages__package_id__wbs_link_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReassignProcurementPackage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPackageView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found"
+          },
+          "409": {
+            "description": "Package link or baseline changed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events": {
+      "post": {
+        "tags": ["procurement-plan"],
+        "summary": "Record Procurement Package Status",
+        "operationId": "record_procurement_package_status_api_v1_projects__project_id__procurement_plan_packages__package_id__status_events_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordProcurementPackageStatus"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcurementPackageStatusEvent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10367,7 +10613,7 @@
             "type": "string",
             "title": "Analysis Prompt",
             "description": "Analysis prompt/question for the documents",
-            "default": "Analiza todos los documentos del proyecto y extrae: 1) Partes contratantes, 2) Objeto del contrato, 3) Duración, 4) Importe, 5) Posibles riesgos"
+            "default": "Analiza todos los documentos del proyecto y extrae: 1) Partes contratantes, 2) Objeto del contrato, 3) Duraci\u00f3n, 4) Importe, 5) Posibles riesgos"
           }
         },
         "type": "object",
@@ -10575,7 +10821,7 @@
         },
         "type": "object",
         "title": "ApproveRequest",
-        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is never\naccepted from the client — it is derived server-side from the\nauthenticated session (Depends(get_current_user)). A client-supplied\nreviewer field here would let any authenticated user forge a review as\nanother user, corrupting the HITL audit trail. Do not add a reviewer\nidentity field back.\n\nC2PRO #714: ``row_id`` pins the decision to the EXACT review row the\nreviewer saw (ReviewItemResponse.row_id). item_id is a business key a\nreplacement review for a newer candidate shares; without the row, a\ndecision from a stale screen would land on a review the human never saw.\nA pinned row that is no longer awaiting a decision fails closed."
+        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is never\naccepted from the client \u2014 it is derived server-side from the\nauthenticated session (Depends(get_current_user)). A client-supplied\nreviewer field here would let any authenticated user forge a review as\nanother user, corrupting the HITL audit trail. Do not add a reviewer\nidentity field back.\n\nC2PRO #714: ``row_id`` pins the decision to the EXACT review row the\nreviewer saw (ReviewItemResponse.row_id). item_id is a business key a\nreplacement review for a newer candidate shares; without the row, a\ndecision from a stale screen would land on a review the human never saw.\nA pinned row that is no longer awaiting a decision fails closed."
       },
       "ApproveStructuredWBSLinkRequest": {
         "properties": {
@@ -10722,7 +10968,7 @@
         "type": "object",
         "required": ["detail"],
         "title": "AuthErrorResponse",
-        "description": "Response de error de autenticación.",
+        "description": "Response de error de autenticaci\u00f3n.",
         "example": {
           "detail": "Invalid credentials",
           "error_code": "INVALID_CREDENTIALS"
@@ -13652,7 +13898,7 @@
         "type": "object",
         "required": ["rule_id", "clause_id", "severity", "summary"],
         "title": "ContractClarityFinding",
-        "description": "One clause-level clarity finding.\n\nSeverity only — deliberately carries no score/confidence/weight field so\nit cannot be aggregated into a Health dimension or the Coherence Score."
+        "description": "One clause-level clarity finding.\n\nSeverity only \u2014 deliberately carries no score/confidence/weight field so\nit cannot be aggregated into a Health dimension or the Coherence Score."
       },
       "ContractClauseReference": {
         "properties": {
@@ -13777,7 +14023,7 @@
               }
             ],
             "title": "Forecast Status",
-            "description": "Previsión manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta."
+            "description": "Previsi\u00f3n manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta."
           },
           "proposal": {
             "type": "string",
@@ -14153,6 +14399,49 @@
           "message"
         ],
         "title": "CreateAlertRequest"
+      },
+      "CreateProcurementPackage": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "wbs_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Wbs Node Id"
+          },
+          "incoterm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcurementIncoterm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementComponentInput"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Components"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "wbs_node_id"],
+        "title": "CreateProcurementPackage"
       },
       "CreateWBSChangeSetRequest": {
         "properties": {
@@ -15080,7 +15369,7 @@
           "last_updated"
         ],
         "title": "DashboardSummary",
-        "description": "Consolidated view of project coherence for the dashboard.\n\nECOA v2 (ADR-009 §7.2 step 1): the optional `categories_v2` field carries\nthe locked v2 contract. Defaults to None so v1 clients are unaffected."
+        "description": "Consolidated view of project coherence for the dashboard.\n\nECOA v2 (ADR-009 \u00a77.2 step 1): the optional `categories_v2` field carries\nthe locked v2 contract. Defaults to None so v1 clients are unaffected."
       },
       "DatedEvidence": {
         "properties": {
@@ -15979,7 +16268,7 @@
         "type": "string",
         "enum": ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"],
         "title": "Dimension",
-        "description": "Canonical six-dimension taxonomy for EPC contract analysis.\n\nMatches CoherenceCategory semantically but is decoupled to preserve\ndomain purity — mapping happens at the adapter/boundary layer."
+        "description": "Canonical six-dimension taxonomy for EPC contract analysis.\n\nMatches CoherenceCategory semantically but is decoupled to preserve\ndomain purity \u2014 mapping happens at the adapter/boundary layer."
       },
       "DisclaimerAcceptRequest": {
         "properties": {
@@ -18445,7 +18734,7 @@
         "type": "object",
         "required": ["function_name", "params"],
         "title": "FunctionCallRequest",
-        "description": "Request para llamada a función."
+        "description": "Request para llamada a funci\u00f3n."
       },
       "GlobalV2": {
         "properties": {
@@ -19280,7 +19569,7 @@
             "email": "usuario@ejemplo.com",
             "first_name": "Juan",
             "id": "550e8400-e29b-41d4-a716-446655440000",
-            "last_name": "Pérez",
+            "last_name": "P\u00e9rez",
             "role": "admin"
           }
         }
@@ -19943,6 +20232,15 @@
         "type": "object",
         "title": "OnboardingRetryRequest"
       },
+      "PackageSourcingStrategy": {
+        "type": "string",
+        "enum": [
+          "own_supply",
+          "subcontract_with_supply",
+          "subcontract_installation_only"
+        ],
+        "title": "PackageSourcingStrategy"
+      },
       "PasswordChangeRequest": {
         "properties": {
           "current_password": {
@@ -19973,7 +20271,7 @@
         "type": "object",
         "required": ["current_password", "new_password"],
         "title": "PasswordChangeRequest",
-        "description": "Request para cambio de contraseña."
+        "description": "Request para cambio de contrase\u00f1a."
       },
       "PowerLevel": {
         "type": "string",
@@ -20032,6 +20330,245 @@
         "type": "object",
         "required": ["code", "message", "retryable", "failed_at"],
         "title": "ProcessingFailure"
+      },
+      "ProcurementComponentInput": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/PackageSourcingStrategy"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "strategy"],
+        "title": "ProcurementComponentInput"
+      },
+      "ProcurementComponentView": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/PackageSourcingStrategy"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reference", "name", "strategy", "id"],
+        "title": "ProcurementComponentView"
+      },
+      "ProcurementIncoterm": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "EXW",
+              "FCA",
+              "CPT",
+              "CIP",
+              "DAP",
+              "DPU",
+              "DDP",
+              "FAS",
+              "FOB",
+              "CFR",
+              "CIF"
+            ],
+            "title": "Code"
+          },
+          "place": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Place"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["code", "place"],
+        "title": "ProcurementIncoterm"
+      },
+      "ProcurementPackageView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "wbs": {
+            "$ref": "#/components/schemas/ProcurementWBSLinkView"
+          },
+          "incoterm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcurementIncoterm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "wbs_history": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementWBSLinkHistory"
+            },
+            "type": "array",
+            "title": "Wbs History"
+          },
+          "current_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcurementPackageStatusEvent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status_history": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementPackageStatusEvent"
+            },
+            "type": "array",
+            "title": "Status History"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "name",
+          "wbs",
+          "incoterm",
+          "components",
+          "wbs_history",
+          "current_status",
+          "status_history"
+        ],
+        "title": "ProcurementPackageView"
+      },
+      "ProcurementPlanView": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/ProcurementPackageView"
+            },
+            "type": "array",
+            "title": "Packages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["project_id", "as_of", "packages"],
+        "title": "ProcurementPlanView"
+      },
+      "ProcurementWBSLinkHistory": {
+        "properties": {
+          "link_revision": {
+            "type": "integer",
+            "title": "Link Revision"
+          },
+          "baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Baseline Id"
+          },
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Node Id"
+          },
+          "linked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Linked At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["link_revision", "baseline_id", "node_id", "linked_at"],
+        "title": "ProcurementWBSLinkHistory"
+      },
+      "ProcurementWBSLinkView": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Node Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Baseline Id"
+          },
+          "baseline_no": {
+            "type": "integer",
+            "title": "Baseline No"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["node_id", "code", "name", "baseline_id", "baseline_no"],
+        "title": "ProcurementWBSLinkView"
       },
       "ProjectCreateRequest": {
         "properties": {
@@ -21429,6 +21966,29 @@
         "title": "RagQuestionRequest",
         "description": "Request for RAG questions."
       },
+      "ReassignProcurementPackage": {
+        "properties": {
+          "expected_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Expected Node Id"
+          },
+          "expected_baseline_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Expected Baseline Id"
+          },
+          "new_node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "New Node Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["expected_node_id", "expected_baseline_id", "new_node_id"],
+        "title": "ReassignProcurementPackage"
+      },
       "RecentAnalysesResponse": {
         "properties": {
           "analyses": {
@@ -21492,7 +22052,7 @@
               }
             ],
             "title": "Password Confirm",
-            "description": "Opcional; si se envía debe coincidir con password"
+            "description": "Opcional; si se env\u00eda debe coincidir con password"
           },
           "first_name": {
             "anyOf": [
@@ -21521,7 +22081,7 @@
           "accept_terms": {
             "type": "boolean",
             "title": "Accept Terms",
-            "description": "Debe aceptar términos y condiciones",
+            "description": "Debe aceptar t\u00e9rminos y condiciones",
             "default": true
           }
         },
@@ -21534,7 +22094,7 @@
           "company_name": "Constructora Ejemplo S.L.",
           "email": "usuario@ejemplo.com",
           "first_name": "Juan",
-          "last_name": "Pérez",
+          "last_name": "P\u00e9rez",
           "password": "Password123!",
           "password_confirm": "Password123!"
         }
@@ -21773,7 +22333,7 @@
         "type": "object",
         "required": ["resolution"],
         "title": "ResolveAlertRequest",
-        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): resolver identity is never\naccepted from the client — it is always the authenticated session's\nuser_id. A client-supplied resolved_by here would let any authenticated\nuser forge a resolution as another user, corrupting the audit trail."
+        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): resolver identity is never\naccepted from the client \u2014 it is always the authenticated session's\nuser_id. A client-supplied resolved_by here would let any authenticated\nuser forge a resolution as another user, corrupting the audit trail."
       },
       "ResumeWorkflowRequest": {
         "properties": {
@@ -21926,7 +22486,7 @@
         "type": "object",
         "required": ["item_id"],
         "title": "ReviewDecisionDTO",
-        "description": "Refers to Suite ID: TS-I13-E2E-REAL-001.\n\nSECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is NEVER accepted\nfrom the client. ``reviewer_id``/``reviewer_name`` are derived server-side\nfrom the authenticated session (``Depends(get_current_user)``) at the\npoint this DTO is consumed — a client-supplied identity here would let any\nauthenticated user forge a review as another user, corrupting the HITL\naudit trail. Do not add reviewer identity fields back to this model."
+        "description": "Refers to Suite ID: TS-I13-E2E-REAL-001.\n\nSECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is NEVER accepted\nfrom the client. ``reviewer_id``/``reviewer_name`` are derived server-side\nfrom the authenticated session (``Depends(get_current_user)``) at the\npoint this DTO is consumed \u2014 a client-supplied identity here would let any\nauthenticated user forge a review as another user, corrupting the HITL\naudit trail. Do not add reviewer identity fields back to this model."
       },
       "ReviewFindingResponse": {
         "properties": {
@@ -22993,7 +23553,7 @@
         "type": "object",
         "required": ["assessments"],
         "title": "SingleDocumentCoverage",
-        "description": "Single-document coverage: the six category assessments + preserved CROSS findings.\n\n``cross_findings`` holds the ``FindingSignal`` entries tagged ``CROSS``. They are\ncross-dimensional and CAN be produced from one document (``CROSS-BUDGET-SCOPE`` pairs\na BUDGET clause with a SCOPE clause; ``CROSS-SCHEDULE-DELIVERY`` pairs a TIME clause\nwith a TECHNICAL clause), so they are preserved verbatim rather than discarded, and are\nNOT attributed to any canonical category — a CROSS finding spans two dimensions and\ncarries a composite ``clause_id``, so single-category attribution would fabricate\nevidence (INV-1)."
+        "description": "Single-document coverage: the six category assessments + preserved CROSS findings.\n\n``cross_findings`` holds the ``FindingSignal`` entries tagged ``CROSS``. They are\ncross-dimensional and CAN be produced from one document (``CROSS-BUDGET-SCOPE`` pairs\na BUDGET clause with a SCOPE clause; ``CROSS-SCHEDULE-DELIVERY`` pairs a TIME clause\nwith a TECHNICAL clause), so they are preserved verbatim rather than discarded, and are\nNOT attributed to any canonical category \u2014 a CROSS finding spans two dimensions and\ncarries a composite ``clause_id``, so single-category attribution would fabricate\nevidence (INV-1)."
       },
       "SourceDiscrepanciesData": {
         "properties": {
@@ -24295,7 +24855,7 @@
         "type": "string",
         "enum": ["free", "starter", "professional", "enterprise"],
         "title": "SubscriptionPlan",
-        "description": "Planes de suscripción disponibles."
+        "description": "Planes de suscripci\u00f3n disponibles."
       },
       "SystemStatusResponse": {
         "properties": {
@@ -24727,7 +25287,7 @@
           "updated_at"
         ],
         "title": "TenantResponse",
-        "description": "Response con información de Tenant."
+        "description": "Response con informaci\u00f3n de Tenant."
       },
       "TimelineItemResponse": {
         "properties": {
@@ -24930,7 +25490,7 @@
         "type": "object",
         "required": ["access_token", "expires_in"],
         "title": "TokenResponse",
-        "description": "Response con tokens de autenticación.",
+        "description": "Response con tokens de autenticaci\u00f3n.",
         "example": {
           "access_token": "example-access-token",
           "expires_in": 86400,
@@ -25086,7 +25646,7 @@
           "updated_at"
         ],
         "title": "UserResponse",
-        "description": "Response con información de Usuario."
+        "description": "Response con informaci\u00f3n de Usuario."
       },
       "UserRole": {
         "type": "string",
@@ -25162,7 +25722,7 @@
         "description": "Request para actualizar perfil de usuario.",
         "example": {
           "first_name": "Juan",
-          "last_name": "Pérez",
+          "last_name": "P\u00e9rez",
           "phone": "+34 600 000 000"
         }
       },
@@ -28500,6 +29060,66 @@
         "type": "object",
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "WbsSection"
+      },
+      "PackageStatus": {
+        "type": "string",
+        "enum": [
+          "pending_offers",
+          "in_offers",
+          "awarded",
+          "order_issued",
+          "in_fabrication",
+          "in_transit",
+          "received_on_site"
+        ],
+        "title": "PackageStatus"
+      },
+      "ProcurementPackageStatusEvent": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/PackageStatus"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective On"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["status", "effective_on", "id", "recorded_at", "actor_id"],
+        "title": "ProcurementPackageStatusEvent"
+      },
+      "RecordProcurementPackageStatus": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/PackageStatus"
+          },
+          "effective_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["status", "effective_on"],
+        "title": "RecordProcurementPackageStatus"
       }
     },
     "securitySchemes": {

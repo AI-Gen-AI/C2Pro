@@ -11,7 +11,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
 from uuid import UUID, uuid4
@@ -270,6 +270,7 @@ class StructuredLinkView:
     wbs_node_id: UUID | None
     state: LinkState
     source_assessment: Literal["NOT_ASSESSED"] = "NOT_ASSESSED"
+    verified_start_date: date | None = None
 
 
 def _safe_uuid(value: object) -> UUID | None:
@@ -279,6 +280,20 @@ def _safe_uuid(value: object) -> UUID | None:
         return None
 
 
+def _schedule_calendar_start(value: object) -> date | None:
+    if isinstance(value, datetime):
+        return value.date() if value.tzinfo is None and value.time() == datetime.min.time() else None
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
 @dataclass
 class ReadStructuredWBSLinksService:
     session: AsyncSession
@@ -286,6 +301,7 @@ class ReadStructuredWBSLinksService:
 
     async def list(
         self, *, tenant_id: UUID, project_id: UUID, limit: int = 30,
+        event_id: UUID | None = None,
     ) -> list[StructuredLinkView]:
         if not 1 <= limit <= 50:
             raise StructuredWBSLinkError("invalid limit")
@@ -293,12 +309,15 @@ class ReadStructuredWBSLinksService:
             "SELECT id FROM projects WHERE id=:p AND tenant_id=:t FOR KEY SHARE"
         ), {"p": project_id, "t": tenant_id}) is None:
             raise StructuredWBSLinkError("project not found")
+        query = select(ProjectEventORM).where(
+            ProjectEventORM.tenant_id == tenant_id,
+            ProjectEventORM.project_id == project_id,
+            ProjectEventORM.event_type.in_(tuple(EVENTS.values())),
+        )
+        if event_id is not None:
+            query = query.where(ProjectEventORM.event_id == event_id)
         events = (await self.session.scalars(
-            select(ProjectEventORM).where(
-                ProjectEventORM.tenant_id == tenant_id,
-                ProjectEventORM.project_id == project_id,
-                ProjectEventORM.event_type.in_(tuple(EVENTS.values())),
-            ).order_by(ProjectEventORM.occurred_at.desc(), ProjectEventORM.event_id.desc()).limit(limit)
+            query.order_by(ProjectEventORM.occurred_at.desc(), ProjectEventORM.event_id.desc()).limit(limit)
         )).all()
         authority = await WBSGovernanceRepository(self.session).authority(project_id, tenant_id)
         baseline = authority.baseline_id if authority.approved else None
@@ -340,6 +359,7 @@ class ReadStructuredWBSLinksService:
                 and event.actor and event.actor.startswith("user:")
             )
             source_current = False
+            verified_start = None
             unverified = False
             if valid and doc_id is not None and rev_id is not None:
                 document = await self.session.scalar(select(DocumentORM.id).where(
@@ -384,6 +404,8 @@ class ReadStructuredWBSLinksService:
                                 _fingerprint(row) == p.get("source_fingerprint")
                                 and (declared_node in (None, "") or str(declared_node) == str(node_id))
                             )
+                            if source_current and family == "schedule":
+                                verified_start = _schedule_calendar_start(row.get("start_date"))
                         except Exception:
                             # Storage outage, corrupt XLSX, missing locator or wrong hash:
                             # fail closed, never display CURRENT just because an event exists.
@@ -403,7 +425,7 @@ class ReadStructuredWBSLinksService:
                 source_document_id=doc_id, source_revision_id=rev_id,
                 source_locator=source_locator, source_blob_hash=blob_hash,
                 wbs_baseline_id=baseline_id, wbs_node_id=node_id,
-                state=state,
+                state=state, verified_start_date=verified_start if state == "CURRENT" else None,
             ))
         return output
 
