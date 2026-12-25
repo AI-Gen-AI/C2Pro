@@ -70,6 +70,7 @@ import type {
   WBSChangeSetSummary,
   WBSDecisionRequest,
   WBSExpectedRevisionRequest,
+  WBSLevelLimit,
   WBSRejectRequest,
 } from "../models";
 
@@ -1736,6 +1737,366 @@ export function useGetWbsBaselineApiV1ProjectsProjectIdWbsGovernanceBaselinesBas
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+/**
+ * Read the project level limit (the implicit project root is not counted).
+ * @summary Get Wbs Level Limit
+ */
+export const getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<WBSLevelLimit>({
+      url: `/api/v1/projects/${projectId}/wbs-governance/level-limit`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryKey =
+  (projectId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/wbs-governance/level-limit`,
+    ] as const;
+  };
+
+export const getGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+        >
+      >
+    > = ({ signal }) =>
+      getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type GetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+      >
+    >
+  >;
+export type GetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryError =
+  HTTPValidationError;
+
+export function useGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Wbs Level Limit
+ */
+
+export function useGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getGetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * A human admin may choose up to five levels, without modifying an approved baseline.
+ * @summary Set Wbs Level Limit
+ */
+export const setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut =
+  (projectId: string, wBSLevelLimit: WBSLevelLimit, signal?: AbortSignal) => {
+    return orvalApiClient<WBSLevelLimit>({
+      url: `/api/v1/projects/${projectId}/wbs-governance/level-limit`,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: wBSLevelLimit,
+      signal,
+    });
+  };
+
+export const getSetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPutMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+        >
+      >,
+      TError,
+      { projectId: string; data: WBSLevelLimit },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSLevelLimit },
+    TContext
+  > => {
+    const mutationKey = [
+      "setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+        >
+      >,
+      { projectId: string; data: WBSLevelLimit }
+    > = (props) => {
+      const { projectId, data } = props ?? {};
+
+      return setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut(
+        projectId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type SetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPutMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+      >
+    >
+  >;
+export type SetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPutMutationBody =
+  WBSLevelLimit;
+export type SetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPutMutationError =
+  HTTPValidationError;
+
+/**
+ * @summary Set Wbs Level Limit
+ */
+export const useSetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut =
+  <TError = HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+          >
+        >,
+        TError,
+        { projectId: string; data: WBSLevelLimit },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof setWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPut
+      >
+    >,
+    TError,
+    { projectId: string; data: WBSLevelLimit },
+    TContext
+  > => {
+    return useMutation(
+      getSetWbsLevelLimitApiV1ProjectsProjectIdWbsGovernanceLevelLimitPutMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
 /**
  * One typed edit of the DRAFT candidate; 409 CHANGE_SET_REVISION_CONFLICT when the revision moved.
  * @summary Execute Wbs Change Set Command

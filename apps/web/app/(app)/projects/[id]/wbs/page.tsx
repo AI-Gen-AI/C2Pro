@@ -358,7 +358,11 @@ export default function ProjectWBSPage() {
         </p>
       ) : null}
 
-      <GovernedWBSChangeSetsPanel projectId={projectId} legacyNodes={legacyNodes} />
+      <GovernedWBSChangeSetsPanel
+        projectId={projectId}
+        legacyNodes={legacyNodes}
+        allowInitialImport={authority?.display_state === "NO_WBS" || authority?.display_state === "DRAFT_ONLY"}
+      />
       <CanonicalWBSBaselinePanel projectId={projectId} authority={authority} />
       <CanonicalLinksOverview projectId={projectId} authority={authority} />
       <WBSAlertsPanel projectId={projectId} />

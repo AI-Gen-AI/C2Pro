@@ -151,10 +151,16 @@ def calculate_package_deadlines(
             route_evidence.append(step.evidence)
     if route.order_evidence is not None:
         route_evidence.append(route.order_evidence)
-    award_by = DeadlineValue(on_site.value - timedelta(days=lead_days), tuple(dict.fromkeys(route_evidence)))
+    try:
+        award_by = DeadlineValue(on_site.value - timedelta(days=lead_days), tuple(dict.fromkeys(route_evidence)))
+    except OverflowError:
+        return PackageDeadlines(missing_inputs=(*gaps, "award_date_out_of_range"))
     request_by = None
     if request_offers is not None and award is not None:
         lead = sum(entry.calendar_days for entry in (request_offers, award) if isinstance(entry, ProcurementDuration))
         sources = tuple(dict.fromkeys((*award_by.sources, request_offers.evidence, award.evidence)))
-        request_by = DeadlineValue(award_by.value - timedelta(days=lead), sources)
+        try:
+            request_by = DeadlineValue(award_by.value - timedelta(days=lead), sources)
+        except OverflowError:
+            gaps = (*gaps, "request_offers_date_out_of_range")
     return PackageDeadlines(award_by, request_by, gaps)
