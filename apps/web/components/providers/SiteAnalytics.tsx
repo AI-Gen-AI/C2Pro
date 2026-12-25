@@ -1,0 +1,16 @@
+"use client";
+
+/**
+ * Test Suite ID: WEB-00-C2P-04
+ * Backlog Task: WEB-00
+ */
+import { Analytics } from "@vercel/analytics/next";
+import { usePathname } from "next/navigation";
+import { filterMarketingEvent } from "@/lib/marketing-analytics";
+import { isMarketingPath } from "@/lib/marketing-routes";
+
+export function SiteAnalytics() {
+  if (!isMarketingPath(usePathname())) return null;
+
+  return <Analytics beforeSend={filterMarketingEvent} />;
+}

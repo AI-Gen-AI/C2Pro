@@ -10,7 +10,13 @@ vi.mock("@clerk/nextjs/server", () => ({
 }));
 
 describe("WEB-00 - SEO metadata routes bypass the Clerk proxy", () => {
-  it.each(["/robots.txt", "/sitemap.xml", "/opengraph-image"])(
+  it.each([
+    "/robots.txt",
+    "/sitemap.xml",
+    "/opengraph-image",
+    "/_vercel/insights/view",
+    "/_vercel/insights/script.js",
+  ])(
     "leaves %s out of the proxy matcher",
     async (path) => {
       const { config } = await import("@/proxy");
@@ -26,6 +32,7 @@ describe("WEB-00 - SEO metadata routes bypass the Clerk proxy", () => {
     "/robots.txt/projects",
     "/sitemap.xml/projects",
     "/opengraph-image/projects",
+    "/_vercelx/projects",
   ])("still protects %s", async (path) => {
     const { config } = await import("@/proxy");
     expect(new RegExp(`^${config.matcher[0]}$`).test(path)).toBe(true);

@@ -6,6 +6,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { Providers } from "@/app/providers";
+import { SiteAnalytics } from "@/components/providers/SiteAnalytics";
 import "./globals.css";
 
 const inter = localFont({
@@ -70,6 +71,7 @@ export default function RootLayout({
     >
       <body className="bg-background font-sans text-foreground antialiased">
         <Providers>{children}</Providers>
+        <SiteAnalytics />
       </body>
     </html>
   );
