@@ -83,6 +83,7 @@ from src.wbs.adapters.http.governed_change_router import router as wbs_governed_
 from src.wbs.adapters.http.import_router import router as wbs_import_router
 from src.wbs.adapters.http.intelligence_router import router as wbs_intelligence_router
 from src.wbs.adapters.http.profile_catalog_router import router as wbs_profile_catalog_router
+from src.wbs.adapters.http.proposal_router import router as wbs_proposal_router
 
 configure_logging()
 logger = structlog.get_logger()
@@ -330,6 +331,7 @@ def create_application() -> FastAPI:
     app.include_router(wbs_profile_catalog_router, prefix=api_v1_prefix)  # PC-2b.1 read-only profile catalog
     app.include_router(wbs_intelligence_router, prefix=api_v1_prefix)  # PC-2b.2 intelligence store + human decisions
     app.include_router(wbs_import_router, prefix=api_v1_prefix)  # PC-2b.3 WBS import + explicit human candidate
+    app.include_router(wbs_proposal_router, prefix=api_v1_prefix)  # ADR-037 approved-source initial proposals
     app.include_router(alerts_router, prefix=api_v1_prefix)
     app.include_router(deadline_router, prefix=api_v1_prefix)
     app.include_router(project_alerts_router, prefix=api_v1_prefix)
