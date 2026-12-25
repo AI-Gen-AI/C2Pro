@@ -37,6 +37,10 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { BudgetForecastUse } from "./budgetForecastUse";
+import type { ContractedBudgetUse } from "./contractedBudgetUse";
+import type { ScheduleBaselineUse } from "./scheduleBaselineUse";
+import type { ScheduleForecastUse } from "./scheduleForecastUse";
 
 /**
  * The client cannot supply tenant or actor; the revision is the URL scope.
@@ -52,4 +56,10 @@ export interface RequestStructuredSourceTrustBody {
    * @maxLength 2000
    */
   reason: string;
+  health_use?:
+    | ScheduleBaselineUse
+    | ScheduleForecastUse
+    | ContractedBudgetUse
+    | BudgetForecastUse
+    | null;
 }

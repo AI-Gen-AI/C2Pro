@@ -39,6 +39,7 @@
  */
 import type { DocumentLifecycleStatus } from "./documentLifecycleStatus";
 import type { DocumentPollingStatus } from "./documentPollingStatus";
+import type { ProcessingFailure } from "./processingFailure";
 
 /**
  * List item for documents.
@@ -54,6 +55,8 @@ export interface DocumentListItem {
   review_count?: number | null;
   review_item_id?: string | null;
   error_message?: string | null;
+  processing_failure?: ProcessingFailure | null;
+  retry_in_progress?: boolean;
   uploaded_at?: string | null;
   file_size_bytes?: number | null;
 }
