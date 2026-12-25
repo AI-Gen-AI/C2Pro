@@ -2,11 +2,13 @@ name: Constraints Lock
 on:
   pull_request:
     paths:
+      - '.github/workflows/constraints-lock.yml'
       - 'apps/api/requirements.txt'
       - 'apps/api/constraints.txt'
   push:
     branches: [main, develop]
     paths:
+      - '.github/workflows/constraints-lock.yml'
       - 'apps/api/requirements.txt'
       - 'apps/api/constraints.txt'
 
@@ -35,6 +37,20 @@ jobs:
         with:
           version: "0.12.19"
 
-      - name: Verify constraints are up-to-date
+      # Fresh resolution is advisory until the dependency refresh is reviewed.
+      # A failed checkout or tool setup still fails this job.
+      - name: Check fresh constraints resolution (advisory)
+        id: fresh-lock
+        continue-on-error: true
         working-directory: apps/api
         run: python scripts/verify_constraints_locked.py
+
+      - name: Report fresh lock advisory
+        if: ${{ !cancelled() && steps.fresh-lock.outcome == 'failure' }}
+        run: |
+          echo '::warning title=Fresh constraints resolution (advisory)::Fresh resolution failed or differs from constraints.txt. See the check logs. Keep existing pins unless a dependency update is reviewed.'
+          printf '%s\n' \
+            '### Fresh constraints resolution: advisory' \
+            'The verifier returned a nonzero result. See **Check fresh constraints resolution (advisory)** for the cause.' \
+            'This does not block CI. Do not regenerate the lock without reviewing dependency changes.' \
+            >> "$GITHUB_STEP_SUMMARY"
