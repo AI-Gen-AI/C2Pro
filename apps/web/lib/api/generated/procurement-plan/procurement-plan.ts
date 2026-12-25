@@ -56,9 +56,11 @@ import type {
 import type {
   CreateProcurementPackage,
   HTTPValidationError,
+  ProcurementPackageStatusEvent,
   ProcurementPackageView,
   ProcurementPlanView,
   ReassignProcurementPackage,
+  RecordProcurementPackageStatus,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
@@ -566,6 +568,146 @@ export const useReassignProcurementPackageApiV1ProjectsProjectIdProcurementPlanP
   > => {
     return useMutation(
       getReassignProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdWbsLinkPutMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Record Procurement Package Status
+ */
+export const recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost =
+  (
+    projectId: string,
+    packageId: string,
+    recordProcurementPackageStatus: RecordProcurementPackageStatus,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ProcurementPackageStatusEvent>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/status-events`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: recordProcurementPackageStatus,
+      signal,
+    });
+  };
+
+export const getRecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+        >
+      >,
+      TError,
+      {
+        projectId: string;
+        packageId: string;
+        data: RecordProcurementPackageStatus;
+      },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+      >
+    >,
+    TError,
+    {
+      projectId: string;
+      packageId: string;
+      data: RecordProcurementPackageStatus;
+    },
+    TContext
+  > => {
+    const mutationKey = [
+      "recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+        >
+      >,
+      {
+        projectId: string;
+        packageId: string;
+        data: RecordProcurementPackageStatus;
+      }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type RecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+      >
+    >
+  >;
+export type RecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationBody =
+  RecordProcurementPackageStatus;
+export type RecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Record Procurement Package Status
+ */
+export const useRecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+          >
+        >,
+        TError,
+        {
+          projectId: string;
+          packageId: string;
+          data: RecordProcurementPackageStatus;
+        },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost
+      >
+    >,
+    TError,
+    {
+      projectId: string;
+      packageId: string;
+      data: RecordProcurementPackageStatus;
+    },
+    TContext
+  > => {
+    return useMutation(
+      getRecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationOptions(
         options,
       ),
       queryClient,

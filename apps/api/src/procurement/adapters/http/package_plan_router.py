@@ -9,13 +9,22 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy.exc import IntegrityError
 
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User, UserRole
 from src.core.database import get_session_with_tenant
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
+from src.procurement.domain.package_status_risk import PackageStatus
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])
 
@@ -83,6 +92,22 @@ class ProcurementWBSLinkHistory(_Strict):
     linked_at: datetime
 
 
+class RecordProcurementPackageStatus(_Strict):
+    status: PackageStatus
+    effective_on: date
+
+
+class ProcurementPackageStatusEvent(RecordProcurementPackageStatus):
+    id: UUID
+    recorded_at: AwareDatetime
+    actor_id: UUID
+
+    @field_validator("recorded_at")
+    @classmethod
+    def use_utc(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+
 class ProcurementPackageView(_Strict):
     id: UUID
     reference: str
@@ -91,6 +116,8 @@ class ProcurementPackageView(_Strict):
     incoterm: ProcurementIncoterm | None
     components: list[ProcurementComponentView]
     wbs_history: list[ProcurementWBSLinkHistory]
+    current_status: ProcurementPackageStatusEvent | None
+    status_history: list[ProcurementPackageStatusEvent]
 
 
 class ProcurementPlanView(_Strict):
@@ -115,6 +142,7 @@ def require_package_plan_editor(actor: User = Depends(get_current_user)) -> None
 
 
 def _package(row: Mapping[str, Any]) -> ProcurementPackageView:
+    history = row["status_history"]
     return ProcurementPackageView(
         id=row["id"], reference=row["reference"], name=row["name"],
         wbs=ProcurementWBSLinkView(
@@ -123,6 +151,7 @@ def _package(row: Mapping[str, Any]) -> ProcurementPackageView:
         ),
         incoterm=ProcurementIncoterm(code=row["incoterm_code"], place=row["incoterm_place"]) if row["incoterm_code"] else None,
         components=row["components"], wbs_history=row["wbs_history"],
+        current_status=history[0] if history else None, status_history=history,
     )
 
 
@@ -191,3 +220,28 @@ async def reassign_procurement_package(
             raise mapped from exc
         raise
     return result
+
+
+@router.post("/packages/{package_id}/status-events", status_code=status.HTTP_201_CREATED,
+             response_model=ProcurementPackageStatusEvent, dependencies=[Depends(require_package_plan_editor)],
+             responses={404: {"description": "Package not found"}})
+async def record_procurement_package_status(
+    package_id: UUID, body: RecordProcurementPackageStatus, actor: User = Depends(get_current_user),
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ProcurementPackageStatusEvent:
+    if body.effective_on > datetime.now(UTC).date():
+        raise HTTPException(422, "A package milestone cannot be dated in the future")
+    try:
+        row = await repo.record_status(package_id, event_id=uuid4(), actor_id=actor.id,
+                                       status=body.status, effective_on=body.effective_on)
+        if row is None:
+            raise HTTPException(404, "Package not found")
+        event = ProcurementPackageStatusEvent.model_validate(row)
+        await repo.db.commit()
+    except IntegrityError as exc:
+        await repo.db.rollback()
+        cause = exc.orig.__cause__ if exc.orig is not None else None
+        if getattr(cause, "constraint_name", None) == "ck_procurement_status_effective_date":
+            raise HTTPException(422, "A package milestone cannot be dated in the future") from exc
+        raise
+    return event

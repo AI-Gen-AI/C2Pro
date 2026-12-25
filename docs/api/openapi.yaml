@@ -6529,6 +6529,50 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events:
+    post:
+      tags:
+      - procurement-plan
+      summary: Record Procurement Package Status
+      operationId: record_procurement_package_status_api_v1_projects__project_id__procurement_plan_packages__package_id__status_events_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordProcurementPackageStatus'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AIFeedbackCreate:
@@ -14089,6 +14133,15 @@ components:
             $ref: '#/components/schemas/ProcurementWBSLinkHistory'
           type: array
           title: Wbs History
+        current_status:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+          - type: 'null'
+        status_history:
+          items:
+            $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+          type: array
+          title: Status History
       additionalProperties: false
       type: object
       required:
@@ -14099,6 +14152,8 @@ components:
       - incoterm
       - components
       - wbs_history
+      - current_status
+      - status_history
       title: ProcurementPackageView
     ProcurementPlanView:
       properties:
@@ -20169,6 +20224,60 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
+    ProcurementPackageStatusEvent:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+        id:
+          type: string
+          format: uuid
+          title: Id
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        actor_id:
+          type: string
+          format: uuid
+          title: Actor Id
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      - id
+      - recorded_at
+      - actor_id
+      title: ProcurementPackageStatusEvent
+    RecordProcurementPackageStatus:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      title: RecordProcurementPackageStatus
+    PackageStatus:
+      type: string
+      enum:
+      - pending_offers
+      - in_offers
+      - awarded
+      - order_issued
+      - in_fabrication
+      - in_transit
+      - received_on_site
+      title: PackageStatus
   securitySchemes:
     HTTPBearer:
       type: http

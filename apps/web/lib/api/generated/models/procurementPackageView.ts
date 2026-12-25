@@ -39,6 +39,7 @@
  */
 import type { ProcurementComponentView } from "./procurementComponentView";
 import type { ProcurementIncoterm } from "./procurementIncoterm";
+import type { ProcurementPackageStatusEvent } from "./procurementPackageStatusEvent";
 import type { ProcurementWBSLinkHistory } from "./procurementWBSLinkHistory";
 import type { ProcurementWBSLinkView } from "./procurementWBSLinkView";
 
@@ -50,4 +51,6 @@ export interface ProcurementPackageView {
   incoterm: ProcurementIncoterm | null;
   components: ProcurementComponentView[];
   wbs_history: ProcurementWBSLinkHistory[];
+  current_status: ProcurementPackageStatusEvent | null;
+  status_history: ProcurementPackageStatusEvent[];
 }
