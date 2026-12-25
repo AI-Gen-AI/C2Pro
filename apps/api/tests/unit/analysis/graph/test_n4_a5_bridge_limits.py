@@ -9,6 +9,7 @@ from src.analysis.adapters.graph import n4_governed_bridge as bridge
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.core.ai import anthropic_wrapper as wrapper_module
 from src.core.ai.model_router import ModelTier
+from tests.support.document_egress_fakes import admit_mock_wrapper
 
 
 class _MockTransportStop(BaseException):
@@ -29,6 +30,7 @@ def isolate_disclosure_port(monkeypatch):
 
 @pytest.fixture
 def seam(monkeypatch):
+    admit_mock_wrapper(monkeypatch)
     source = "Clause 1: The contractor shall provide a warranty of 24 months."
     revision, tenant = uuid4(), uuid4()
     authority = SimpleNamespace(revision_id=revision, tenant_id=tenant)

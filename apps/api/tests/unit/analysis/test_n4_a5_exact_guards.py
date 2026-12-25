@@ -14,6 +14,7 @@ from src.core.ai.direct_provider_fallback import (
     _rejection,
 )
 from src.core.ai.llm_client import LLMRequest
+from tests.support.document_egress_fakes import admit_mock_direct_http
 
 
 @pytest.mark.asyncio
@@ -42,7 +43,8 @@ def test_a5_partial_429_is_uncertain(body):
 
 
 @pytest.mark.asyncio
-async def test_a5_foreign_observed_model_is_not_attributed_to_requested_route():
+async def test_a5_foreign_observed_model_is_not_attributed_to_requested_route(monkeypatch):
+    admit_mock_direct_http(monkeypatch)
     route = DirectRoute("openai", "gpt-4.1", 100000, 8192, Decimal("0.01"), Decimal("0.01"))
     request = LLMRequest(
         model=route.model, messages=[{"role": "user", "content": "Synthetic"}],
