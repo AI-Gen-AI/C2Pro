@@ -31,12 +31,12 @@ import {
   Loader2,
   FolderOpen,
 } from "lucide-react";
-import type {
-  DocumentPollingStatus,
-  ProjectDocumentsGroup,
-} from "@/lib/api/contracts";
+import type { ProjectDocumentsGroup } from "@/lib/api/contracts";
 import { statusToToken } from "@/lib/ui/severity-tokens";
-import type { DocumentLifecycleStatus } from "@/types/document";
+import type {
+  DocumentLifecycleStatus,
+  DocumentProcessingStatus,
+} from "@/types/document";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 
@@ -63,14 +63,16 @@ const LIFECYCLE_ORDER = Object.keys(LIFECYCLE_LABELS) as DocumentLifecycleStatus
  * whose "parsed" bucket includes documents never analyzed, so they never resolve to "analyzed".
  */
 function lifecycleOf(doc: {
-  status: DocumentPollingStatus;
+  status: DocumentProcessingStatus;
   lifecycle_status?: string | null;
 }): DocumentLifecycleStatus {
   const lifecycle = doc.lifecycle_status;
   if (lifecycle && Object.prototype.hasOwnProperty.call(LIFECYCLE_LABELS, lifecycle)) {
     return lifecycle as DocumentLifecycleStatus;
   }
-  return doc.status === "queued" ? "uploaded" : doc.status;
+  return doc.status === "queued" || doc.status === "stored_for_review"
+    ? "uploaded"
+    : doc.status;
 }
 
 function getStatusIcon(status: DocumentLifecycleStatus) {

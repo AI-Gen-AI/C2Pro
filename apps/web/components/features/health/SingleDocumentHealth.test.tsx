@@ -119,7 +119,8 @@ function vector(overrides: Partial<HealthVectorWithRiskCoverage> = {}): HealthVe
   } as HealthVectorWithRiskCoverage;
 }
 
-function resolved(data: HealthVectorWithRiskCoverage) {
+// The mock can also return malformed B10 payloads to exercise the runtime guard.
+function resolved(data: Omit<HealthVectorWithRiskCoverage, "b10"> & { b10?: unknown }) {
   return { data, isLoading: false, isError: false, error: null };
 }
 

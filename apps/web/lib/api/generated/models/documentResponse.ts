@@ -39,6 +39,7 @@
  */
 import type { DocumentStatus } from "./documentStatus";
 import type { DocumentType } from "./documentType";
+import type { ProcessingFailure } from "./processingFailure";
 
 /**
  * Base response DTO for documents.
@@ -56,6 +57,7 @@ export interface DocumentResponse {
   file_size_bytes?: number | null;
   parsed_at?: string | null;
   parsing_error?: string | null;
+  processing_failure?: ProcessingFailure | null;
   created_at?: string | null;
   updated_at?: string | null;
   version?: number;
