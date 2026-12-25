@@ -7,7 +7,6 @@ import { DeadlineAlertsPreview } from "./DeadlineAlertsPreview";
 
 const alert: DeadlineAlert = {
   id: "d-one",
-  title: "Entrega del plan de obra",
   dueDate: "2026-10-25",
   severity: "high",
   status: { source: "schedule" },

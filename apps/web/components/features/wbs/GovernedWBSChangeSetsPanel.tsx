@@ -37,6 +37,8 @@ import type {
   WBSChangeSetSummary,
 } from "@/lib/api/generated/models";
 import { canonicalBaselinesQueryKey } from "./CanonicalWBSBaselinePanel";
+import { WBSProposalEntry } from "./WBSProposalEntry";
+import { WBSImportEntry } from "./WBSImportEntry";
 import { LegacyWBSAdoptionControls } from "./LegacyWBSAdoptionControls";
 import { adoptLegacyStructure, type GovernedWBSLegacyNode } from "./legacyWbsAdoption";
 
@@ -106,9 +108,11 @@ function candidateParentLabel(node: WBSChangeSetDetailResponse["nodes"][number])
 export function GovernedWBSChangeSetsPanel({
   projectId,
   legacyNodes = [],
+  allowInitialImport = false,
 }: {
   projectId: string;
   legacyNodes?: GovernedWBSLegacyNode[];
+  allowInitialImport?: boolean;
 }) {
   const { orgId, userId, isLoaded } = useAuth();
   const queryClient = useQueryClient();
@@ -497,6 +501,13 @@ export function GovernedWBSChangeSetsPanel({
           </p>
         ) : null}
 
+        {canAuthor && allowInitialImport ? (
+          <WBSImportEntry key={scopeKey} projectId={projectId} disabled={busy} onDraftCreated={(id) => {
+            setSelectedChangeSetId(id);
+            void invalidateGovernedState();
+          }} />
+        ) : null}
+
         {canAuthor ? (
           <div className="grid gap-2 rounded border p-3" data-testid="governed-wbs-create-draft">
             <Label htmlFor="governed-wbs-title">New change set title</Label>
@@ -512,6 +523,14 @@ export function GovernedWBSChangeSetsPanel({
               </Button>
             </div>
           </div>
+        ) : null}
+
+        {canAuthor ? (
+          <WBSProposalEntry key={scopeKey} projectId={projectId} disabled={busy} onDraftCreated={(id) => {
+            setSelectedChangeSetId(id);
+            setOperation({ kind: "success", message: "Borrador creado para editar. La WBS aprobada no ha cambiado." });
+            void invalidateGovernedState();
+          }} />
         ) : null}
 
         {changeSets.isLoading ? <p>Loading governed change sets…</p> : null}
