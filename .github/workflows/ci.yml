@@ -214,6 +214,12 @@ jobs:
         run: |
           python -m pytest \
             tests/unit/ \
+            tests/modules/ingestion/adapters/ocr/test_google_vision_adapter_swarm.py \
+            tests/modules/hitl/adapters/notifications/test_webhook_notification_service.py \
+            tests/modules/hitl/adapters/notifications/test_slack_notification_service.py \
+            tests/modules/hitl/adapters/notifications/test_email_notification_service.py \
+            tests/modules/observability/adapters/test_i12_payload_sanitization_hardening.py \
+            tests/modules/observability/adapters/test_i12_langsmith_adapter_integration_contract.py \
             -m "not integration" \
             --tb=short \
             --junit-xml=unit-test-results.xml \
@@ -1033,6 +1039,12 @@ jobs:
               "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_global]",
               "test_n3_and_legacy_real_graph_send_only_n2_over_intercepted_anthropic_sdk",
               "test_project_ai_audit_and_admin_tables_enforce_tenant_rls",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[consent]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[no_consent]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[synthetic_inventory]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[local]",
+              "test_rag_query_checks_its_project_and_live_customer_record",
+              "test_rag_answer_requires_its_own_recipient_attestation_before_sending_context",
           ]
           egress_missing = [
               name for name in egress_required

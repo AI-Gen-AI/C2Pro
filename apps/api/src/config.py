@@ -307,6 +307,7 @@ class Settings(BaseSettings):
     # persist REAL RAG chunks -- that is the seam that failed in production -- so
     # only the provider network call is replaced, never the chunking or the write.
     embeddings_mock: bool = Field(default=False, validation_alias="C2PRO_EMBEDDINGS_MOCK")
+    rag_embeddings_local: bool = Field(default=False, validation_alias="C2PRO_RAG_EMBEDDINGS_LOCAL")
     # Operator override that routes past the HITL gate. A run that skips the
     # interrupt still leaves a PROPOSED (untrusted) candidate, but one with no
     # resumable interrupt -- no canonical approval can ever reach it. Forbidden

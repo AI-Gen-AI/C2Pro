@@ -51,70 +51,39 @@ class _RecordingLangSmithClient:
 
 
 @pytest.mark.asyncio
-async def test_i12_payload_sanitization_recursively_redacts_nested_dict_keys_red() -> None:
-    """
-    TS-I12-OBS-ADP-002:
-    sanitizer must recursively redact sensitive keys in nested dict payloads.
-    """
+async def test_i12_metadata_only_at_sdk_boundary() -> None:
     client = _RecordingLangSmithClient()
     adapter = LangSmithAdapter(langsmith_client=client)
-
-    await adapter.start_run(
-        name="sanitize_nested_dict",
-        run_type="chain",
-        inputs={"level1": {"authorization": "Bearer abc", "payload": {"secret": "s3cr3t"}}},
-        metadata={"api_key": "top-secret"},
+    project = uuid4()
+    run = await adapter.start_run(
+        name="private-document-canary",
+        run_type="external-canary",
+        inputs={"project_id": str(project), "events": [{"body": "private-document-canary"}]},
+        metadata={"latency_ms": 12, "status": "status-canary", "audit": [{"token": "token-canary"}]},
     )
-
     assert client.last_create_kwargs is not None
-    assert client.last_create_kwargs["inputs"]["level1"]["authorization"] == "[REDACTED]"
-    assert client.last_create_kwargs["inputs"]["level1"]["payload"]["secret"] == "[REDACTED]"
-    assert client.last_create_kwargs["metadata"]["api_key"] == "[REDACTED]"
+    assert client.last_create_kwargs["name"] == "c2pro.chain"
+    assert client.last_create_kwargs["inputs"] == {"project_id": str(project)}
+    assert client.last_create_kwargs["metadata"] == {"latency_ms": 12}
+    assert "canary" not in str(client.last_create_kwargs)
+    await adapter.end_run(
+        run,
+        outputs={"tokens_output": 18, "reasons": ["private-output-canary"]},
+        error={"message": "private-error-canary"},
+    )
+    assert run.outputs == {"tokens_output": 18}
+    assert run.error == {"status": "error"}
 
 
 @pytest.mark.asyncio
-async def test_i12_payload_sanitization_redacts_sensitive_keys_inside_lists_red() -> None:
-    """
-    TS-I12-OBS-ADP-002:
-    sanitizer must redact sensitive keys inside dict items nested in lists.
-    """
+async def test_i12_custom_dataset_label_is_never_sent() -> None:
     client = _RecordingLangSmithClient()
+    seen = []
+    client.get_dataset_eval_metrics = lambda dataset: seen.append(dataset) or {}
     adapter = LangSmithAdapter(langsmith_client=client)
-
-    await adapter.start_run(
-        name="sanitize_list_items",
-        run_type="chain",
-        inputs={
-            "events": [
-                {"token": "abc"},
-                {"nested": {"refresh_token": "def"}},
-            ]
-        },
-        metadata={},
-    )
-
-    assert client.last_create_kwargs is not None
-    assert client.last_create_kwargs["inputs"]["events"][0]["token"] == "[REDACTED]"
-    assert client.last_create_kwargs["inputs"]["events"][1]["nested"]["refresh_token"] == "[REDACTED]"
-
-
-@pytest.mark.asyncio
-async def test_i12_payload_sanitization_applies_to_inputs_and_metadata_lists_red() -> None:
-    """
-    TS-I12-OBS-ADP-002:
-    both inputs and metadata must be sanitized, including list-nested secrets.
-    """
-    client = _RecordingLangSmithClient()
-    adapter = LangSmithAdapter(langsmith_client=client)
-
-    await adapter.start_run(
-        name="sanitize_inputs_and_metadata",
-        run_type="chain",
-        inputs={"steps": [{"api_key": "k1"}]},
-        metadata={"audit": [{"password": "p1"}], "safe": "ok"},
-    )
-
-    assert client.last_create_kwargs is not None
-    assert client.last_create_kwargs["inputs"]["steps"][0]["api_key"] == "[REDACTED]"
-    assert client.last_create_kwargs["metadata"]["audit"][0]["password"] == "[REDACTED]"
-    assert client.last_create_kwargs["metadata"]["safe"] == "ok"
+    assert await adapter.get_dataset_eval_metrics("document-title-canary") == {
+        "recent_metrics": {}, "baseline_metrics": {},
+    }
+    assert seen == []
+    await adapter.get_dataset_eval_metrics("c2pro_metrics")
+    assert seen == ["c2pro_metrics"]

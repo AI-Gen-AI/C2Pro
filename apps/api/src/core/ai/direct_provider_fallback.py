@@ -472,7 +472,9 @@ async def fallback_after_unbilled_rejection(
     fetch_key = key_lookup or default_key
     owns_client = client is None
     if client is None:
-        client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), follow_redirects=False)
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(120, connect=15), follow_redirects=False, trust_env=False,
+        )
     last_error: Exception = original_error
     try:
         for route in routes:

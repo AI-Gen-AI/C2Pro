@@ -166,12 +166,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             app.state.decision_hitl_service = di_services.hitl
             logger.info("decision_intelligence_services_initialized")
 
-        sentry_enabled = bool(settings.sentry_dsn)
-        app.state.sentry_enabled = sentry_enabled
-        if sentry_enabled:
+        sentry_dsn = settings.sentry_dsn
+        app.state.sentry_enabled = bool(sentry_dsn)
+        if sentry_dsn:
             try:
-                sentry_sdk.init(
-                    dsn=settings.sentry_dsn,
+                from src.core.observability.monitoring import init_sentry
+
+                init_sentry(
+                    dsn=sentry_dsn,
                     environment=settings.sentry_environment or settings.environment,
                     traces_sample_rate=settings.sentry_traces_sample_rate,
                 )

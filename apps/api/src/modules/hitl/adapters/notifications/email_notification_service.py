@@ -72,7 +72,7 @@ class EmailNotificationService:
             )
             return
 
-        subject = f"HITL Review Required: {item.item_type}"
+        subject = "HITL Review Required"
         body = self._format_notification_body(recipient_id, message, item)
 
         await self._send_email(
@@ -91,7 +91,7 @@ class EmailNotificationService:
 
     async def send_escalation_alert(self, item: ReviewItem, tenant_id: UUID | None = None) -> None:  # noqa: ARG002
         """Send urgent escalation alert email to configured escalation list."""
-        subject = f"URGENT ESCALATION: HITL Review Overdue - {item.item_type}"
+        subject = "URGENT ESCALATION: HITL Review Overdue"
         body = self._format_escalation_body(item)
 
         recipients = self.escalation_recipients or [self.from_email]
@@ -156,7 +156,7 @@ class EmailNotificationService:
                     to=to_address,
                     attempt=attempt + 1,
                     max_retries=self.max_retries,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
 
                 if attempt >= self.max_retries:
@@ -164,7 +164,7 @@ class EmailNotificationService:
                         "email_send_failed_permanently",
                         to=to_address,
                         attempts=attempt + 1,
-                        error=str(e),
+                        error_type=type(e).__name__,
                     )
                     raise
 
@@ -172,27 +172,22 @@ class EmailNotificationService:
                 await asyncio.sleep(2**attempt)
 
     def _format_notification_body(
-        self, _recipient_id: UUID, message: str, item: ReviewItem
+        self, _recipient_id: UUID, _message: str, item: ReviewItem
     ) -> str:
         """Format notification email body with review item details."""
-        document_name = item.item_data.get("document_name", "N/A")
-        stakeholders = item.item_data.get("stakeholders", [])
 
         body = f"""
 HITL Review Required
 
-{message}
+Review required. Open the C2Pro dashboard.
 
 Review Item Details:
 -------------------
 Item ID: {item.item_id}
-Item Type: {item.item_type}
 Status: {item.current_status.value}
 Confidence: {item.confidence:.2f}
 Impact Level: {item.impact_level.value}
 
-Document: {document_name}
-Stakeholders: {', '.join(stakeholders) if stakeholders else 'N/A'}
 
 Action Required:
 Please review this item in the HITL dashboard and approve or reject it.
@@ -204,7 +199,6 @@ This is an automated notification from C2PRO HITL System.
 
     def _format_escalation_body(self, item: ReviewItem) -> str:
         """Format escalation alert email body."""
-        document_name = item.item_data.get("document_name", "N/A")
 
         body = f"""
 ⚠️ URGENT ESCALATION - HITL REVIEW OVERDUE ⚠️
@@ -214,13 +208,11 @@ A high-priority review item has exceeded its SLA and requires immediate attentio
 Review Item Details:
 -------------------
 Item ID: {item.item_id}
-Item Type: {item.item_type}
 Status: {item.current_status.value}
 Impact Level: {item.impact_level.value} (HIGH PRIORITY)
 Confidence: {item.confidence:.2f}
 SLA Due Date: {item.sla_due_date.isoformat() if item.sla_due_date else 'N/A'}
 
-Document: {document_name}
 
 Immediate Action Required:
 This item has been escalated due to SLA breach. Please review immediately.

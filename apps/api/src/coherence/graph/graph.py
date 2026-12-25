@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from langgraph.graph.state import CompiledStateGraph
-
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langsmith import tracing_context
 
 from src.coherence.application.services.category_router import (
     CategoryRouter,
@@ -359,7 +359,8 @@ def evaluate_coherence(
     graph = get_coherence_subgraph()
 
     async def _invoke_async() -> dict[str, Any]:
-        return await graph.ainvoke(initial_state)
+        with tracing_context(enabled=False, parent=False):
+            return await graph.ainvoke(initial_state)
 
     try:
         asyncio.get_running_loop()
@@ -426,7 +427,8 @@ async def evaluate_coherence_async(
     graph = get_coherence_subgraph()
 
     # Run evaluation asynchronously
-    final_state = await graph.ainvoke(initial_state)
+    with tracing_context(enabled=False, parent=False):
+        final_state = await graph.ainvoke(initial_state)
 
     # Extract result
     result = final_state.get("result")
@@ -465,8 +467,21 @@ def evaluate_coherence_with_streaming(
 
     graph = get_coherence_subgraph()
 
-    for output in graph.stream(initial_state):
-        yield from output.items()
+    with tracing_context(enabled=False, parent=False):
+        stream = iter(graph.stream(initial_state))
+    try:
+        while True:
+            with tracing_context(enabled=False, parent=False):
+                output = next(stream, None)
+            if output is None:
+                return
+            # Do not leave the caller in the disabled tracing context while it consumes an item.
+            yield from output.items()
+    finally:
+        close_stream = getattr(stream, "close", None)
+        if callable(close_stream):
+            with tracing_context(enabled=False, parent=False):
+                close_stream()
 
 
 # =============================================================================

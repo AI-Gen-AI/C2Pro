@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from src.config import settings
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session
@@ -2128,6 +2129,11 @@ async def answer_project_question(
             tenant_id=tenant_id,
             top_k=payload.top_k or 5,
         )
+    except EgressBlocked as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "DOCUMENT_AI_EGRESS_BLOCKED", "retryable": False},
+        ) from exc
     except RagProviderUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

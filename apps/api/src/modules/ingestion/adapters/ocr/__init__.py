@@ -8,7 +8,7 @@ Available Adapters:
 - MockOCRAdapter: Simple mock for testing
 - ConfigurableMockOCRAdapter: Mock with configurable confidence
 - TesseractOCRAdapter: Tesseract OCR integration (primary provider)
-- GoogleVisionOCRAdapter: Google Cloud Vision integration (fallback provider)
+- GoogleVisionOCRAdapter: external transport closed; fails before processing
 - MockGoogleVisionOCRAdapter: Mock Google Vision for testing
 """
 

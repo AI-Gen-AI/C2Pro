@@ -16,6 +16,8 @@ class EgressPath(StrEnum):
     N4_DIRECT = "n4_direct"
     N4_GLOBAL = "n4_global"
     N4_LEGACY = "n4_legacy"
+    RAG_EMBEDDINGS = "rag_embeddings"
+    RAG_ANSWER = "rag_answer"
 
 
 class EgressBasis(StrEnum):
@@ -28,14 +30,19 @@ class EgressBlocked(RuntimeError):
         super().__init__("DOCUMENT_AI_EGRESS_BLOCKED")
 
 
+CORPUS = "C2PRO_GRAPH_AI_SYNTHETIC_CORPUS_SHA256"
+
 _CHAT = "https://api.openai.com/v1/chat/completions"
 _RESPONSES = "https://api.openai.com/v1/responses"
 _ANTHROPIC = "https://api.anthropic.com/v1/messages"
+OPENAI_EMBEDDINGS = "https://api.openai.com/v1/embeddings"
 _ENDPOINTS = {
     EgressPath.N3: {_ANTHROPIC: "anthropic"},
     EgressPath.N4_DIRECT: {_CHAT: "openai", _ANTHROPIC: "anthropic"},
     EgressPath.N4_GLOBAL: {_RESPONSES: "openai"},
     EgressPath.N4_LEGACY: {_ANTHROPIC: "anthropic"},
+    EgressPath.RAG_EMBEDDINGS: {OPENAI_EMBEDDINGS: "openai"},
+    EgressPath.RAG_ANSWER: {_ANTHROPIC: "anthropic"},
 }
 _SHA = re.compile(r"[0-9a-f]{64}")
 _REFERENCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{1,127}")
@@ -134,7 +141,8 @@ def authorize_wire(
         provider is None
         or not model
         or not credential
-        or (provider == "openai" and store is not False)
+        or (provider == "openai" and endpoint != OPENAI_EMBEDDINGS and store is not False)
+        or (endpoint == OPENAI_EMBEDDINGS and store is not None)
     ):
         raise EgressBlocked()
     if synthetic:
