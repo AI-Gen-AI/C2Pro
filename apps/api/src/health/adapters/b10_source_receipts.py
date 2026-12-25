@@ -13,7 +13,7 @@ from src.health.domain.b10 import RevisionEvidence
 
 # The immutable source and current trusted artifact alone are not sufficient.
 # Match the human approval event, review pin, and the request's typed use.
-_STRUCTURED = text("""
+_STRUCTURED_QUERY = """
     SELECT a.document_id, a.document_revision_id AS revision_id, a.payload->'structured_source' AS source,
            e.event_id, e.occurred_at
       FROM public.document_artifacts a
@@ -36,7 +36,9 @@ _STRUCTURED = text("""
        AND a.trust_state='trusted' AND a.lifecycle_status='active'
        AND v.blob_hash=a.payload->'structured_source'->>'blob_sha256'
        AND e.occurred_at <= :cutoff
-""")
+"""
+_STRUCTURED = text(_STRUCTURED_QUERY)
+_LOCKED_STRUCTURED = text(_STRUCTURED_QUERY + " FOR SHARE OF a")
 _CONTRACT = text("""
     SELECT v.revision_id, r.id AS review_id, r.approved_at
       FROM public.document_artifacts a
@@ -71,12 +73,12 @@ def _expected_naive_utc(dt: datetime) -> datetime:
 
 
 async def read_health_source_receipts(
-    session: AsyncSession, tenant: UUID, project: UUID, cutoff: datetime
+    session: AsyncSession, tenant: UUID, project: UUID, cutoff: datetime, *, lock_artifacts: bool = False,
 ) -> tuple[UseReceipt, ...]:
     rows = (
         (
             await session.execute(
-                _STRUCTURED,
+                _LOCKED_STRUCTURED if lock_artifacts else _STRUCTURED,
                 {"tenant": tenant, "project": project, "cutoff": _expected_naive_utc(cutoff)},
             )
         )
