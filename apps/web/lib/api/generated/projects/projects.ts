@@ -63,6 +63,7 @@ import type {
   HealthCheckApiV1ProjectsHealthGet200,
   ListProjectsApiV1ProjectsGetParams,
   ProjectCreateRequest,
+  ProjectDetailResponse,
   ProjectListResponse,
   ProjectQuickViewSummaryResponse,
   ProjectResponse,
@@ -649,7 +650,7 @@ export const getProjectApiV1ProjectsProjectIdGet = (
   projectId: string,
   signal?: AbortSignal,
 ) => {
-  return orvalApiClient<ProjectResponse>({
+  return orvalApiClient<ProjectDetailResponse>({
     url: `/api/v1/projects/${projectId}`,
     method: "GET",
     signal,
