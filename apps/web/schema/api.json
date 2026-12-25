@@ -4546,7 +4546,7 @@
       "post": {
         "tags": ["WBS import"],
         "summary": "Create Wbs Import Candidate",
-        "description": "Explicit human action: a NEW IMPORT_REVIEW DRAFT populated from the import (first baseline only).",
+        "description": "Create one first-baseline DRAFT from the import, optionally with explicitly placed packages.",
         "operationId": "create_wbs_import_candidate_api_v1_projects__project_id__wbs_imports__import_id__candidates_post",
         "security": [
           {
@@ -14214,6 +14214,16 @@
               }
             ],
             "title": "Description"
+          },
+          "combination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WBSImportCombination"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -25785,6 +25795,14 @@
             "type": "string",
             "title": "Origin Kind",
             "description": "existing | minted | adopted_legacy"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/WBSCandidateNodeSource"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "User-facing origin labels, not authority"
           }
         },
         "type": "object",
@@ -25801,6 +25819,29 @@
         ],
         "title": "WBSCandidateNodeResponse",
         "description": "A PROPOSED node of a change set's candidate tree -- not live WBS."
+      },
+      "WBSCandidateNodeSource": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["import", "budget", "schedule", "manual"],
+            "title": "Kind"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          }
+        },
+        "type": "object",
+        "required": ["kind"],
+        "title": "WBSCandidateNodeSource"
       },
       "WBSChangeSetCommandRequest": {
         "properties": {
@@ -26257,6 +26298,32 @@
         ],
         "title": "WBSChangeSetSummary"
       },
+      "WBSCombinationPlacement": {
+        "properties": {
+          "proposal_ref": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Proposal Ref"
+          },
+          "parent_import_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Import Ref",
+            "description": "An explicit import row reference, or null for the implicit root"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["proposal_ref", "parent_import_ref"],
+        "title": "WBSCombinationPlacement"
+      },
       "WBSDecisionRequest": {
         "properties": {
           "expected_revision": {
@@ -26436,6 +26503,43 @@
           "node_count"
         ],
         "title": "WBSImportCandidateResponse"
+      },
+      "WBSImportCombination": {
+        "properties": {
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,40}$",
+            "title": "Profile"
+          },
+          "expected_import_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Expected Import Digest"
+          },
+          "expected_proposal_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Expected Proposal Digest"
+          },
+          "placements": {
+            "items": {
+              "$ref": "#/components/schemas/WBSCombinationPlacement"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Placements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "profile",
+          "expected_import_digest",
+          "expected_proposal_digest",
+          "placements"
+        ],
+        "title": "WBSImportCombination"
       },
       "WBSImportComparisonResponse": {
         "properties": {

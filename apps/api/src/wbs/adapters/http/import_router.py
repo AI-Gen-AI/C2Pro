@@ -24,7 +24,9 @@ from src.core.database import get_session_with_tenant
 from src.core.tenants.types import require_tenant_id
 from src.wbs.adapters.http.governed_change_router import _actor
 from src.wbs.adapters.persistence.import_models import WBSImportSourceORM
-from src.wbs.imports.service import WBSImportService
+from src.wbs.imports.service import CombinationSelection, WBSImportService
+from src.wbs.proposals.combination import Placement
+from src.wbs.proposals.contracts import MAX_PROPOSAL_NODES
 
 router = APIRouter(prefix="/projects", tags=["WBS import"])
 
@@ -45,9 +47,22 @@ class CreateWBSImportRequest(_Strict):
     )
 
 
+class WBSCombinationPlacement(_Strict):
+    proposal_ref: str = Field(min_length=1, max_length=80)
+    parent_import_ref: str | None = Field(description="An explicit import row reference, or null for the implicit root")
+
+
+class WBSImportCombination(_Strict):
+    profile: str = Field(pattern=r"^[a-z][a-z0-9_]{1,40}$")
+    expected_import_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    expected_proposal_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    placements: list[WBSCombinationPlacement] = Field(min_length=1, max_length=MAX_PROPOSAL_NODES)
+
+
 class CreateWBSImportCandidateRequest(_Strict):
     title: str = Field(min_length=1, max_length=300)
     description: str | None = None
+    combination: WBSImportCombination | None = None
 
 
 # ---------------------------------------------------------------------------- responses
@@ -189,16 +204,24 @@ async def create_wbs_import_candidate(
     current_user: User = Depends(get_current_user),
     service: WBSImportService = Depends(get_wbs_import_service),
 ) -> WBSImportCandidateResponse:
-    """Explicit human action: a NEW IMPORT_REVIEW DRAFT populated from the import (first baseline only)."""
+    """Create one first-baseline DRAFT from the import, optionally with explicitly placed packages."""
+    selection = None
+    if body.combination is not None:
+        values = body.combination
+        selection = CombinationSelection(
+            profile=values.profile, expected_import_digest=values.expected_import_digest,
+            expected_proposal_digest=values.expected_proposal_digest,
+            placements=tuple(Placement(p.proposal_ref, p.parent_import_ref) for p in values.placements),
+        )
     result = await service.create_candidate(
         project_id=project_id, tenant_id=require_tenant_id(current_user.tenant_id), actor=_actor(current_user),
-        import_id=import_id, title=body.title, description=body.description,
+        import_id=import_id, title=body.title, description=body.description, combination=selection,
     )
     change_set = result.change_set
     return WBSImportCandidateResponse(
         change_set_id=change_set.id, source_import_id=import_id, entry_mode=change_set.entry_mode,
         origin=change_set.origin, status=change_set.status, revision=result.revision,
-        node_count=len(result.node_ids_by_source_ref),
+        node_count=len(result.node_ids_by_source_ref) + result.proposal_node_count,
     )
 
 

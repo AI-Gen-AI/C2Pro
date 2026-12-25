@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { WBSImportCombination } from "./wBSImportCombination";
 
 export interface CreateWBSImportCandidateRequest {
   /**
@@ -45,4 +46,5 @@ export interface CreateWBSImportCandidateRequest {
    */
   title: string;
   description?: string | null;
+  combination?: WBSImportCombination | null;
 }

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from hashlib import sha256
 from typing import Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.health.domain.b10 import RevisionEvidence
 from src.wbs.domain.digest import canonical_json
 
 MAX_PROPOSAL_NODES = 200
@@ -52,12 +54,14 @@ class WBSInitialProposal(_Value):
     profile: str
     nodes: tuple[WBSProposedNode, ...] = Field(min_length=1, max_length=MAX_PROPOSAL_NODES)
 
-    def digest(self, context: ProposalContext) -> str:
+    def digest(self, context: ProposalContext, *, receipts: Sequence[RevisionEvidence] = ()) -> str:
         payload = {
             "schema": PROPOSAL_SCHEMA,
             "context": context.model_dump(mode="json"),
             "proposal": self.model_dump(mode="json"),
         }
+        if receipts:
+            payload["approved_source_receipts"] = [receipt.model_dump(mode="json") for receipt in receipts]
         return "sha256:" + sha256(canonical_json(payload)).hexdigest()
 
 

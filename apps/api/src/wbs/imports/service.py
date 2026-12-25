@@ -24,7 +24,7 @@ No AI, no retrieval, no model call.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,7 +47,13 @@ from src.wbs.adapters.persistence.governance_repository import Actor, WBSGoverna
 from src.wbs.adapters.persistence.import_models import WBSImportSourceORM
 from src.wbs.application.governed_change_service import AddNode, NodeSpec, WBSGovernedChangeService
 from src.wbs.domain.digest import canonical_json, normalize_dictionary
-from src.wbs.domain.governance import AuthorityState, ChangeSetOrigin, EntryMode, can_author
+from src.wbs.domain.governance import (
+    AuthorityState,
+    ChangeSetOrigin,
+    ControlLevel,
+    EntryMode,
+    can_author,
+)
 from src.wbs.imports.config import ImportConfigError
 from src.wbs.imports.contracts import (
     FORMAT_BY_EXTENSION,
@@ -56,6 +62,13 @@ from src.wbs.imports.contracts import (
     ParseResult,
 )
 from src.wbs.imports.parser import parse_source
+from src.wbs.proposals.combination import (
+    CombinationInvalid,
+    Placement,
+    ProposedAddition,
+    plan_additions,
+)
+from src.wbs.proposals.service import InitialProposalService
 
 IMPORT_PROVENANCE_ORIGIN = "import"
 COMPARED_FIELDS = ("name", "code", "control_level", "decomposition_kind", "dictionary", "parent", "sibling_order")
@@ -102,6 +115,15 @@ class CandidateResult:
     change_set: WBSChangeSetORM
     revision: int
     node_ids_by_source_ref: dict[str, UUID]
+    proposal_node_count: int = 0
+
+
+@dataclass(frozen=True)
+class CombinationSelection:
+    profile: str
+    expected_import_digest: str
+    expected_proposal_digest: str
+    placements: tuple[Placement, ...]
 
 
 def import_key(*, tenant_id: UUID, project_id: UUID, document_id: UUID, revision_id: UUID, blob_hash: str,
@@ -254,10 +276,19 @@ class WBSImportService:
         import_id: UUID,
         title: str,
         description: str | None = None,
+        combination: CombinationSelection | None = None,
     ) -> CandidateResult:
         tenant_id = require_tenant_id(tenant_id)
         if not can_author(actor.kind, actor.role):
             raise WBSImportForbiddenError("only a human user or admin can create a candidate from a WBS import")
+        if combination is not None:
+            # Whole-document finalization orders through DOCUMENT even when it does not take PROJECT.
+            # Structured-source approval takes DOCUMENT then PROJECT. Keep the same order, and hold
+            # every scoped contract document while resolving the approval pinned by the budget.
+            await self.session.execute(select(DocumentORM.id).where(
+                DocumentORM.tenant_id == tenant_id, DocumentORM.project_id == project_id,
+                DocumentORM.document_type == DocumentType.CONTRACT.value,
+            ).order_by(DocumentORM.id).with_for_update(read=True))
         await self._project(project_id, tenant_id, lock=True)  # ordered against a concurrent approval
         source = await self.get_import(project_id=project_id, tenant_id=tenant_id, import_id=import_id)
         if source.status == ImportStatus.INVALID.value:
@@ -269,13 +300,18 @@ class WBSImportService:
                 "the project already has an approved WBS baseline: change it through CHANGE_BASELINE or the "
                 "Reviewer/Optimizer flow, never through a competing import",
                 code="WBS_IMPORT_BASELINE_EXISTS", baseline_id=str(authority.baseline_id))
+        rows = _topological(source.snapshot.get("rows", []))
+        index = {row["source_ref"]: position for position, row in enumerate(rows)}
+        appended: list[Callable[[Sequence[UUID]], tuple[AddNode, Mapping[str, Any]]]] = []
+        evidence_refs: list[str] = []
+        if combination is not None:
+            appended, evidence_refs = await self._combined_steps(source, actor, rows, index, combination)
         governed = WBSGovernedChangeService(self.session)
         change_set = await governed.create_change_set(
             project_id=project_id, tenant_id=tenant_id, actor=actor, title=title, description=description,
             entry_mode=EntryMode.IMPORT_REVIEW, origin=ChangeSetOrigin.IMPORT, source_import_id=source.id,
+            evidence_refs=evidence_refs,
         )
-        rows = _topological(source.snapshot.get("rows", []))
-        index = {row["source_ref"]: position for position, row in enumerate(rows)}
         base_provenance = {
             "origin": IMPORT_PROVENANCE_ORIGIN, "import_source_id": str(source.id),
             "document_id": str(source.document_id), "revision_id": str(source.revision_id),
@@ -298,10 +334,49 @@ class WBSImportService:
         result = await governed.execute_add_sequence(
             project_id=project_id, change_set_id=change_set.id, tenant_id=tenant_id, actor=actor,
             expected_revision=change_set.revision, steps=[step(row) for row in rows],
+            appended_proposal_steps=appended,
         )
         return CandidateResult(change_set=change_set, revision=result.revision,
-                               node_ids_by_source_ref={row["source_ref"]: node_id
-                                                       for row, node_id in zip(rows, result.node_ids, strict=True)})
+                               node_ids_by_source_ref={row["source_ref"]: node_id for row, node_id in
+                                                       zip(rows, result.node_ids[:len(rows)], strict=True)},
+                               proposal_node_count=len(result.node_ids) - len(rows))
+
+    async def _combined_steps(
+        self, source: WBSImportSourceORM, actor: Actor, rows: Sequence[Mapping[str, Any]], index: Mapping[str, int],
+        selection: CombinationSelection,
+    ) -> tuple[list[Callable[[Sequence[UUID]], tuple[AddNode, Mapping[str, Any]]]], list[str]]:
+        if source.snapshot_digest != selection.expected_import_digest:
+            raise WBSImportStateError("The import does not match the preview.", code="WBS_COMBINATION_STALE_IMPORT")
+        # The caller owns the project lock. Read the canonical approval receipts again, not a client tree.
+        proposal, digest = await InitialProposalService(self.session).preview(
+            tenant=source.tenant_id, project=source.project_id, actor=actor,
+            provider="deterministic", profile=selection.profile, lock=True,
+        )
+        if digest != selection.expected_proposal_digest:
+            raise WBSImportStateError("The approved evidence has changed.", code="WBS_COMBINATION_STALE_PROPOSAL")
+        levels = await self.session.scalar(select(ProjectORM.wbs_max_levels).where(
+            ProjectORM.id == source.project_id, ProjectORM.tenant_id == source.tenant_id,
+        ))
+        assert levels is not None  # project existence and row lock were verified by create_candidate
+        try:
+            additions = plan_additions(rows=rows, proposal=proposal, placements=selection.placements, max_levels=levels)
+        except CombinationInvalid as exc:
+            raise WBSImportInvalidError("The requested additions cannot be placed in the import.", code=str(exc)) from exc
+
+        def step(addition: ProposedAddition) -> Callable[[Sequence[UUID]], tuple[AddNode, Mapping[str, Any]]]:
+            def build(minted: Sequence[UUID]) -> tuple[AddNode, Mapping[str, Any]]:
+                parent_ref = addition.parent_import_ref
+                parent_id = None if parent_ref is None else minted[index[parent_ref]]
+                node = addition.node
+                return AddNode(spec=NodeSpec(name=node.name, code=addition.code, control_level=ControlLevel.WORK_PACKAGE),
+                               parent_id=parent_id), {
+                    "provider": proposal.provider, "profile": proposal.profile, "digest": digest, "ref": node.ref,
+                    "rationale": node.rationale, "origins": [origin.model_dump(mode="json") for origin in node.origins],
+                }
+            return build
+
+        evidence = sorted({f"{o.family}:{o.document_id}:{o.revision_id}" for a in additions for o in a.node.origins})
+        return [step(addition) for addition in additions], [f"wbs-initial-proposal:{digest}", *evidence]
 
     # ------------------------------------------------------------------ comparison (pure read)
     async def comparison(

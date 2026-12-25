@@ -17,7 +17,11 @@ import {
   createWbsImportApiV1ProjectsProjectIdWbsImportsPost as parseSource,
   createWbsImportCandidateApiV1ProjectsProjectIdWbsImportsImportIdCandidatesPost as createCandidate,
 } from "@/lib/api/generated/wbs-import/wbs-import";
-import type { WBSImportResponse } from "@/lib/api/generated/models";
+import { previewInitialWbsApiV1ProjectsProjectIdWbsProposalsPreviewPost as previewProposal } from "@/lib/api/generated/wbs-proposals/wbs-proposals";
+import type {
+  WBSImportResponse,
+  WBSProposalPreviewResponse,
+} from "@/lib/api/generated/models";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const PREVIEW_LIMIT = 12;
@@ -37,6 +41,7 @@ function snapshotRows(snapshot: WBSImportResponse["snapshot"]) {
             ? row.normalized_code
             : "Sin código",
         name: typeof row.name === "string" ? row.name : "Sin nombre",
+        workPackage: row.control_level === "work_package",
         parent:
           typeof row.parent_source_ref === "string"
             ? row.parent_source_ref
@@ -44,6 +49,18 @@ function snapshotRows(snapshot: WBSImportResponse["snapshot"]) {
       },
     ];
   });
+}
+
+function placementSummary(
+  value: string | undefined,
+  rows: ReturnType<typeof snapshotRows>,
+) {
+  if (!value) return null;
+  if (value === "root") return "Ubicación: primer nivel";
+  const row = rows.find((entry) => `row:${entry.ref}` === value);
+  return row
+    ? `Ubicación: bajo ${row.code} · ${row.name} (${describeSourceRef(row.ref) ?? row.ref})`
+    : null;
 }
 
 export function WBSImportEntry({
@@ -59,7 +76,13 @@ export function WBSImportEntry({
   const [documentId, setDocumentId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [result, setResult] = useState<WBSImportResponse | null>(null);
-  const [busy, setBusy] = useState<"parse" | "draft" | null>(null);
+  const [busy, setBusy] = useState<"parse" | "proposal" | "draft" | null>(null);
+  const [combine, setCombine] = useState(false);
+  const [profile, setProfile] = useState<"" | "epc" | "software">("");
+  const [proposal, setProposal] = useState<WBSProposalPreviewResponse | null>(
+    null,
+  );
+  const [placements, setPlacements] = useState<Record<string, string>>({});
   const [draftAttempted, setDraftAttempted] = useState(false);
   const [draftCreated, setDraftCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +119,10 @@ export function WBSImportEntry({
   function selectFile(next: File | null) {
     setDocumentId(null);
     setResult(null);
+    setCombine(false);
+    setProfile("");
+    setProposal(null);
+    setPlacements({});
     setDraftAttempted(false);
     setDraftCreated(false);
     setError(null);
@@ -171,6 +198,55 @@ export function WBSImportEntry({
     result.row_count > 0 &&
     (result.status === "READY" || result.status === "READY_WITH_WARNINGS");
 
+  async function reviewProposal() {
+    if (
+      !canCreate ||
+      !profile ||
+      disabled ||
+      inFlight.current ||
+      draftAttempted
+    )
+      return;
+    const operation = start();
+    setBusy("proposal");
+    setProposal(null);
+    setPlacements({});
+    setError(null);
+    try {
+      const result = await previewProposal(
+        projectId,
+        { provider: "deterministic", profile },
+        operation.signal,
+      );
+      if (!operation.current()) return;
+      if (
+        result.proposal.provider !== "deterministic" ||
+        result.proposal.profile !== profile
+      ) {
+        throw new Error(
+          "Preview does not match the chosen deterministic profile",
+        );
+      }
+      setProposal(result);
+    } catch (cause) {
+      if (!operation.current()) return;
+      const code = (
+        cause as { response?: { data?: { error_code?: unknown } } } | null
+      )?.response?.data?.error_code;
+      setError(
+        code === "WBS_PROPOSAL_AMBIGUOUS_SOURCE"
+          ? "Hay más de una fuente aprobada para el mismo uso. No se incluyó ninguna mejora."
+          : "No se pudieron proponer mejoras con el cronograma base y el presupuesto contratado aprobados. No se creó un borrador.",
+      );
+    } finally {
+      operation.finish();
+    }
+  }
+
+  const selected = Object.entries(placements).filter(([, location]) =>
+    Boolean(location),
+  );
+
   async function createDraft() {
     if (
       !result ||
@@ -178,7 +254,8 @@ export function WBSImportEntry({
       disabled ||
       inFlight.current ||
       draftAttempted ||
-      !title.trim()
+      !title.trim() ||
+      (combine && (!proposal || !profile || !selected.length))
     )
       return;
     const operation = start();
@@ -189,7 +266,23 @@ export function WBSImportEntry({
       const draft = await createCandidate(
         projectId,
         result.id,
-        { title: title.trim() },
+        {
+          title: title.trim(),
+          ...(combine && proposal && profile
+            ? {
+                combination: {
+                  profile,
+                  expected_import_digest: result.snapshot_digest,
+                  expected_proposal_digest: proposal.digest,
+                  placements: selected.map(([ref, location]) => ({
+                    proposal_ref: ref,
+                    parent_import_ref:
+                      location === "root" ? null : location.slice(4),
+                  })),
+                },
+              }
+            : {}),
+        },
         operation.signal,
       );
       if (!operation.current()) return;
@@ -207,6 +300,22 @@ export function WBSImportEntry({
       const code = (
         cause as { response?: { data?: { error_code?: unknown } } } | null
       )?.response?.data?.error_code;
+      if (
+        code === "WBS_COMBINATION_STALE_PROPOSAL" ||
+        code === "WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED" ||
+        code === "WBS_PROPOSAL_AMBIGUOUS_SOURCE" ||
+        code === "WBS_COMBINATION_DEPTH_LIMIT" ||
+        code === "WBS_COMBINATION_INVALID_PLACEMENT"
+      ) {
+        // These validations precede creating any draft. An uncertain transport result is handled below.
+        setDraftAttempted(false);
+        setProposal(null);
+        setPlacements({});
+        setError(
+          "Las fuentes o la ubicación ya no admiten esta selección. Revisa de nuevo las mejoras; no se creó un borrador.",
+        );
+        return;
+      }
       setError(
         code === "WBS_IMPORT_BASELINE_EXISTS"
           ? "Ya hay una WBS aprobada. Esta importación no puede sustituirla."
@@ -288,7 +397,11 @@ export function WBSImportEntry({
       </div>
       {busy ? (
         <p role="status" className="text-sm">
-          {busy === "parse" ? "Leyendo la WBS…" : "Creando el borrador…"}
+          {busy === "parse"
+            ? "Leyendo la WBS…"
+            : busy === "proposal"
+              ? "Buscando mejoras…"
+              : "Creando el borrador…"}
         </p>
       ) : null}
       {error ? (
@@ -365,7 +478,146 @@ export function WBSImportEntry({
             </p>
           ) : null}
           {canCreate && !draftAttempted ? (
-            <div className="space-y-2">
+            <div className="space-y-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={disabled || busy !== null}
+                aria-expanded={combine}
+                aria-controls="wbs-combination"
+                onClick={() => {
+                  setCombine(!combine);
+                  setProposal(null);
+                  setPlacements({});
+                  setError(null);
+                }}
+              >
+                {combine
+                  ? "Volver a solo importar"
+                  : "Combinar con mejoras de fuentes aprobadas"}
+              </Button>
+              {combine ? (
+                <div
+                  id="wbs-combination"
+                  className="space-y-3 rounded border p-3"
+                >
+                  <p className="text-sm">
+                    El árbol importado se conserva. Elige dónde incorporar cada
+                    mejora antes de crear un solo borrador. Ninguna se
+                    selecciona por defecto.
+                  </p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div>
+                      <Label htmlFor="wbs-combination-profile">
+                        Tipo de proyecto para comparar
+                      </Label>
+                      <select
+                        className="block rounded border bg-background p-2 text-sm"
+                        id="wbs-combination-profile"
+                        disabled={disabled || busy !== null}
+                        value={profile}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setProfile(
+                            value === "epc" || value === "software"
+                              ? value
+                              : "",
+                          );
+                          setProposal(null);
+                          setPlacements({});
+                          setError(null);
+                        }}
+                      >
+                        <option value="">Selecciona un tipo</option>
+                        <option value="epc">EPC</option>
+                        <option value="software">Software</option>
+                      </select>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={disabled || busy !== null || !profile}
+                      onClick={() => void reviewProposal()}
+                    >
+                      Comparar mejoras
+                    </Button>
+                  </div>
+                  {proposal ? (
+                    <ul
+                      aria-label="Mejoras de fuentes aprobadas"
+                      className="space-y-2"
+                    >
+                      {proposal.proposal.nodes
+                        .filter((node) => node.work_package)
+                        .map((node, index) => (
+                          <li
+                            key={node.ref}
+                            className="space-y-1 rounded border p-2 text-sm"
+                          >
+                            <p className="font-medium break-words">
+                              {node.name}
+                            </p>
+                            <p className="text-muted-foreground">
+                              {node.rationale}
+                            </p>
+                            <ul className="text-muted-foreground">
+                              {node.origins.map((origin) => (
+                                <li
+                                  key={`${origin.family}:${origin.revision_id}:${origin.locator}`}
+                                >
+                                  {origin.family === "budget"
+                                    ? "Presupuesto aprobado"
+                                    : "Cronograma aprobado"}
+                                  : {origin.locator}
+                                </li>
+                              ))}
+                            </ul>
+                            <Label htmlFor={`wbs-combine-placement-${index}`}>
+                              Ubicación de la mejora {index + 1}
+                            </Label>
+                            <select
+                              id={`wbs-combine-placement-${index}`}
+                              value={placements[node.ref] ?? ""}
+                              disabled={disabled || busy !== null}
+                              aria-describedby={`wbs-combine-location-${index}`}
+                              className="block max-w-full rounded border bg-background p-2"
+                              onChange={(event) => {
+                                const location = event.target.value;
+                                setPlacements((values) => ({
+                                  ...values,
+                                  [node.ref]: location,
+                                }));
+                              }}
+                            >
+                              <option value="">No incorporar</option>
+                              <option value="root">
+                                Como nodo de primer nivel
+                              </option>
+                              {rows
+                                .filter((row) => !row.workPackage)
+                                .map((row) => (
+                                  <option
+                                    key={row.ref}
+                                    value={`row:${row.ref}`}
+                                  >
+                                    Bajo {row.code} · {row.name} (
+                                    {describeSourceRef(row.ref) ?? row.ref})
+                                  </option>
+                                ))}
+                            </select>
+                            <p
+                              id={`wbs-combine-location-${index}`}
+                              className="sm:hidden break-words text-xs text-muted-foreground"
+                              aria-live="polite"
+                            >
+                              {placementSummary(placements[node.ref], rows)}
+                            </p>
+                          </li>
+                        ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
               <Label htmlFor="wbs-import-draft-title">
                 Título del borrador
               </Label>
@@ -381,9 +633,16 @@ export function WBSImportEntry({
                 <Button
                   type="button"
                   onClick={() => void createDraft()}
-                  disabled={disabled || busy !== null || !title.trim()}
+                  disabled={
+                    disabled ||
+                    busy !== null ||
+                    !title.trim() ||
+                    (combine && (!proposal || !selected.length))
+                  }
                 >
-                  Crear borrador editable
+                  {combine
+                    ? "Crear un borrador combinado"
+                    : "Crear borrador editable"}
                 </Button>
               </div>
             </div>
