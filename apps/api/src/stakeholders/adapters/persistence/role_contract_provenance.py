@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.engine import Row
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -108,6 +109,28 @@ def _validate_expected(expected: Sequence[ExpectedContract]) -> None:
             raise RoleContractProvenanceUnavailable("contract_manifest_invalid")
 
 
+def _verify_clause_rows(
+    source: ExpectedContract,
+    rows: Sequence[Row[tuple[UUID, int | None, str | None]]],
+    total_rows: int,
+    total_chars: int,
+) -> tuple[int, int]:
+    total_rows += len(rows)
+    observed: dict[UUID, str] = {}
+    for clause_id, chars, digest in rows:
+        if total_rows > MAX_CLAUSES or (chars is not None and chars > MAX_CLAUSE_CHARS):
+            raise RoleContractProvenanceUnavailable("contract_source_too_large")
+        if chars is None or digest is None:
+            raise RoleContractProvenanceUnavailable("contract_clause_unavailable")
+        total_chars += chars
+        observed[clause_id] = digest
+    if total_chars > MAX_SOURCE_CHARS:
+        raise RoleContractProvenanceUnavailable("contract_source_too_large")
+    if observed != {clause.clause_id: clause.text_sha256 for clause in source.clauses}:
+        raise RoleContractProvenanceUnavailable("contract_clause_manifest_mismatch")
+    return total_rows, total_chars
+
+
 async def require_locked_role_contract_provenance(
     session: AsyncSession,
     *,
@@ -159,20 +182,7 @@ async def require_locked_role_contract_provenance(
                     },
                 )
             ).all()
-            total_rows += len(rows)
-            if total_rows > MAX_CLAUSES or any(
-                chars is not None and chars > MAX_CLAUSE_CHARS for _, chars, _ in rows
-            ):
-                raise RoleContractProvenanceUnavailable("contract_source_too_large")
-            if any(chars is None or digest is None for _, chars, digest in rows):
-                raise RoleContractProvenanceUnavailable("contract_clause_unavailable")
-            total_chars += sum(chars for _, chars, _ in rows)
-            if total_chars > MAX_SOURCE_CHARS:
-                raise RoleContractProvenanceUnavailable("contract_source_too_large")
-            if {clause_id: digest for clause_id, _, digest in rows} != {
-                clause.clause_id: clause.text_sha256 for clause in source.clauses
-            }:
-                raise RoleContractProvenanceUnavailable("contract_clause_manifest_mismatch")
+            total_rows, total_chars = _verify_clause_rows(source, rows, total_rows, total_chars)
     except DBAPIError:
         # Do not report driver diagnostics or parameters. The failed transaction
         # remains the caller's to roll back and no source has been returned.

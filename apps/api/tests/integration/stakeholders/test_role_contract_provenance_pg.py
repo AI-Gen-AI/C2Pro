@@ -20,9 +20,9 @@ from src.stakeholders.adapters.persistence.role_contract_provenance import (
     require_locked_role_contract_provenance,
 )
 
-_DSN = os.getenv("C2PRO_MIGRATED_TEST_DSN")
-if os.getenv("C2PRO_REQUIRE_MIGRATED_TEST_DSN") == "1" and not _DSN:
-    pytest.fail("C2PRO_MIGRATED_TEST_DSN is required", pytrace=False)
+_DSN = os.getenv("C2PRO_ROLE_SOURCE_TEST_DSN")
+if os.getenv("C2PRO_REQUIRE_ROLE_SOURCE_TEST_DSN") == "1" and not _DSN:
+    pytest.fail("C2PRO_ROLE_SOURCE_TEST_DSN is required", pytrace=False)
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.skipif(not _DSN, reason="requires migrated PostgreSQL"),
@@ -297,7 +297,9 @@ async def test_live_trust_writer_and_reader_serialize_and_stale_binding_is_refus
     )
     from src.analysis.domain.contracts import DocumentArtifact
     from src.core.tenants.types import TenantId
-    from src.temporal.adapters.persistence import models as temporal_models  # noqa: F401 - register revision FK
+    from src.temporal.adapters.persistence import (
+        models as temporal_models,  # noqa: F401 - register revision FK
+    )
 
     assert _DSN
     engine = create_async_engine(

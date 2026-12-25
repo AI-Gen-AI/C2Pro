@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import get_session
+from src.core.database import get_session_with_tenant
 from src.core.security import CurrentTenantId, CurrentUserId
 from src.stakeholders.adapters.persistence.role_contract_provenance import (
     MAX_CLAUSES,
@@ -69,31 +68,28 @@ class RevokeSource(_ClosedInput):
     reason: RevocationReason
 
 
-Session = Annotated[AsyncSession, Depends(get_session, scope="function")]
-
-
 @router.post(_PATH + "/activation", status_code=204)
 async def activate_contract_role_source(
     project_id: UUID,
     tenant_id: CurrentTenantId,
     actor: CurrentUserId,
     payload: ActivateSource,
-    session: Session,
 ) -> Response:
-    await RoleContractRegistry(session).activate(
-        tenant_id=tenant_id,
-        project_id=project_id,
-        actor_id=actor,
-        reason=payload.reason,
-        selection=tuple(
-            ContractRevisionSelection(
-                row.document_id,
-                row.revision_id,
-                tuple(row.clause_ids),
-            )
-            for row in payload.revisions
-        ),
-    )
+    async with get_session_with_tenant(tenant_id) as session:
+        await RoleContractRegistry(session).activate(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            actor_id=actor,
+            reason=payload.reason,
+            selection=tuple(
+                ContractRevisionSelection(
+                    row.document_id,
+                    row.revision_id,
+                    tuple(row.clause_ids),
+                )
+                for row in payload.revisions
+            ),
+        )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
@@ -103,30 +99,30 @@ async def revoke_contract_role_source(
     tenant_id: CurrentTenantId,
     actor: CurrentUserId,
     payload: RevokeSource,
-    session: Session,
 ) -> Response:
-    await RoleContractRegistry(session).revoke(
-        tenant_id=tenant_id,
-        project_id=project_id,
-        actor_id=actor,
-        reason=payload.reason,
-    )
+    async with get_session_with_tenant(tenant_id) as session:
+        await RoleContractRegistry(session).revoke(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            actor_id=actor,
+            reason=payload.reason,
+        )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
-@router.get(_PATH, response_model=list[ContractRoleEvidence])
+@router.get(_PATH)
 async def list_contract_role_evidence(
     project_id: UUID,
     tenant_id: CurrentTenantId,
     actor: CurrentUserId,
-    session: Session,
     response: Response,
 ) -> list[ContractRoleEvidence]:
     response.headers["Cache-Control"] = "no-store"
-    return list(
-        await RoleContractRegistry(session).load(
-            tenant_id=tenant_id,
-            project_id=project_id,
-            actor_id=actor,
+    async with get_session_with_tenant(tenant_id) as session:
+        return list(
+            await RoleContractRegistry(session).load(
+                tenant_id=tenant_id,
+                project_id=project_id,
+                actor_id=actor,
+            )
         )
-    )

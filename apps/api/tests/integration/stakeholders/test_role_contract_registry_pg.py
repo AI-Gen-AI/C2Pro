@@ -48,14 +48,14 @@ from src.stakeholders.application.role_contract_evidence import (
     ContractRoleLabel,
     ContractRoleLocation,
 )
-from tests.integration.product_control.test_role_contract_provenance_pg import (
+from tests.integration.stakeholders.test_role_contract_provenance_pg import (
     _DSN,
     _project,
     _scope,
     _version,
 )
-from tests.integration.product_control.test_role_contract_provenance_pg import db as db
-from tests.integration.product_control.test_role_contract_provenance_pg import (
+from tests.integration.stakeholders.test_role_contract_provenance_pg import db as db
+from tests.integration.stakeholders.test_role_contract_provenance_pg import (
     pytestmark as pytestmark,
 )
 
