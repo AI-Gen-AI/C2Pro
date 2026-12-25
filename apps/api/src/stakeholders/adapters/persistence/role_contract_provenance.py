@@ -53,6 +53,8 @@ _TENANT = text("SELECT current_setting('app.current_tenant', true)")
 # enforced by uq_document_artifacts_active_document. Inactive and proposed rows
 # are not authority, even when they bind to the same revision as the approved row.
 # The active row is what the real trust writer must update to supersede it.
+# Document/revision locks conflict with FK key-share locks, fencing not just
+# changes to matching clauses but new incoming clauses until use completes.
 _SOURCE = text("""
     SELECT a.artifact_id
     FROM public.document_artifacts a
@@ -66,7 +68,8 @@ _SOURCE = text("""
         AND a.artifact_id = :artifact AND a.artifact_version = :version
         AND a.artifact_hash = :artifact_sha256
         AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
-    FOR SHARE OF a, d, r NOWAIT
+    FOR SHARE OF a NOWAIT
+    FOR UPDATE OF d, r NOWAIT
 """)
 
 # No source text, clause title, code or extraction metadata crosses the SQL

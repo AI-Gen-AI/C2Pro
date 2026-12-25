@@ -64,6 +64,7 @@ async def _version(
     version: int = 1,
     state: str = "trusted",
     family: str = "contract",
+    actual_blob_sha256: str | None = None,
 ) -> ExpectedContract:
     if document is None:
         document = uuid4()
@@ -75,7 +76,7 @@ async def _version(
             {"d": document, "t": tenant, "p": project, "family": family},
         )
     revision, artifact = uuid4(), uuid4()
-    blob_digest = sha256(revision.bytes).hexdigest()
+    blob_digest = actual_blob_sha256 or sha256(revision.bytes).hexdigest()
     artifact_digest = sha256(artifact.bytes).hexdigest()
     params = {
         "t": tenant,
