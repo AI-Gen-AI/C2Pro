@@ -37,6 +37,7 @@ import type {
   WBSChangeSetSummary,
 } from "@/lib/api/generated/models";
 import { canonicalBaselinesQueryKey } from "./CanonicalWBSBaselinePanel";
+import { WBSProposalEntry } from "./WBSProposalEntry";
 import { WBSImportEntry } from "./WBSImportEntry";
 import { LegacyWBSAdoptionControls } from "./LegacyWBSAdoptionControls";
 import { adoptLegacyStructure, type GovernedWBSLegacyNode } from "./legacyWbsAdoption";
@@ -522,6 +523,14 @@ export function GovernedWBSChangeSetsPanel({
               </Button>
             </div>
           </div>
+        ) : null}
+
+        {canAuthor ? (
+          <WBSProposalEntry key={scopeKey} projectId={projectId} disabled={busy} onDraftCreated={(id) => {
+            setSelectedChangeSetId(id);
+            setOperation({ kind: "success", message: "Borrador creado para editar. La WBS aprobada no ha cambiado." });
+            void invalidateGovernedState();
+          }} />
         ) : null}
 
         {changeSets.isLoading ? <p>Loading governed change sets…</p> : null}
