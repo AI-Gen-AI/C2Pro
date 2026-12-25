@@ -23,7 +23,10 @@ export function LandingPage({ locale }: LandingPageProps) {
   const copy = landingCopy[locale];
 
   return (
-    <div className={`${landingFontClasses} bg-brand-alabaster text-brand-ink`}>
+    <div
+      className={`${landingFontClasses} bg-brand-alabaster text-brand-ink`}
+      lang={locale}
+    >
       <LandingJsonLd locale={locale} />
       <LandingHeader copy={copy.header} locale={locale} />
       <main>
