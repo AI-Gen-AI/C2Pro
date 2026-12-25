@@ -175,7 +175,7 @@ class TestDocumentsAnalysisIntegration:
                     "tenant_id": str(tenant_id),
                     "document_id": str(document_id),
                 },
-                "queue": "document_parsing",
+                "queue": "document_analysis",
             }
         ]
 
@@ -215,7 +215,7 @@ class TestDocumentsAnalysisIntegration:
                     "tenant_id": str(document.tenant_id),
                     "document_id": str(document.id),
                 },
-                "queue": "document_parsing",
+                "queue": "document_analysis",
             }
         ]
 

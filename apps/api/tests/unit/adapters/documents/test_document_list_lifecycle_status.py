@@ -9,12 +9,14 @@ keeps the six user-meaningful states apart; ``status`` is unchanged for polling 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.core.database import get_session
 from src.documents.adapters.http.router import (
     _PENDING_REVIEW_STATUSES,
     get_list_documents_use_case,
@@ -77,6 +79,10 @@ def app(project_id) -> FastAPI:
     app_obj.include_router(documents_router)
     app_obj.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
     app_obj.dependency_overrides[get_current_user_id_with_bearer] = lambda: uuid4()
+    async def query_context(_statement, params=None):
+        return [(doc_id, False, None, False, None, None) for doc_id in (params or {}).get("document_ids", [])]
+
+    app_obj.dependency_overrides[get_session] = lambda: AsyncMock(execute=AsyncMock(side_effect=query_context))
     app_obj.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCase(documents)
     # Default: no HITL context wired up. Tests that care about the
     # context-sensitive branch override this dependency themselves.
@@ -295,3 +301,21 @@ def test_legacy_not_labeled_budget_when_caps_have_been_configured(app, project_i
     item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
     assert item["retryable"] is True
     assert "AI budget" not in item["status_detail"]
+
+
+@pytest.mark.parametrize(("status", "recorded_version", "expected"), [
+    (DocumentStatus.UPLOADED, None, False),
+    (DocumentStatus.UPLOADED, 1, True),
+    (DocumentStatus.QUEUED, 1, True),
+    (DocumentStatus.PARSING, 1, True),
+    (DocumentStatus.PARSED_PENDING_ANALYSIS, 1, True),
+    (DocumentStatus.ERROR, 1, False),
+    (DocumentStatus.ANALYZED, 1, False),
+    (DocumentStatus.UPLOADED, 2, False),
+])
+def test_retry_progress_is_current_version_and_in_flight_only(app, project_id, status, recorded_version, expected):
+    document = _document(project_id, status)
+    document.document_metadata = {"processing_retry_version": recorded_version}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["retry_in_progress"] is expected

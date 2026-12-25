@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 from src.analysis.ports.analysis_repository import IAnalysisRepository
 from src.core.tenants.types import TenantId
+from src.health.application.b10_scoring import B10ScoringService, snapshot_cutoff
 from src.health.application.contract_scorer import score_contract_dimension
 from src.health.application.documentation_scorer import score_documentation_dimension
 from src.health.application.governance_scorer import score_governance_dimension
@@ -29,6 +30,7 @@ from src.health.domain.single_document_coverage import (
     SingleDocumentCoverage,
 )
 from src.project_state.domain.aggregate import ProjectState
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.ports.project_state_repository import ProjectStateRepository
 from src.temporal.domain.project_snapshot import ProjectSnapshot, SnapshotTrigger
 from src.temporal.ports.project_event_repository import IProjectEventRepository
@@ -102,6 +104,8 @@ class SnapshotWriter:
         event_repository: IProjectEventRepository | None = None,
         analysis_repository: IAnalysisRepository | None = None,
         clock: Callable[[], datetime] | None = None,
+        *,
+        b10: B10ScoringService | None = None,
     ) -> None:
         self._project_state_repository = project_state_repository
         self._snapshot_repository = snapshot_repository
@@ -110,6 +114,7 @@ class SnapshotWriter:
         self._event_repository = event_repository
         self._analysis_repository = analysis_repository
         self._clock = clock or _utcnow
+        self._b10 = b10 if b10 is not None else B10ScoringService()
 
     async def write_snapshot(
         self,
@@ -139,9 +144,13 @@ class SnapshotWriter:
             source_event_id=source_event_id,
             prior_snapshot=prior_snapshot,
         )
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # absent/stale => 'unknown' => null risk dimension, never a clean score.
+        risk_coverage = resolve_coverage(state) if state is not None else None
         risk_signal = score_risk_dimension(
             state.risks if state is not None else [],
             assessment_ran=state is not None,
+            coverage=risk_coverage,
         )
         contract_signal = score_contract_dimension(
             state.clauses if state is not None else [],
@@ -181,7 +190,10 @@ class SnapshotWriter:
             single_document_coverage=resolved_assessment.coverage,
             single_document_evidence_granularity=resolved_assessment.granularity,
             single_document_classification_method_version=resolved_assessment.method_version,
+            risk_coverage=risk_coverage,
         )
+        report = await self._b10.evaluate(project_id, tenant_id, snapshot_cutoff(now))
+        health_vector = health_vector.model_copy(update={"b10": report})
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=project_id,

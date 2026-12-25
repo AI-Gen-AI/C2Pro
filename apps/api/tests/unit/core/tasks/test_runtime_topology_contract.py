@@ -22,7 +22,8 @@ def test_worker_entrypoint_execs_celery_without_uvicorn_or_migrations() -> None:
     assert source.index("wait_for_schema.py") < source.index("exec celery")
     assert "exec celery" in source
     assert "worker" in source
-    assert "document_parsing" in source
+    for queue in ("document_ingestion", "document_analysis", "maintenance", "document_parsing"):
+        assert queue in source
     assert "src.core.tasks.celery_entrypoint.celery_app" in source
     assert 'CELERY_LOG_LEVEL:-warning' in source
     assert "uvicorn" not in source

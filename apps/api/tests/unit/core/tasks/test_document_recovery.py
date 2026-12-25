@@ -129,3 +129,48 @@ def test_recovery_claim_revalidates_and_locks_heartbeat_lease() -> None:
     assert "COALESCE(recovery.heartbeat_at, recovery.updated_at)" in sql
     assert "recovery.upload_status = d.upload_status::text" in sql
     assert "FOR UPDATE OF d, recovery SKIP LOCKED" in sql
+
+
+# --- JV1-A5: n4_only_pilot marker no longer blocks recovery outright -------------------
+
+import pytest  # noqa: E402
+
+from src.core.tasks.document_recovery import n4_marked_work_is_safe_to_replay  # noqa: E402
+from src.documents.application.n4_only_ingestion_effects_guard import (  # noqa: E402
+    BEFORE_EFFECTS,
+    GUARD_KEY,
+    MAY_HAVE_OCCURRED,
+)
+
+
+def _marker(state: str = "QUEUED", guard_state: str | None = None) -> dict:
+    marker: dict = {"state": state}
+    if guard_state is not None:
+        marker[GUARD_KEY] = {"state": guard_state}
+    return marker
+
+
+@pytest.mark.parametrize(
+    ("status", "marker", "has_history", "safe"),
+    [
+        # Ingestion: only a previous attempt that died BEFORE any external effect.
+        (DocumentStatus.PARSING, _marker(guard_state=BEFORE_EFFECTS), False, True),
+        (DocumentStatus.PARSING, _marker(guard_state=MAY_HAVE_OCCURRED), False, False),
+        (DocumentStatus.PARSING, _marker(), False, False),  # no guard: fail closed
+        (DocumentStatus.PARSING, _marker("PROPOSED_N12_UNASSESSED", BEFORE_EFFECTS), False, False),
+        # Analysis: only while no N4 run/receipt exists for the document.
+        (DocumentStatus.PARSED_PENDING_ANALYSIS, _marker(), False, True),
+        (DocumentStatus.PARSED_PENDING_ANALYSIS, _marker(), True, False),
+        (DocumentStatus.PARSED_PENDING_ANALYSIS, _marker("NO_FINDINGS_UNASSESSED"), False, False),
+        (DocumentStatus.ANALYZED, _marker(), False, False),
+    ],
+)
+def test_marked_pilot_replay_is_allowed_only_without_possible_side_effects(
+    status: DocumentStatus, marker: dict, has_history: bool, safe: bool
+) -> None:
+    assert (
+        n4_marked_work_is_safe_to_replay(
+            status=status, marker=marker, has_n4_history=has_history
+        )
+        is safe
+    )

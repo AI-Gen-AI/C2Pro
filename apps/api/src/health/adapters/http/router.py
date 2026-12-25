@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -12,7 +13,14 @@ from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
 from src.core.tenants.types import TenantId, require_tenant_id
+from src.health.application.b10_scoring import (
+    expire_snapshot_forecasts,
+    score_b10,
+    snapshot_cutoff,
+    unassessed_historical_b10,
+)
 from src.health.application.health_engine import assemble_health_vector
+from src.health.domain.b10 import B10Inputs
 from src.health.domain.health_vector import (
     HealthBand,
     HealthDimension,
@@ -84,11 +92,16 @@ async def get_project_health(
     snapshot = await repository.latest(project_id, tenant_id)
     if snapshot is None:
         return _insufficient_data_vector(project_id, tenant_id)
-    return HealthVector.model_validate(snapshot.health_vector)
+    vector = HealthVector.model_validate(snapshot.health_vector)
+    if vector.b10 is not None:
+        return vector.model_copy(
+            update={"b10": expire_snapshot_forecasts(vector.b10, now=datetime.now(UTC))}
+        )
+    return vector.model_copy(update={"b10": unassessed_historical_b10(snapshot.captured_at)})
 
 
 def _insufficient_data_vector(project_id: UUID, tenant_id: TenantId) -> HealthVector:
-    return assemble_health_vector(
+    vector = assemble_health_vector(
         project_id,
         tenant_id,
         signals=[
@@ -98,6 +111,11 @@ def _insufficient_data_vector(project_id: UUID, tenant_id: TenantId) -> HealthVe
             _unknown_signal(HealthDimension.GOVERNANCE, "no health snapshot available"),
         ],
         prior_composite=None,
+    )
+    return vector.model_copy(
+        update={
+            "b10": score_b10(B10Inputs(), cutoff=snapshot_cutoff(vector.computed_at)),
+        }
     )
 
 

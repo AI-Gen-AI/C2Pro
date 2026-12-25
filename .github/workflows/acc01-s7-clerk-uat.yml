@@ -85,7 +85,7 @@ jobs:
         working-directory: apps/api
         run: |
           python -m celery -A src.core.tasks.celery_app worker \
-            --loglevel=info --queues=document_parsing --concurrency=2 \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
             > "$RUNNER_TEMP/s7-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/s7-worker.pid"
           python - <<'PY'

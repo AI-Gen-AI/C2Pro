@@ -101,6 +101,8 @@ async def test_phase_persisted_through_project_http_create_get_patch_put_and_lis
     def execute(query, params=None):
         if "set_config" in str(query):
             return SimpleNamespace()
+        if "FROM documents" in str(query):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: None))
         if "count(" in str(query).lower():
             return SimpleNamespace(scalar=lambda: len(projects))
         return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: list(projects.values())))

@@ -18,12 +18,14 @@ from src.health.domain.analysis_assessment import (
     HEALTH_METHOD_CLAUSE_V2,
     HealthMethodVersion,
 )
+from src.health.domain.b10 import B10Report
 from src.health.domain.contract_clarity import ContractClarityFinding
 from src.health.domain.null_reason import HealthNullReason
 from src.health.domain.single_document_coverage import (
     EvidenceGranularity,
     SingleDocumentCoverage,
 )
+from src.project_state.domain.coverage import RiskCoverage
 
 _FROZEN_CONTRACT = ConfigDict(extra="forbid", frozen=True)
 
@@ -133,6 +135,14 @@ class HealthVector(BaseModel):
     # Method provenance is part of the evidence contract: historical snapshots
     # lacking the field remain explicitly unknown, not silently upgraded to v2.
     single_document_classification_method_version: HealthMethodVersion | None = None
+    # Verified-subset coverage of the risk dimension (additive, JV1). ``None`` =
+    # not applicable / legacy snapshot (treated as complete). When present and
+    # not ``complete``, excluded risks are listed as pending verification and
+    # must never be read as absent risk.
+    risk_coverage: RiskCoverage | None = None
+    # ADR-036 is an additive report. Do not put its scores into the v0 dimensions.
+    # Older immutable snapshots do not contain this field.
+    b10: B10Report | None = None
 
     @model_validator(mode="after")
     def _enforce_granularity_pairing(self) -> HealthVector:

@@ -430,7 +430,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/apps/api/scripts/real_ai_governor
         run: |
           python -m celery -A src.core.tasks.celery_app worker \
-            --loglevel=info --queues=document_parsing --concurrency=1 \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=1 \
             > "$RUNNER_TEMP/c2pro-real-ai-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/c2pro-real-ai-worker.pid"
           python - <<'PY'
@@ -699,7 +699,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/apps/api/scripts/real_ai_governor
         run: |
-          python -m celery -A src.core.tasks.celery_app worker --loglevel=info --queues=document_parsing --concurrency=1 \
+          python -m celery -A src.core.tasks.celery_app worker --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=1 \
             > "$RUNNER_TEMP/owner-session-worker.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/owner-session-worker.pid"
           python - <<'PY'

@@ -5,6 +5,7 @@
 **Decision class:** Trust, HITL and canonical-state architecture
 **Amends:** ADR-026 (scope of the gate for `review_global_v1`), ADR-020 (routing policy for review findings)
 **Related:** ADR-033 (living risk alerts across revisions)
+**Amended by:** ADR-035 (Amendment 2 exposure index is presented as the contractual-risk component of Health; the rules of Amendment 2 are unchanged)
 
 ## Context
 

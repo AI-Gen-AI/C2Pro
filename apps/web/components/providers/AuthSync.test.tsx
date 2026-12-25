@@ -2,6 +2,13 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
 import { AuthSync } from "./AuthSync";
+import {
+  authContextKey,
+  getAuthContextKey,
+  refreshAuthToken,
+  setAuthTokenRefresher,
+} from "@/lib/api/auth-refresh";
+import { act } from "@testing-library/react";
 
 const setAuth = vi.fn();
 const clearAuth = vi.fn();
@@ -22,6 +29,8 @@ vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({
     isSignedIn,
     isLoaded,
+    userId: "user-1",
+    sessionId: "sess-1",
     getToken: getTokenMock,
   }),
   useOrganization: () =>
@@ -352,5 +361,118 @@ describe("AuthSync", () => {
     });
     expect(useOrganizationMock).not.toHaveBeenCalled();
     expect(useOrganizationListMock).not.toHaveBeenCalled();
+  });
+
+  describe("token freshness", () => {
+    it("commits the user/session/org/tenant context together with the token", async () => {
+      renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalled());
+      expect(getAuthContextKey()).toBe(
+        authContextKey({
+          userId: "user-1",
+          sessionId: "sess-1",
+          orgId: "org-1",
+          tenantId: "tenant-uuid-1",
+        }),
+      );
+    });
+
+    it("refreshes with skipCache when the window regains focus", async () => {
+      renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalled());
+      const setAuthCallsBefore = setAuth.mock.calls.length;
+      getTokenMock.mockClear();
+
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+
+      await waitFor(() =>
+        expect(getTokenMock).toHaveBeenCalledWith({
+          organizationId: "org-1",
+          skipCache: true,
+        }),
+      );
+      await waitFor(() =>
+        expect(setAuth.mock.calls.length).toBeGreaterThan(setAuthCallsBefore),
+      );
+    });
+
+    it("refreshes when the tab becomes visible again, and not while it is hidden", async () => {
+      renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalledTimes(1));
+      getTokenMock.mockClear();
+
+      const visibility = vi.spyOn(document, "visibilityState", "get");
+      visibility.mockReturnValue("hidden");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(getTokenMock).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue("visible");
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(getTokenMock).toHaveBeenCalledTimes(1));
+      visibility.mockRestore();
+    });
+
+    it("does not sign the user out when a background refresh fails", async () => {
+      renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalledTimes(1));
+      getTokenMock.mockRejectedValue(new Error("offline"));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+
+      await waitFor(() => expect(getTokenMock).toHaveBeenCalled());
+      expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+    });
+
+    it("registers a refresher the HTTP layer can use after a 401, and unregisters on unmount", async () => {
+      const view = renderWithProviders(
+        <AuthSync>
+          <div>Child</div>
+        </AuthSync>,
+      );
+      await waitFor(() => expect(setAuth).toHaveBeenCalledTimes(1));
+      getTokenMock.mockResolvedValue("rotated-token");
+
+      await expect(refreshAuthToken()).resolves.toEqual({
+        kind: "ok",
+        token: "rotated-token",
+      });
+      expect(getTokenMock).toHaveBeenLastCalledWith({
+        organizationId: "org-1",
+        skipCache: true,
+      });
+      expect(setAuth).toHaveBeenLastCalledWith({
+        token: "rotated-token",
+        tenantId: "tenant-uuid-1",
+      });
+
+      view.unmount();
+      await expect(refreshAuthToken()).resolves.toEqual({ kind: "failed" });
+      setAuthTokenRefresher(null);
+    });
   });
 });

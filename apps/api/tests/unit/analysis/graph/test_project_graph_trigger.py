@@ -51,7 +51,7 @@ async def test_enqueue_project_graph_flag_off_suppresses_delay(monkeypatch) -> N
         tenant_id=uuid4(),
     )
 
-    assert result is None
+    assert result is False
     assert calls == []
 
 
@@ -75,7 +75,7 @@ async def test_enqueue_project_graph_flag_on_calls_delay(monkeypatch) -> None:
         tenant_id=tenant_id,
     )
 
-    assert result is None
+    assert result is True
     assert calls == [
         {
             "project_id": str(project_id),
@@ -519,6 +519,8 @@ async def test_project_graph_consumes_canonical_state_from_exact_trusted_set(mon
         "risk_count": 1,
         "trusted_revisions": 1,
         "rejected_unverified_risks": 0,
+        "block_reason": None,
+        "coverage": None,
     }
     assert seen["canonical_project_state"] is state
     assert seen["canonical_materialization_status"] == "created"

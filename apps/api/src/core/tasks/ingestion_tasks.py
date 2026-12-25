@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import inspect
 import logging
 import re
+import threading
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -28,8 +31,9 @@ from src.analysis.adapters.graph.review_lineage import (
 from src.analysis.adapters.graph.workflow import close_checkpointer_resources
 from src.analysis.domain.n4_failure_kinds import N4_COVERAGE_SCHEMA_VERSION, N4FailureKind
 from src.analysis.factories.orchestrator_factory import AnalysisOrchestratorFactory
+from src.budget_forecast.bc3_ingestion import stage_parsed_bc3_budget
 from src.core import checkpoint_lineage, processing_authority
-from src.core.database import close_db, get_raw_session, init_db
+from src.core.database import close_db, get_raw_session, independent_raw_session, init_db
 from src.core.dlq.dlq_service import DLQService
 from src.core.processing_authority import (
     ProcessingAuthority,
@@ -39,6 +43,19 @@ from src.core.processing_authority import (
 )
 from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
+from src.core.tasks.queues import (
+    ANALYSIS_LIMITS,
+    INGESTION_LIMITS,
+    QUEUE_ANALYSIS,
+    QUEUE_INGESTION,
+)
+from src.core.tasks.time_limits import (
+    PROCESSING_TIME_LIMIT_CODE,
+    PROCESSING_TIME_LIMIT_MESSAGE_ES,
+    TIME_LIMIT_ERRORS,
+    ProcessingTimeLimitExceeded,
+    SoftTimeLimitExceeded,
+)
 from src.core.tenants.types import TenantId, require_tenant_id
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
     DocumentsEntityExtractionService,
@@ -94,7 +111,11 @@ from src.documents.domain.contract_clause_reader import (
     penalty_rate_and_cap,
 )
 from src.documents.domain.models import Clause, ClauseType, DocumentStatus, DocumentType
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.rag_ingestion_service import RagIngestionOutcome
 from src.stakeholders.adapters.persistence.sqlalchemy_stakeholder_repository import (
     SqlAlchemyStakeholderRepository,
@@ -122,6 +143,7 @@ async def _document_processing_heartbeat_loop(
     *,
     authority: ProcessingAuthority,
     interval_seconds: float = PROCESSING_HEARTBEAT_INTERVAL_SECONDS,
+    session_context: Any = None,
 ) -> None:
     """Renew this attempt's DB-clock lease while the worker is alive.
 
@@ -131,10 +153,11 @@ async def _document_processing_heartbeat_loop(
     fenced writes fail closed on their own; heartbeat freshness is never
     authority by itself.
     """
+    session_context = session_context or get_raw_session
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            async with get_raw_session() as heartbeat_session:
+            async with session_context() as heartbeat_session:
                 renewed = await processing_authority.heartbeat(heartbeat_session, authority)
                 if renewed:
                     await heartbeat_session.commit()
@@ -165,12 +188,52 @@ async def _document_processing_heartbeat_loop(
             return
 
 
-async def _stop_processing_heartbeat(task: asyncio.Task[None] | None) -> None:
-    if task is None:
-        return
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
+class _ProcessingHeartbeat:
+    """Independent event loop and DB connections; never borrow the worker pool."""
+
+    def __init__(self, authority: ProcessingAuthority) -> None:
+        self.authority = authority
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._thread = threading.Thread(target=self._run, name="processing-heartbeat")
+        self._thread.start()
+
+    def _run(self) -> None:
+        async def run() -> None:
+            with self._lock:
+                if self._stop.is_set():
+                    return
+                self._loop = asyncio.get_running_loop()
+                task = asyncio.create_task(_document_processing_heartbeat_loop(
+                    authority=self.authority, session_context=independent_raw_session,
+                ))
+                self._task = task
+            try:
+                # The child's cancellation (stop()) is the normal exit and is
+                # collected here; cancellation of this coroutine still propagates.
+                await asyncio.gather(task, return_exceptions=True)
+            finally:
+                with self._lock:
+                    self._loop = None
+                    self._task = None
+
+        try:
+            asyncio.run(run())
+        except Exception:
+            logger.exception("document_processing_heartbeat_thread_failed")
+
+    async def stop(self) -> None:
+        with self._lock:
+            self._stop.set()
+            if self._loop is not None and self._task is not None:
+                self._loop.call_soon_threadsafe(self._task.cancel)
+        await asyncio.to_thread(self._thread.join)
+
+
+async def _stop_processing_heartbeat(heartbeat: _ProcessingHeartbeat) -> None:
+    await heartbeat.stop()
 
 
 def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -210,6 +273,36 @@ def _build_text_block_index(text_blocks: list[dict[str, Any]]) -> list[dict[str,
         if i < len(text_blocks) - 1:
             pos += 2
     return index
+
+
+@dataclass
+class _TaskProgress:
+    """What a task has durably claimed so far, readable after a time limit.
+
+    ``SoftTimeLimitExceeded`` is delivered as a signal, so it can unwind the
+    event loop from OUTSIDE the coroutine that owns the processing grant. The
+    sync task wrapper then needs the grant (and revision) to record the failure
+    through the same fenced path, hence this holder. It travels in a
+    ContextVar so the coroutine signatures stay unchanged.
+    """
+
+    tenant_id: TenantId | None = None
+    grant: ProcessingAuthority | None = None
+    source_revision: DocumentRevision | None = None
+    failure_recorded: bool = False
+
+
+_TASK_PROGRESS: contextvars.ContextVar[_TaskProgress | None] = contextvars.ContextVar(
+    "c2pro_document_task_progress", default=None
+)
+
+
+def _note_progress(**fields: Any) -> None:
+    progress = _TASK_PROGRESS.get()
+    if progress is None:
+        return
+    for name, value in fields.items():
+        setattr(progress, name, value)
 
 
 def _temporal_failure_code(error: Exception) -> str:
@@ -307,50 +400,31 @@ _CONTRACT_LABEL_RE = re.compile(
 _CRORE_LAKH_RE = re.compile(r"\s*(crore|cr\.?|lakhs?|lac)\b", re.IGNORECASE)
 
 
-def _extract_contract_base_total(text: str) -> float | None:
-    """Extract contract base total from clause text.
+# End the token on a digit: sentence punctuation is not part of the amount.
+_CONTRACT_MONEY_NUMBER = r"\d(?:[\d,.]*\d)?"
+_CONTRACT_INR_AMOUNT = re.compile(rf"(?:₹|Rs\.?\s*|INR\s*)({_CONTRACT_MONEY_NUMBER})", re.I)
+_CONTRACT_FIRST_AMOUNT = re.compile(rf"(?<![\d₹])({_CONTRACT_MONEY_NUMBER})")
+_CONTRACT_MONEY_SENTENCE = re.compile(r"(?<!\bRs\.)(?<!\bU\.S\.)(?<=[.!?])\s+", re.I)
 
-    Handles Spanish + English labels, EUR/₹/Rs./INR currency markers, and INR
-    crore/lakh notation. Returns the largest labeled amount found, or None.
-    """
-    candidates: list[float] = []
-    for label_m in _CONTRACT_LABEL_RE.finditer(text):
-        window_start = label_m.start() + len(label_m.group(0))
-        window = text[window_start:window_start + 250]
 
-        # Prefer INR-prefixed number (₹, Rs., INR); fall back to bare number.
-        raw_num: str | None = None
-        num_end = 0
-        inr_m = re.search(
-            r"(?:₹|Rs\.?\s*|INR\s*)(\d[\d,.]*)", window, re.IGNORECASE
-        )
-        if inr_m:
-            raw_num = inr_m.group(1)
-            num_end = inr_m.end()
-        else:
-            bare_m = re.search(r"[^\d₹](\d[\d,.]*)", window)
-            if bare_m:
-                raw_num = bare_m.group(1)
-                num_end = bare_m.end()
-
-        if raw_num is None:
-            continue
-
-        after_num = window[num_end:num_end + 15]
-        crore_m = _CRORE_LAKH_RE.match(after_num)
-        if crore_m:
-            unit = crore_m.group(1).lower().rstrip(".")
-            multiplier = 1e7 if unit.startswith("cr") else 1e5
-            v = _parse_money_number(raw_num)
-            if v is not None:
-                candidates.append(v * multiplier)
-        else:
-            v = _parse_money_number(raw_num)
-            # Sanity: genuine contract totals exceed 10,000
-            if v is not None and v > 10_000:
-                candidates.append(v)
-
-    return max(candidates) if candidates else None
+def _extract_contract_base_total(text: str) -> tuple[float, str] | None:
+    """Largest labelled amount and the same source statement that names it."""
+    candidates: list[tuple[float, str]] = []
+    for sentence in _CONTRACT_MONEY_SENTENCE.split(text):
+        for label in _CONTRACT_LABEL_RE.finditer(sentence):
+            window = sentence[label.end():label.end() + 250]
+            match = _CONTRACT_INR_AMOUNT.search(window) or _CONTRACT_FIRST_AMOUNT.search(window)
+            if match is None:
+                continue
+            amount = _parse_money_number(match.group(1))
+            if amount is None:
+                continue
+            if scale := _CRORE_LAKH_RE.match(window[match.end():]):
+                multiplier = 1e7 if scale.group(1).lower().startswith("cr") else 1e5
+                candidates.append((amount * multiplier, sentence))
+            elif amount > 10_000:
+                candidates.append((amount, sentence))
+    return max(candidates, key=lambda candidate: candidate[0], default=None)
 
 
 def _detect_contract_currency(text: str) -> str:
@@ -566,7 +640,9 @@ def _extract_contract_completion_deadline(text: str) -> dict[str, Any] | None:
     }
 
 
-def _build_contract_clause_data(text: str, parsed_text: str) -> dict[str, Any]:
+def _build_contract_clause_data(
+    text: str, parsed_text: str, *, trust_local_contract_total_only: bool = False,
+) -> dict[str, Any]:
     clause_type = _infer_contract_clause_type(text)
     affected_categories = _contract_affected_categories(clause_type, text)
     data: dict[str, Any] = {
@@ -576,16 +652,23 @@ def _build_contract_clause_data(text: str, parsed_text: str) -> dict[str, Any]:
         "source": "contract_ingestion_deterministic",
     }
 
-    amount = (
-        _extract_contract_base_total(text)
-        or _extract_contract_base_total(parsed_text)
-        or _extract_numeric_money(text)
-        or _extract_numeric_money(parsed_text)
-    )
-    if amount is not None:
-        data["currency"], data["currency_source"] = _contract_currency_evidence(
-            text, parsed_text
-        )
+    # When a labelled total exists, only the original clause supplies it to
+    # coherence. A USD reimbursement cannot inherit the EUR amount (or its locator).
+    declared = _extract_contract_base_total(text)
+    if not trust_local_contract_total_only and declared is None:
+        declared = _extract_contract_base_total(parsed_text)
+    amount = None
+    currency_evidence: tuple[str, str] | None = None
+    if declared is not None:
+        amount, statement = declared
+        currency_evidence = _contract_currency_evidence(statement, "")
+    elif not trust_local_contract_total_only:
+        # Keep the existing unlabeled EUR fallback, but bind its denomination
+        # to the matched marker rather than to a different clause's currency.
+        amount = _extract_numeric_money(text) or _extract_numeric_money(parsed_text)
+        currency_evidence = ("EUR", "explicit") if amount is not None else None
+    if amount is not None and currency_evidence is not None:
+        data["currency"], data["currency_source"] = currency_evidence
         data["planned"] = amount
         data["total_amount"] = amount
 
@@ -970,6 +1053,7 @@ def _extract_contract_clauses(
     revision_id: UUID | None = None,
 ) -> list[Clause]:
     clauses: list[Clause] = []
+    has_labelled_total = _extract_contract_base_total(parsed_text) is not None
     persistible_rows: list[tuple[str, int, int]] = []
     # Build offset index from text blocks if available
     text_blocks = parsed_payload.get("text_blocks", []) if isinstance(parsed_payload, dict) else []
@@ -1049,7 +1133,9 @@ def _extract_contract_clauses(
             "bbox": bbox,
             "normalized": bbox_normalized if bbox is not None else False,
         }
-        extracted = _build_contract_clause_data(segment, parsed_text)
+        extracted = _build_contract_clause_data(
+            segment, parsed_text, trust_local_contract_total_only=has_labelled_total,
+        )
         extracted["evidence_location"] = evidence_location
         clauses.append(
             Clause(
@@ -1375,6 +1461,9 @@ ANALYSIS_MAX_RETRIES = 3
 
 ANALYSIS_TASK_RETRY_OPTIONS: dict[str, Any] = {
     "autoretry_for": (Exception,),
+    # An analysis that exhausted its time budget is NOT retried automatically:
+    # each run can bill N4 again and holds a worker slot for the whole limit.
+    "dont_autoretry_for": TIME_LIMIT_ERRORS,
     "retry_kwargs": {"max_retries": ANALYSIS_MAX_RETRIES},
     "retry_backoff": True,
     "retry_backoff_max": 60,
@@ -1512,6 +1601,8 @@ async def _run_document_analysis(
         document = await repo.get_by_id(tenant_id, document_id)
         if not document:
             raise ValueError("document not found or access denied")
+        if is_health_schedule_csv(document.document_type, getattr(document, "filename", None)):
+            return {"status": "skipped", "reason": "health_schedule_source_only"}
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source never enters N1-N17 (no status, no retry, no DLQ write).
             return {"status": "not_analysable", "document_id": str(document_id),
@@ -1544,8 +1635,9 @@ async def _run_document_analysis(
             )
             return {"status": claim_outcome, "document_id": str(document_id)}
         await session.commit()
+        _note_progress(tenant_id=tenant_id, grant=grant)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             with processing_authority.bound_authority(grant):
                 outcome = await _analyze_owned(
@@ -1561,9 +1653,17 @@ async def _run_document_analysis(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             await session.rollback()
+            if isinstance(error, SoftTimeLimitExceeded):
+                recorded = await _record_analysis_time_limit(
+                    session, repo, tenant_id=tenant_id, document_id=document_id, grant=grant
+                )
+                if not recorded:
+                    await _release_analysis_after_failure(session, grant, error)
+                raise ProcessingTimeLimitExceeded() from error
             await _release_analysis_after_failure(session, grant, error)
             raise
         finally:
@@ -1575,6 +1675,103 @@ async def _run_document_analysis(
     if retry:
         raise AnalysisIncompleteRetryableError(retry_error)
     return result
+
+
+async def _record_analysis_time_limit(
+    session: Any,
+    repo: SqlAlchemyDocumentRepository,
+    *,
+    tenant_id: TenantId,
+    document_id: UUID,
+    grant: ProcessingAuthority,
+) -> bool:
+    """Persist a user-visible, retryable analysis timeout under the fence.
+
+    The document stays PARSED_PENDING_ANALYSIS; ``analysis_last_attempt_incomplete``
+    is what makes the lifecycle FAILED_RETRYABLE (so the UI offers Retry), and
+    the Spanish message is shown as its status detail. Returns True when the
+    state was durably written; False means another owner holds the document
+    (nothing written) or the write failed (caller falls back to releasing the
+    lease so the reconciler can act).
+    """
+    try:
+        document = await repo.get_by_id(tenant_id, document_id)
+        metadata = dict((document.document_metadata or {}) if document else {})
+        metadata["analysis_last_attempt_incomplete"] = True
+        metadata["analysis_failure_code"] = PROCESSING_TIME_LIMIT_CODE
+        metadata["analysis_failure_message"] = PROCESSING_TIME_LIMIT_MESSAGE_ES
+        await processing_authority.verify_in_transaction(session, grant)
+        await repo.update_metadata(tenant_id, document_id, metadata)
+        await processing_authority.settle(
+            session,
+            grant,
+            phase=ProcessingPhase.PENDING,
+            outcome="analysis_time_limit",
+            error=PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        )
+        await session.commit()
+    except ProcessingAuthorityLost:
+        await session.rollback()
+        return False
+    except Exception:  # noqa: BLE001 - the timeout itself stays the primary outcome
+        await session.rollback()
+        logger.exception(
+            "document_analysis_time_limit_record_failed",
+            extra={"document_id": str(document_id)},
+        )
+        return False
+    _note_progress(failure_recorded=True)
+    return True
+
+
+async def _record_analysis_time_limit_outside_task(
+    tenant_id: TenantId, document_id: UUID, progress: _TaskProgress
+) -> None:
+    """The signal unwound the loop around the coroutine: record in a fresh loop."""
+    grant = progress.grant
+    if grant is None:
+        return
+    await init_db()
+    async with get_raw_session() as session:
+        repo = SqlAlchemyDocumentRepository(session=session)
+        if await _record_analysis_time_limit(
+            session, repo, tenant_id=tenant_id, document_id=document_id, grant=grant
+        ):
+            progress.failure_recorded = True
+    try:
+        await _push_trigger_failure_to_dlq(
+            tenant_id=tenant_id, document_id=document_id, error=ProcessingTimeLimitExceeded()
+        )
+    except Exception:  # noqa: BLE001 - observable, never replaces the primary outcome
+        logger.exception(
+            "document_analysis_time_limit_dlq_failed", extra={"document_id": str(document_id)}
+        )
+
+
+def _finish_analysis_time_limit(
+    *, tenant_id: TenantId, document_id: UUID, progress: _TaskProgress
+) -> dict[str, Any]:
+    logger.error(
+        "document_analysis_time_limit_exceeded",
+        extra={"document_id": str(document_id), "already_recorded": progress.failure_recorded},
+    )
+    if not progress.failure_recorded and progress.grant is not None:
+        try:
+            run_async_db_task(
+                _record_analysis_time_limit_outside_task(tenant_id, document_id, progress)
+            )
+        except Exception:  # noqa: BLE001 - the stale-processing reconciler is the backstop
+            logger.exception(
+                "document_analysis_time_limit_record_failed",
+                extra={"document_id": str(document_id)},
+            )
+    return {
+        "status": "time_limit_exceeded",
+        "stage": "analysis",
+        "document_id": str(document_id),
+        "message": PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        "recorded": progress.failure_recorded,
+    }
 
 
 async def _release_analysis_after_failure(
@@ -1733,6 +1930,7 @@ async def _analyze_owned(
     graph_n4_source_sha256: str | None = None
     graph_n4_coverage: dict[str, Any] | None = None
     n4_pilot_status: str | None = None
+    source_revision = None
     if n4_only_pilot and not requires_text_analysis(document.document_type, parsed_text):
         raise ValueError("N4-only pilot requires an extractable text contract")
     if isinstance(parsed_text, str) and requires_text_analysis(document.document_type, parsed_text):
@@ -1841,11 +2039,17 @@ async def _analyze_owned(
             "n12_state": "UNASSESSED", "pdf_original_coverage": "UNVERIFIED",
         }
         metadata_changed = True
+    # A finished attempt supersedes any earlier timeout note.
+    for stale_key in ("analysis_failure_code", "analysis_failure_message"):
+        if stale_key in current_metadata:
+            current_metadata.pop(stale_key)
+            metadata_changed = True
     if current_metadata.get("analysis_last_attempt_incomplete") != terminal_incomplete:
         if terminal_incomplete:
             current_metadata["analysis_last_attempt_incomplete"] = True
         else:
             current_metadata.pop("analysis_last_attempt_incomplete", None)
+            current_metadata.pop("processing_failure", None)
         metadata_changed = True
     # Persist only a vetted code (never a provider exception, contract text,
     # or sensitive tenant financial details) so polling can distinguish
@@ -1924,6 +2128,23 @@ async def _analyze_owned(
         ),
         outcome=result_status,
     )
+    if parsed_text and document.document_type == DocumentType.CONTRACT and (
+        completed or n4_pilot_complete or human_approval_required
+    ):
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date,
+            persist_revision_deadlines,
+        )
+
+        await session.execute(
+            text("SELECT set_config('app.current_tenant', :tenant, true)"),
+            {"tenant": str(tenant_id)},
+        )
+        await persist_revision_deadlines(
+            session, document=document, revision=source_revision, parsed_text=parsed_text,
+            tenant_id=tenant_id, project_id=document.project_id, document_id=document_id,
+            as_of=current_date(),
+        )
     await session.commit()
     logger.info(
         "document_analysis_task_finished",
@@ -2054,6 +2275,56 @@ async def _claim_processing(
     return acquired.authority, acquired.outcome.value
 
 
+async def _record_authority_lost(
+    *,
+    grant: ProcessingAuthority,
+    error: ProcessingAuthorityLost,
+    original_error: BaseException | None = None,
+) -> None:
+    """Best-effort, fenced, visible record of a lost authority (own session).
+
+    ``original_error`` is the failure that coincided with the lost authority.
+    It is stored with the authority-lost record under the same fence; when the
+    fence refuses the write (a newer owner exists) it is logged with the
+    generation and fencing token instead, so the cause is never silently lost.
+    Never raises: the worker's outcome stays ``authority_lost`` whatever happens.
+    """
+    cause = (
+        (type(original_error).__name__, str(original_error)) if original_error is not None else None
+    )
+    recorded = False
+    try:
+        async with get_raw_session() as session:
+            recorded = await processing_authority.record_authority_lost(
+                session,
+                grant,
+                error_class=type(error).__name__,
+                message=str(error),
+                original_error=cause,
+            )
+            if recorded:
+                await session.commit()
+            else:
+                await session.rollback()
+    except Exception:
+        logger.exception(
+            "document_processing_authority_lost_record_failed",
+            extra={"document_id": str(grant.document_id)},
+        )
+    if cause is not None and not recorded:
+        logger.warning(
+            "document_processing_original_error_fenced_out",
+            extra={
+                "document_id": str(grant.document_id),
+                "stage": grant.stage.value,
+                "generation": grant.generation,
+                "fencing_token": grant.fencing_token,
+                "original_error_class": cause[0],
+                "original_error": cause[1][:500],
+            },
+        )
+
+
 def _authority_lost_result(
     *, document_id: UUID, grant: ProcessingAuthority, error: ProcessingAuthorityLost
 ) -> dict[str, Any]:
@@ -2104,6 +2375,8 @@ async def _process(
         if not document:
             logger.error("Document with ID '%s' not found. Cannot process.", document_id)
             return {"status": "error", "message": "Document not found"}
+        if is_health_schedule_csv(document.document_type, getattr(document, "filename", None)):
+            return {"status": "skipped", "reason": "health_schedule_source_only"}
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source is never parsed here, chunked, extracted or analysed (no write).
             logger.warning("document_not_ingestible: document_id=%s", document_id)
@@ -2237,8 +2510,9 @@ async def _process(
                 repo=repo, document=document, grant=grant
             )
         await session.commit()
+        _note_progress(tenant_id=tenant_id, grant=grant, source_revision=source_revision)
 
-        heartbeat = asyncio.create_task(_document_processing_heartbeat_loop(authority=grant))
+        heartbeat = _ProcessingHeartbeat(grant)
         try:
             if resolution_error is not None:
                 raise resolution_error
@@ -2267,10 +2541,16 @@ async def _process(
                 )
         except ProcessingAuthorityLost as lost:
             await session.rollback()
+            await _record_authority_lost(grant=grant, error=lost)
             return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
         except Exception as error:
             logger.error("Error processing document %s: %s", document_id, error, exc_info=True)
             await session.rollback()
+            raised: Exception = error
+            if isinstance(error, SoftTimeLimitExceeded):
+                # User-visible, retryable, and never auto-retried (see time_limits).
+                raised = ProcessingTimeLimitExceeded()
+                raised.__cause__ = error
             try:
                 await _record_ingestion_failure(
                     session=session,
@@ -2279,14 +2559,18 @@ async def _process(
                     document_id=document_id,
                     grant=grant,
                     source_revision=source_revision,
-                    error=error,
+                    error=raised,
                 )
+                _note_progress(failure_recorded=True)
             except ProcessingAuthorityLost as lost:
                 # The failure belongs to an attempt that no longer owns the
                 # document: never mark the new owner's document ERROR.
                 await session.rollback()
+                await _record_authority_lost(grant=grant, error=lost, original_error=raised)
                 return _authority_lost_result(document_id=document_id, grant=grant, error=lost)
-            raise
+            if raised is error:
+                raise
+            raise raised from error
         finally:
             await _stop_processing_heartbeat(heartbeat)
 
@@ -2340,6 +2624,8 @@ async def _ingest_owned(
     # survive a genuine re-upload/reprocess.
     metadata.pop("analysis_last_attempt_incomplete", None)
     metadata.pop("analysis_blocker_code", None)
+    # A successful fresh parse supersedes a recorded lost-authority failure.
+    metadata.pop("processing_failure", None)
     # Enum value only -- provider messages can carry credentials and
     # never belong in document metadata. Recorded so an operator (or a
     # retry) can tell "nothing to embed" from "provider misconfigured".
@@ -2356,6 +2642,11 @@ async def _ingest_owned(
         # original schedule activities or budget line items. Strict evidence
         # parsing rejects unevaluated formulas, but ordinary ingestion remains
         # permitted with an explicit UNASSESSED source-unit status.
+        if document.document_type == DocumentType.SCHEDULE:
+            await session.execute(
+                text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                {"tenant": str(tenant_id)},
+            )
         unit_summary = await stage_structured_source_units(
             session=session,
             parser=file_parser.excel_parser,
@@ -2385,6 +2676,12 @@ async def _ingest_owned(
         else:
             metadata["source_units_unassessed"] = unit_summary
     if document.document_type == DocumentType.BUDGET:
+        if source_revision is not None and Path(source_revision.blob_key).suffix.lower() == ".bc3":
+            reason = await stage_parsed_bc3_budget(session, source_revision, parsed_payload.get("budget"))
+            if reason is not None:
+                logger.info(
+                    "budget_forecast_bc3_unavailable document_id=%s reason=%s", document_id, reason
+                )
         # The declared budget total (and its denominations) is what coherence
         # reconciles against the contract total (DET-CRS-CONBUD / NEGMARGIN). It is
         # recorded for THIS pinned revision only: a proposed (or later rejected)
@@ -2484,6 +2781,16 @@ async def _ingest_owned(
     # SAME transaction as every staged output, then hands the generation
     # over to ANALYSIS. A lost authority raises and nothing is committed.
     await processing_authority.finish_ingestion(session, grant)
+    if document.document_type == DocumentType.SCHEDULE and source_revision is not None:
+        from src.alerts.adapters.persistence.contract_deadlines import (
+            current_date,
+            reevaluate_project,
+        )
+
+        # Source units and proposals commit together, only while this upload is owned.
+        await reevaluate_project(
+            session, tenant_id, document.project_id, current_date(), reason="schedule_ingestion",
+        )
     await session.commit()
 
     if contract_clause_count:
@@ -2691,12 +2998,18 @@ async def _run_document_processing_task_lifecycle(
 @celery_app.task(
     bind=True,
     autoretry_for=(Exception,),
+    # A task that burned its whole time budget is not retried automatically:
+    # the user decides (the document is left ERROR with a retry message).
+    dont_autoretry_for=TIME_LIMIT_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
     task_track_started=True,
     acks_late=True,
     reject_on_worker_lost=True,
+    queue=QUEUE_INGESTION,
+    soft_time_limit=INGESTION_LIMITS.soft,
+    time_limit=INGESTION_LIMITS.hard,
 )
 def process_document_async(
     self: Any,
@@ -2724,14 +3037,70 @@ def process_document_async(
         document_id,
         revision_id,
     )
-    return run_async_db_task(
-        _run_document_processing_task_lifecycle(
-            document_id=UUID(document_id),
-            revision_id=UUID(revision_id) if revision_id is not None else None,
-            generation=generation,
-            authority=_authority_for_delivery(self, authority),
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
+    try:
+        return run_async_db_task(
+            _run_document_processing_task_lifecycle(
+                document_id=UUID(document_id),
+                revision_id=UUID(revision_id) if revision_id is not None else None,
+                generation=generation,
+                authority=_authority_for_delivery(self, authority),
+            )
         )
+    except TIME_LIMIT_ERRORS:
+        return _finish_ingestion_time_limit(document_id=UUID(document_id), progress=progress)
+    finally:
+        _TASK_PROGRESS.reset(token)
+
+
+async def _record_ingestion_time_limit(document_id: UUID, progress: _TaskProgress) -> None:
+    """Record the timeout through the fenced failure path, in a fresh loop."""
+    grant, tenant_id = progress.grant, progress.tenant_id
+    if grant is None or tenant_id is None:
+        return
+    await init_db()
+    async with get_raw_session() as session:
+        repo = SqlAlchemyDocumentRepository(session=session)
+        try:
+            await _record_ingestion_failure(
+                session=session,
+                repo=repo,
+                tenant_id=tenant_id,
+                document_id=document_id,
+                grant=grant,
+                source_revision=progress.source_revision,
+                error=ProcessingTimeLimitExceeded(),
+            )
+            progress.failure_recorded = True
+        except ProcessingAuthorityLost:
+            # Someone else owns the document now; never overwrite their state.
+            await session.rollback()
+
+
+def _finish_ingestion_time_limit(
+    *, document_id: UUID, progress: _TaskProgress
+) -> dict[str, Any]:
+    """Soft limit hit: leave the document ERROR (retryable), never PARSING."""
+    logger.error(
+        "document_ingestion_time_limit_exceeded",
+        extra={"document_id": str(document_id), "already_recorded": progress.failure_recorded},
     )
+    if not progress.failure_recorded and progress.grant is not None:
+        try:
+            run_async_db_task(_record_ingestion_time_limit(document_id, progress))
+        except Exception:  # noqa: BLE001 - the stale-processing reconciler is the backstop
+            logger.exception(
+                "document_ingestion_time_limit_record_failed",
+                extra={"document_id": str(document_id)},
+            )
+    return {
+        "status": "time_limit_exceeded",
+        "stage": "ingestion",
+        "document_id": str(document_id),
+        "message": PROCESSING_TIME_LIMIT_MESSAGE_ES,
+        "recorded": progress.failure_recorded,
+    }
 
 
 async def _close_document_analysis_task_resources(*, primary_error: Exception | None) -> None:
@@ -2845,7 +3214,9 @@ async def _run_document_analysis_task_lifecycle(
     name="documents.analyze_document_n4_only_pilot",
     bind=True,
     task_track_started=True,
-    queue="document_parsing",
+    queue=QUEUE_ANALYSIS,
+    soft_time_limit=ANALYSIS_LIMITS.soft,
+    time_limit=ANALYSIS_LIMITS.hard,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -2856,22 +3227,34 @@ def process_document_n4_only_pilot_async(
     """No automatic retry/duplicate provider call after an unknown charge."""
     if generation is None:
         raise ValueError("N4-only pilot requires a pinned generation")
-    return asyncio.run(_run_document_analysis_task_lifecycle(
-        tenant_id=require_tenant_id(tenant_id),
-        document_id=UUID(document_id),
-        route_rag_unavailable_to_dlq=True,
-        automatic_retry_available=False,
-        generation=generation,
-        authority=_authority_for_delivery(self, authority),
-        n4_only_pilot=True,
-    ))
+    normalized_tenant_id = require_tenant_id(tenant_id)
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
+    try:
+        return asyncio.run(_run_document_analysis_task_lifecycle(
+            tenant_id=normalized_tenant_id,
+            document_id=UUID(document_id),
+            route_rag_unavailable_to_dlq=True,
+            automatic_retry_available=False,
+            generation=generation,
+            authority=_authority_for_delivery(self, authority),
+            n4_only_pilot=True,
+        ))
+    except TIME_LIMIT_ERRORS:
+        return _finish_analysis_time_limit(
+            tenant_id=normalized_tenant_id, document_id=UUID(document_id), progress=progress
+        )
+    finally:
+        _TASK_PROGRESS.reset(token)
 
 
 @celery_app.task(
     name="documents.analyze_document",
     bind=True,
     task_track_started=True,
-    queue="document_parsing",
+    queue=QUEUE_ANALYSIS,
+    soft_time_limit=ANALYSIS_LIMITS.soft,
+    time_limit=ANALYSIS_LIMITS.hard,
     **ANALYSIS_TASK_RETRY_OPTIONS,
 )
 def process_document_analysis_async(
@@ -2894,6 +3277,8 @@ def process_document_analysis_async(
     normalized_tenant_id = require_tenant_id(tenant_id)
     retries = int(getattr(self.request, "retries", 0))
     authority = _authority_for_delivery(self, authority)
+    progress = _TaskProgress()
+    token = _TASK_PROGRESS.set(progress)
     try:
         return asyncio.run(
             _run_document_analysis_task_lifecycle(
@@ -2922,7 +3307,13 @@ def process_document_analysis_async(
             countdown=countdown,
             max_retries=RAG_READINESS_MAX_RETRIES,
         )
+    except TIME_LIMIT_ERRORS:
+        return _finish_analysis_time_limit(
+            tenant_id=normalized_tenant_id, document_id=UUID(document_id), progress=progress
+        )
+    finally:
+        _TASK_PROGRESS.reset(token)
 
 
-process_document_analysis_async.queue = "document_parsing"
+process_document_analysis_async.queue = QUEUE_ANALYSIS
 process_document_analysis_async.name = "documents.analyze_document"

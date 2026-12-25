@@ -66,6 +66,7 @@ from src.alerts.application.use_cases.review_alert_use_case import (
 from src.alerts.application.use_cases.update_alert_workspace_settings_use_case import (
     UpdateAlertWorkspaceSettingsUseCase,
 )
+from src.alerts.domain.contract_deadline import DeadlineStatusRequired
 from src.alerts.domain.models import Alert
 from src.analysis.domain.trust import StaleCandidateError
 from src.coherence.application.disposition_review import CoherenceReviewRescoreUnavailable
@@ -396,7 +397,7 @@ async def review_alert(
         )
     except ReviewAlertNotFoundError:
         raise HTTPException(status_code=404, detail="Alert not found")
-    except CoherenceReviewRescoreUnavailable as exc:
+    except (CoherenceReviewRescoreUnavailable, DeadlineStatusRequired) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except StaleCandidateError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -423,6 +424,8 @@ async def bulk_review_alerts(
             decision=request.decision,
             comment=request.comment,
         )
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except BulkReviewPolicyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -449,6 +452,8 @@ async def resolve_alert(
             resolution=request.resolution,
             root_cause=request.root_cause,
         )
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ResolveAlertNotFoundError:
         raise HTTPException(status_code=404, detail="Alert not found")
 
@@ -535,6 +540,8 @@ async def delete_alert(
 ) -> None:
     try:
         deleted = await repository.delete(alert_id, tenant_id)
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         if str(exc) == "selective_review_decision_required":
             raise HTTPException(status_code=409, detail="Individual selective review decision required") from exc

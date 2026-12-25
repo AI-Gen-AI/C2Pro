@@ -54,10 +54,13 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  BudgetForecastSummary,
   BudgetItemCreate,
   BudgetItemResponse,
   BudgetItemUpdate,
   BudgetResponse,
+  BudgetSourceErrorResponse,
+  BudgetSourceSelection,
   DeleteProjectBudgetItemParams,
   HTTPValidationError,
 } from "../models";
@@ -82,6 +85,286 @@ const withQueryKey = <T extends object, K>(
   return result;
 };
 
+/**
+ * Read contracted cost, latest selected forecast, and the ten largest deviations.
+ * @summary Get Project Budget Forecast Summary
+ */
+export const getProjectBudgetForecastSummary = (
+  projectId: string,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<BudgetForecastSummary>({
+    url: `/api/v1/projects/${projectId}/budget/summary`,
+    method: "GET",
+    signal,
+  });
+};
+
+export const getGetProjectBudgetForecastSummaryQueryKey = (
+  projectId: string,
+) => {
+  return [`/api/v1/projects/${projectId}/budget/summary`] as const;
+};
+
+export const getGetProjectBudgetForecastSummaryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+        TError,
+        TData
+      >
+    >;
+  },
+) => {
+  const { query: queryOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetProjectBudgetForecastSummaryQueryKey(projectId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>
+  > = ({ signal }) => getProjectBudgetForecastSummary(projectId, signal);
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: projectId !== null && projectId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetProjectBudgetForecastSummaryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>
+>;
+export type GetProjectBudgetForecastSummaryQueryError =
+  void | HTTPValidationError;
+
+export function useGetProjectBudgetForecastSummary<
+  TData = Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetProjectBudgetForecastSummary<
+  TData = Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetProjectBudgetForecastSummary<
+  TData = Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Project Budget Forecast Summary
+ */
+
+export function useGetProjectBudgetForecastSummary<
+  TData = Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getProjectBudgetForecastSummary>>,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetProjectBudgetForecastSummaryQueryOptions(
+    projectId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Replace one input with the full snapshot of an existing budget document revision.
+ * @summary Select Project Budget Forecast Source
+ */
+export const selectProjectBudgetForecastSource = (
+  projectId: string,
+  role: "contracted" | "forecast",
+  budgetSourceSelection: BudgetSourceSelection,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<BudgetForecastSummary>({
+    url: `/api/v1/projects/${projectId}/budget/sources/${role}`,
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    data: budgetSourceSelection,
+    signal,
+  });
+};
+
+export const getSelectProjectBudgetForecastSourceMutationOptions = <
+  TError = void | BudgetSourceErrorResponse | HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
+    TError,
+    {
+      projectId: string;
+      role: "contracted" | "forecast";
+      data: BudgetSourceSelection;
+    },
+    TContext
+  >;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
+  TError,
+  {
+    projectId: string;
+    role: "contracted" | "forecast";
+    data: BudgetSourceSelection;
+  },
+  TContext
+> => {
+  const mutationKey = ["selectProjectBudgetForecastSource"];
+  const { mutation: mutationOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
+    {
+      projectId: string;
+      role: "contracted" | "forecast";
+      data: BudgetSourceSelection;
+    }
+  > = (props) => {
+    const { projectId, role, data } = props ?? {};
+
+    return selectProjectBudgetForecastSource(projectId, role, data);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SelectProjectBudgetForecastSourceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>
+>;
+export type SelectProjectBudgetForecastSourceMutationBody =
+  BudgetSourceSelection;
+export type SelectProjectBudgetForecastSourceMutationError =
+  void | BudgetSourceErrorResponse | HTTPValidationError;
+
+/**
+ * @summary Select Project Budget Forecast Source
+ */
+export const useSelectProjectBudgetForecastSource = <
+  TError = void | BudgetSourceErrorResponse | HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
+      TError,
+      {
+        projectId: string;
+        role: "contracted" | "forecast";
+        data: BudgetSourceSelection;
+      },
+      TContext
+    >;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
+  TError,
+  {
+    projectId: string;
+    role: "contracted" | "forecast";
+    data: BudgetSourceSelection;
+  },
+  TContext
+> => {
+  return useMutation(
+    getSelectProjectBudgetForecastSourceMutationOptions(options),
+    queryClient,
+  );
+};
 /**
  * Get budget summary for a project.
  * @summary Get Project Budget

@@ -188,7 +188,7 @@ async def test_stale_parsing_is_requeued_once_and_terminal_state_stops_recovery(
     assert first["requeued_ingestion"] == 1
     ingestion.apply_async.assert_called_once()
     dispatched = ingestion.apply_async.call_args.kwargs
-    assert dispatched["queue"] == "document_parsing"
+    assert dispatched["queue"] == "document_ingestion"
     assert dispatched["kwargs"]["document_id"] == str(document.id)
     assert dispatched["kwargs"]["revision_id"] is None
     # #711: the replacement task carries the exact authority the sweep claimed.
@@ -362,7 +362,7 @@ async def test_stale_analysis_pending_requeues_analysis_not_parsing(
     ingestion.apply_async.assert_not_called()
     analysis.apply_async.assert_called_once()
     dispatched = analysis.apply_async.call_args.kwargs
-    assert dispatched["queue"] == "document_parsing"
+    assert dispatched["queue"] == "document_analysis"
     assert dispatched["kwargs"]["tenant_id"] == str(test_user.tenant_id)
     assert dispatched["kwargs"]["document_id"] == str(document.id)
     # #711: the replacement task carries the exact authority the sweep claimed.

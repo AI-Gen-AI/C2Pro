@@ -56,16 +56,16 @@ describe("documents service contract alignment", () => {
       },
     ]);
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/projects", {});
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v1/projects", {signal: expect.any(AbortSignal)});
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       "/api/v1/projects/proj-1/documents",
-      {},
+      { signal: expect.any(AbortSignal) },
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       3,
       "/api/v1/projects/proj-2/documents",
-      {},
+      { signal: expect.any(AbortSignal) },
     );
   });
 });

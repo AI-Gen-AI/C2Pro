@@ -344,10 +344,17 @@ async def test_all_unverified_risks_prevent_false_clean_90_health_score() -> Non
         bundles=[_bundle(risk_status="NOT_FOUND_IN_DOCUMENT")],
         repository=repo,
     )
-    assert result.status == "source_provenance_unavailable"
+    # Founder decision (JV1): unverified risks no longer block the canonical
+    # state. Clauses are projected, no risk is invented, and coverage says
+    # 0 verified (insufficient) so Health cannot read this as a clean 90.
+    assert result.status == "created"
     assert result.rejected_unverified_risks == 1
-    assert repo.saves == 0
-    assert repo.state is None
+    assert result.risk_count == 0 and result.clause_count == 1
+    assert result.coverage is not None
+    assert result.coverage.status == "insufficient"
+    assert (result.coverage.extracted, result.coverage.included, result.coverage.excluded) == (1, 0, 1)
+    assert result.coverage.excluded_by_reason == {"unverified_quote": 1}
+    assert repo.state is not None and repo.state.risks == []
 
 
 @pytest.mark.asyncio
@@ -362,8 +369,11 @@ async def test_zero_risks_without_clean_assessment_evidence_does_not_score_green
     result = await materialize_trusted_state_if_absent(
         project_id=_PROJECT, tenant_id=_TENANT, bundles=[trusted], repository=repo
     )
-    assert result.status == "source_provenance_unavailable"
-    assert repo.saves == 0
+    # Clauses are usable evidence; zero extracted risks is NOT a clean
+    # assessment -> coverage is insufficient (Health stays null).
+    assert result.status == "created"
+    assert result.coverage is not None and result.coverage.status == "insufficient"
+    assert result.coverage.extracted == 0
 
 
 @pytest.mark.asyncio
@@ -474,4 +484,6 @@ def test_selective_projection_recalculates_from_current_trusted_bundle_only():
     outcome, state = read_selective_trusted_state(
         project_id=_PROJECT, tenant_id=_TENANT, bundles=[_bundle(risk_status="NOT_VERIFIED")],
     )
-    assert outcome.status == "source_provenance_unavailable" and state is None
+    assert outcome.status == "selective_projection_read_only"
+    assert state is not None and state.risks == [] and len(state.clauses) == 1
+    assert outcome.coverage is not None and outcome.coverage.status == "insufficient"

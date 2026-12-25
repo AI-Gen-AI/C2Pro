@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "C2Pro API",
-    "description": "\n        **C2Pro - Contract Intelligence Platform**\n\n        Plataforma de inteligencia contractual para proyectos de construcci\u00f3n e ingenier\u00eda.\n\n        ## Caracter\u00edsticas\n\n        - \ud83d\udd0d **Auditor\u00eda Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto\n        - \ud83e\udd16 **IA Especializada**: Claude 4 entrenado en documentos de construcci\u00f3n\n        - \ud83d\udcca **Coherence Score**: Indicador 0-100 de alineaci\u00f3n entre documentos\n        - \ud83d\udc65 **Stakeholder Intelligence**: Extracci\u00f3n y mapeo autom\u00e1tico de stakeholders\n        - \ud83d\udcc8 **Multi-tenant**: Aislamiento completo de datos por organizaci\u00f3n\n\n        ## Autenticaci\u00f3n\n\n        La API usa JWT (JSON Web Tokens) para autenticaci\u00f3n.\n\n        1. **Registro**: `POST /api/v1/auth/register`\n        2. **Login**: `POST /api/v1/auth/login`\n        3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`\n\n        ## L\u00edmites de Uso\n\n        - **Rate Limit**: 60 requests/minuto\n        - **AI Budget**: $50 USD/mes (plan free)\n        - **File Upload**: Max 50 MB\n\n        ## Soporte\n\n        - \ud83d\udce7 Email: support@c2pro.app\n        - \ud83d\udcd6 Docs: https://docs.c2pro.app\n        - \ud83d\udcac Discord: https://discord.gg/c2pro\n        ",
+    "description": "\n        **C2Pro - Contract Intelligence Platform**\n\n        Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.\n\n        ## Características\n\n        - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto\n        - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción\n        - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos\n        - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders\n        - 📈 **Multi-tenant**: Aislamiento completo de datos por organización\n\n        ## Autenticación\n\n        La API usa JWT (JSON Web Tokens) para autenticación.\n\n        1. **Registro**: `POST /api/v1/auth/register`\n        2. **Login**: `POST /api/v1/auth/login`\n        3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`\n\n        ## Límites de Uso\n\n        - **Rate Limit**: 60 requests/minuto\n        - **AI Budget**: $50 USD/mes (plan free)\n        - **File Upload**: Max 50 MB\n\n        ## Soporte\n\n        - 📧 Email: support@c2pro.app\n        - 📖 Docs: https://docs.c2pro.app\n        - 💬 Discord: https://discord.gg/c2pro\n        ",
     "version": "1.0.0"
   },
   "paths": {
@@ -875,7 +875,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectResponse"
+                  "$ref": "#/components/schemas/ProjectDetailResponse"
                 }
               }
             }
@@ -1313,7 +1313,7 @@
       "get": {
         "tags": ["project-health"],
         "summary": "Get latest project health vector",
-        "description": "Return latest tenant-scoped project HealthVector or honest insufficient data.\n\nA project the caller cannot see is a 404, exactly as ``GET /projects/{project_id}``\nand its siblings behave: \"not found\" covers both \"does not exist\" and \"belongs to\nanother tenant\", so the response never reveals which. Returning 200 with an empty\nvector would make an authorization failure indistinguishable from a real project\nthat simply has no snapshot yet \u2014 and \"no data\" is a legitimate answer only for a\nproject the caller actually owns.",
+        "description": "Return latest tenant-scoped project HealthVector or honest insufficient data.\n\nA project the caller cannot see is a 404, exactly as ``GET /projects/{project_id}``\nand its siblings behave: \"not found\" covers both \"does not exist\" and \"belongs to\nanother tenant\", so the response never reveals which. Returning 200 with an empty\nvector would make an authorization failure indistinguishable from a real project\nthat simply has no snapshot yet — and \"no data\" is a legitimate answer only for a\nproject the caller actually owns.",
         "operationId": "get_project_health_api_v1_projects__project_id__health_get",
         "security": [
           {
@@ -3501,6 +3501,108 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/wbs-governance/level-limit": {
+      "get": {
+        "tags": ["WBS governance"],
+        "summary": "Get Wbs Level Limit",
+        "description": "Read the project level limit (the implicit project root is not counted).",
+        "operationId": "get_wbs_level_limit_api_v1_projects__project_id__wbs_governance_level_limit_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WBSLevelLimit"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["WBS governance"],
+        "summary": "Set Wbs Level Limit",
+        "description": "A human admin may choose up to five levels, without modifying an approved baseline.",
+        "operationId": "set_wbs_level_limit_api_v1_projects__project_id__wbs_governance_level_limit_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WBSLevelLimit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WBSLevelLimit"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/wbs-governance/change-sets/{change_set_id}/commands": {
       "post": {
         "tags": ["WBS governance"],
@@ -5244,6 +5346,124 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/deadlines": {
+      "get": {
+        "tags": ["contract-deadlines"],
+        "summary": "Get Project Deadlines",
+        "operationId": "get_project_deadlines_api_v1_projects__project_id__deadlines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDeadlineListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/deadlines/{deadline_id}/status": {
+      "patch": {
+        "tags": ["contract-deadlines"],
+        "summary": "Patch Deadline Status",
+        "operationId": "patch_deadline_status_api_v1_projects__project_id__deadlines__deadline_id__status_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "deadline_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Deadline Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeadlineStatusPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDeadlineResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Plazo no encontrado"
+          },
+          "409": {
+            "description": "La revisión contractual ha cambiado"
           },
           "422": {
             "description": "Validation Error",
@@ -7567,7 +7787,7 @@
       },
       "get": {
         "tags": ["Technical WBS review"],
-        "summary": "Read persisted Technical\u2013WBS approvals with independently verified current authority",
+        "summary": "Read persisted Technical–WBS approvals with independently verified current authority",
         "description": "No audit-only event is accepted as canonical, even after relogin.",
         "operationId": "list_canonical_technical_wbs_links_api_v1_projects__project_id__technical_wbs_canonical_links_get",
         "security": [
@@ -7991,7 +8211,7 @@
       "post": {
         "tags": ["MCP - Model Context Protocol"],
         "summary": "Query Vista Permitida",
-        "description": "Ejecuta una query sobre una vista permitida.\n\n    **Seguridad:**\n    - Solo vistas en allowlist\n    - Rate limiting por tenant\n    - Query limits (timeout, row count)\n    - Auditor\u00eda completa\n\n    **Vistas permitidas:**\n    - v_project_summary\n    - v_project_alerts\n    - v_project_clauses\n    - v_project_stakeholders\n    - v_project_wbs\n    - v_project_bom\n    - v_coherence_breakdown\n    - v_raci_matrix",
+        "description": "Ejecuta una query sobre una vista permitida.\n\n    **Seguridad:**\n    - Solo vistas en allowlist\n    - Rate limiting por tenant\n    - Query limits (timeout, row count)\n    - Auditoría completa\n\n    **Vistas permitidas:**\n    - v_project_summary\n    - v_project_alerts\n    - v_project_clauses\n    - v_project_stakeholders\n    - v_project_wbs\n    - v_project_bom\n    - v_coherence_breakdown\n    - v_raci_matrix",
         "operationId": "query_view_api_v1_mcp_query_view_post",
         "requestBody": {
           "content": {
@@ -8030,8 +8250,8 @@
     "/api/v1/mcp/call-function": {
       "post": {
         "tags": ["MCP - Model Context Protocol"],
-        "summary": "Llamar Funci\u00f3n Permitida",
-        "description": "Ejecuta una funci\u00f3n permitida.\n\n    **Seguridad:**\n    - Solo funciones en allowlist\n    - Validaci\u00f3n de par\u00e1metros\n    - Rate limiting\n    - Auditor\u00eda\n\n    **Funciones permitidas:**\n    - fn_get_clause_by_id\n    - fn_get_stakeholder_by_id\n    - fn_get_neighbors (Knowledge Graph)\n    - fn_find_path (Knowledge Graph)\n    - fn_get_subgraph (Knowledge Graph)",
+        "summary": "Llamar Función Permitida",
+        "description": "Ejecuta una función permitida.\n\n    **Seguridad:**\n    - Solo funciones en allowlist\n    - Validación de parámetros\n    - Rate limiting\n    - Auditoría\n\n    **Funciones permitidas:**\n    - fn_get_clause_by_id\n    - fn_get_stakeholder_by_id\n    - fn_get_neighbors (Knowledge Graph)\n    - fn_find_path (Knowledge Graph)\n    - fn_get_subgraph (Knowledge Graph)",
         "operationId": "call_function_api_v1_mcp_call_function_post",
         "requestBody": {
           "content": {
@@ -8875,6 +9095,139 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/budget/summary": {
+      "get": {
+        "tags": ["budget"],
+        "summary": "Get Project Budget Forecast Summary",
+        "description": "Read contracted cost, latest selected forecast, and the ten largest deviations.",
+        "operationId": "get_project_budget_forecast_summary",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetForecastSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found or not in the authenticated tenant."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/budget/sources/{role}": {
+      "put": {
+        "tags": ["budget"],
+        "summary": "Select Project Budget Forecast Source",
+        "description": "Replace one input with the full snapshot of an existing budget document revision.",
+        "operationId": "select_project_budget_forecast_source",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": ["contracted", "forecast"],
+              "type": "string",
+              "title": "Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetSourceSelection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetForecastSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Active editor required."
+          },
+          "404": {
+            "description": "Project or exact budget revision not found in the authenticated scope."
+          },
+          "409": {
+            "description": "Revision has no usable budget source.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetSourceErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/budget": {
       "get": {
         "tags": ["budget"],
@@ -9295,6 +9648,20 @@
           "total": {
             "type": "integer",
             "title": "Total"
+          },
+          "selective_reviews": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SelectiveReviewSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selective Reviews"
           }
         },
         "type": "object",
@@ -9347,6 +9714,42 @@
               }
             ],
             "title": "Severity Proposed"
+          },
+          "approval_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["PENDING", "APPROVED", "REJECTED"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Status"
+          },
+          "acceptance_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["AUTO_C2PRO", "HUMAN"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acceptance Source"
+          },
+          "alert_metadata": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Metadata"
           },
           "finding_source": {
             "anyOf": [
@@ -9583,6 +9986,11 @@
           "severity"
         ],
         "title": "AlertRuleConfigPayload"
+      },
+      "AlertSeverity": {
+        "type": "string",
+        "enum": ["low", "medium", "high", "critical"],
+        "title": "AlertSeverity"
       },
       "AlertSubscriptionConfigPayload": {
         "properties": {
@@ -9847,7 +10255,7 @@
             "type": "string",
             "title": "Analysis Prompt",
             "description": "Analysis prompt/question for the documents",
-            "default": "Analiza todos los documentos del proyecto y extrae: 1) Partes contratantes, 2) Objeto del contrato, 3) Duraci\u00f3n, 4) Importe, 5) Posibles riesgos"
+            "default": "Analiza todos los documentos del proyecto y extrae: 1) Partes contratantes, 2) Objeto del contrato, 3) Duración, 4) Importe, 5) Posibles riesgos"
           }
         },
         "type": "object",
@@ -9952,6 +10360,35 @@
         ],
         "title": "AnalyzeResponse"
       },
+      "AppliedCap": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/AppliedCapCode"
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Limit"
+          },
+          "evidence_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Evidence Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["code", "limit", "evidence_ids"],
+        "title": "AppliedCap"
+      },
+      "AppliedCapCode": {
+        "type": "string",
+        "enum": ["late_critical_deliverable", "critical_contract_failure"],
+        "title": "AppliedCapCode"
+      },
       "ApprovalResponse": {
         "properties": {
           "resource_type": {
@@ -10026,7 +10463,7 @@
         },
         "type": "object",
         "title": "ApproveRequest",
-        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is never\naccepted from the client \u2014 it is derived server-side from the\nauthenticated session (Depends(get_current_user)). A client-supplied\nreviewer field here would let any authenticated user forge a review as\nanother user, corrupting the HITL audit trail. Do not add a reviewer\nidentity field back.\n\nC2PRO #714: ``row_id`` pins the decision to the EXACT review row the\nreviewer saw (ReviewItemResponse.row_id). item_id is a business key a\nreplacement review for a newer candidate shares; without the row, a\ndecision from a stale screen would land on a review the human never saw.\nA pinned row that is no longer awaiting a decision fails closed."
+        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is never\naccepted from the client — it is derived server-side from the\nauthenticated session (Depends(get_current_user)). A client-supplied\nreviewer field here would let any authenticated user forge a review as\nanother user, corrupting the HITL audit trail. Do not add a reviewer\nidentity field back.\n\nC2PRO #714: ``row_id`` pins the decision to the EXACT review row the\nreviewer saw (ReviewItemResponse.row_id). item_id is a business key a\nreplacement review for a newer candidate shares; without the row, a\ndecision from a stale screen would land on a review the human never saw.\nA pinned row that is no longer awaiting a decision fails closed."
       },
       "ApproveStructuredWBSLinkRequest": {
         "properties": {
@@ -10173,11 +10610,351 @@
         "type": "object",
         "required": ["detail"],
         "title": "AuthErrorResponse",
-        "description": "Response de error de autenticaci\u00f3n.",
+        "description": "Response de error de autenticación.",
         "example": {
           "detail": "Invalid credentials",
           "error_code": "INVALID_CREDENTIALS"
         }
+      },
+      "B10Band": {
+        "type": "string",
+        "enum": ["healthy", "watch", "at_risk", "critical", "no_data"],
+        "title": "B10Band"
+      },
+      "B10Dimension_ContractAudit_": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "band": {
+            "$ref": "#/components/schemas/B10Band"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/B10Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Text"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["verified", "insufficient"],
+            "title": "Confidence"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/ContractAudit"
+          },
+          "caps_applied": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCap"
+            },
+            "type": "array",
+            "title": "Caps Applied",
+            "default": []
+          },
+          "formula_version": {
+            "type": "string",
+            "const": "adr-036-pilot-v1",
+            "title": "Formula Version",
+            "default": "adr-036-pilot-v1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "band",
+          "reason_code",
+          "reason_text",
+          "confidence",
+          "inputs"
+        ],
+        "title": "B10Dimension[ContractAudit]"
+      },
+      "B10Dimension_CostAudit_": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "band": {
+            "$ref": "#/components/schemas/B10Band"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/B10Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Text"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["verified", "insufficient"],
+            "title": "Confidence"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/CostAudit"
+          },
+          "caps_applied": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCap"
+            },
+            "type": "array",
+            "title": "Caps Applied",
+            "default": []
+          },
+          "formula_version": {
+            "type": "string",
+            "const": "adr-036-pilot-v1",
+            "title": "Formula Version",
+            "default": "adr-036-pilot-v1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "band",
+          "reason_code",
+          "reason_text",
+          "confidence",
+          "inputs"
+        ],
+        "title": "B10Dimension[CostAudit]"
+      },
+      "B10Dimension_DeliverablesAudit_": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "band": {
+            "$ref": "#/components/schemas/B10Band"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/B10Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Text"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["verified", "insufficient"],
+            "title": "Confidence"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/DeliverablesAudit"
+          },
+          "caps_applied": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCap"
+            },
+            "type": "array",
+            "title": "Caps Applied",
+            "default": []
+          },
+          "formula_version": {
+            "type": "string",
+            "const": "adr-036-pilot-v1",
+            "title": "Formula Version",
+            "default": "adr-036-pilot-v1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "band",
+          "reason_code",
+          "reason_text",
+          "confidence",
+          "inputs"
+        ],
+        "title": "B10Dimension[DeliverablesAudit]"
+      },
+      "B10Dimension_ScheduleAudit_": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "band": {
+            "$ref": "#/components/schemas/B10Band"
+          },
+          "reason_code": {
+            "$ref": "#/components/schemas/B10Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Text"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["verified", "insufficient"],
+            "title": "Confidence"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/ScheduleAudit"
+          },
+          "caps_applied": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedCap"
+            },
+            "type": "array",
+            "title": "Caps Applied",
+            "default": []
+          },
+          "formula_version": {
+            "type": "string",
+            "const": "adr-036-pilot-v1",
+            "title": "Formula Version",
+            "default": "adr-036-pilot-v1"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "score",
+          "band",
+          "reason_code",
+          "reason_text",
+          "confidence",
+          "inputs"
+        ],
+        "title": "B10Dimension[ScheduleAudit]"
+      },
+      "B10Reason": {
+        "type": "string",
+        "enum": [
+          "snapshot_not_assessed",
+          "schedule_missing",
+          "schedule_baseline_missing",
+          "milestone_evidence_incomplete",
+          "forecast_cadence_unknown",
+          "forecast_expired",
+          "budget_contracted_missing",
+          "budget_forecast_missing",
+          "budget_total_incomplete",
+          "budget_scope_mismatch",
+          "budget_tax_basis_mismatch",
+          "budget_currency_mismatch",
+          "contracted_total_not_positive",
+          "deliverables_missing",
+          "deliverables_evidence_incomplete",
+          "deliverables_none_due",
+          "contract_missing",
+          "contract_controls_incomplete",
+          "contract_controls_none_apply",
+          "schedule_scored",
+          "cost_scored",
+          "deliverables_scored",
+          "contract_scored"
+        ],
+        "title": "B10Reason"
+      },
+      "B10Report": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Cutoff"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/B10Dimension_ScheduleAudit_"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/B10Dimension_CostAudit_"
+          },
+          "deliverables": {
+            "$ref": "#/components/schemas/B10Dimension_DeliverablesAudit_"
+          },
+          "contract_v1": {
+            "$ref": "#/components/schemas/B10Dimension_ContractAudit_"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cutoff",
+          "schedule",
+          "cost",
+          "deliverables",
+          "contract_v1"
+        ],
+        "title": "B10Report"
+      },
+      "BaselineHistory": {
+        "properties": {
+          "original": {
+            "$ref": "#/components/schemas/RevisionEvidence"
+          },
+          "contractual_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "internal_replan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["original"],
+        "title": "BaselineHistory"
       },
       "Body_reupload_document_file_api_v1_documents__document_id__file_patch": {
         "properties": {
@@ -10205,6 +10982,79 @@
         "type": "object",
         "required": ["document_type", "file"],
         "title": "Body_upload_document_for_processing_api_v1_projects__project_id__documents_post"
+      },
+      "BudgetComparedItem": {
+        "properties": {
+          "item_code": {
+            "type": "string",
+            "title": "Item Code"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "contracted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetMoney"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetMoney"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deviation": {
+            "$ref": "#/components/schemas/BudgetDeviation"
+          },
+          "contracted_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetLineEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetLineEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_code",
+          "description",
+          "contracted",
+          "forecast",
+          "deviation",
+          "contracted_evidence",
+          "forecast_evidence"
+        ],
+        "title": "BudgetComparedItem"
       },
       "BudgetData": {
         "properties": {
@@ -10356,6 +11206,228 @@
         "title": "BudgetDeclaredTotalResponse",
         "description": "A declared total observed in a canonical budget document revision."
       },
+      "BudgetDeviation": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage",
+            "description": "Null when the contracted amount is zero."
+          }
+        },
+        "type": "object",
+        "required": ["amount", "currency", "percentage"],
+        "title": "BudgetDeviation"
+      },
+      "BudgetExclusion": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": ["contracted", "forecast"],
+            "title": "Side"
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["sheet", "row"],
+            "title": "Scope"
+          },
+          "sheet": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Sheet"
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Locator"
+          },
+          "item_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Code"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "side",
+          "scope",
+          "sheet",
+          "locator",
+          "reason",
+          "reason_text"
+        ],
+        "title": "BudgetExclusion"
+      },
+      "BudgetForecastSummary": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["comparable", "not_comparable", "partial"],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "missing_contracted",
+                  "missing_forecast",
+                  "missing_both_sources",
+                  "no_contracted_total",
+                  "no_forecast_total",
+                  "no_source_totals",
+                  "mixed_currencies",
+                  "currency_mismatch",
+                  "excluded_rows_or_sheets"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reason_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Text"
+          },
+          "contracted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetSourceTotal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetSourceTotal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deviation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetDeviation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_deviations": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetComparedItem"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Top Deviations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id",
+          "status",
+          "reason",
+          "reason_text",
+          "contracted",
+          "forecast",
+          "deviation",
+          "top_deviations"
+        ],
+        "title": "BudgetForecastSummary"
+      },
+      "BudgetForecastUse": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "budget_forecast",
+            "title": "Role"
+          },
+          "contracted_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contracted Revision Id"
+          },
+          "scope_key": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Scope Key"
+          },
+          "tax_basis": {
+            "type": "string",
+            "enum": ["net", "gross"],
+            "title": "Tax Basis"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Valid Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "contracted_revision_id",
+          "scope_key",
+          "tax_basis",
+          "valid_until"
+        ],
+        "title": "BudgetForecastUse"
+      },
       "BudgetItemCreate": {
         "properties": {
           "name": {
@@ -10475,6 +11547,134 @@
         "title": "BudgetItemUpdate",
         "description": "DTO for updating a budget item."
       },
+      "BudgetLineAudit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "item_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Code"
+          },
+          "item_code_missing_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyerReferenceMissingReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contracted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deviation_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation Amount"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["id"],
+        "title": "BudgetLineAudit"
+      },
+      "BudgetLineEvidence": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["xlsx", "bc3"],
+            "title": "Format"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "cell": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell"
+          },
+          "locator": {
+            "type": "string",
+            "title": "Locator"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_id",
+          "revision_id",
+          "file",
+          "format",
+          "sheet",
+          "cell",
+          "locator"
+        ],
+        "title": "BudgetLineEvidence"
+      },
       "BudgetLineItem": {
         "properties": {
           "id": {
@@ -10500,6 +11700,22 @@
         "type": "object",
         "required": ["id", "name", "code", "amount"],
         "title": "BudgetLineItem"
+      },
+      "BudgetMoney": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": ["amount", "currency"],
+        "title": "BudgetMoney"
       },
       "BudgetReconciliation": {
         "properties": {
@@ -10723,6 +11939,84 @@
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "BudgetSection"
       },
+      "BudgetSourceErrorResponse": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/BudgetSourceIssue"
+          }
+        },
+        "type": "object",
+        "required": ["detail"],
+        "title": "BudgetSourceErrorResponse"
+      },
+      "BudgetSourceExclusion": {
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": ["sheet", "row"],
+            "title": "Scope"
+          },
+          "sheet": {
+            "type": "string",
+            "title": "Sheet"
+          },
+          "locator": {
+            "type": "string",
+            "title": "Locator"
+          },
+          "item_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Code"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "reason_text": {
+            "type": "string",
+            "title": "Reason Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scope",
+          "sheet",
+          "locator",
+          "item_code",
+          "reason",
+          "reason_text"
+        ],
+        "title": "BudgetSourceExclusion"
+      },
+      "BudgetSourceIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          }
+        },
+        "type": "object",
+        "required": ["code"],
+        "title": "BudgetSourceIssue"
+      },
       "BudgetSourceLineItemResponse": {
         "properties": {
           "document_id": {
@@ -10787,6 +12081,102 @@
         ],
         "title": "BudgetSourceLineItemResponse",
         "description": "An original line observed in the project's canonical budget document."
+      },
+      "BudgetSourceRef": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["xlsx", "bc3"],
+            "title": "Format"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["document_id", "revision_id", "file", "format"],
+        "title": "BudgetSourceRef"
+      },
+      "BudgetSourceSelection": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["document_id", "revision_id"],
+        "title": "BudgetSourceSelection"
+      },
+      "BudgetSourceTotal": {
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/BudgetSourceRef"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BudgetMoney"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the source is partial, has no usable amounts or contains multiple currencies."
+          },
+          "totals_by_currency": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetMoney"
+            },
+            "type": "array",
+            "title": "Totals By Currency"
+          },
+          "line_count": {
+            "type": "integer",
+            "title": "Line Count"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial",
+            "description": "True when rows or sheets are excluded, independent of comparison status."
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetSourceExclusion"
+            },
+            "type": "array",
+            "title": "Exclusions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "total",
+          "totals_by_currency",
+          "line_count",
+          "is_partial",
+          "exclusions"
+        ],
+        "title": "BudgetSourceTotal"
       },
       "BulkDocumentItem": {
         "properties": {
@@ -10953,6 +12343,18 @@
         "type": "object",
         "required": ["alert_ids", "decision"],
         "title": "BulkReviewRequest"
+      },
+      "BuyerReferenceMissingReason": {
+        "type": "string",
+        "enum": [
+          "contract_reference_unverified",
+          "milestone_title_missing",
+          "clause_reference_missing",
+          "approved_activity_missing",
+          "activity_not_applicable",
+          "commercial_item_code_missing"
+        ],
+        "title": "BuyerReferenceMissingReason"
       },
       "CanonicalTechnicalWBSLinkRequest": {
         "properties": {
@@ -11988,6 +13390,121 @@
         "type": "object",
         "title": "ConsentCategories"
       },
+      "ContractAudit": {
+        "properties": {
+          "approved_contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "controls": {
+            "items": {
+              "$ref": "#/components/schemas/ControlCheck"
+            },
+            "type": "array",
+            "title": "Controls",
+            "default": []
+          },
+          "control_catalog_version": {
+            "type": "string",
+            "const": "c2pro-epc-core-1.1",
+            "title": "Control Catalog Version",
+            "default": "c2pro-epc-core-1.1"
+          },
+          "critical_weight": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Critical Weight"
+          },
+          "normal_weight": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Normal Weight"
+          },
+          "critical_failure_cap": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Critical Failure Cap"
+          },
+          "total_weight": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Weight"
+          },
+          "compliant_weight": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compliant Weight"
+          },
+          "uncapped_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncapped Score"
+          },
+          "unknown_controls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unknown Controls",
+            "default": []
+          },
+          "critical_failure_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Critical Failure Ids",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "critical_weight",
+          "normal_weight",
+          "critical_failure_cap"
+        ],
+        "title": "ContractAudit"
+      },
       "ContractClarityFinding": {
         "properties": {
           "rule_id": {
@@ -12023,7 +13540,251 @@
         "type": "object",
         "required": ["rule_id", "clause_id", "severity", "summary"],
         "title": "ContractClarityFinding",
-        "description": "One clause-level clarity finding.\n\nSeverity only \u2014 deliberately carries no score/confidence/weight field so\nit cannot be aggregated into a Health dimension or the Coherence Score."
+        "description": "One clause-level clarity finding.\n\nSeverity only — deliberately carries no score/confidence/weight field so\nit cannot be aggregated into a Health dimension or the Coherence Score."
+      },
+      "ContractClauseReference": {
+        "properties": {
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Number"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "page_end": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Page End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["number", "page", "page_end"],
+        "title": "ContractClauseReference"
+      },
+      "ContractDeadlineListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractDeadlineResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": ["items"],
+        "title": "ContractDeadlineListResponse"
+      },
+      "ContractDeadlineResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "alert_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Alert Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "type": "string",
+            "const": "contract_clause",
+            "title": "Source",
+            "default": "contract_clause"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "unresolved_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unresolved Reason"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "days_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Remaining"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertSeverity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gravedad por fecha contractual; independiente del estado manual."
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeadlineStatus"
+          },
+          "forecast_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["on_track", "at_risk"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Status",
+            "description": "Previsión manual: en plazo o en riesgo. No cambia la gravedad ni cierra la alerta."
+          },
+          "proposal": {
+            "type": "string",
+            "enum": [
+              "validated_by_c2pro",
+              "at_risk_by_schedule",
+              "unvalidated"
+            ],
+            "title": "Proposal",
+            "default": "unvalidated"
+          },
+          "display_status": {
+            "$ref": "#/components/schemas/DeadlineDisplayStatus"
+          },
+          "schedule_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadlineScheduleMatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/DeadlineEvidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "alert_id",
+          "title",
+          "due_date",
+          "unresolved_reason",
+          "as_of",
+          "days_remaining",
+          "severity",
+          "status",
+          "forecast_status",
+          "display_status",
+          "evidence"
+        ],
+        "title": "ContractDeadlineResponse"
+      },
+      "ContractedBudgetUse": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "budget_contracted",
+            "title": "Role"
+          },
+          "contract_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contract Revision Id"
+          },
+          "scope_key": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Scope Key"
+          },
+          "tax_basis": {
+            "type": "string",
+            "enum": ["net", "gross"],
+            "title": "Tax Basis"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["role", "contract_revision_id", "scope_key", "tax_basis"],
+        "title": "ContractedBudgetUse"
+      },
+      "ControlCheck": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ControlOutcome"
+          },
+          "critical": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Critical"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionEvidence"
+            },
+            "type": "array",
+            "title": "Evidence",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["id", "outcome"],
+        "title": "ControlCheck"
+      },
+      "ControlOutcome": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "verified_absent",
+          "unknown",
+          "not_applicable"
+        ],
+        "title": "ControlOutcome"
       },
       "CookieConsentCreateRequest": {
         "properties": {
@@ -12080,6 +13841,158 @@
         "type": "object",
         "required": ["tenantId", "userId", "version", "categories"],
         "title": "CookieConsentUpdateRequest"
+      },
+      "CostAudit": {
+        "properties": {
+          "contracted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoneyEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contracted_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exclusions": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetExclusion"
+            },
+            "type": "array",
+            "title": "Exclusions",
+            "default": []
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_update_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Update Due At"
+          },
+          "partial": {
+            "type": "boolean",
+            "title": "Partial",
+            "default": false
+          },
+          "totals_complete": {
+            "type": "boolean",
+            "title": "Totals Complete",
+            "default": false
+          },
+          "scope_reconciled": {
+            "type": "boolean",
+            "title": "Scope Reconciled",
+            "default": false
+          },
+          "tax_basis_matches": {
+            "type": "boolean",
+            "title": "Tax Basis Matches",
+            "default": false
+          },
+          "mixed_currencies": {
+            "type": "boolean",
+            "title": "Mixed Currencies",
+            "default": false
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetLineAudit"
+            },
+            "type": "array",
+            "title": "Lines",
+            "default": []
+          },
+          "overrun_threshold": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Overrun Threshold"
+          },
+          "deviation_amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation Amount"
+          },
+          "deviation_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation Ratio"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["overrun_threshold"],
+        "title": "CostAudit"
       },
       "CreateAlertRequest": {
         "properties": {
@@ -12898,6 +14811,22 @@
               }
             ]
           },
+          "includes_auto_accepted": {
+            "type": "boolean",
+            "title": "Includes Auto Accepted",
+            "default": false
+          },
+          "includes_auto_accepted_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Includes Auto Accepted Label"
+          },
           "trusted_score": {
             "anyOf": [
               {
@@ -13039,7 +14968,148 @@
           "last_updated"
         ],
         "title": "DashboardSummary",
-        "description": "Consolidated view of project coherence for the dashboard.\n\nECOA v2 (ADR-009 \u00a77.2 step 1): the optional `categories_v2` field carries\nthe locked v2 contract. Defaults to None so v1 clients are unaffected."
+        "description": "Consolidated view of project coherence for the dashboard.\n\nECOA v2 (ADR-009 §7.2 step 1): the optional `categories_v2` field carries\nthe locked v2 contract. Defaults to None so v1 clients are unaffected."
+      },
+      "DatedEvidence": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RevisionEvidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["date", "source"],
+        "title": "DatedEvidence"
+      },
+      "DeadlineDisplayStatus": {
+        "type": "string",
+        "enum": [
+          "vencido_sin_confirmar",
+          "on_track",
+          "at_risk",
+          "completed",
+          "validated_by_c2pro",
+          "at_risk_by_schedule",
+          "unvalidated"
+        ],
+        "title": "DeadlineDisplayStatus"
+      },
+      "DeadlineEvidence": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "clause_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Clause Id"
+          },
+          "clause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_end": {
+            "type": "integer",
+            "title": "Page End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision_id",
+          "document_id",
+          "clause_id",
+          "quote",
+          "page",
+          "page_end"
+        ],
+        "title": "DeadlineEvidence"
+      },
+      "DeadlineScheduleMatch": {
+        "properties": {
+          "activity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Activity Id"
+          },
+          "activity_name": {
+            "type": "string",
+            "title": "Activity Name"
+          },
+          "planned_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Planned Date"
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "activity_id",
+          "activity_name",
+          "planned_date",
+          "confidence"
+        ],
+        "title": "DeadlineScheduleMatch"
+      },
+      "DeadlineStatus": {
+        "type": "string",
+        "enum": ["unconfirmed", "on_track", "at_risk", "completed"],
+        "title": "DeadlineStatus"
+      },
+      "DeadlineStatusPatch": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/DeadlineStatus"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["status"],
+        "title": "DeadlineStatusPatch"
       },
       "DecideStructuredSourceTrustBody": {
         "properties": {
@@ -13372,6 +15442,228 @@
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "DecisionProposalsSection"
       },
+      "DeliverableAudit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "critical": {
+            "type": "boolean",
+            "title": "Critical"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_acceptance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actual_acceptance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked",
+            "default": true
+          },
+          "comparison_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["actual", "forecast"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Basis"
+          },
+          "delay_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Days"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["id", "critical"],
+        "title": "DeliverableAudit"
+      },
+      "DeliverablesAudit": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acceptance_register": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_update_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Update Due At"
+          },
+          "no_due_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete",
+            "default": false
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/DeliverableAudit"
+            },
+            "type": "array",
+            "title": "Deliverables",
+            "default": []
+          },
+          "critical_weight": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Critical Weight"
+          },
+          "normal_weight": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Normal Weight"
+          },
+          "critical_late_cap": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Critical Late Cap"
+          },
+          "total_weight": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Weight"
+          },
+          "on_time_weight": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Weight"
+          },
+          "uncapped_score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncapped Score"
+          },
+          "late_critical_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Late Critical Ids",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["critical_weight", "normal_weight", "critical_late_cap"],
+        "title": "DeliverablesAudit"
+      },
       "DerivedCandidateRequest": {
         "properties": {
           "source_artifact_hash": {
@@ -13575,7 +15867,7 @@
         "type": "string",
         "enum": ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"],
         "title": "Dimension",
-        "description": "Canonical six-dimension taxonomy for EPC contract analysis.\n\nMatches CoherenceCategory semantically but is decoupled to preserve\ndomain purity \u2014 mapping happens at the adapter/boundary layer."
+        "description": "Canonical six-dimension taxonomy for EPC contract analysis.\n\nMatches CoherenceCategory semantically but is decoupled to preserve\ndomain purity — mapping happens at the adapter/boundary layer."
       },
       "DisclaimerAcceptRequest": {
         "properties": {
@@ -13686,6 +15978,16 @@
               }
             ],
             "title": "Parsing Error"
+          },
+          "processing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "anyOf": [
@@ -14016,6 +16318,21 @@
             ],
             "title": "Error Message"
           },
+          "processing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_in_progress": {
+            "type": "boolean",
+            "title": "Retry In Progress",
+            "default": false
+          },
           "uploaded_at": {
             "anyOf": [
               {
@@ -14080,7 +16397,13 @@
       },
       "DocumentPollingStatus": {
         "type": "string",
-        "enum": ["queued", "processing", "parsed", "error"],
+        "enum": [
+          "queued",
+          "stored_for_review",
+          "processing",
+          "parsed",
+          "error"
+        ],
         "title": "DocumentPollingStatus",
         "description": "Polling status exposed to clients."
       },
@@ -14171,6 +16494,16 @@
               }
             ],
             "title": "Parsing Error"
+          },
+          "processing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "anyOf": [
@@ -14375,6 +16708,16 @@
               }
             ],
             "title": "Parsing Error"
+          },
+          "processing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "anyOf": [
@@ -14866,6 +17209,18 @@
               }
             ],
             "title": "Contract Source"
+          },
+          "facts": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facts"
           }
         },
         "type": "object",
@@ -15120,6 +17475,45 @@
         "enum": ["verified", "weak", "inferred", "unverified"],
         "title": "EvidenceTier",
         "description": "Evidence confidence tier used by Runtime Trust and downstream health."
+      },
+      "ExcludedRisk": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["unverified_quote", "ambiguous_anchor", "no_anchor"],
+            "title": "Reason"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "clause_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["reason", "document_id", "revision_id", "title"],
+        "title": "ExcludedRisk",
+        "description": "A risk proposal kept out of the canonical state, pending verification."
       },
       "ExecuteDecisionRequestDTO": {
         "properties": {
@@ -15497,19 +17891,36 @@
           },
           "unscored_pending_count": {
             "anyOf": [
-              { "type": "integer", "minimum": 0.0 },
-              { "type": "null" }
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Unscored Pending Count"
           },
           "coverage_incomplete": {
-            "anyOf": [{ "type": "boolean" }, { "type": "null" }],
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Coverage Incomplete"
           },
           "unexamined_pages": {
             "anyOf": [
-              { "type": "integer", "minimum": 0.0 },
-              { "type": "null" }
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Unexamined Pages"
           }
@@ -15518,6 +17929,23 @@
         "type": "object",
         "required": ["sub_scores"],
         "title": "ExposureSummary"
+      },
+      "FailureCode": {
+        "type": "string",
+        "enum": [
+          "INGESTION_FAILED",
+          "ANALYSIS_FAILED",
+          "PROCESSING_TIME_LIMIT",
+          "RECOVERY_EXHAUSTED",
+          "SETUP_REQUIRED",
+          "MANUAL_REVIEW_REQUIRED",
+          "N4_BUDGET_NOT_CONFIGURED",
+          "N4_BUDGET_EXCEEDED",
+          "N4_PARTIAL_RESULTS",
+          "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
+          "RETRY_UNAVAILABLE"
+        ],
+        "title": "FailureCode"
       },
       "FindingClassification": {
         "properties": {
@@ -15905,7 +18333,7 @@
         "type": "object",
         "required": ["function_name", "params"],
         "title": "FunctionCallRequest",
-        "description": "Request para llamada a funci\u00f3n."
+        "description": "Request para llamada a función."
       },
       "GlobalV2": {
         "properties": {
@@ -16289,6 +18717,26 @@
               }
             ],
             "title": "Single Document Classification Method Version"
+          },
+          "risk_coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b10": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/B10Report"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -16720,7 +19168,7 @@
             "email": "usuario@ejemplo.com",
             "first_name": "Juan",
             "id": "550e8400-e29b-41d4-a716-446655440000",
-            "last_name": "P\u00e9rez",
+            "last_name": "Pérez",
             "role": "admin"
           }
         }
@@ -16803,6 +19251,195 @@
         "required": ["user", "tenant"],
         "title": "MeResponse",
         "description": "Response para endpoint /me."
+      },
+      "MilestoneAudit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Id"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatedEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked",
+            "default": true
+          },
+          "relative_contract_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "milestone_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Milestone Title"
+          },
+          "milestone_title_missing_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyerReferenceMissingReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clause_reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContractClauseReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clause_reference_missing_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyerReferenceMissingReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "activity_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Code"
+          },
+          "activity_code_missing_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BuyerReferenceMissingReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exclusion_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "Plazo sin fecha fija: depende de un hito"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion Reason"
+          },
+          "comparison_basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["actual", "forecast"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comparison Basis"
+          },
+          "delay_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["id"],
+        "title": "MilestoneAudit"
+      },
+      "MilestoneLink": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "clause_code": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Clause Code"
+          },
+          "quote_contains": {
+            "type": "string",
+            "maxLength": 240,
+            "minLength": 5,
+            "title": "Quote Contains"
+          },
+          "completion": {
+            "type": "boolean",
+            "title": "Completion",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["key", "clause_code", "quote_contains"],
+        "title": "MilestoneLink"
       },
       "MissingEvidenceData": {
         "properties": {
@@ -16912,6 +19549,27 @@
         "type": "object",
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "MissingEvidenceSection"
+      },
+      "MoneyEvidence": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RevisionEvidence"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["amount", "currency", "source"],
+        "title": "MoneyEvidence"
       },
       "NotModeledSection": {
         "properties": {
@@ -17203,7 +19861,7 @@
         "type": "object",
         "required": ["current_password", "new_password"],
         "title": "PasswordChangeRequest",
-        "description": "Request para cambio de contrase\u00f1a."
+        "description": "Request para cambio de contraseña."
       },
       "PowerLevel": {
         "type": "string",
@@ -17232,6 +19890,36 @@
         "type": "object",
         "required": ["change_set_id", "selections"],
         "title": "PreviewWBSIntelligenceRequest"
+      },
+      "ProcessingFailure": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/FailureCode"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed At"
+          }
+        },
+        "type": "object",
+        "required": ["code", "message", "retryable", "failed_at"],
+        "title": "ProcessingFailure"
       },
       "ProjectCreateRequest": {
         "properties": {
@@ -17331,6 +20019,145 @@
         "title": "ProjectCreateRequest",
         "description": "Create project payload."
       },
+      "ProjectDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "project_type": {
+            "type": "string",
+            "title": "Project Type",
+            "default": "construction"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "draft"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coherence_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coherence Score"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          },
+          "budget_planned": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Planned"
+          },
+          "estimated_budget": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Budget"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "EUR"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "default": 1
+          },
+          "processing_failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectProcessingFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Most recent current document processing failure, if any."
+          }
+        },
+        "type": "object",
+        "required": ["id", "tenant_id", "name"],
+        "title": "ProjectDetailResponse"
+      },
       "ProjectIdentity": {
         "properties": {
           "id": {
@@ -17409,6 +20236,47 @@
         "enum": ["OFERTA", "NEGOCIACION", "FIRMADO", "EJECUCION"],
         "title": "ProjectPhase",
         "description": "Contractual/commercial phase, independent of the application lifecycle."
+      },
+      "ProjectProcessingFailure": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/FailureCode"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable"
+          },
+          "failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed At"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "retryable",
+          "failed_at",
+          "document_id"
+        ],
+        "title": "ProjectProcessingFailure"
       },
       "ProjectQuickViewAlertResponse": {
         "properties": {
@@ -18512,7 +21380,7 @@
               }
             ],
             "title": "Password Confirm",
-            "description": "Opcional; si se env\u00eda debe coincidir con password"
+            "description": "Opcional; si se envía debe coincidir con password"
           },
           "first_name": {
             "anyOf": [
@@ -18541,7 +21409,7 @@
           "accept_terms": {
             "type": "boolean",
             "title": "Accept Terms",
-            "description": "Debe aceptar t\u00e9rminos y condiciones",
+            "description": "Debe aceptar términos y condiciones",
             "default": true
           }
         },
@@ -18554,7 +21422,7 @@
           "company_name": "Constructora Ejemplo S.L.",
           "email": "usuario@ejemplo.com",
           "first_name": "Juan",
-          "last_name": "P\u00e9rez",
+          "last_name": "Pérez",
           "password": "Password123!",
           "password_confirm": "Password123!"
         }
@@ -18685,6 +21553,39 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Reason"
+          },
+          "health_use": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScheduleBaselineUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleForecastUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContractedBudgetUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BudgetForecastUse"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "role",
+                  "mapping": {
+                    "budget_contracted": "#/components/schemas/ContractedBudgetUse",
+                    "budget_forecast": "#/components/schemas/BudgetForecastUse",
+                    "schedule_baseline": "#/components/schemas/ScheduleBaselineUse",
+                    "schedule_forecast": "#/components/schemas/ScheduleForecastUse"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Use"
           }
         },
         "additionalProperties": false,
@@ -18760,7 +21661,7 @@
         "type": "object",
         "required": ["resolution"],
         "title": "ResolveAlertRequest",
-        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): resolver identity is never\naccepted from the client \u2014 it is always the authenticated session's\nuser_id. A client-supplied resolved_by here would let any authenticated\nuser forge a resolution as another user, corrupting the audit trail."
+        "description": "SECURITY (EPIC-OPS-DOCFLOW Stream C): resolver identity is never\naccepted from the client — it is always the authenticated session's\nuser_id. A client-supplied resolved_by here would let any authenticated\nuser forge a resolution as another user, corrupting the audit trail."
       },
       "ResumeWorkflowRequest": {
         "properties": {
@@ -18913,7 +21814,7 @@
         "type": "object",
         "required": ["item_id"],
         "title": "ReviewDecisionDTO",
-        "description": "Refers to Suite ID: TS-I13-E2E-REAL-001.\n\nSECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is NEVER accepted\nfrom the client. ``reviewer_id``/``reviewer_name`` are derived server-side\nfrom the authenticated session (``Depends(get_current_user)``) at the\npoint this DTO is consumed \u2014 a client-supplied identity here would let any\nauthenticated user forge a review as another user, corrupting the HITL\naudit trail. Do not add reviewer identity fields back to this model."
+        "description": "Refers to Suite ID: TS-I13-E2E-REAL-001.\n\nSECURITY (EPIC-OPS-DOCFLOW Stream C): reviewer identity is NEVER accepted\nfrom the client. ``reviewer_id``/``reviewer_name`` are derived server-side\nfrom the authenticated session (``Depends(get_current_user)``) at the\npoint this DTO is consumed — a client-supplied identity here would let any\nauthenticated user forge a review as another user, corrupting the HITL\naudit trail. Do not add reviewer identity fields back to this model."
       },
       "ReviewFindingResponse": {
         "properties": {
@@ -18950,6 +21851,29 @@
             },
             "type": "array",
             "title": "History"
+          },
+          "alert_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Id"
+          },
+          "finding_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Hash"
           }
         },
         "type": "object",
@@ -19018,13 +21942,16 @@
           },
           "decision_scope": {
             "type": "string",
-            "const": "PROVISIONAL_REVIEWER_INTENT",
+            "enum": [
+              "PROVISIONAL_REVIEWER_INTENT",
+              "PER_FINDING_TRUST_DECISION"
+            ],
             "title": "Decision Scope",
             "default": "PROVISIONAL_REVIEWER_INTENT"
           },
           "final_approval": {
             "type": "string",
-            "const": "SEPARATE_ACT",
+            "enum": ["SEPARATE_ACT", "PER_FINDING"],
             "title": "Final Approval",
             "default": "SEPARATE_ACT"
           }
@@ -19159,6 +22086,18 @@
               }
             ],
             "title": "Candidate Binding"
+          },
+          "health_use": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Use"
           }
         },
         "type": "object",
@@ -19203,6 +22142,30 @@
           "CLOSED"
         ],
         "title": "ReviewStatus"
+      },
+      "RevisionEvidence": {
+        "properties": {
+          "revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision Id"
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Locator"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Observed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["revision_id", "locator", "observed_at"],
+        "title": "RevisionEvidence",
+        "description": "A published source revision and its locator, available since observed_at."
       },
       "RevisionProjection": {
         "properties": {
@@ -19434,6 +22397,60 @@
         "required": ["revision_id"],
         "title": "RevisionStatus"
       },
+      "RiskCoverage": {
+        "properties": {
+          "state_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Fingerprint"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["complete", "partial", "insufficient", "unknown"],
+            "title": "Status"
+          },
+          "extracted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Extracted"
+          },
+          "included": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Included"
+          },
+          "excluded": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Excluded"
+          },
+          "excluded_by_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded By Reason"
+          },
+          "excluded_risks": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedRisk"
+            },
+            "type": "array",
+            "title": "Excluded Risks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["status", "extracted", "included", "excluded"],
+        "title": "RiskCoverage",
+        "description": "How much of the extracted risk set the canonical state stands on.\n\n``complete``     every extracted risk is verified and anchored (and >= 1).\n``partial``      some verified risks are scored; the rest are excluded.\n``insufficient`` no verified risk: Health must not claim \"no risk\".\n``unknown``      no coverage bound to the state being scored (missing or\n                 stale): Health must not claim anything about risk.\n\n``state_fingerprint`` binds the coverage to the exact canonical state it\nwas computed for (project, tenant, revisions, clause and risk entities)."
+      },
       "RouteForReviewRequest": {
         "properties": {
           "item_id": {
@@ -19464,6 +22481,144 @@
         "type": "object",
         "required": ["item_id", "item_type", "confidence", "impact_level"],
         "title": "RouteForReviewRequest"
+      },
+      "ScheduleAudit": {
+        "properties": {
+          "approved_baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RevisionEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaselineHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "forecast_update_due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Update Due At"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneAudit"
+            },
+            "type": "array",
+            "title": "Milestones",
+            "default": []
+          },
+          "inventory_complete": {
+            "type": "boolean",
+            "title": "Inventory Complete",
+            "default": false
+          },
+          "completion_milestone_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Milestone Id"
+          },
+          "coverage": {
+            "type": "string",
+            "enum": ["complete", "partial", "insufficient"],
+            "title": "Coverage",
+            "default": "insufficient"
+          },
+          "delay_threshold_days": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Delay Threshold Days"
+          },
+          "largest_delay_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Delay Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["delay_threshold_days"],
+        "title": "ScheduleAudit"
+      },
+      "ScheduleBaselineUse": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "schedule_baseline",
+            "title": "Role"
+          },
+          "contract_document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Contract Document Id"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneLink"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Milestones"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["role", "contract_document_id", "milestones"],
+        "title": "ScheduleBaselineUse"
+      },
+      "ScheduleForecastUse": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "const": "schedule_forecast",
+            "title": "Role"
+          },
+          "baseline_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Baseline Revision Id"
+          },
+          "valid_until": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Valid Until"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["role", "baseline_revision_id", "valid_until"],
+        "title": "ScheduleForecastUse"
       },
       "ScoreExplanation": {
         "properties": {
@@ -19522,6 +22677,133 @@
         "type": "string",
         "enum": ["available", "empty", "unavailable", "not_modeled", "error"],
         "title": "SectionStatus"
+      },
+      "SelectiveCoverageRow": {
+        "properties": {
+          "epc_control_id": {
+            "type": "string",
+            "title": "Epc Control Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["CON_RIESGO", "AUSENTE", "CUBIERTO", "NO_EVALUADO"],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": ["epc_control_id", "status"],
+        "title": "SelectiveCoverageRow"
+      },
+      "SelectiveDecisionCounts": {
+        "properties": {
+          "confirmed_human": {
+            "type": "integer",
+            "title": "Confirmed Human",
+            "default": 0
+          },
+          "accepted_auto": {
+            "type": "integer",
+            "title": "Accepted Auto",
+            "default": 0
+          },
+          "dismissed": {
+            "type": "integer",
+            "title": "Dismissed",
+            "default": 0
+          },
+          "pending_decision": {
+            "type": "integer",
+            "title": "Pending Decision",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "SelectiveDecisionCounts",
+        "description": "ADR-034 Enmienda 1: the four numbers every screen and the report must distinguish."
+      },
+      "SelectiveReviewSummary": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "document_revision_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Revision Id"
+          },
+          "finding_count": {
+            "type": "integer",
+            "title": "Finding Count"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SelectiveDecisionCounts"
+          },
+          "control_coverage": {
+            "items": {
+              "$ref": "#/components/schemas/SelectiveCoverageRow"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 20,
+            "title": "Control Coverage"
+          },
+          "coverage_status": {
+            "type": "string",
+            "enum": ["COMPLETE", "COMPLETE_WITH_GAPS", "UNKNOWN", "LEGACY"],
+            "title": "Coverage Status",
+            "default": "UNKNOWN"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "section_coverage": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Coverage"
+          },
+          "unexamined_controls": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexamined Controls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "document_revision_id",
+          "finding_count",
+          "control_coverage"
+        ],
+        "title": "SelectiveReviewSummary"
       },
       "Severity": {
         "type": "string",
@@ -19599,7 +22881,7 @@
         "type": "object",
         "required": ["assessments"],
         "title": "SingleDocumentCoverage",
-        "description": "Single-document coverage: the six category assessments + preserved CROSS findings.\n\n``cross_findings`` holds the ``FindingSignal`` entries tagged ``CROSS``. They are\ncross-dimensional and CAN be produced from one document (``CROSS-BUDGET-SCOPE`` pairs\na BUDGET clause with a SCOPE clause; ``CROSS-SCHEDULE-DELIVERY`` pairs a TIME clause\nwith a TECHNICAL clause), so they are preserved verbatim rather than discarded, and are\nNOT attributed to any canonical category \u2014 a CROSS finding spans two dimensions and\ncarries a composite ``clause_id``, so single-category attribution would fabricate\nevidence (INV-1)."
+        "description": "Single-document coverage: the six category assessments + preserved CROSS findings.\n\n``cross_findings`` holds the ``FindingSignal`` entries tagged ``CROSS``. They are\ncross-dimensional and CAN be produced from one document (``CROSS-BUDGET-SCOPE`` pairs\na BUDGET clause with a SCOPE clause; ``CROSS-SCHEDULE-DELIVERY`` pairs a TIME clause\nwith a TECHNICAL clause), so they are preserved verbatim rather than discarded, and are\nNOT attributed to any canonical category — a CROSS finding spans two dimensions and\ncarries a composite ``clause_id``, so single-category attribution would fabricate\nevidence (INV-1)."
       },
       "SourceDiscrepanciesData": {
         "properties": {
@@ -20664,9 +23946,42 @@
             "title": "Authority",
             "default": "EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST"
           },
+          "health_use": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScheduleBaselineUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleForecastUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContractedBudgetUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BudgetForecastUse"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "role",
+                  "mapping": {
+                    "budget_contracted": "#/components/schemas/ContractedBudgetUse",
+                    "budget_forecast": "#/components/schemas/BudgetForecastUse",
+                    "schedule_baseline": "#/components/schemas/ScheduleBaselineUse",
+                    "schedule_forecast": "#/components/schemas/ScheduleForecastUse"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Use"
+          },
           "source_assessment": {
             "type": "string",
-            "const": "NOT_ASSESSED",
+            "enum": ["NOT_ASSESSED", "HEALTH_USE_APPROVED"],
             "title": "Source Assessment",
             "default": "NOT_ASSESSED"
           }
@@ -20737,9 +24052,42 @@
             "type": "string",
             "title": "Content Digest"
           },
+          "health_use": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScheduleBaselineUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScheduleForecastUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ContractedBudgetUse"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BudgetForecastUse"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "role",
+                  "mapping": {
+                    "budget_contracted": "#/components/schemas/ContractedBudgetUse",
+                    "budget_forecast": "#/components/schemas/BudgetForecastUse",
+                    "schedule_baseline": "#/components/schemas/ScheduleBaselineUse",
+                    "schedule_forecast": "#/components/schemas/ScheduleForecastUse"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Use"
+          },
           "source_assessment": {
             "type": "string",
-            "const": "NOT_ASSESSED",
+            "enum": ["NOT_ASSESSED", "HEALTH_USE_PROPOSED"],
             "title": "Source Assessment",
             "default": "NOT_ASSESSED"
           }
@@ -20835,7 +24183,7 @@
         "type": "string",
         "enum": ["free", "starter", "professional", "enterprise"],
         "title": "SubscriptionPlan",
-        "description": "Planes de suscripci\u00f3n disponibles."
+        "description": "Planes de suscripción disponibles."
       },
       "SystemStatusResponse": {
         "properties": {
@@ -21267,7 +24615,7 @@
           "updated_at"
         ],
         "title": "TenantResponse",
-        "description": "Response con informaci\u00f3n de Tenant."
+        "description": "Response con información de Tenant."
       },
       "TimelineItemResponse": {
         "properties": {
@@ -21470,7 +24818,7 @@
         "type": "object",
         "required": ["access_token", "expires_in"],
         "title": "TokenResponse",
-        "description": "Response con tokens de autenticaci\u00f3n.",
+        "description": "Response con tokens de autenticación.",
         "example": {
           "access_token": "example-access-token",
           "expires_in": 86400,
@@ -21626,7 +24974,7 @@
           "updated_at"
         ],
         "title": "UserResponse",
-        "description": "Response con informaci\u00f3n de Usuario."
+        "description": "Response con información de Usuario."
       },
       "UserRole": {
         "type": "string",
@@ -21702,7 +25050,7 @@
         "description": "Request para actualizar perfil de usuario.",
         "example": {
           "first_name": "Juan",
-          "last_name": "P\u00e9rez",
+          "last_name": "Pérez",
           "phone": "+34 600 000 000"
         }
       },
@@ -24184,6 +27532,20 @@
         "type": "object",
         "required": ["item_id", "decision"],
         "title": "WBSIntelligenceSelection"
+      },
+      "WBSLevelLimit": {
+        "properties": {
+          "max_levels": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Levels"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["max_levels"],
+        "title": "WBSLevelLimit"
       },
       "WBSLineageEdgeResponse": {
         "properties": {

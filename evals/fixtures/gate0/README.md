@@ -62,6 +62,11 @@ python evals/fixtures/gate0/generate_gate0.py          # regenerate in place + s
 python evals/fixtures/gate0/generate_gate0.py --check  # build twice in temp dirs, compare SHA-256 with committed files
 ```
 
+Use `--commencement YYYY-MM-DD --out /tmp/c2pro-plazos-piloto` for the synthetic deadline pilot.
+The custom output directory must be private and beneath the system temp directory (typically `/tmp`
+on Linux); the default still writes next to the generator. The pilot adds clauses 20.1–20.7,
+including the relative deadline in 20.7, without changing the five output filenames.
+
 The generator is deterministic (no randomness, fixed dates, reportlab `invariant=1`, xlsx zip
 timestamps and core properties pinned). Built-in verification asserts: 8–10 PDF pages; every oracle
 anchor (and related anchor) found verbatim on its stated page and unique in the PDF; BoQ line totals
@@ -79,5 +84,5 @@ ddf96c4a0e05c20905a4dbe6cbace287b1afe41554bbd734fc2b0aabcd24d1aa  gate0_budget.x
 27442870c6a24694f186811b5aae0a5ca9559fbdc41e02ac33127f4f65a6e214  gate0_schedule.xlsx
 4d1f1928435c93f512e8bc28d277bd6c0ba318bfe07c2ff9644a56425cea691c  gate0_schedule.csv
 615ebb8e420ae0ba7c9e74f5a7d9f954eb62aeb0bdf4128fd46b6a0fb5e6b94c  gate0_oracle.yaml
-737c312191c9f6ac01a74f5d6d1fee7b9778c611695dd529a5c4fabd7f06ebe8  generate_gate0.py
+6845d391ffa61ad519e916f9fedfbf79737b5a35b48f78c6b5ae260cc7ede0ae  generate_gate0.py
 ```

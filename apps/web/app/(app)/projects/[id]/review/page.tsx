@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dialog';
 import { useProject } from '@/hooks/useProject';
 import { showToast } from '@/lib/ui/toast';
+import { deadlineQueryKey } from '@/lib/alerts/deadline-query-key';
 import {
   useListReviewQueueApiV1HitlQueueGet,
   useApproveItemApiV1HitlQueueItemIdApprovePost,
@@ -197,11 +198,11 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
   // A review decision changes the document's lifecycle (it resumes or needs changes). The Documents
   // list is cached for minutes and stops polling on a "review required" row, so without this it
   // keeps showing the pre-decision state until a manual reload.
-  // HITL can change trusted document lifecycle AND Health/Coherence. Keep all
-  // three views synchronized after the server records a decision; no automatic
-  // Score or analysis-complete claim is made by these cache invalidations.
+  // A decision can change the authoritative contract dates, Health and Coherence.
+  // Refresh their caches without assuming that asynchronous analysis has completed.
   const refreshProjectAfterDecision = () => {
     void queryClient.invalidateQueries({ queryKey: ['project-documents', projectId] });
+    void queryClient.invalidateQueries({ queryKey: deadlineQueryKey(projectId) });
     void queryClient.invalidateQueries({
       queryKey: getGetProjectHealthApiV1ProjectsProjectIdHealthGetQueryKey(projectId),
     });

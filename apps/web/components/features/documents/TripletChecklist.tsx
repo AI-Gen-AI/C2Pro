@@ -13,7 +13,7 @@ export type TripletSlotType = Extract<DocumentType, "contract" | "budget" | "sch
  * `analyzed`: a B1 (selective review) contract. Its findings exist and are decided one by one, so it is present for
  * coherence purposes and is never "pending approval".
  */
-export type TripletSlotState = "missing" | "processing" | "awaiting_approval" | "analyzed" | "ready";
+export type TripletSlotState = "missing" | "processing" | "stored_for_review" | "awaiting_approval" | "analyzed" | "ready";
 
 export type TripletSlot = {
   type: TripletSlotType;
@@ -62,9 +62,11 @@ export function deriveTripletChecklist(
         ? "ready"
         : matchingDocuments.some((document) => isAwaitingApprovalStatus(document.lifecycleStatus))
           ? options.selective && type === "contract" ? "analyzed" : "awaiting_approval"
-          : matchingDocuments.length > 0
-            ? "processing"
-            : "missing",
+          : matchingDocuments.length === 0
+            ? "missing"
+            : matchingDocuments.every((document) => document.status === "stored_for_review")
+              ? "stored_for_review"
+              : "processing",
     } satisfies TripletSlot;
   });
 
@@ -91,6 +93,7 @@ export function stateLabel(state: TripletSlotState): string {
   if (state === "ready") return "Listo";
   if (state === "analyzed") return "Análisis completado";
   if (state === "processing") return "En proceso";
+  if (state === "stored_for_review") return "Fuente guardada";
   if (state === "awaiting_approval") return "Pendiente de aprobación";
   return "No subido";
 }

@@ -17,6 +17,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.project_state.domain.coverage import RiskCoverage
 from src.project_state.domain.entities import (
     Clause,
     Obligation,
@@ -50,6 +51,10 @@ class ProjectState(BaseModel):
 
     # ── Reserved seam: future Procurement Intelligence (canon Phase 3) — NO logic ──
     procurement_refs: list[UUID] = Field(default_factory=list)
+
+    # Verified-subset coverage bound to THIS state (JV1); see coverage_binding.
+    # Absent/stale => Health treats risk coverage as unknown.
+    risk_coverage: RiskCoverage | None = None
 
     def with_lifecycle(self, status: LifecycleStatus) -> ProjectState:
         """Immutable lifecycle transition — returns a new aggregate."""

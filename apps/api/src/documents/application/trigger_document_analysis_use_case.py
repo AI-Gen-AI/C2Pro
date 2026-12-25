@@ -14,7 +14,11 @@ from src.analysis.ports.orchestrator import AnalysisOrchestrator
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
 from src.documents.domain.models import Document
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.document_repository import IDocumentRepository
 
 logger = logging.getLogger(__name__)
@@ -77,6 +81,8 @@ class TriggerDocumentAnalysisUseCase:
         document = await self._load_document(tenant_id=tenant_id, document_id=document_id)
         if not document:
             raise ValueError("document not found or access denied")
+        if is_health_schedule_csv(getattr(document, "document_type", None), getattr(document, "filename", None)):
+            raise ValueError("Schedule CSV uses the version review flow.")
         if is_analysis_excluded(getattr(document, "document_type", None)):
             # PC-2b.3: a WBS source never enters N1-N17 (it is parsed by the WBS importer only).
             raise ValueError(WBS_ANALYSIS_EXCLUDED_DETAIL)
@@ -99,6 +105,10 @@ class TriggerDocumentAnalysisUseCase:
         # N1-N17 graph only when parsed_text + RAG chunks exist and otherwise marks
         # the document ANALYZED. Gating here stranded structured docs in
         # parsed_pending_analysis and flooded the DLQ ("parsed_text not available").
+        # Local import: ``src.core.tasks`` imports the ingestion task module, which
+        # imports this one; a module-level import here would be circular.
+        from src.core.tasks.queues import QUEUE_ANALYSIS
+
         task = self._get_analysis_task()
         # Only a dedicated server-issued, exact-scope pilot marker may route
         # this analysis to the N4-only worker. An ordinary reprocess retains
@@ -125,7 +135,7 @@ class TriggerDocumentAnalysisUseCase:
         # ingestion handed over to it.
         if generation is not None:
             task_kwargs["generation"] = generation
-        async_result = task.apply_async(kwargs=task_kwargs, queue="document_parsing")
+        async_result = task.apply_async(kwargs=task_kwargs, queue=QUEUE_ANALYSIS)
         task_id = async_result.id
         logger.info(
             "document_analysis_task_enqueued",
@@ -134,12 +144,12 @@ class TriggerDocumentAnalysisUseCase:
                 "tenant_id": str(effective_tenant_id),
                 "task_name": task.name,
                 "task_id": task_id,
-                "queue": "document_parsing",
+                "queue": QUEUE_ANALYSIS,
             },
         )
         return {
             "status": "queued",
             "task_id": task_id,
             "task_name": task.name,
-            "queue": "document_parsing",
+            "queue": QUEUE_ANALYSIS,
         }

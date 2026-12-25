@@ -10,6 +10,7 @@ from uuid import UUID
 
 from src.alerts.application.dtos import BulkOperationResponse
 from src.alerts.application.ports.alert_repository import IAlertRepository
+from src.alerts.domain.contract_deadline import require_generic_alert
 from src.alerts.domain.enums import AlertSeverity
 
 
@@ -63,6 +64,7 @@ class BulkReviewAlertsUseCase:
             if alert is None:
                 errors.append(alert_id_str)
                 continue
+            require_generic_alert(alert.rule_id)
             alerts.append(alert)
 
         from src.analysis.domain.selective_review import marker
