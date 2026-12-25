@@ -17,10 +17,19 @@ from src.temporal.adapters.persistence.models import DocumentRevisionORM, Projec
 from src.wbs.adapters.http.governance_router import _candidate
 from src.wbs.adapters.persistence.governance_models import WBSChangeSetNodeORM, WBSChangeSetORM
 from src.wbs.adapters.persistence.models import WBSNodeORM
+from src.wbs.application.governed_change_service import AddNode, WBSGovernedChangeService
+from src.wbs.domain.governance import GovernanceRuleError
 from src.wbs.imports.service import WBSImportService
 from src.wbs.proposals.service import InitialProposalService
 from tests.modules.integration.test_adr037_wbs_proposal_api import _fixture
-from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope, _user
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
+    Scope,
+    _project,
+    _scope,
+    _user,
+)
+from tests.modules.integration.test_pc2a2_wbs_governed_api import _call as _governance_call
+from tests.modules.integration.test_pc2a2_wbs_governed_api import _journey_to_submitted
 from tests.modules.integration.test_pc2b3_wbs_import import PLANT_CSV, _wbs_document
 from tests.modules.integration.test_pc2b3_wbs_import_api import _call
 
@@ -30,6 +39,7 @@ from tests.modules.integration.test_pc2b3_wbs_import_api import _call
 async def test_import_and_selected_proposal_materialize_once_in_one_draft(db: AsyncSession, monkeypatch, profile, label):
     scope = await _scope(db)
     other = await _scope(db)
+    other_project = Scope(scope.tenant, await _project(db, scope.tenant), scope.author, scope.admin, scope.admin2)
     reader = await _user(db, scope.tenant, UserRole.VIEWER)
     schedule, budget, contract = _fixture(label)
     approved = True
@@ -61,6 +71,7 @@ async def test_import_and_selected_proposal_materialize_once_in_one_draft(db: As
     }
     payload = {"title": "Combinación revisada", "combination": combination}
     assert (await _call(db, other, other.author, "POST", route, payload)).status_code == 404
+    assert (await _call(db, other_project, scope.author, "POST", route, payload)).status_code == 404
     assert (await _call(db, scope, reader, "POST", route, payload)).status_code == 403
     assert (await _call(db, scope, scope.author, "POST", route, {"title": "Inyección", "combination": {
         **combination, "provider": "model",
@@ -76,6 +87,33 @@ async def test_import_and_selected_proposal_materialize_once_in_one_draft(db: As
     assert refused.status_code == 409 and refused.json()["error_code"] == "WBS_PROPOSAL_APPROVED_SOURCES_REQUIRED"
     assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
     approved = True
+    duplicate = await _call(db, scope, scope.author, "POST", route, {
+        **payload, "combination": {**combination, "placements": combination["placements"] * 2},
+    })
+    assert duplicate.status_code == 422 and duplicate.json()["error_code"] == "WBS_COMBINATION_DUPLICATE_SELECTION"
+    assert await db.scalar(select(func.count()).select_from(WBSChangeSetORM)) == 0
+
+    # Fail at the fifth command after four imported nodes and the candidate row were written in the transaction.
+    dispatch = WBSGovernedChangeService._dispatch
+    invoked = 0
+
+    async def fail_on_proposal(self, change_set, command, **kwargs):
+        nonlocal invoked
+        invoked += 1
+        if invoked == 5:
+            assert isinstance(command, AddNode) and command.spec.name == selected.name
+            await self.session.flush()
+            assert await self.session.scalar(select(func.count()).select_from(WBSChangeSetNodeORM)) == 4
+            raise GovernanceRuleError("synthetic failure after the import rows were staged")
+        return await dispatch(self, change_set, command, **kwargs)
+
+    with monkeypatch.context() as scoped_patch:
+        scoped_patch.setattr(WBSGovernedChangeService, "_dispatch", fail_on_proposal)
+        rolled_back = await _call(db, scope, scope.author, "POST", route, payload)
+    assert invoked == 5 and rolled_back.status_code == 422
+    assert rolled_back.json()["error_code"] == "WBS_CHANGE_SET_INVALID"
+    for table in (WBSChangeSetORM, WBSChangeSetNodeORM, WBSNodeORM):
+        assert await db.scalar(select(func.count()).select_from(table)) == 0
     result = await _call(db, scope, scope.author, "POST", route, payload)
     assert result.status_code == 201, result.text
     draft = result.json()
@@ -97,6 +135,23 @@ async def test_import_and_selected_proposal_materialize_once_in_one_draft(db: As
                              params={"change_set_id": str(draft_id)})
     assert comparison.status_code == 200, comparison.text
     assert {row["status"] for row in comparison.json()["rows"]} == {"UNCHANGED"}
+    governed = f"/change-sets/{draft_id}"
+    proposal_node_id = str(combined.node_id)
+    read = await _governance_call(db, scope, scope.author, "GET", governed)
+    assert read.status_code == 200
+    assert read.json()["status"] == "DRAFT" and read.json()["submitted_revision"] is None
+    early_approval = await _governance_call(db, scope, scope.admin, "POST", governed + "/approve", {
+        "expected_revision": 2, "expected_digest": read.json()["current_digest"],
+    })
+    assert early_approval.status_code == 409
+    renamed = await _governance_call(db, scope, scope.author, "POST", governed + "/commands", {
+        "expected_revision": 2, "command": {"type": "UPDATE_NODE", "node_id": proposal_node_id, "name": "Alcance editado"},
+    })
+    assert renamed.status_code == 200, renamed.text
+    after = await _governance_call(db, scope, scope.author, "GET", governed)
+    edited, = [node for node in after.json()["nodes"] if node["node_id"] == proposal_node_id]
+    assert edited["name"] == "Alcance editado" and edited["sources"] == [{"kind": "schedule", "locator": "Cronograma!2"}]
+    assert after.json()["status"] == "DRAFT" and not await db.scalar(select(func.count()).select_from(WBSNodeORM))
 
 
 async def _put_approved_source(db: AsyncSession, scope, family, revision_id, source=None):
@@ -139,14 +194,18 @@ async def _blocked(db: AsyncSession, waiting: int, blocker: int) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("replacement_first", [True, False])
-async def test_contract_replacement_and_combined_materialization_serialize(
-    db: AsyncSession, test_session_factory, monkeypatch, replacement_first: bool,
+@pytest.mark.parametrize("invalidated_family", ["contract", "schedule", "budget"])
+async def test_source_replacement_and_combined_materialization_serialize(
+    db: AsyncSession, test_session_factory, monkeypatch, replacement_first: bool, invalidated_family: str,
 ) -> None:
     scope = await _scope(db)
     schedule, budget, contract = _fixture("Montaje de estructura")
-    document_id, artifact_id, review_id = await _put_approved_source(db, scope, "contract", contract.revision_id)
+    contract_doc, contract_artifact, review_id = await _put_approved_source(db, scope, "contract", contract.revision_id)
+    pinned = {"contract": (contract_doc, contract_artifact)}
     for item in (schedule, budget):
-        await _put_approved_source(db, scope, item.source.family, item.evidence.revision_id, item.source)
+        doc, artifact, _ = await _put_approved_source(db, scope, item.source.family, item.evidence.revision_id, item.source)
+        pinned[item.source.family] = (doc, artifact)
+    document_id, artifact_id = pinned[invalidated_family]
     import_document_id, _ = await _wbs_document(db, scope, PLANT_CSV)
     parsed = await _call(db, scope, scope.author, "POST", "", {"document_id": str(import_document_id)})
     assert parsed.status_code == 201, parsed.text
@@ -185,7 +244,8 @@ async def test_contract_replacement_and_combined_materialization_serialize(
         replacement_pid = await replacement.scalar(text("SELECT pg_backend_pid()"))
 
         async def replace():
-            # Same document lock as the trusted whole-document finalizer. Only its effect is seeded here.
+            # Same document fence used by whole-document and processing writers. Here we seed
+            # their database effect, not the graph workflow or a production review finalizer.
             await replacement.execute(select(DocumentORM.id).where(DocumentORM.id == document_id).with_for_update())
             await replacement.execute(update(DocumentArtifactORM).where(DocumentArtifactORM.artifact_id == artifact_id)
                                       .values(lifecycle_status="superseded"))
@@ -223,3 +283,78 @@ async def test_contract_replacement_and_combined_materialization_serialize(
         WBSChangeSetORM.project_id == scope.project))
     assert drafts == (0 if replacement_first else 1)
     assert not await db.scalar(select(func.count()).select_from(WBSNodeORM).where(WBSNodeORM.project_id == scope.project))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approval_first", [True, False])
+async def test_competing_baseline_approval_never_promotes_a_combined_draft(
+    db: AsyncSession, test_session_factory, monkeypatch, approval_first: bool,
+) -> None:
+    scope = await _scope(db)
+    schedule, budget, contract = _fixture("Montaje de estructura")
+    await _put_approved_source(db, scope, "contract", contract.revision_id)
+    for evidence in (schedule, budget):
+        await _put_approved_source(db, scope, evidence.source.family, evidence.evidence.revision_id, evidence.source)
+    input_doc, _ = await _wbs_document(db, scope, PLANT_CSV)
+    parsed = await _call(db, scope, scope.author, "POST", "", {"document_id": str(input_doc)})
+    assert parsed.status_code == 201
+    imported = parsed.json()
+    proposal, digest = await InitialProposalService(db).preview(
+        tenant=scope.tenant, project=scope.project, actor=scope.author, provider="deterministic", profile="epc",
+    )
+    choice = next(n for n in proposal.nodes if n.work_package)
+    payload = {"title": "Propuesta combinada", "combination": {
+        "profile": "epc", "expected_import_digest": imported["snapshot_digest"], "expected_proposal_digest": digest,
+        "placements": [{"proposal_ref": choice.ref, "parent_import_ref": None}],
+    }}
+    candidate_id, submitted = await _journey_to_submitted(db, scope)
+    approval_args = {"project_id": scope.project, "tenant_id": scope.tenant, "actor": scope.admin,
+                     "change_set_id": UUID(candidate_id), "expected_revision": submitted["submitted_revision"],
+                     "expected_digest": submitted["submitted_digest"]}
+    ready, release = asyncio.Event(), asyncio.Event()
+    original = WBSImportService._combined_steps
+
+    async def gate_after_checks(self, *args, **kwargs):
+        result = await original(self, *args, **kwargs)
+        ready.set()
+        await release.wait()
+        return result
+
+    if not approval_first:
+        monkeypatch.setattr(WBSImportService, "_combined_steps", gate_after_checks)
+    async with test_session_factory() as importing, test_session_factory() as approving:
+        import_pid = await importing.scalar(text("SELECT pg_backend_pid()"))
+        approval_pid = await approving.scalar(text("SELECT pg_backend_pid()"))
+        service = WBSGovernedChangeService(approving)
+        if approval_first:
+            approved = await service.approve(**approval_args)
+        materializing = asyncio.create_task(_call(importing, scope, scope.author, "POST",
+                                                   f"/{imported['id']}/candidates", payload))
+        approval_task = None
+        try:
+            if approval_first:
+                await _blocked(db, import_pid, approval_pid)
+                await approving.commit()
+                result = await asyncio.wait_for(materializing, 5)
+                assert result.status_code == 409 and result.json()["error_code"] == "WBS_IMPORT_BASELINE_EXISTS"
+                assert not approved.stale_change_set_ids
+            else:
+                await asyncio.wait_for(ready.wait(), 5)
+                approval_task = asyncio.create_task(service.approve(**approval_args))
+                await _blocked(db, approval_pid, import_pid)
+                release.set()
+                result = await asyncio.wait_for(materializing, 5)
+                assert result.status_code == 201 and result.json()["status"] == "DRAFT"
+                approved = await asyncio.wait_for(approval_task, 5)
+                await approving.commit()
+                assert approved.stale_change_set_ids == [UUID(result.json()["change_set_id"])]
+        finally:
+            release.set()
+            for pending in (materializing, approval_task):
+                if pending is not None and not pending.done():
+                    pending.cancel()
+                    await asyncio.gather(pending, return_exceptions=True)
+    canonical_names = set((await db.scalars(select(WBSNodeORM.name).where(WBSNodeORM.project_id == scope.project))).all())
+    assert canonical_names == {"Civil works", "Earthworks"}
+    changes = (await db.scalars(select(WBSChangeSetORM).where(WBSChangeSetORM.project_id == scope.project))).all()
+    assert {row.status for row in changes} == ({"APPLIED"} if approval_first else {"APPLIED", "STALE"})

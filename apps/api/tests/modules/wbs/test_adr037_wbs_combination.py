@@ -130,3 +130,25 @@ async def test_combination_refuses_the_whole_invalid_selection(imported, failure
         plan_additions(
             rows=rows, proposal=proposal, placements=options, max_levels=max_levels
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["no_rows", "model", "limit", "duplicate_ref", "orphan", "import_too_deep"])
+async def test_combination_rejects_non_materializable_inputs(imported, scenario):
+    proposal = await _proposal("epc")
+    selected = next(node for node in proposal.nodes if node.work_package)
+    rows, max_levels, error = imported, 4, "WBS_COMBINATION_INVALID_SOURCE"
+    if scenario == "no_rows":
+        rows = ()
+    elif scenario == "model":
+        proposal = proposal.model_copy(update={"provider": "model"})
+    elif scenario == "limit":
+        max_levels = 6
+    elif scenario == "duplicate_ref":
+        rows, error = (imported[0], imported[0]), "WBS_COMBINATION_INVALID_IMPORT_HIERARCHY"
+    elif scenario == "orphan":
+        rows, error = tuple(reversed(imported)), "WBS_COMBINATION_INVALID_IMPORT_HIERARCHY"
+    else:
+        max_levels, error = 1, "WBS_COMBINATION_DEPTH_LIMIT"
+    with pytest.raises(CombinationInvalid, match=error):
+        plan_additions(rows=rows, proposal=proposal, placements=[Placement(selected.ref, None)], max_levels=max_levels)

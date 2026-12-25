@@ -282,12 +282,12 @@ class WBSImportService:
         if not can_author(actor.kind, actor.role):
             raise WBSImportForbiddenError("only a human user or admin can create a candidate from a WBS import")
         if combination is not None:
-            # Whole-document finalization orders through DOCUMENT even when it does not take PROJECT.
-            # Structured-source approval takes DOCUMENT then PROJECT. Keep the same order, and hold
-            # every scoped contract document while resolving the approval pinned by the budget.
+            # Whole-document writers may lock only DOCUMENT. Structured-source approval takes
+            # DOCUMENT then PROJECT. Match that order for every eligible source document before
+            # re-reading receipts; holding PROJECT alone cannot serialize a document-only writer.
             await self.session.execute(select(DocumentORM.id).where(
                 DocumentORM.tenant_id == tenant_id, DocumentORM.project_id == project_id,
-                DocumentORM.document_type == DocumentType.CONTRACT.value,
+                DocumentORM.document_type.in_((DocumentType.CONTRACT, DocumentType.BUDGET, DocumentType.SCHEDULE)),
             ).order_by(DocumentORM.id).with_for_update(read=True))
         await self._project(project_id, tenant_id, lock=True)  # ordered against a concurrent approval
         source = await self.get_import(project_id=project_id, tenant_id=tenant_id, import_id=import_id)

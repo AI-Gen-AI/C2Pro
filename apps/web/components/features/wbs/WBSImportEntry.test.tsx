@@ -283,6 +283,91 @@ describe("WBS upload and explicit candidate entry", () => {
     expect(onDraftCreated).not.toHaveBeenCalled();
   });
 
+  it.each(["ambiguous", "unexpected-profile"])(
+    "keeps the combined draft disabled after a %s preview",
+    async (reason) => {
+      if (reason === "ambiguous") {
+        api.proposal.mockRejectedValue({
+          response: { data: { error_code: "WBS_PROPOSAL_AMBIGUOUS_SOURCE" } },
+        });
+      } else {
+        api.proposal.mockResolvedValue({
+          ...preview,
+          proposal: { ...preview.proposal, profile: "software" },
+        });
+      }
+      render(
+        <WBSImportEntry
+          projectId="project-a"
+          disabled={false}
+          onDraftCreated={vi.fn()}
+        />,
+      );
+      choose();
+      load();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Combinar con mejoras de fuentes aprobadas",
+        }),
+      );
+      fireEvent.change(
+        screen.getByLabelText("Tipo de proyecto para comparar"),
+        { target: { value: "epc" } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Comparar mejoras" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        reason === "ambiguous"
+          ? "Hay más de una fuente aprobada"
+          : "No se pudieron proponer mejoras",
+      );
+      expect(
+        screen.getByRole("button", { name: "Crear un borrador combinado" }),
+      ).toBeDisabled();
+      expect(api.draft).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows explicit root placement and does not repeat a combined write after a lost response", async () => {
+    api.proposal.mockResolvedValue(preview);
+    api.draft.mockRejectedValue(new Error("connection lost"));
+    const created = vi.fn();
+    render(
+      <WBSImportEntry
+        projectId="project-a"
+        disabled={false}
+        onDraftCreated={created}
+      />,
+    );
+    await openCombination();
+    fireEvent.change(screen.getByLabelText("Ubicación de la mejora 1"), {
+      target: { value: "root" },
+    });
+    expect(screen.getByText("Ubicación: primer nivel")).toBeInTheDocument();
+    const create = screen.getByRole("button", {
+      name: "Crear un borrador combinado",
+    });
+    fireEvent.click(create);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Revisa los cambios de WBS",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Crear un borrador combinado" }),
+    ).not.toBeInTheDocument();
+    expect(api.draft).toHaveBeenCalledExactlyOnceWith(
+      "project-a",
+      "import-a",
+      expect.objectContaining({
+        combination: expect.objectContaining({
+          placements: [
+            { proposal_ref: "schedule-leaf", parent_import_ref: null },
+          ],
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(created).not.toHaveBeenCalled();
+  });
+
   it("blocks an invalid source and displays the parser diagnostic with its location", async () => {
     api.parse.mockResolvedValue({
       ...imported,

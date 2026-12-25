@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from hashlib import sha256
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -55,7 +55,7 @@ class WBSInitialProposal(_Value):
     nodes: tuple[WBSProposedNode, ...] = Field(min_length=1, max_length=MAX_PROPOSAL_NODES)
 
     def digest(self, context: ProposalContext, *, receipts: Sequence[RevisionEvidence] = ()) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "schema": PROPOSAL_SCHEMA,
             "context": context.model_dump(mode="json"),
             "proposal": self.model_dump(mode="json"),

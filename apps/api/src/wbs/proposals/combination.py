@@ -96,8 +96,8 @@ def plan_additions(
         if node.ref not in selected:
             continue
         # Server-created codes are stable in proposal order and cannot replace imported codes.
-        while (code := f"PROP-{next_code}").casefold() in used_codes:
+        while (new_code := f"PROP-{next_code}").casefold() in used_codes:
             next_code += 1
-        additions.append(ProposedAddition(node, selected[node.ref], code))
+        additions.append(ProposedAddition(node, selected[node.ref], new_code))
         next_code += 1
     return tuple(additions)
