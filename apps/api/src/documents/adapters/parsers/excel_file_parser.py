@@ -29,6 +29,13 @@ class ExcelParsingError(Exception):
     pass
 
 
+class ForecastBudgetUpload(ExcelParsingError):
+    """An explicitly labelled amount-only forecast needs its strict upload parser."""
+
+
+FORECAST_AMOUNT_HEADERS = frozenset({"importe previsto", "valor previsto", "forecast amount", "coste previsto"})
+
+
 class SourceRows(list[dict[str, Any]]):
     """Rows with workbook-level coverage, without altering the clean row schema."""
 
@@ -471,17 +478,17 @@ class ExcelFileParser:
 
     async def parse_budget(
         self, file_path: Path, *, include_evidence: bool = False,
-        source_bytes: bytes | None = None
+        source_bytes: bytes | None = None, route_forecast_upload: bool = False,
     ) -> list[dict[str, Any]]:
         """Run synchronous openpyxl parsing and resource cleanup off the event loop."""
         return await asyncio.to_thread(
             self._parse_budget_sync, file_path, include_evidence=include_evidence,
-            source_bytes=source_bytes,
+            source_bytes=source_bytes, route_forecast_upload=route_forecast_upload,
         )
 
     def _parse_budget_sync(
         self, file_path: Path, *, include_evidence: bool = False,
-        source_bytes: bytes | None = None
+        source_bytes: bytes | None = None, route_forecast_upload: bool = False,
     ) -> list[dict[str, Any]]:
         """
         Parses budget data from a standard Excel file format.
@@ -572,6 +579,11 @@ class ExcelFileParser:
                 sheet.cell(row=header_row_index, column=i).value
                 for i in range(1, len(headers) + 1)
             ]
+            minimal = not {"quantity", "unit price"}.intersection(headers)
+            if route_forecast_upload and minimal and any(
+                self._normalize_header(label) in FORECAST_AMOUNT_HEADERS for label in raw_headers
+            ):
+                raise ForecastBudgetUpload("Amount-only forecast requires the strict budget parser")
             header_currencies = self._budget_header_currencies(headers, raw_headers)
             header_currency = next(iter(header_currencies)) if len(header_currencies) == 1 else None
             warnings: list[str] = []
@@ -579,7 +591,6 @@ class ExcelFileParser:
             evaluator = _FormulaEvaluator(formula_workbook or workbook)
             fields = {"item", "quantity", "unit price", "total", "unit", "currency", "tax basis", "wbs node id"}
             anchors = self._merged_anchors(evidence_formula_sheet, header_row_index, headers, {"item", "unit", "currency", "tax basis", "wbs node id"})
-            minimal = not {"quantity", "unit price"}.intersection(headers)
             budget_data: BudgetRows = BudgetRows()
             budget_data.currencies.update(header_currencies)
             for row_index, row in enumerate(
