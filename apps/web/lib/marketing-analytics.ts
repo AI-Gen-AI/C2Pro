@@ -5,9 +5,19 @@
 import type { BeforeSendEvent } from "@vercel/analytics/next";
 import { isMarketingPath } from "@/lib/marketing-routes";
 
+const CAMPAIGN_PARAMS: ReadonlySet<string> = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+]);
+
 /**
- * Lets through public landing views only, and strips every query parameter
- * except campaign tags so personal data in a URL never reaches analytics.
+ * Lets through public landing views only. From the page URL it keeps the five
+ * standard campaign tags, drops any whose value contains "@", and removes the
+ * fragment. It does not detect other personal data inside a tag value, and it
+ * does not handle the referrer.
  */
 export function filterMarketingEvent(
   event: BeforeSendEvent,
@@ -17,8 +27,11 @@ export function filterMarketingEvent(
   const url = new URL(event.url);
   if (!isMarketingPath(url.pathname)) return null;
 
-  for (const key of [...url.searchParams.keys()]) {
-    if (!key.startsWith("utm_")) url.searchParams.delete(key);
+  // Iterate over a copy: deleting while iterating the live list skips entries.
+  for (const [key, value] of [...url.searchParams]) {
+    if (!CAMPAIGN_PARAMS.has(key) || value.includes("@")) {
+      url.searchParams.delete(key);
+    }
   }
   url.hash = "";
 

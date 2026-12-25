@@ -35,4 +35,26 @@ describe("WEB-00-C2P-04 marketing analytics filter", () => {
       url: "https://www.c2pro.io/?utm_source=linkedin&utm_campaign=piloto",
     });
   });
+
+  it.each(["source", "medium", "campaign", "term", "content"])(
+    "keeps utm_%s",
+    (name) => {
+      const url = `https://www.c2pro.io/?utm_${name}=piloto`;
+
+      expect(send(url)).toEqual({ type: "pageview", url });
+    },
+  );
+
+  it.each([
+    "utm_email=ana%40empresa.com",
+    "utm_source=ana%40empresa.com",
+    "utm_source=ana@empresa.com",
+    "utm_source=linkedin&utm_source=ana%40empresa.com",
+    "utm_id=ana",
+  ])("removes %s", (query) => {
+    expect(send(`https://www.c2pro.io/?${query}`)).toEqual({
+      type: "pageview",
+      url: "https://www.c2pro.io/",
+    });
+  });
 });
