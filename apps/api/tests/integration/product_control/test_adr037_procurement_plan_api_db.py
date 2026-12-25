@@ -1,6 +1,7 @@
 """Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import asyncpg
@@ -33,7 +34,7 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
     sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        _alembic("upgrade", "20261223_0003")
+        _alembic("upgrade", "20261223_0004")
         async with sessionmaker() as db:
             owner, outsider = await _scope(db), await _scope(db)
             empty = await _project(db, owner.tenant)
@@ -111,7 +112,33 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert result.json()["wbs"]["node_id"] == reassign["new_node_id"]
             assert [v["node_id"] for v in result.json()["wbs_history"]] == [reassign["expected_node_id"], reassign["new_node_id"]]
             assert (await http.put(link_url, json=reassign)).status_code == 409
+            status_url = f"{path}/packages/{saved['id']}/status-events"
+            today = datetime.now(UTC).date()
+            update = {"status": "in_transit", "effective_on": today.isoformat()}
+            assert saved["current_status"] is None and saved["status_history"] == []
+            assert (await http.post(status_url, json={**update, "actor_id": str(uuid4())})).status_code == 422
+            tomorrow = (today + timedelta(days=1)).isoformat()
+            assert (await http.post(status_url, json={**update, "effective_on": tomorrow})).status_code == 422
+            assert (await http.post(status_url, json={**update, "status": "unknown"})).status_code == 422
+            read_only = True
+            assert (await http.post(status_url, json=update)).status_code == 403
+            read_only = False
+            assert (await http.post(f"{foreign_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            assert (await http.post(f"{empty_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            result = await http.post(status_url, json=update)
+            assert result.status_code == 201, result.text
+            first = result.json()
+            assert first["actor_id"] == str(owner.author.user_id)
+            assert datetime.fromisoformat(first["recorded_at"]).astimezone(UTC).date() == today
+            result = await http.post(status_url, json={"status": "awarded",
+                "effective_on": (today - timedelta(days=1)).isoformat()})
+            assert result.status_code == 201, result.text
+            current = (await http.get(path)).json()["packages"][0]
+            assert current["current_status"] == first
+            assert [v["status"] for v in current["status_history"]] == ["in_transit", "awarded"]
         await _component_rls_probe(owner.tenant, outsider.tenant)
+        await _status_ledger_probe(owner.tenant, outsider.tenant, owner.author.user_id, saved["id"])
+
     finally:
         await engine.dispose()
         await _drop_scratch_database()
@@ -135,6 +162,44 @@ async def _component_rls_probe(owner, outsider):
             with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
                 await conn.execute("INSERT INTO procurement_package_components VALUES ($1,$2,$3,$4,'X','X','own_supply')",
                                    uuid4(), owner, uuid4(), uuid4())
+        finally:
+            await tx.rollback()
+    finally:
+        await conn.close()
+
+
+async def _status_ledger_probe(owner, outsider, actor, package):
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    try:
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            rel = "procurement_package_status_history"
+            assert tuple(await conn.fetchrow("SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                                             "WHERE oid='public.procurement_package_status_history'::regclass")) == (True, True)
+            for command in (f"UPDATE {rel} SET status='awarded'", f"DELETE FROM {rel}"):
+                with pytest.raises(asyncpg.RestrictViolationError, match="append-only"):
+                    async with conn.transaction():
+                        await conn.execute(command)
+            await conn.execute("CREATE ROLE procurement_status_probe NOLOGIN NOBYPASSRLS")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO procurement_status_probe")
+            await conn.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {rel} TO procurement_status_probe")
+            await conn.execute("GRANT SELECT ON public.users TO procurement_status_probe")
+            await conn.execute("SET LOCAL ROLE procurement_status_probe")
+            for tenant, count in ((str(owner), 2), (str(outsider), 0), ("", 0)):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == count
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(owner))
+            assert await conn.execute(f"UPDATE {rel} SET status='awarded'") == "UPDATE 0"
+            assert await conn.execute(f"DELETE FROM {rel}") == "DELETE 0"
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                async with conn.transaction():
+                    await conn.execute(f"INSERT INTO {rel} (id,tenant_id,project_id,package_id,status,effective_on,actor_id) "
+                                       "VALUES ($1,$2,$3,$4,'awarded',(now() AT TIME ZONE 'UTC')::date,$5)",
+                                       uuid4(), owner, uuid4(), package, actor)
+            await conn.execute("RESET ROLE")
+            assert await conn.execute("DELETE FROM procurement_packages WHERE id=$1", package) == "DELETE 1"
+            assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == 0  # governed cleanup cascade only
         finally:
             await tx.rollback()
     finally:
