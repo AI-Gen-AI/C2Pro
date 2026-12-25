@@ -15,7 +15,7 @@ boto3==1.43.64
 botocore==1.43.103
 catalogue==2.0.10
 celery==5.6.3
-certifi==2026.7.22
+certifi==2026.10.18
 cffi==2.1.1
 charset-normalizer==3.5.1
 click==8.5.0
@@ -29,7 +29,7 @@ cryptography==50.0.1
 cymem==2.0.13
 deprecation==2.1.0
 distro==1.9.0
-dnspython==2.8.0
+dnspython==2.9.2
 docker==7.2.0
 docstring-parser==0.18.0
 email-validator==2.3.0
@@ -37,7 +37,7 @@ et-xmlfile==2.0.0
 factory-boy==3.3.3
 faker==40.36.0
 fastapi==0.141.1
-filelock==4.0.4
+filelock==4.2.1
 freezegun==1.5.5
 graphql-core==3.2.12
 greenlet==3.5.6
