@@ -180,7 +180,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
     hero: {
       badge: "Programa piloto · en validación",
       h1: "Tres documentos. Una sola verdad.",
-      lead: "C2Pro cruza contrato, cronograma y presupuesto para detectar incoherencias, desviaciones y riesgos — con evidencia citada y validación humana experta antes de cada decisión.",
+      lead: "C2Pro cruza contrato, cronograma y presupuesto para detectar incoherencias, desviaciones y riesgos — con evidencia citada para que decidas con criterio.",
       ctaPrimary: "Unirse al piloto",
       ctaSecondary: "Ver demo ilustrativa",
       trustNote:
@@ -228,15 +228,15 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       eyebrow: "La ventaja de la supervisión humana",
       h2: "Velocidad de máquina, criterio de experto.",
       prose:
-        "C2Pro no decide por ti. Procesa el volumen documental y eleva los hallazgos a un especialista que los valida antes de que lleguen a tu mesa. Esa supervisión es lo que convierte un análisis rápido en una decisión defendible.",
+        "C2Pro no decide por ti. Procesa el volumen documental y marca para revisión los hallazgos críticos y las discrepancias. Ese criterio experto es lo que convierte un análisis rápido en una decisión defendible.",
       bullets: [
         {
           strong: "Hallazgos vinculados a su fuente.",
           text: " Cada riesgo apunta a documento, página y cláusula.",
         },
         {
-          strong: "Revisión humana obligatoria",
-          text: " antes de emitir el informe.",
+          strong: "Hallazgos críticos y discrepancias,",
+          text: " marcados para revisión.",
         },
         {
           strong: "Trazabilidad de extremo a extremo,",
@@ -262,8 +262,8 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
         },
         {
           number: "03",
-          title: "Un experto valida",
-          text: "Revisión humana y priorización de hallazgos.",
+          title: "Se revisa lo crítico",
+          text: "Hallazgos priorizados; los críticos y las discrepancias, marcados para revisión.",
         },
         {
           number: "04",
@@ -284,7 +284,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       },
       limits: {
         h3: "Qué no hace",
-        text: "C2Pro no firma por ti, no sustituye el criterio del comprador y no promete detección perfecta. Señala, evidencia y prioriza; la decisión — y la responsabilidad — siguen siendo humanas. Todo informe pasa revisión experta antes de llegar a tu mesa.",
+        text: "C2Pro no firma por ti, no sustituye el criterio del comprador y no promete detección perfecta. Señala, evidencia y prioriza; la decisión — y la responsabilidad — siguen siendo humanas. En el piloto, un especialista revisa cada informe antes de entregártelo.",
       },
     },
     waitlist: {
@@ -390,7 +390,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       badge: "Pilot program · in validation",
       h1: "Three documents. One single truth.",
       lead:
-        "C2Pro cross-checks contract, schedule and budget to surface inconsistencies, deviations and risks — with cited evidence and expert human validation before every decision.",
+        "C2Pro cross-checks contract, schedule and budget to surface inconsistencies, deviations and risks — with cited evidence so you can decide with judgment.",
       ctaPrimary: "Join the pilot",
       ctaSecondary: "View illustrative demo",
       trustNote:
@@ -438,15 +438,15 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       eyebrow: "The human-oversight advantage",
       h2: "Machine speed, expert judgment.",
       prose:
-        "C2Pro doesn't decide for you. It processes the document volume and raises findings to a specialist who validates them before they reach your desk. That oversight is what turns a fast analysis into a defensible decision.",
+        "C2Pro doesn't decide for you. It processes the document volume and flags critical findings and discrepancies for review. That expert judgment is what turns a fast analysis into a defensible decision.",
       bullets: [
         {
           strong: "Findings linked to their source.",
           text: " Every risk points to document, page and clause.",
         },
         {
-          strong: "Mandatory human review",
-          text: " before any report is issued.",
+          strong: "Critical findings and discrepancies,",
+          text: " flagged for review.",
         },
         {
           strong: "End-to-end traceability,",
@@ -472,8 +472,8 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
         },
         {
           number: "03",
-          title: "An expert validates",
-          text: "Human review and prioritization of findings.",
+          title: "Critical items get reviewed",
+          text: "Findings are prioritized; critical ones and discrepancies are flagged for review.",
         },
         {
           number: "04",
@@ -494,7 +494,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       },
       limits: {
         h3: "What it does not do",
-        text: "C2Pro doesn't sign for you, doesn't replace the buyer's judgment, and doesn't promise perfect detection. It flags, evidences and prioritizes; the decision — and the responsibility — remain human. Every report passes expert review before reaching your desk.",
+        text: "C2Pro doesn't sign for you, doesn't replace the buyer's judgment, and doesn't promise perfect detection. It flags, evidences and prioritizes; the decision — and the responsibility — remain human. During the pilot, a specialist reviews every report before you receive it.",
       },
     },
     waitlist: {
