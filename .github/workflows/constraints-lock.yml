@@ -38,12 +38,3 @@ jobs:
       - name: Verify constraints are up-to-date
         working-directory: apps/api
         run: python scripts/verify_constraints_locked.py
-
-      - name: Diagnose lock resolution for draft PR
-        if: failure()
-        working-directory: apps/api
-        run: |
-          uv pip compile requirements.txt --python-version 3.11 --python-platform x86_64-unknown-linux-gnu --no-annotate --no-header --output-file /tmp/c2pro-resolved-lock.txt
-          echo C2PRO_LOCK_DIAGNOSTIC_BEGIN
-          cat /tmp/c2pro-resolved-lock.txt
-          echo C2PRO_LOCK_DIAGNOSTIC_END
