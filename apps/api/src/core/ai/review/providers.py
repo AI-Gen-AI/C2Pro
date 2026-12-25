@@ -14,6 +14,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from src.core.ai.document_egress import document_wire_guard
+from src.core.ai.document_egress_policy import EgressBlocked
 
 from .contracts import (
     InvalidReviewOutput,
@@ -243,8 +244,14 @@ class AnthropicReviewProvider(_Adapter):
                              output_schema=output_schema, model=model,
                              max_output_tokens=max_output_tokens)
         try:
-            response = await self.client.messages.count_tokens(**body)
+            async with document_wire_guard(
+                endpoint=str(self.client.base_url).rstrip("/") + "/v1/messages/count_tokens",
+                model=model, credential=self.client.api_key or "",
+            ):
+                response = await self.client.messages.count_tokens(**body)
             return _token_count(response.input_tokens)
+        except EgressBlocked:
+            raise
         except Exception:
             raise ProviderOutcomeUnknown() from None
 
@@ -257,7 +264,11 @@ class AnthropicReviewProvider(_Adapter):
                              max_output_tokens=max_output_tokens)
         started = time.monotonic()
         try:
-            response = await self.client.messages.create(**body, max_tokens=max_output_tokens)
+            async with document_wire_guard(
+                endpoint=str(self.client.base_url).rstrip("/") + "/v1/messages",
+                model=model, credential=self.client.api_key or "",
+            ):
+                response = await self.client.messages.create(**body, max_tokens=max_output_tokens)
             finish = ("length" if response.stop_reason == "max_tokens" else
                       "stop" if response.stop_reason == "tool_use" else "invalid")
             receipt = self._receipt(
@@ -267,6 +278,8 @@ class AnthropicReviewProvider(_Adapter):
                 finish=finish, started=started, request_id=getattr(response, "id", None),
             )
         except ProviderOutcomeUnknown:
+            raise
+        except EgressBlocked:
             raise
         except Exception:
             raise ProviderOutcomeUnknown() from None

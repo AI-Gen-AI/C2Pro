@@ -147,13 +147,14 @@ async def test_cancelled_dispatch_keeps_interlock_until_provider_thread_exits(mo
         finally:
             released.set()
 
-    def fake_generation(_args, _request, *, stop_after_current_call):
+    def fake_generation(_args, _request, *, stop_after_current_call, customer_evidence_deadline):
+        assert customer_evidence_deadline is None
         loop.call_soon_threadsafe(entered.set)
         assert finish_wire.wait(5), "test did not release the simulated provider call"
         observed_stop.append(stop_after_current_call.is_set())
         raise EgressBlocked()
 
-    monkeypatch.setattr(llm, "has_document_egress_scope", lambda: True)
+    monkeypatch.setattr(llm, "require_document_egress_context", lambda: None)
     monkeypatch.setattr(llm, "document_wire_guard", guard)
     monkeypatch.setattr(client, "_complete_provider_generation", fake_generation)
     caller = asyncio.create_task(
@@ -174,3 +175,21 @@ async def test_cancelled_dispatch_keeps_interlock_until_provider_thread_exits(mo
         if entered.is_set():
             await asyncio.wait_for(released.wait(), 3)
     assert observed_stop == [True]
+
+
+@pytest.mark.asyncio
+async def test_missing_document_context_rejects_guard_and_sdk_before_any_send(monkeypatch):
+    from src.core.ai import document_egress as guard
+    from src.core.ai import llm_client as llm
+
+    client = llm.LLMClient.__new__(llm.LLMClient)
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("unscoped request reached the provider")
+
+    monkeypatch.setattr(client, "_complete_provider_generation", forbidden)
+    with pytest.raises(EgressBlocked):
+        async with guard.document_wire_guard(endpoint=_ANTHROPIC, model="fixture", credential=_KEY):
+            pytest.fail("unscoped wire guard admitted the request")
+    with pytest.raises(EgressBlocked):
+        await client._dispatch_provider_generation({}, SimpleNamespace(model="fixture"))

@@ -33,7 +33,12 @@ from anthropic import Anthropic, DefaultHttpxClient
 from anthropic.types import Message
 
 from src.config import settings
-from src.core.ai.document_egress import document_wire_guard, has_document_egress_scope
+from src.core.ai.document_egress import (
+    document_wire_guard,
+    has_document_egress_scope,
+    require_document_egress_context,
+    require_live_customer_evidence,
+)
 from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.langsmith_client import LangSmithClient
 from src.core.ai.model_router import ModelRouter, ModelTier
@@ -335,6 +340,7 @@ class LLMClient:
             anthropic.APIError: Si todos los reintentos fallan
             RuntimeError: Si circuit breaker está abierto
         """
+        require_document_egress_context()
         start_time = time.perf_counter()
 
         # Check circuit breaker
@@ -653,18 +659,18 @@ class LLMClient:
     async def _dispatch_provider_generation(
         self, api_kwargs: dict[str, Any], request: LLMRequest,
     ) -> tuple[Message, str, int, int, int]:
-        if not has_document_egress_scope():
-            return await asyncio.to_thread(self._complete_provider_generation, api_kwargs, request)
+        require_document_egress_context()
         endpoint = str(self.client.base_url).rstrip("/") + "/v1/messages"
         stop_after_current_call = Event()
 
         async def guarded_generation() -> tuple[Message, str, int, int, int]:
             async with document_wire_guard(
                 endpoint=endpoint, model=request.model, credential=self.client.api_key or "",
-            ):
+            ) as deadline:
                 return await asyncio.to_thread(
                     self._complete_provider_generation, api_kwargs, request,
                     stop_after_current_call=stop_after_current_call,
+                    customer_evidence_deadline=deadline,
                 )
 
         task = asyncio.create_task(guarded_generation())
@@ -731,6 +737,7 @@ class LLMClient:
         request: LLMRequest,
         *,
         stop_after_current_call: Event | None = None,
+        customer_evidence_deadline: datetime | None = None,
     ) -> tuple[Message, str, int, int, int]:
         """Continue a full-document response without dropping prior output.
 
@@ -759,6 +766,7 @@ class LLMClient:
             try:
                 if stop_after_current_call is not None and stop_after_current_call.is_set():
                     raise EgressBlocked()
+                require_live_customer_evidence(customer_evidence_deadline)
                 response = self._provider_message(api_kwargs)
             except Exception as exc:
                 if input_tokens or output_tokens:

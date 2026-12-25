@@ -26,7 +26,7 @@ import structlog
 from pydantic import BaseModel
 
 from src.config import settings
-from src.core.ai.document_egress import has_document_egress_scope
+from src.core.ai.document_egress import has_document_egress_scope, require_document_egress_context
 from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMClient, LLMRequest
 from src.core.ai.model_router import AITaskType, ModelTier, get_model_router
@@ -274,6 +274,7 @@ class AnthropicWrapper:
         """
         Genera respuesta del LLM con anonimización, routing, caché y retry.
         """
+        require_document_egress_context()
         start_time = time.perf_counter()
         self.total_requests += 1
 

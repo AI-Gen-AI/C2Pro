@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from hashlib import sha256
 from uuid import uuid4
 
@@ -98,25 +99,45 @@ async def prepare_document_state(monkeypatch, authority, project, engine, origin
     return state, tenant_session
 
 
+async def _register_verified_customer_evidence(session, *, tenant, project, starts_later=False):
+    reference = uuid4()
+    await session.execute(
+        text("""
+        INSERT INTO public.project_ai_customer_authorizations
+          (tenant_id,project_id,id,evidence_locator,verified_by,valid_from,valid_until)
+        VALUES (:tenant,:project,:id,'fixture://customer-approval','synthetic-operator',
+          clock_timestamp()+ CAST(:starts AS interval), clock_timestamp()+ interval '2 days')
+        """),
+        {
+            "tenant": tenant,
+            "project": project,
+            "id": reference,
+            "starts": timedelta(days=1 if starts_later else -1),
+        },
+    )
+    return reference
+
+
 @pytest.mark.parametrize("path", list(_ENDPOINTS))
 async def test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke(monkeypatch, path):
     a, project, engine = await _prepare()
     endpoint, provider, store = _ENDPOINTS[path]
     actor = uuid4()
+    reference = uuid4()
     calls = []
     try:
         state, tenant_session = await prepare_document_state(monkeypatch, a, project, engine)
         monkeypatch.delenv(guard.CORPUS, raising=False)
         monkeypatch.delenv(guard.ATTESTATIONS, raising=False)
 
-        async def change_consent(*, revoke=False):
+        async def change_consent(*, revoke=False, evidence=None):
             async with tenant_session(a.tenant_id) as session:
                 await ProjectAiAuthorization(session).record(
                     tenant=a.tenant_id,
                     project=project,
                     actor=actor,
                     revoked_for=RevocationReason.CUSTOMER_WITHDREW if revoke else None,
-                    customer_authorization_ref=None if revoke else uuid4(),
+                    customer_authorization_ref=None if revoke else (evidence or reference),
                 )
 
         async def intercepted(request):
@@ -160,6 +181,37 @@ async def test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke(mon
                  VALUES (:tenant,:project,:user)"""),
                     {"user": actor, "tenant": a.tenant_id, "project": project},
                 )
+            # A project admin still cannot turn an arbitrary UUID into consent.
+            with pytest.raises(ProjectAiGrantDenied):
+                await change_consent()
+            async with tenant_session(a.tenant_id) as session:
+                other_project = uuid4()
+                await session.execute(
+                    text("""
+                    INSERT INTO public.projects (id,tenant_id,name,project_type,status)
+                    VALUES (:project,:tenant,'other synthetic project','construction','active')
+                """),
+                    {"project": other_project, "tenant": a.tenant_id},
+                )
+                other_project_ref = await _register_verified_customer_evidence(
+                    session,
+                    tenant=a.tenant_id,
+                    project=other_project,
+                )
+                future_ref = await _register_verified_customer_evidence(
+                    session,
+                    tenant=a.tenant_id,
+                    project=project,
+                    starts_later=True,
+                )
+                reference = await _register_verified_customer_evidence(
+                    session,
+                    tenant=a.tenant_id,
+                    project=project,
+                )
+            for invalid_ref in (future_ref, other_project_ref):
+                with pytest.raises(ProjectAiGrantDenied):
+                    await change_consent(evidence=invalid_ref)
             await change_consent()
             with pytest.raises(EgressBlocked):
                 await dispatch()
@@ -186,6 +238,27 @@ async def test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke(mon
                 await dispatch(s=state | {"anonymized_text": "forged"})
             assert not calls
             assert (await dispatch(lock_test=True)).is_success
+            with bound_authority(a):
+                async with guard.bind_document_egress(state, path):
+                    # Revoke customer evidence after graph admission but before
+                    # the provider call, without changing the latest grant event.
+                    async with tenant_session(a.tenant_id) as session:
+                        await session.execute(
+                            text("""
+                            UPDATE public.project_ai_customer_authorizations SET revoked_at=clock_timestamp()
+                            WHERE tenant_id=:tenant AND project_id=:project AND id=:reference
+                        """),
+                            {"tenant": a.tenant_id, "project": project, "reference": reference},
+                        )
+                    with pytest.raises(EgressBlocked):
+                        async with guard.document_wire_guard(
+                            endpoint=endpoint,
+                            model=_MODEL,
+                            credential=_KEY,
+                            store=store,
+                        ):
+                            await client.post(endpoint, json={"input": state["anonymized_text"]})
+            assert len(calls) == 1
             await change_consent(revoke=True)
             with pytest.raises(EgressBlocked):
                 await dispatch()
@@ -308,12 +381,16 @@ async def test_n3_and_legacy_real_graph_send_only_n2_over_intercepted_anthropic_
 
 
 async def test_project_ai_audit_and_admin_tables_enforce_tenant_rls(monkeypatch):
-    """Exercise both FORCE RLS policies with an actual NOBYPASSRLS role."""
+    """Exercise tenant RLS with an actual NOBYPASSRLS role."""
     first, project, engine = await _prepare()
     other, _, other_engine = await _prepare()
     actor = uuid4()
     reader = f"n2_test_reader_{uuid4().hex}"
-    table_names = ("project_ai_admin_assignments", "project_ai_authorization_events")
+    table_names = (
+        "project_ai_admin_assignments",
+        "project_ai_authorization_events",
+        "project_ai_customer_authorizations",
+    )
     try:
         _, tenant_session = await prepare_document_state(monkeypatch, first, project, engine)
         async with tenant_session(first.tenant_id) as session:
@@ -329,16 +406,33 @@ async def test_project_ai_audit_and_admin_tables_enforce_tenant_rls(monkeypatch)
                 ),
                 {"actor": actor, "tenant": first.tenant_id, "project": project},
             )
+            reference = await _register_verified_customer_evidence(
+                session,
+                tenant=first.tenant_id,
+                project=project,
+            )
             await ProjectAiAuthorization(session).record(
                 tenant=first.tenant_id,
                 project=project,
                 actor=actor,
-                customer_authorization_ref=uuid4(),
+                customer_authorization_ref=reference,
             )
             await session.execute(text(f"CREATE ROLE {reader} NOLOGIN NOBYPASSRLS"))
+            await session.execute(
+                text(f"GRANT INSERT ON public.project_ai_customer_authorizations TO {reader}")
+            )
             for table in table_names:
                 await session.execute(text(f"GRANT SELECT ON public.{table} TO {reader}"))
         try:
+            from sqlalchemy.exc import DBAPIError
+
+            with pytest.raises(DBAPIError) as denied:
+                async with tenant_session(first.tenant_id) as session:
+                    await session.execute(text(f"SET LOCAL ROLE {reader}"))
+                    await _register_verified_customer_evidence(
+                        session, tenant=first.tenant_id, project=project
+                    )
+            assert denied.value.orig.sqlstate == "42501"
             async with tenant_session(other.tenant_id) as session:
                 await session.execute(text(f"SET LOCAL ROLE {reader}"))
                 for table in table_names:
@@ -350,7 +444,7 @@ async def test_project_ai_audit_and_admin_tables_enforce_tenant_rls(monkeypatch)
         finally:
             async with tenant_session(first.tenant_id) as session:
                 for table in table_names:
-                    await session.execute(text(f"REVOKE SELECT ON public.{table} FROM {reader}"))
+                    await session.execute(text(f"REVOKE ALL ON public.{table} FROM {reader}"))
                 await session.execute(text(f"DROP ROLE {reader}"))
     finally:
         await engine.dispose()

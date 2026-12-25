@@ -1022,10 +1022,22 @@ jobs:
               ).read_text(encoding="utf-8")
           )
           egress_suite = pathlib.Path("tests/integration/analysis/test_n4_document_egress_pg.py")
-          egress_passed = any(
-              name.startswith(f"{egress_suite.stem}::") and result == "passed"
-              for name, result in results.items()
-          )
+          egress_required = [
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n3]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_legacy]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_direct]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_global]",
+              "test_n3_and_legacy_real_graph_send_only_n2_over_intercepted_anthropic_sdk",
+              "test_project_ai_audit_and_admin_tables_enforce_tenant_rls",
+          ]
+          egress_missing = [
+              name for name in egress_required
+              if results.get(f"{egress_suite.stem}::{name}") != "passed"
+          ]
+          bridge_module = "test_n4_governed_graph_bridge_pg"
+          bridge_case = "test_graph_bridge_persists_retrieves_exact_revision_candidates_without_duplication"
+          if results.get(f"{bridge_module}::{bridge_case}") != "passed":
+              egress_missing.append(bridge_case)
           a2_missing = [n for n in A2_REQUIRED if results.get(f"{A2_MODULE}::{n}") != "passed"]
           summary = (
               f"N4 PostgreSQL gate: tests={len(results)} passed={counts['passed']} "
@@ -1042,8 +1054,8 @@ jobs:
               errors.append("N4 PostgreSQL suites must run with 0 skips and 0 failures")
           if a2_present and a2_missing:
               errors.append(f"A2 acceptance cases not executed+passed: {a2_missing}")
-          if egress_suite.exists() and not egress_passed:
-              errors.append("document AI disclosure tests did not execute and pass")
+          if egress_suite.exists() and egress_missing:
+              errors.append(f"document AI disclosure cases not executed+passed: {egress_missing}")
           for error in errors:
               print(f"::error::{error}")
           if errors:

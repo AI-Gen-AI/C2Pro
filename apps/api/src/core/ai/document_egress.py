@@ -52,6 +52,17 @@ def has_document_egress_scope() -> bool:
     return _scope.get() is not None
 
 
+def require_document_egress_context() -> None:
+    if not has_document_egress_scope():
+        raise EgressBlocked()
+
+
+def require_live_customer_evidence(deadline: datetime | None) -> None:
+    # None is reserved for a verified synthetic fixture, not missing evidence.
+    if deadline is not None and datetime.now(UTC) >= deadline:
+        raise EgressBlocked()
+
+
 def _bound_disclosure(state: Mapping[str, Any], path: EgressPath) -> _Disclosure:
     from src.documents.application.n4_source_identity import is_n4_source_identity_valid
 
@@ -101,7 +112,7 @@ async def _projection_verified(state: Mapping[str, Any]) -> None:
 
 
 @asynccontextmanager
-async def _locked_disclosure(scope: _Disclosure) -> AsyncIterator[tuple[bool, bool]]:
+async def _locked_disclosure(scope: _Disclosure) -> AsyncIterator[tuple[bool, datetime | None]]:
     auth = scope.authority
     if current_authority() != auth:
         raise EgressBlocked()
@@ -143,22 +154,30 @@ async def _locked_disclosure(scope: _Disclosure) -> AsyncIterator[tuple[bool, bo
                 raise EgressBlocked()
             await verify_under_document_lock(session, auth)
             synthetic = is_corpus_revision(blob_hash=blob, operator_json=os.getenv(CORPUS))
-            enabled = (
-                not synthetic
-                and await session.scalar(
+            deadline: datetime | None = None
+            if not synthetic:
+                deadline = await session.scalar(
                     text("""
-                SELECT kind FROM public.project_ai_authorization_events
-                WHERE tenant_id=:tenant AND project_id=:project ORDER BY project_sequence DESC LIMIT 1
-            """),
+                    SELECT c.valid_until
+                    FROM (
+                        SELECT kind, customer_authorization_ref
+                        FROM public.project_ai_authorization_events
+                        WHERE tenant_id=:tenant AND project_id=:project
+                        ORDER BY project_sequence DESC LIMIT 1
+                    ) latest
+                    JOIN public.project_ai_customer_authorizations c
+                      ON c.tenant_id=:tenant AND c.project_id=:project
+                      AND c.id=latest.customer_authorization_ref
+                    WHERE latest.kind='grant' AND c.revoked_at IS NULL
+                      AND c.valid_from <= clock_timestamp() AND clock_timestamp() < c.valid_until
+                    """),
                     values,
                 )
-                == "grant"
-            )
-            if not synthetic:
-                if not enabled:
+                if deadline is None:
                     raise EgressBlocked()
                 require_usable_attestation(scope.path, os.getenv(ATTESTATIONS), datetime.now(UTC))
-            yield synthetic, enabled
+                require_live_customer_evidence(deadline)
+            yield synthetic, deadline
     except (SQLAlchemyError, ProcessingAuthorityLost):
         raise EgressBlocked() from None
 
@@ -184,22 +203,20 @@ async def document_wire_guard(
     model: str,
     credential: str,
     store: bool | None = None,
-) -> AsyncIterator[None]:
+) -> AsyncIterator[datetime | None]:
     """Repeat revocation/recipient checks immediately before sending bytes.
 
     Anthropic continuations hold the same lock, so revocation cannot commit
-    between their sends. The non-document transport use cases keep their own
-    authority and are not granted anything by this context manager.
+    between their sends. A missing scope never authorizes provider traffic.
     """
     scope = _scope.get()
     if scope is None:
-        yield
-        return
-    async with _locked_disclosure(scope) as (synthetic, consent):
+        raise EgressBlocked()
+    async with _locked_disclosure(scope) as (synthetic, deadline):
         basis = authorize_wire(
             path=scope.path,
             synthetic=synthetic,
-            consent_enabled=consent,
+            consent_enabled=deadline is not None,
             attestation_json=os.getenv(ATTESTATIONS),
             endpoint=endpoint,
             model=model,
@@ -214,4 +231,5 @@ async def document_wire_guard(
             path=scope.path.value,
             basis=basis.value,
         )
-        yield
+        require_live_customer_evidence(deadline)
+        yield deadline
