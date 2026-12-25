@@ -20,6 +20,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests.support.document_egress_fakes import admit_mock_wrapper
+
 anonymizer_module = importlib.import_module("src.core.privacy.anonymizer")
 
 
@@ -390,6 +392,7 @@ class TestRealPresidioThroughAnthropicWrapper:
         from src.coherence.extraction import clause_extractor
 
         monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+        admit_mock_wrapper(monkeypatch)
         monkeypatch.setattr(clause_extractor, "get_anthropic_wrapper", lambda: wrapper)
 
         clause = (
