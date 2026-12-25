@@ -74,6 +74,7 @@ from src.modules.hitl.adapters.http.notification_settings_router import (
     router as notification_settings_router,  # TASK-BCK-025
 )
 from src.modules.hitl.adapters.http.router import router as hitl_router
+from src.procurement.adapters.http.package_plan_router import router as package_plan_router
 from src.projects.adapters.http.router import router as projects_router
 from src.reporting.adapters.http.router import router as project_reports_router
 from src.temporal.adapters.http.router import router as temporal_router
@@ -431,6 +432,9 @@ def create_application() -> FastAPI:
         logger.info("router_registered", feature="budget")
     except ImportError:
         logger.warning("router_unavailable", feature="budget", reason="module_not_ready")
+
+    # Operational plan is not the RFQ sample adapter.
+    app.include_router(package_plan_router, prefix=api_v1_prefix)
 
     # RFQ / Procurement (feature_rfq_generation)
     if settings.feature_rfq_generation:
