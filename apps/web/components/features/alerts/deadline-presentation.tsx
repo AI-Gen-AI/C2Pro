@@ -41,7 +41,6 @@ export type DeadlineEscalation = {
 };
 export type DeadlineAlert = {
   id: string;
-  title: string;
   dueDate: string | null;
   daysRemaining?: number | null;
   severity: AlertSeverity | null;
@@ -61,6 +60,28 @@ export type DeadlineAlert = {
     href?: string;
   };
 };
+
+const DEADLINE_LABELS = [
+  [/\b(?:structural milestone|hito estructural)\b/i, "Hito estructural"],
+  [
+    /\b(?:practical completion|completion date|(?:fin|finalizaci[oó]n) de (?:la )?obra)\b/i,
+    "Fin de obra",
+  ],
+  [/\b(?:commencement date|inicio de (?:la )?obra)\b/i, "Inicio de obra"],
+  [/\b(?:milestone|hito)\b/i, "Hito contractual"],
+  [/\b(?:deliver(?:y|ed)?|entrega(?:r[aá]n?)?)\b/i, "Entrega contractual"],
+] as const;
+
+export function deadlineHeading(evidence: DeadlineAlert["evidence"]) {
+  const quote = evidence?.quote ?? "";
+  const clause = evidence?.clause;
+  const citation = clause ? `Cláusula ${clause}` : null;
+  const label =
+    DEADLINE_LABELS.find(([pattern]) => pattern.test(quote))?.[1] ??
+    "Plazo contractual";
+  return { title: citation ? `${label} · ${citation}` : label, citation };
+}
+
 const dateFormatter = new Intl.DateTimeFormat("es-ES", {
   dateStyle: "long",
   timeZone: "UTC",

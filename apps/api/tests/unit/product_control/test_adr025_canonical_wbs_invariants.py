@@ -172,6 +172,8 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
     # PC-2b.3: the import router stores immutable WBS import sources -- never WBS rows -- and creates an
     # IMPORT_REVIEW DRAFT only through the governed commands, on an explicit human action.
     imports = "src.wbs.adapters.http.import_router"
+    # ADR-037 preview and explicit staging into the existing governed candidate tree.
+    proposals = "src.wbs.adapters.http.proposal_router"
     # Technical S7 audit, explicit canonical approval and readback share one bounded router.
     technical_reviews = "src.analysis.adapters.http.technical_wbs_review_router"
     # S7 Budget/Schedule links use the approved canonical WBS, explicit human decisions,
@@ -181,7 +183,7 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
     # This does not give the purchasing router authority to change WBS nodes or baselines.
     procurement_links = "src.procurement.adapters.http.package_plan_router"
     allowed_handlers = {"src.projects.adapters.http.router", "src.procurement.adapters.http.router", governance,
-                        governed, profiles, intelligence, imports, technical_reviews, structured_links,
+                        governed, profiles, intelligence, imports, proposals, technical_reviews, structured_links,
                         procurement_links}
     wbs_routes = {}
     for context in iter_route_contexts(create_application().routes):
@@ -208,6 +210,10 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
                                        for path in intelligence_routes)
     import_routes = {path for (_, path), module in wbs_routes.items() if module == imports}
     assert import_routes and all(path.startswith("/api/v1/projects/{project_id}/wbs-imports") for path in import_routes)
+    assert {(methods, path) for (methods, path), module in wbs_routes.items() if module == proposals} == {
+        (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/preview"),
+        (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/candidates"),
+    }
     # Review remains audit-only. Canonical approval is a separate explicit POST;
     # its GET only reads persisted approvals and must never grant authority itself.
     technical_routes = {(methods, path) for (methods, path), module in wbs_routes.items()

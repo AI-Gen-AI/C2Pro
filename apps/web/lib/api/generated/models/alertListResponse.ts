@@ -38,8 +38,10 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AlertResponse } from "./alertResponse";
+import type { SelectiveReviewSummary } from "./selectiveReviewSummary";
 
 export interface AlertListResponse {
   items: AlertResponse[];
   total: number;
+  selective_reviews?: SelectiveReviewSummary[] | null;
 }
