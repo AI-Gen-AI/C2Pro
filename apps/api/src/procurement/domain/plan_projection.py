@@ -84,17 +84,29 @@ class BranchCoverage:
 _PRIORITY = {PurchaseBand.LATE: 0, PurchaseBand.TIGHT: 1, PurchaseBand.ON_TIME: 2}
 
 
+def evaluate_purchase_band(
+    days_remaining: int | None, *, lead_days: int | None, critical: bool | None,
+    fulfilled: bool, policy: PurchasePolicy,
+) -> PurchaseBand | None:
+    """The same strict, fractional-day threshold for the plan and C4 alerts."""
+    if fulfilled or days_remaining is None:
+        return None
+    if days_remaining < 0:
+        return PurchaseBand.LATE
+    if lead_days is None or critical is None:
+        return None
+    ratio = policy.critical_percent if critical else policy.standard_percent
+    threshold = max(policy.minimum_days * 100, lead_days * ratio)
+    return PurchaseBand.TIGHT if days_remaining * 100 < threshold else PurchaseBand.ON_TIME
+
+
 def _project_row(package: PlanPackage, *, as_of: date, policy: PurchasePolicy) -> PlanRow:
     limit = package.confirmed_limit
     days = (limit - as_of).days if limit is not None else None
-    band = None
-    if not package.purchased and days is not None:
-        if days < 0:
-            band = PurchaseBand.LATE
-        elif package.lead_days is not None and package.critical is not None:
-            ratio = policy.critical_percent if package.critical else policy.standard_percent
-            threshold_in_hundredths = max(policy.minimum_days * 100, package.lead_days * ratio)
-            band = PurchaseBand.TIGHT if days * 100 < threshold_in_hundredths else PurchaseBand.ON_TIME
+    band = evaluate_purchase_band(
+        days, lead_days=package.lead_days, critical=package.critical,
+        fulfilled=package.purchased, policy=policy,
+    )
     return PlanRow(package, days, band)
 
 
