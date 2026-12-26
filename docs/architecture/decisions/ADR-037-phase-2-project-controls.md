@@ -108,8 +108,11 @@ Una fila por **paquete de la WBS** o por **obligación contractual clave**, con 
 | --- | --- |
 | **Cubierto** | Todos los paquetes del nodo y sus descendientes tienen pedido o contrato emitido acreditado. |
 | **Parcial** | Hay paquetes comprados y queda alguno por comprar o por verificar. Muestra qué falta y el próximo límite verificable. |
-| **Pendiente** | Hay paquetes vinculados, pero no consta ninguno comprado. Petición de ofertas, adjudicación y falta de evidencia de emisión no acreditan compra; el detalle distingue esos casos. |
+| **En curso** | No hay ningún paquete con pedido o contrato emitido acreditado y al menos uno está **en ofertas** o **adjudicado** sin emisión acreditada. Si los demás no se han iniciado, el nodo sigue **En curso**. |
+| **Pendiente** | Hay paquetes vinculados y todos están **pendientes de pedir ofertas**; no se ha iniciado ninguno. |
 | **Sin compras** | No hay paquetes vinculados al nodo ni a sus descendientes. |
+
+Las ofertas y la adjudicación no cuentan como compra. **Pedido emitido**, **en fabricación**, **en tránsito** y **recibido en obra** cuentan como comprados solo si la emisión del pedido o contrato está acreditada. Si falta esa evidencia y tampoco consta si se abrió el proceso, el detalle señala la falta de verificación: no se infiere que el paquete esté comprado ni que no se haya iniciado. Si ya hay otra compra acreditada, el nodo es **Parcial**. Estos estados del nodo no cambian los siete estados del paquete ni el semáforo de plazo.
 
 **Cuándo hay que comprar.** El detalle del paquete muestra «comprar antes de» (D4) y la actividad aprobada que lo respalda. El calendario lista lo que hay que lanzar en los próximos **30, 60 y 90 días**, ordenado por fecha límite y usando los mismos datos guardados que la vista de cobertura. El Excel lee la misma proyección.
 
@@ -127,7 +130,7 @@ Una fila por **paquete de la WBS** o por **obligación contractual clave**, con 
 | **D4 · Confirmaciones** | Se mantienen condiciones y plazos por paquete y se amplía la regla a ejecución: la IA estima con fuente, el usuario confirma. Una fecha confirmada por el proveedor actualiza el plan y recalcula alertas. |
 | **D5 · Roles que faltan** | La IA explica por qué propone un rol ausente. Solo se añade si el usuario lo acepta y queda marcado «propuesto por C2Pro». Los roles designados por contrato conservan su evidencia. |
 | **D6 · RACI** | Sin cambios: una fila por paquete de la WBS o por obligación contractual clave, con R, A, C e I y un único A por fila válida. |
-| **D7 · Cobertura y calendario** | Un estado por nodo, sin recuentos; lista de paquetes, fecha límite y calendario 30/60/90. Bandas proporcionales en Compras y C4, sin alterar Salud ni los plazos de Fase 1. |
+| **D7 · Cobertura y calendario** | Un estado por nodo, incluido **En curso**, sin recuentos; lista de paquetes, fecha límite y calendario 30/60/90. Bandas proporcionales en Compras y C4, sin alterar Salud ni los plazos de Fase 1. |
 
 **Además:** siete estados de paquete con fecha e historial. Orden de construcción: **WBS mínima → Compras → Roles y RACI → WBS avanzada**. La enmienda actualiza el enfoque de Compras sin reordenar las entregas.
 
@@ -140,7 +143,7 @@ Tras la aprobación de `6acda044`, el orden de Fase 2 es el siguiente, con el ob
 | Paso | Entrega y prueba mínima |
 | --- | --- |
 | **1 · WBS mínima** | Cargar o proponer, combinar, editar y aprobar. Gate 0 sintético para EPC y software; cuatro niveles por defecto y hasta cinco por proyecto, validación de profundidad, evidencia de nodos y aprobación del árbol exacto. Ninguna propuesta escribe en la WBS canónica. |
-| **2 · Plan de compras** | Comprobar la lista principal, enlaces múltiples a nodos aprobados, filtros por WBS y fase, los cuatro estados sin recuentos, «comprar antes de» y bandas proporcionales, calendario 30/60/90 e igualdad con Excel. La demo verifica la fecha guardada tras recargar. Las alertas no alteran Salud ni los plazos contractuales de Fase 1. |
+| **2 · Plan de compras** | Comprobar la lista principal, enlaces múltiples a nodos aprobados, filtros por WBS y fase, los cinco estados sin recuentos, incluidos **En curso** para ofertas o adjudicación sin compra y **Pendiente** solo para lo no iniciado, «comprar antes de» y bandas proporcionales, calendario 30/60/90 e igualdad con Excel. La demo verifica la fecha guardada tras recargar. Las alertas no alteran Salud ni los plazos contractuales de Fase 1. |
 | **3 · Roles y RACI** | Distinguir entidad o rol contractual de rol sugerido y aceptado; sin aceptación no entra al registro. Probar cita segura, persona manual opcional, rechazo de cero o dos A, y RLS en PostgreSQL. |
 | **4 · Mejoras avanzadas de WBS** | Añadir revisión y navegación de cobertura, enlaces con evidencia y los tres huecos: partida sin actividad, actividad sin partida y alcance contractual sin nodo. Comprobar tratamiento explícito de fuentes ausentes y revisiones propuestas. |
 
