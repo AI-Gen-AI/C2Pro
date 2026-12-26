@@ -39,7 +39,7 @@ async def submit_ai_feedback(
         ) from None
     except TraceNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trace not found") from None
-    except Exception:
+    except Exception:  # noqa: BLE001 - provider/DB diagnostics must not reach callers
         logger.warning("ai_feedback_submission_failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
