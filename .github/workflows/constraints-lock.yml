@@ -83,26 +83,31 @@ jobs:
         with:
           version: "0.12.19"
 
+      - name: Exercise strict verify-lock with real uv
+        id: real-uv-tests
+        working-directory: apps/api
+        run: python scripts/test_constraints_lock_uv_real.py
+
       - name: Verify constraints resolution
         id: fresh-lock
         working-directory: apps/api
         run: python scripts/verify_constraints_locked.py
 
       - name: Report constraints resolution result
-        if: ${{ !cancelled() && (steps.checkout.outcome == 'failure' || steps.setup-python.outcome == 'failure' || steps.setup-uv.outcome == 'failure' || steps.fresh-lock.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.checkout.outcome == 'failure' || steps.setup-python.outcome == 'failure' || steps.setup-uv.outcome == 'failure' || steps.fresh-lock.outcome == 'failure' || steps.real-uv-tests.outcome == 'failure') }}
         env:
           LOCK_BLOCKING: ${{ needs.classify-gate.outputs.blocking }}
         run: |
           if [ "$LOCK_BLOCKING" = "true" ]; then
-            echo '::error title=Constraints Lock (blocking)::The resolver or its setup failed. See the check logs.'
+            echo '::error title=Constraints Lock (blocking)::The resolver, real-uv regression checks, or their setup failed. See the check logs.'
             printf '%s\n' \
               '### Constraints Lock: blocking failure' \
-              'The resolver or its setup failed in a blocking context. See **Verify constraints resolution** for details.' \
+              'The resolver, real-uv regression checks, or their setup failed in a blocking context. See the failed step for details.' \
               >> "$GITHUB_STEP_SUMMARY"
           else
-            echo '::warning title=Constraints Lock (informational)::The resolver or its setup failed. See the check logs.'
+            echo '::warning title=Constraints Lock (informational)::The resolver, real-uv regression checks, or their setup failed. See the check logs.'
             printf '%s\n' \
               '### Constraints Lock: informational warning' \
-              'The resolver or its setup failed in an advisory context. This does not block CI. See **Verify constraints resolution** for details.' \
+              'The resolver, real-uv regression checks, or their setup failed in an advisory context. This does not block CI. See the failed step for details.' \
               >> "$GITHUB_STEP_SUMMARY"
           fi
