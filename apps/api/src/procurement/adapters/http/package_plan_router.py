@@ -234,7 +234,8 @@ async def list_need_activities(
     limit = 20
     links = await ReadStructuredWBSLinksService(repo.db, reader).list(
         tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
-        family="schedule", node_id=package["wbs_node_id"], baseline_id=package["baseline_id"], limit=limit,
+        filter_family="schedule", filter_node_id=package["wbs_node_id"],
+        filter_baseline_id=package["baseline_id"], limit=limit,
     )
     return NeedActivityOptions(
         activities=[

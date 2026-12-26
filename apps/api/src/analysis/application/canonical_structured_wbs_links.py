@@ -304,9 +304,9 @@ class ReadStructuredWBSLinksService:
     async def list(
         self, *, tenant_id: UUID, project_id: UUID, limit: int = 30,
         event_id: UUID | None = None,
-        family: StructuredFamily | None = None,
-        node_id: UUID | None = None,
-        baseline_id: UUID | None = None,
+        filter_family: StructuredFamily | None = None,
+        filter_node_id: UUID | None = None,
+        filter_baseline_id: UUID | None = None,
     ) -> list[StructuredLinkView]:
         if not 1 <= limit <= 50:
             raise StructuredWBSLinkError("invalid limit")
@@ -321,12 +321,12 @@ class ReadStructuredWBSLinksService:
         )
         if event_id is not None:
             query = query.where(ProjectEventORM.event_id == event_id)
-        if family is not None:
-            query = query.where(ProjectEventORM.event_type == EVENTS[family])
-        if node_id is not None:
-            query = query.where(ProjectEventORM.payload["wbs_node_id"].astext == str(node_id))
-        if baseline_id is not None:
-            query = query.where(ProjectEventORM.payload["wbs_baseline_id"].astext == str(baseline_id))
+        if filter_family is not None:
+            query = query.where(ProjectEventORM.event_type == EVENTS[filter_family])
+        if filter_node_id is not None:
+            query = query.where(ProjectEventORM.payload["wbs_node_id"].astext == str(filter_node_id))
+        if filter_baseline_id is not None:
+            query = query.where(ProjectEventORM.payload["wbs_baseline_id"].astext == str(filter_baseline_id))
         events = (await self.session.scalars(
             query.order_by(ProjectEventORM.occurred_at.desc(), ProjectEventORM.event_id.desc()).limit(limit)
         )).all()
