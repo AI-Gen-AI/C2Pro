@@ -5,6 +5,7 @@ OpenAI and Gemini use direct REST; Anthropic uses the async SDK client.
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import re
 import time
@@ -165,10 +166,13 @@ class OpenAIReviewProvider(_Adapter):
         self, *, system_prompt: str, user_prompt: str,
         output_schema: type[BaseModel], model: str, max_output_tokens: int,
     ) -> int:
-        return count_openai_input(model, self._request(
+        request = self._request(
             system_prompt=system_prompt, user_prompt=user_prompt, output_schema=output_schema,
             model=model, max_output_tokens=max_output_tokens,
-        ))
+        )
+        # CPU-bound (and possibly first-load) work: keep it off the event loop so
+        # TimedReviewProvider's wait_for can actually fire.
+        return await asyncio.to_thread(count_openai_input, model, request)
 
     async def review(
         self, *, system_prompt: str, user_prompt: str,

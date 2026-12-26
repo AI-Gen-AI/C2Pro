@@ -83,9 +83,15 @@ def test_tokenizer_modern_and_unknown(monkeypatch, caplog):
         raise KeyError("unrecognized")
 
     monkeypatch.setattr(tiktoken, "encoding_for_model", unknown)
+    openai_encoding.cache_clear()
+    # gpt-6.* is explicitly mapped: no KeyError path, no warning.
     assert openai_encoding("gpt-6.2-sol").name == "o200k_base"
+    assert "review_tokenizer_fallback" not in caplog.text
+    # An unmapped model still falls back, with a single warning.
+    assert openai_encoding("acme-unknown-1").name == "o200k_base"
     assert "review_tokenizer_fallback" in caplog.text
-    assert caplog.records[-1].model == "gpt-6.2-sol"
+    assert caplog.records[-1].model == "acme-unknown-1"
+    openai_encoding.cache_clear()
 
 
 @pytest.mark.parametrize("estimated,billed,expected", [(85, 100, "-0.15"), (115, 100, "0.15")])
