@@ -40,10 +40,9 @@ jobs:
             dependency_inputs:
               - '**/package.json'
               - '**/pnpm-lock.yaml'
-              - '**/package-lock.json'
-              - '**/yarn.lock'
-              - '**/bun.lock'
-              - '**/bun.lockb'
+              - '**/requirements*.txt'
+              - '**/constraints*.txt'
+              - '**/pyproject.toml'
 
       - name: Classify pull request
         id: pr-policy
