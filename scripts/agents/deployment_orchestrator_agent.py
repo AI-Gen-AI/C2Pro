@@ -28,6 +28,7 @@ from typing import Literal
 
 from anthropic import Anthropic
 from langgraph.graph import StateGraph, END
+from langsmith import tracing_context
 
 import base as gh_base
 
@@ -249,11 +250,13 @@ def main() -> None:
         return
 
     compiled = graph.compile()
-    result = compiled.invoke(OrchestratorState(
-        repo_name=args.repo,
-        commit_sha=args.commit_sha,
-        artifacts_dir=args.artifacts_dir,
-    ))
+    # Source code, PR diffs and run logs must never enter LangSmith traces.
+    with tracing_context(enabled=False, parent=False):
+        result = compiled.invoke(OrchestratorState(
+            repo_name=args.repo,
+            commit_sha=args.commit_sha,
+            artifacts_dir=args.artifacts_dir,
+        ))
     print(f"[deploy-orchestrator] Done. Recommendation: {result.recommendation}")
 
 
