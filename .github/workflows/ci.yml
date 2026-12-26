@@ -576,10 +576,21 @@ jobs:
       - name: Bootstrap test infrastructure
         run: C2PRO_REDIS_TEST_PORT=6379 python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db
 
+      - name: Prepare migrated-schema database for PQ1054
+        working-directory: apps/api
+        env:
+          MIGRATED_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          MIGRATED_INTEGRITY_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_pq1054_migrated_test
+        run: |
+          set -euo pipefail
+          psql "$MIGRATED_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_pq1054_migrated_test'
+          DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN" \
+            python -m alembic upgrade head
+
       - name: PQ1054 real PostgreSQL and psql regression (no skips)
         working-directory: apps/api
         env:
-          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@localhost:5433/c2pro_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_pq1054_migrated_test
         run: |
           set -euo pipefail
           command -v psql
@@ -922,18 +933,52 @@ jobs:
           C2PRO_REQUIRE_BUDGET_FORECAST_TEST_DSN: "1"
         run: python -m pytest tests/integration/budget_forecast -q
 
-      # The default pytest `db` fixture builds its schema with ORM create_all, which
-      # hides Alembic drift (IR-5 FK target, IR-6 enum labels, ADR-025 canonical WBS).
-      # These suites run against the database the previous step migrated, plus a
-      # disposable *_test database for the ADR-025 legacy-data upgrade/downgrade
-      # round trip. REQUIRE=1 turns a missing DSN into a failure instead of a skip.
-      - name: Migrated-schema integrity tests (IR-6, ADR-025)
+      # The default pytest `db` fixture rebuilds TEST_DATABASE_URL with ORM
+      # create_all and may leave it empty. Do not point migrated-schema probes
+      # at that database: they must run against real Alembic/RLS, independent
+      # of pytest ordering. Keep the destructive migration scratch DB separate.
+      - name: Prepare migrated-schema integrity database
         working-directory: apps/api
         env:
-          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          MIGRATED_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          MIGRATED_INTEGRITY_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
+        run: |
+          set -euo pipefail
+          psql "$MIGRATED_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_migrated_schema_test'
+          DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN" \
+            python -m alembic upgrade head
+
+      - name: Migrated-schema integrity tests (IR-6, ADR-025)
+        id: migrated-schema-integrity
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
           C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_adr025_migration_test
           C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
-        run: python -m pytest tests/integration/persistence tests/integration/product_control -q
+        run: |
+          set -euo pipefail
+          snapshot() {
+            psql "$C2PRO_MIGRATED_TEST_DSN" -XAt -v ON_ERROR_STOP=1 -c \
+              "SELECT current_database(), version_num, to_regclass('public.projects') FROM public.alembic_version"
+          }
+          before=$(snapshot)
+          test -n "$before"
+          python -m pytest tests/integration/persistence tests/integration/product_control \
+            -q -ra --junit-xml=migrated-schema-integrity.xml
+          after=$(snapshot)
+          printf 'Migrated-schema before: %s\nMigrated-schema after: %s\n' "$before" "$after"
+          test "$before" = "$after"
+
+      - name: Upload migrated-schema integrity results
+        if: always() && steps.migrated-schema-integrity.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migrated-schema-integrity
+          path: apps/api/migrated-schema-integrity.xml
+          if-no-files-found: error
+          retention-days: 3
 
       # JV1-A0c: the N4 ledger/bridge PostgreSQL suites (C2PRO_N4_SCRATCH_DSN) were
       # silently skipped in every CI lane. They need their OWN fresh Alembic-migrated
