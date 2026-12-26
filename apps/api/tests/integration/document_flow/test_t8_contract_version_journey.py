@@ -1,15 +1,17 @@
-"""Synthetic A → C through the HTTP API, real PDF worker, and PostgreSQL.
+"""Three synthetic sources through the HTTP API, ingestion and snapshot workers, and PostgreSQL.
 
 The existing offline HITL harness supplies a source-backed finding in place of
 the external AI provider. The test captures transport calls, then invokes the
 real ingestion / approved-evaluation consumers with their published identity.
-It checks comparison, the synchronous deadline switch, and the B10 schedule
-score after the real snapshot task consumes the emitted approval jobs.
+Contract A → C drives the comparison and deadlines. Separate revisions of the
+XLSX budget and CSV forecast drive the B10 cost and schedule dimensions only
+after independent approval and a scheduled snapshot.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -54,6 +56,7 @@ from src.temporal.adapters.persistence.project_snapshot_repository import (
 )
 from src.temporal.application import project_snapshot_trigger
 from src.temporal.application import snapshot_writer as worker_clock
+from tests.integration.budget_forecast.test_budget_forecast_pg import workbook
 from tests.integration.document_flow import test_758_checkpoint_lineage_authority_fence as lineage
 from tests.integration.document_flow.test_758_checkpoint_lineage_authority_fence import (
     _clean_recovery_discovery_rows,  # noqa: F401
@@ -86,9 +89,14 @@ FIXTURES = Path(__file__).resolve().parents[4] / "web/src/tests/e2e/test-data/pj
 # Synthetic dates corresponding to the existing PJ01 A/C contract PDFs.
 CUTOFFS = {
     "base_A": "2025-12-20T10:00:00Z",
-    "C_propuesta": "2025-12-20T11:00:00Z",
-    "C_aprobada": "2025-12-20T12:00:00Z",
-    "caducidad_prevision": "2025-12-20T13:00:00Z",
+    "presupuesto_A": "2025-12-21T10:00:00Z",
+    "presupuesto_propuesto": "2025-12-22T10:00:00Z",
+    "presupuesto_aprobado": "2025-12-23T10:00:00Z",
+    "C_propuesta": "2025-12-24T10:00:00Z",
+    "C_aprobada": "2025-12-25T10:00:00Z",
+    "cronograma_propuesto": "2025-12-26T10:00:00Z",
+    "cronograma_aprobado": "2025-12-27T10:00:00Z",
+    "caducidad_prevision": "2025-12-28T10:00:00Z",
 }
 SCHEDULE_SOURCES = {
     "cronograma-base.csv": (
@@ -397,13 +405,12 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
         ), rows
         return completion["id"]
 
-    async def approve_source_revision(doc, revision, purpose, health_use=None):
+    async def propose_source_revision(doc, revision, purpose, health_use):
         data = {
             "idempotency_key": f"pj01-candidate-{purpose}",
             "reason": "Revisión sintética de la fuente exacta",
+            "health_use": health_use,
         }
-        if health_use is not None:
-            data["health_use"] = health_use
         pending_source = await request(
             "POST",
             f"/documents/{doc}/revisions/{revision}/trust-candidate",
@@ -412,6 +419,9 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
         )
         assert pending_source["trust_state"] == "proposed"
         assert pending_source["revision_id"] == str(revision)
+        return pending_source
+
+    async def approve_source_proposal(pending_source, purpose):
         identifiers = {
             name: pending_source[name]
             for name in ("review_row_id", "artifact_id", "artifact_version", "artifact_hash")
@@ -436,6 +446,10 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
             good["trust_state"] == "trusted" and good["independent"] and not good["self_approved"]
         )
         return good
+
+    async def approve_source_revision(doc, revision, purpose, health_use):
+        proposal = await propose_source_revision(doc, revision, purpose, health_use)
+        return await approve_source_proposal(proposal, purpose)
 
     async def upload_schedule(name):
         uploaded = await request(
@@ -531,12 +545,14 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
                 assert sum(str(r.evidence.revision_id) == rev for r in receipts) == 1
         return baseline, forecast
 
-    async def check_b10(approved, score, band, date, versions):
+    async def check_b10(
+        approved, score, band, date, versions, *, forecast_date="2026-01-15", delay_days=15
+    ):
         response = await request("GET", project + "/health")
         schedule = response["b10"]["schedule"]
         assert (schedule["score"], schedule["band"]) == (score, band), schedule
         assert schedule["inputs"]["coverage"] == "partial", schedule
-        assert schedule["inputs"]["largest_delay_days"] == (15 if score == 50 else 0), schedule
+        assert schedule["inputs"]["largest_delay_days"] == delay_days, schedule
         assert schedule["inputs"]["approved_baseline"]["revision_id"] == versions[0][1], schedule
         (fixed,) = [m for m in schedule["inputs"]["milestones"] if m["due"] is not None]
         (relative,) = [m for m in schedule["inputs"]["milestones"] if m["due"] is None]
@@ -544,10 +560,81 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
             approved.revision_id
         ), fixed
         assert (
-            fixed["forecast"]["date"] == "2026-01-15"
+            fixed["forecast"]["date"] == forecast_date
             and fixed["forecast"]["source"]["revision_id"] == versions[1][1]
         ), fixed
         assert relative["exclusion_reason"] == "Plazo sin fecha fija: depende de un hito", relative
+
+    async def scheduled_snapshot(stage, tick):
+        # The structured trust endpoint records authority; the real scheduled
+        # worker makes the new score visible. Take a fresh snapshot even while
+        # the candidate is pending, so stale caching cannot make the test pass.
+        TestClock.move(stage, tick=tick)
+        with monkeypatch.context() as local:
+            local.setattr(snapshot_tasks, "init_db", lambda: None)
+            local.setattr(
+                snapshot_tasks, "get_raw_session", lambda: independent_sessions(tenant_id)
+            )
+            result = await snapshot_tasks._write_project_snapshot_async(
+                project_id=project_id,
+                tenant_id=require_tenant_id(tenant_id),
+                trigger="scheduled",
+            )
+        assert result["status"] == "ok", result
+        async with independent_sessions(tenant_id) as session:
+            latest = await SqlAlchemyProjectSnapshotRepository(session).latest(
+                project_id, tenant_id
+            )
+        assert latest is not None and str(latest.snapshot_id) == result["snapshot_id"]
+        assert latest.captured_at == TestClock.now(), latest
+
+    async def ingest_budget(doc, revision):
+        [(queued_doc, queued_revision, generation)] = pending
+        pending.clear()
+        assert str(queued_doc) == doc and str(queued_revision) == revision
+        assert generation is not None
+        result = await ingestion_tasks._process(queued_doc, queued_revision, generation=generation)
+        assert result["status"] == "success", result
+
+    async def upload_budget(name, amount):
+        uploaded = await request(
+            "POST",
+            project + "/documents",
+            202,
+            files={"file": (name, workbook("EUR", amount), xlsx_type)},
+            data={"document_type": "budget"},
+        )
+        doc = uploaded["id"]
+        [revision] = await request("GET", f"/documents/{doc}/revisions")
+        await ingest_budget(doc, revision["revision_id"])
+        return doc, revision["revision_id"]
+
+    async def reupload_source(doc, filename, content, mime_type):
+        updated = await request(
+            "PATCH", f"/documents/{doc}/file", files={"file": (filename, content, mime_type)}
+        )
+        assert updated["id"] == doc and updated["version"] == 2, updated
+        revisions = await request("GET", f"/documents/{doc}/revisions")
+        assert {r["rev_no"] for r in revisions} == {1, 2}, revisions
+        return next(r["revision_id"] for r in revisions if r["rev_no"] == 2)
+
+    async def check_cost(contracted_id, forecast_id, forecast_amount, score):
+        cost = (await request("GET", project + "/health"))["b10"]["cost"]
+        assert (cost["score"], cost["reason_code"]) == (score, "cost_scored"), cost
+        inputs = cost["inputs"]
+        [line] = inputs["lines"]
+        assert Decimal(inputs["deviation_amount"]) == Decimal(forecast_amount) - 1000, cost
+        assert inputs["currency"] == "EUR"
+        for side, revision, amount in (
+            ("contracted", contracted_id, "1000"),
+            ("forecast", forecast_id, forecast_amount),
+        ):
+            assert inputs[side + "_source"]["revision_id"] == revision, cost
+            assert Decimal(inputs[side]["amount"]) == Decimal(amount), cost
+            assert line[side]["source"]["revision_id"] == revision, line
+            assert line[side]["source"]["locator"] == "Partidas!D2", line
+
+    xlsx_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
     async def deliver_approval(approved, stage):
         approval_jobs = [
@@ -618,6 +705,44 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
         x["event_type"] == "revision.changed"
         for x in (await request("GET", project + "/timeline"))["items"]
     )
+    # Contract A and the two approved schedules remain in force while the
+    # budget forecast changes. The contracted XLSX must never be replaced by it.
+    TestClock.move("presupuesto_A")
+    contracted_doc, contracted_id = await upload_budget("presupuesto-contratado.xlsx", "1000")
+    budget_doc, forecast_id = await upload_budget("presupuesto-prevision.xlsx", "1000")
+    budget_scope = {"scope_key": "PJ01", "tax_basis": "net"}
+    await approve_source_revision(
+        contracted_doc,
+        contracted_id,
+        "presupuesto-contratado",
+        {"role": "budget_contracted", "contract_revision_id": str(a.revision_id), **budget_scope},
+    )
+    budget_use = {
+        "role": "budget_forecast",
+        "contracted_revision_id": contracted_id,
+        "valid_until": CUTOFFS["caducidad_prevision"],
+        **budget_scope,
+    }
+    await approve_source_revision(budget_doc, forecast_id, "presupuesto-prevision-a", budget_use)
+    await scheduled_snapshot("presupuesto_A", 1)
+    await check_cost(contracted_id, forecast_id, "1000", 100)
+    TestClock.move("presupuesto_propuesto")
+    budget_b = await reupload_source(
+        budget_doc, "presupuesto-prevision.xlsx", workbook("EUR", "1050"), xlsx_type
+    )
+    await ingest_budget(budget_doc, budget_b)
+    proposed_budget = await propose_source_revision(
+        budget_doc, budget_b, "presupuesto-prevision-b", budget_use
+    )
+    await scheduled_snapshot("presupuesto_propuesto", 1)
+    await check_cost(contracted_id, forecast_id, "1000", 100)
+    TestClock.move("presupuesto_aprobado")
+    await approve_source_proposal(proposed_budget, "presupuesto-prevision-b")
+    await scheduled_snapshot("presupuesto_aprobado", 1)
+    await check_cost(contracted_id, budget_b, "1050", 50)
+    await check_b10(a, 50, "at_risk", "2025-12-31", versions)
+    assert await check_deadlines(a, "2025-12-31", "31/12/2025") == deadline_a
+
     updated = await request(
         "PATCH",
         document + "/file",
@@ -639,7 +764,7 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
     [event] = [
         x
         for x in (await request("GET", project + "/timeline"))["items"]
-        if x["event_type"] == "revision.changed"
+        if x["event_type"] == "revision.changed" and x["document_id"] == str(document_id)
     ]
     detail_url = project + document + f"/changes/{c.revision_id}"
     details = await request("GET", detail_url)
@@ -689,7 +814,7 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
     await verify_a17(c)
     await check_b10(a, 50, "at_risk", "2025-12-31", versions)
     await deliver_approval(c, "C_aprobada")
-    await check_b10(c, 100, "healthy", "2026-04-30", versions)
+    await check_b10(c, 100, "healthy", "2026-04-30", versions, delay_days=0)
     async with independent_sessions(tenant_id) as session:
         assert (
             await run_evaluation(
@@ -711,10 +836,45 @@ async def test_pj01_contract_approval_emits_scored_snapshot(
     await request("GET", project + "/health", 404, headers=foreign_headers)
     await request("GET", detail_url, 404, headers=foreign_headers)
     await request("GET", project + "/deadlines", 404, headers=foreign_headers)
+    TestClock.move("cronograma_propuesto")
+    forecast_doc, _ = versions[1]
+    forecast_b = await reupload_source(
+        forecast_doc,
+        "cronograma-prevision.csv",
+        SCHEDULE_SOURCES["cronograma-prevision.csv"]
+        .replace("2026-01-15", "2026-05-15")
+        .encode("utf-8-sig"),
+        "text/csv",
+    )
+    assert pending == [], "schedule CSV unexpectedly queued general analysis"
+    proposed_schedule = await propose_source_revision(
+        forecast_doc,
+        forecast_b,
+        "cronograma-prevision-b",
+        {
+            "role": "schedule_forecast",
+            "baseline_revision_id": versions[0][1],
+            "valid_until": CUTOFFS["caducidad_prevision"],
+        },
+    )
+    await scheduled_snapshot("cronograma_propuesto", 1)
+    await check_b10(c, 100, "healthy", "2026-04-30", versions, delay_days=0)
+    TestClock.move("cronograma_aprobado")
+    await approve_source_proposal(proposed_schedule, "cronograma-prevision-b")
+    await scheduled_snapshot("cronograma_aprobado", 1)
+    await check_b10(
+        c,
+        50,
+        "at_risk",
+        "2026-04-30",
+        (versions[0], (forecast_doc, forecast_b)),
+        forecast_date="2026-05-15",
+    )
+    await check_deadlines(c, "2026-04-30", "30/04/2026")
     TestClock.move("caducidad_prevision", tick=1)
     expired = await request("GET", project + "/health")
     assert expired["b10"]["schedule"]["score"] is None
     assert expired["b10"]["schedule"]["reason_code"] == "forecast_expired"
     async with independent_sessions(tenant_id) as session:
         latest = await SqlAlchemyProjectSnapshotRepository(session).latest(project_id, tenant_id)
-        assert latest is not None and latest.health_vector["b10"]["schedule"]["score"] == 100
+        assert latest is not None and latest.health_vector["b10"]["schedule"]["score"] == 50
