@@ -1,6 +1,6 @@
 # ADR-038: Autorización por proyecto y tratamiento del proveedor para la IA documental
 
-**Estado:** Decisión de producto confirmada el 26/12/2026. Documento en revisión. No acredita despliegue ni habilita cuentas o proyectos reales.
+**Estado:** Decisión de producto aprobada el 26/12/2026. Revisión técnica de G5 pendiente. No acredita despliegue ni habilita cuentas o proyectos reales.
 
 **Alcance:** Salidas de IA documental de Journey v1: clasificación N3 si invoca IA, análisis N4 (ventanas, revisión global y ruta heredada), embeddings y respuestas RAG, y telemetría de los flujos documentales.
 
@@ -31,6 +31,10 @@ El [inventario de la implementación](https://github.com/AI-Gen-AI/C2Pro/blob/73
 ## Política por defecto del proveedor y verificación de la cuenta
 
 Según la [documentación de datos de la API de OpenAI](https://developers.openai.com/api/docs/guides/your-data), para los endpoints de API considerados los datos no se usan para entrenar por defecto. Los registros de supervisión de abusos tienen una retención limitada por defecto, sujeta a las excepciones que indica el proveedor. **Pendiente de verificar en la cuenta.** La documentación pública no prueba el DPA aplicable, la ausencia de una opción de compartición activada, la configuración efectiva de la organización y el proyecto de API ni la retención de la cuenta, del modelo y del endpoint usados. Otras rutas o proveedores requieren su propia verificación; no heredan la de OpenAI.
+
+**Registro y vigencia de la atestación del destino.** El operador registra la atestación en el inventario operativo de destinos: su identidad como operador responsable, la huella SHA-256 de la credencial de la cuenta efectiva (nunca la credencial en claro), la referencia al DPA, la fecha de verificación y la fecha de caducidad. La atestación vincula estos datos al proveedor, endpoint y modelos cubiertos, y a la evidencia de no entrenamiento y de retención efectiva.
+
+El operador la revalida antes del vencimiento y de volver a autorizar una ruta si cambian la cuenta o credencial, el proveedor, el endpoint, los modelos cubiertos, el DPA o las condiciones de tratamiento. La revalidación vuelve a comprobar la evidencia y registra nueva fecha de verificación y caducidad; no hay renovación por silencio. Si no está vigente o no coincide con el destino efectivo, la puerta deniega el envío hasta que se registre una atestación válida.
 
 Antes de habilitar una cuenta real, G2 solicita la evidencia por la vía autorizada. Se verifica el DPA vigente, la cuenta efectiva, que no se usa el contenido para entrenamiento y que la configuración aplica la retención más corta acreditada o nula cuando esté disponible. Se comprueba por separado que el trazado está apagado en la API y el worker del piloto; se reportan solo nombres de variables y estado, nunca valores de credenciales. Mientras falte evidencia de tratamiento o autorización, el envío documental real sigue cerrado.
 
