@@ -22,10 +22,23 @@ def test_operational_procurement_contract_matches_checked_in_schema():
     live = create_application().openapi()
     doc = yaml.safe_load((ROOT / "docs/api/openapi.yaml").read_text())
     codegen = yaml.safe_load((ROOT / "apps/web/schema/api.json").read_text())
+    root = "/api/v1/projects/{project_id}/procurement-plan"
+    package = f"{root}/packages/{{package_id}}"
+    expected_routes = {
+        root: {"get"},
+        f"{root}/packages": {"post"},
+        f"{package}/wbs-link": {"put"},
+        f"{package}/status-events": {"post"},
+        f"{package}/need-activities": {"get"},
+        f"{package}/need-date-preview": {"get"},
+    }
     paths = {path: ops for path, ops in live["paths"].items() if "/procurement-plan" in path}
-    assert len(paths) == 4
+    assert {path: set(ops) for path, ops in paths.items()} == expected_routes
     for stored in (doc, codegen):
-        assert {path: stored["paths"][path] for path in paths} == paths
+        assert {path: ops for path, ops in stored["paths"].items() if "/procurement-plan" in path} == paths
         for name, schema in live["components"]["schemas"].items():
-            if "Procurement" in name or name in {"PackageSourcingStrategy", "PackageStatus"}:
+            if "Procurement" in name or name in {
+                "PackageSourcingStrategy", "PackageStatus",
+                "NeedActivityOption", "NeedActivityOptions", "NeedDateMissing", "NeedDatePreview",
+            }:
                 assert stored["components"]["schemas"][name] == schema

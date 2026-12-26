@@ -1,3 +1,4 @@
+import { ProcurementNeedDate } from "./ProcurementNeedDate";
 import { ProcurementPackageStatus } from "./ProcurementPackageStatus";
 import type {
   PackageSourcingStrategy,
@@ -18,6 +19,7 @@ export function ProcurementPackageCards({
   statusContext: {
     projectId: string;
     asOf: string;
+    cacheScope: string;
     canEdit: boolean;
     refresh: () => Promise<unknown>;
   };
@@ -67,6 +69,12 @@ export function ProcurementPackageCards({
               </div>
             </dl>
             <ProcurementPackageStatus item={item} {...statusContext} />
+            <ProcurementNeedDate
+              key={`${item.id}:${item.wbs.baseline_id}:${item.wbs.node_id}`}
+              projectId={statusContext.projectId}
+              packageId={item.id}
+              cacheScope={statusContext.cacheScope}
+            />
             <div>
               <h4 className="mb-1 text-sm font-semibold">Componentes</h4>
               {!item.components.length ? (

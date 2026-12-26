@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -18,11 +18,23 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from src.analysis.application.canonical_structured_wbs_links import (
+    ImmutableXLSXRowReader,
+    ReadStructuredWBSLinksService,
+    StructuredRowReader,
+)
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User, UserRole
 from src.core.database import get_session_with_tenant
+from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
+from src.documents.adapters.storage.factory import build_storage_service
+from src.procurement.adapters.persistence.approved_need_date import (
+    NeedDateMissing,
+    resolve_linked_approved_need_date,
+)
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
 from src.procurement.domain.package_status_risk import PackageStatus
 
@@ -126,6 +138,29 @@ class ProcurementPlanView(_Strict):
     packages: list[ProcurementPackageView]
 
 
+class NeedActivityOption(_Strict):
+    link_event_id: UUID
+    activity_name: str | None
+    activity: str | None
+    row_locator: str
+
+
+class NeedActivityOptions(_Strict):
+    activities: list[NeedActivityOption]
+    list_may_be_incomplete: bool
+
+
+class NeedDatePreview(_Strict):
+    needed_on_site: date | None = None
+    activity: str | None = None
+    row_locator: str | None = None
+    missing_reason: NeedDateMissing | None = None
+
+
+def get_need_date_reader() -> StructuredRowReader:
+    return ImmutableXLSXRowReader(build_storage_service(), ExcelFileParser())
+
+
 async def get_package_plan_repository(
     project_id: UUID, actor: User = Depends(get_current_user),
 ) -> AsyncIterator[PackagePlanRepository]:
@@ -174,6 +209,63 @@ async def read_procurement_plan(
     return ProcurementPlanView(
         project_id=project_id, as_of=datetime.now(UTC).date(), packages=[_package(row) for row in await repo.read()],
     )
+
+
+async def _locked_package(repo: PackagePlanRepository, package_id: UUID) -> dict[str, Any]:
+    # Use the same project lock order as the S7 reader before seeing package/WBS context.
+    await repo.db.scalar(text(
+        "SELECT id FROM projects WHERE tenant_id=:tenant AND id=:project FOR KEY SHARE"
+    ), repo.scope)
+    packages = await repo.read(package_id)
+    if not packages:
+        raise HTTPException(404, "Package not found")
+    return packages[0]
+
+
+@router.get("/packages/{package_id}/need-activities", response_model=NeedActivityOptions)
+async def list_need_activities(
+    package_id: UUID,
+    response: Response,
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+    reader: StructuredRowReader = Depends(get_need_date_reader),
+) -> NeedActivityOptions:
+    response.headers["Cache-Control"] = "private, no-store"
+    package = await _locked_package(repo, package_id)
+    limit = 20
+    links = await ReadStructuredWBSLinksService(repo.db, reader).list(
+        tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+        filter_family="schedule", filter_node_id=package["wbs_node_id"],
+        filter_baseline_id=package["baseline_id"], limit=limit,
+    )
+    return NeedActivityOptions(
+        activities=[
+            NeedActivityOption(link_event_id=link.event_id, activity_name=link.verified_activity_name,
+                               activity=link.verified_activity_id, row_locator=link.source_locator)
+            for link in links if link.state == "CURRENT" and link.verified_start_date is not None
+        ],
+        list_may_be_incomplete=len(links) == limit,
+    )
+
+
+@router.get("/packages/{package_id}/need-date-preview", response_model=NeedDatePreview)
+async def preview_need_date(
+    package_id: UUID,
+    link_event_id: UUID,
+    response: Response,
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+    reader: StructuredRowReader = Depends(get_need_date_reader),
+) -> NeedDatePreview:
+    response.headers["Cache-Control"] = "private, no-store"
+    package = await _locked_package(repo, package_id)
+    result = await resolve_linked_approved_need_date(
+        repo.db, reader=reader, tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+        wbs_node_id=package["wbs_node_id"], link_event_id=link_event_id, cutoff=datetime.now(UTC),
+    )
+    if isinstance(result, NeedDateMissing):
+        return NeedDatePreview(missing_reason=result)
+    if result.link_evidence.wbs_baseline_id != package["baseline_id"]:
+        return NeedDatePreview(missing_reason=NeedDateMissing.UNVERIFIED_LINK)
+    return NeedDatePreview(needed_on_site=result.value, activity=result.milestone_key, row_locator=result.row_locator)
 
 
 @router.post("/packages", status_code=status.HTTP_201_CREATED, response_model=ProcurementPackageView,

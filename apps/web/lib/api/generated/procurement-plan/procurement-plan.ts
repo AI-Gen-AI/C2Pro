@@ -56,6 +56,9 @@ import type {
 import type {
   CreateProcurementPackage,
   HTTPValidationError,
+  NeedActivityOptions,
+  NeedDatePreview,
+  PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
   ProcurementPackageStatusEvent,
   ProcurementPackageView,
   ProcurementPlanView,
@@ -316,6 +319,537 @@ export function useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet<
   const queryOptions =
     getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryOptions(
       projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary List Need Activities
+ */
+export const listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet =
+  (projectId: string, packageId: string, signal?: AbortSignal) => {
+    return orvalApiClient<NeedActivityOptions>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-activities`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryKey =
+  (projectId: string, packageId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-activities`,
+    ] as const;
+  };
+
+export const getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryKey(
+        projectId,
+        packageId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+        >
+      >
+    > = ({ signal }) =>
+      listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet(
+        projectId,
+        packageId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+      >
+    >
+  >;
+export type ListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryError =
+  HTTPValidationError;
+
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List Need Activities
+ */
+
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryOptions(
+      projectId,
+      packageId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Preview Need Date
+ */
+export const previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet =
+  (
+    projectId: string,
+    packageId: string,
+    params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<NeedDatePreview>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-date-preview`,
+      method: "GET",
+      params,
+      signal,
+    });
+  };
+
+export const getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryKey =
+  (
+    projectId: string,
+    packageId: string,
+    params?: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-date-preview`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryKey(
+        projectId,
+        packageId,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+        >
+      >
+    > = ({ signal }) =>
+      previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet(
+        projectId,
+        packageId,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+      >
+    >
+  >;
+export type PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryError =
+  HTTPValidationError;
+
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Preview Need Date
+ */
+
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryOptions(
+      projectId,
+      packageId,
+      params,
       options,
     );
 

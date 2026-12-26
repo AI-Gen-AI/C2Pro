@@ -154,6 +154,7 @@ function ScopedPlan({
             statusContext={{
               projectId,
               asOf: result.data.as_of,
+              cacheScope: JSON.stringify(scope),
               canEdit,
               refresh: () => client.invalidateQueries({ queryKey }),
             }}

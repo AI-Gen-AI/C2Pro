@@ -271,6 +271,8 @@ class StructuredLinkView:
     state: LinkState
     source_assessment: Literal["NOT_ASSESSED"] = "NOT_ASSESSED"
     verified_start_date: date | None = None
+    verified_activity_id: str | None = None
+    verified_activity_name: str | None = None
 
 
 def _safe_uuid(value: object) -> UUID | None:
@@ -302,6 +304,9 @@ class ReadStructuredWBSLinksService:
     async def list(
         self, *, tenant_id: UUID, project_id: UUID, limit: int = 30,
         event_id: UUID | None = None,
+        filter_family: StructuredFamily | None = None,
+        filter_node_id: UUID | None = None,
+        filter_baseline_id: UUID | None = None,
     ) -> list[StructuredLinkView]:
         if not 1 <= limit <= 50:
             raise StructuredWBSLinkError("invalid limit")
@@ -316,6 +321,12 @@ class ReadStructuredWBSLinksService:
         )
         if event_id is not None:
             query = query.where(ProjectEventORM.event_id == event_id)
+        if filter_family is not None:
+            query = query.where(ProjectEventORM.event_type == EVENTS[filter_family])
+        if filter_node_id is not None:
+            query = query.where(ProjectEventORM.payload["wbs_node_id"].astext == str(filter_node_id))
+        if filter_baseline_id is not None:
+            query = query.where(ProjectEventORM.payload["wbs_baseline_id"].astext == str(filter_baseline_id))
         events = (await self.session.scalars(
             query.order_by(ProjectEventORM.occurred_at.desc(), ProjectEventORM.event_id.desc()).limit(limit)
         )).all()
@@ -360,6 +371,8 @@ class ReadStructuredWBSLinksService:
             )
             source_current = False
             verified_start = None
+            verified_activity_id = None
+            verified_activity_name = None
             unverified = False
             if valid and doc_id is not None and rev_id is not None:
                 document = await self.session.scalar(select(DocumentORM.id).where(
@@ -406,6 +419,12 @@ class ReadStructuredWBSLinksService:
                             )
                             if source_current and family == "schedule":
                                 verified_start = _schedule_calendar_start(row.get("start_date"))
+                                activity_name = row.get("task")
+                                if isinstance(activity_name, str):
+                                    verified_activity_name = " ".join(activity_name.split()) or None
+                                activity_id = row.get("source_activity_id")
+                                if isinstance(activity_id, str):
+                                    verified_activity_id = activity_id.strip() or None
                         except Exception:
                             # Storage outage, corrupt XLSX, missing locator or wrong hash:
                             # fail closed, never display CURRENT just because an event exists.
@@ -426,6 +445,8 @@ class ReadStructuredWBSLinksService:
                 source_locator=source_locator, source_blob_hash=blob_hash,
                 wbs_baseline_id=baseline_id, wbs_node_id=node_id,
                 state=state, verified_start_date=verified_start if state == "CURRENT" else None,
+                verified_activity_id=verified_activity_id if state == "CURRENT" else None,
+                verified_activity_name=verified_activity_name if state == "CURRENT" else None,
             ))
         return output
 

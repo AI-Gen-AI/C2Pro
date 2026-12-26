@@ -204,3 +204,69 @@ async def _status_ledger_probe(owner, outsider, actor, package):
             await tx.rollback()
     finally:
         await conn.close()
+
+
+async def test_need_date_preview_requires_exact_link_on_existing_package(monkeypatch, tmp_path):
+    from tests.modules.integration.test_adr037_approved_need_date_pg import _schedule_world
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261223_0004")
+        async with sessions() as db:
+            owner, _, _, _, _, _, reader, link = await _schedule_world(db, sessions, tmp_path)
+            foreign, _, _, _, _, _, _, foreign_link = await _schedule_world(db, sessions, tmp_path)
+
+        @asynccontextmanager
+        async def scoped_session(tenant_id):
+            async with sessions() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"), {"tenant": str(tenant_id)})
+                try:
+                    yield db
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        async def actor():
+            return plan.User(id=owner["actor"], tenant_id=owner["tenant"], role=UserRole.USER, is_active=True)
+
+        monkeypatch.setattr(plan, "get_session_with_tenant", scoped_session)
+        app = FastAPI()
+        app.include_router(plan.router)
+        app.dependency_overrides[plan.get_current_user] = actor
+        app.dependency_overrides[plan.get_need_date_reader] = lambda: reader
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            path = f"/projects/{owner['project']}/procurement-plan/packages"
+            created = await http.post(path, json={
+                "reference": "BUY-NEED-1", "name": "Synthetic package", "wbs_node_id": str(owner["node"]),
+            })
+            assert created.status_code == 201, created.text
+            package = created.json()["id"]
+            activities = await http.get(f"{path}/{package}/need-activities")
+            assert activities.status_code == 200
+            assert activities.headers["Cache-Control"] == "private, no-store"
+            assert activities.json() == {"activities": [{
+                "link_event_id": str(link.event_id), "activity_name": "Foundations",
+                "activity": "ACT-100", "row_locator": "Sheet!2",
+            }], "list_may_be_incomplete": False}
+            url = f"{path}/{package}/need-date-preview"
+            assert (await http.get(url)).status_code == 422
+            preview = await http.get(url, params={"link_event_id": str(link.event_id)})
+            assert preview.status_code == 200
+            assert preview.headers["Cache-Control"] == "private, no-store"
+            assert preview.json() == {"needed_on_site": "2026-11-01", "activity": "ACT-100",
+                                      "row_locator": "Sheet!2", "missing_reason": None}
+            for rejected in (foreign_link.event_id, uuid4()):
+                result = await http.get(url, params={"link_event_id": str(rejected)})
+                assert result.json() == {"needed_on_site": None, "activity": None, "row_locator": None,
+                                         "missing_reason": "need_milestone_link_not_current_or_not_authorized"}
+            assert (await http.get(
+                f"/projects/{foreign['project']}/procurement-plan/packages/{package}/need-activities",
+            )).status_code == 404
+            assert (await http.get(f"{path}/{uuid4()}/need-activities")).status_code == 404
+            assert (await http.get(path.removesuffix("/packages"))).json()["packages"] == [created.json()]
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()

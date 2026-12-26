@@ -6446,6 +6446,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/need-activities:
+    get:
+      tags:
+      - procurement-plan
+      summary: List Need Activities
+      operationId: list_need_activities_api_v1_projects__project_id__procurement_plan_packages__package_id__need_activities_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NeedActivityOptions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/need-date-preview:
+    get:
+      tags:
+      - procurement-plan
+      summary: Preview Need Date
+      operationId: preview_need_date_api_v1_projects__project_id__procurement_plan_packages__package_id__need_date_preview_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: link_event_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Link Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NeedDatePreview'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages:
     post:
       tags:
@@ -13792,6 +13871,85 @@ components:
       - currency
       - source
       title: MoneyEvidence
+    NeedActivityOption:
+      properties:
+        link_event_id:
+          type: string
+          format: uuid
+          title: Link Event Id
+        activity_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity Name
+        activity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity
+        row_locator:
+          type: string
+          title: Row Locator
+      additionalProperties: false
+      type: object
+      required:
+      - link_event_id
+      - activity_name
+      - activity
+      - row_locator
+      title: NeedActivityOption
+    NeedActivityOptions:
+      properties:
+        activities:
+          items:
+            $ref: '#/components/schemas/NeedActivityOption'
+          type: array
+          title: Activities
+        list_may_be_incomplete:
+          type: boolean
+          title: List May Be Incomplete
+      additionalProperties: false
+      type: object
+      required:
+      - activities
+      - list_may_be_incomplete
+      title: NeedActivityOptions
+    NeedDateMissing:
+      type: string
+      enum:
+      - no_link_to_need_milestone
+      - no_approved_schedule_baseline
+      - ambiguous_approved_schedule_baseline
+      - linked_schedule_revision_is_not_current
+      - linked_need_milestone_unavailable
+      - need_milestone_link_not_current_or_not_authorized
+      - linked_need_milestone_ambiguous
+      title: NeedDateMissing
+    NeedDatePreview:
+      properties:
+        needed_on_site:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Needed On Site
+        activity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity
+        row_locator:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Row Locator
+        missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/NeedDateMissing'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: NeedDatePreview
     NotModeledSection:
       properties:
         status:
@@ -13956,6 +14114,17 @@ components:
       - subcontract_with_supply
       - subcontract_installation_only
       title: PackageSourcingStrategy
+    PackageStatus:
+      type: string
+      enum:
+      - pending_offers
+      - in_offers
+      - awarded
+      - order_issued
+      - in_fabrication
+      - in_transit
+      - received_on_site
+      title: PackageStatus
     PasswordChangeRequest:
       properties:
         current_password:
@@ -14105,6 +14274,35 @@ components:
       - code
       - place
       title: ProcurementIncoterm
+    ProcurementPackageStatusEvent:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+        id:
+          type: string
+          format: uuid
+          title: Id
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        actor_id:
+          type: string
+          format: uuid
+          title: Actor Id
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      - id
+      - recorded_at
+      - actor_id
+      title: ProcurementPackageStatusEvent
     ProcurementPackageView:
       properties:
         id:
@@ -15167,6 +15365,20 @@ components:
       - analyses
       - total_analyses
       title: RecentAnalysesResponse
+    RecordProcurementPackageStatus:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      title: RecordProcurementPackageStatus
     RefreshTokenRequest:
       properties:
         refresh_token:
@@ -20224,60 +20436,6 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
-    ProcurementPackageStatusEvent:
-      properties:
-        status:
-          $ref: '#/components/schemas/PackageStatus'
-        effective_on:
-          type: string
-          format: date
-          title: Effective On
-        id:
-          type: string
-          format: uuid
-          title: Id
-        recorded_at:
-          type: string
-          format: date-time
-          title: Recorded At
-        actor_id:
-          type: string
-          format: uuid
-          title: Actor Id
-      additionalProperties: false
-      type: object
-      required:
-      - status
-      - effective_on
-      - id
-      - recorded_at
-      - actor_id
-      title: ProcurementPackageStatusEvent
-    RecordProcurementPackageStatus:
-      properties:
-        status:
-          $ref: '#/components/schemas/PackageStatus'
-        effective_on:
-          type: string
-          format: date
-          title: Effective On
-      additionalProperties: false
-      type: object
-      required:
-      - status
-      - effective_on
-      title: RecordProcurementPackageStatus
-    PackageStatus:
-      type: string
-      enum:
-      - pending_offers
-      - in_offers
-      - awarded
-      - order_issued
-      - in_fabrication
-      - in_transit
-      - received_on_site
-      title: PackageStatus
   securitySchemes:
     HTTPBearer:
       type: http
