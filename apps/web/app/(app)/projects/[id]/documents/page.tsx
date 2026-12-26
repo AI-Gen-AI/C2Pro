@@ -37,6 +37,7 @@ import { useDeleteDocumentEndpointApiV1DocumentsDocumentIdDelete } from '@/lib/a
 import { showToast } from '@/lib/ui/toast';
 import { formatFileSize, type DocumentLifecycleStatus } from '@/types/document';
 import { DocumentUploadDropzone } from '@/components/features/documents/DocumentUploadDropzone';
+import { DocumentReadFeedback } from '@/components/features/documents/DocumentReadFeedback';
 import { useProject } from '@/hooks/useProject';
 import { useUserRole } from '@/lib/clerk-tenant';
 import {
@@ -181,6 +182,7 @@ export default function ProjectDocumentsPage() {
   const projectId = params.id as string;
   const { data: project } = useProject(projectId);
   const { documents, loading, error, refetch } = useProjectDocuments(projectId);
+  const [retryingList, setRetryingList] = useState(false);
   const { selective, byDocument, pendingDecisions } = useSelectiveRun(projectId);
   const hasTechnicalSpecification = documents.some((doc) => doc.type === 'technical_spec');
   const { evaluateCoherence, isEvaluating } = useProjectCoherenceActions(projectId);
@@ -400,21 +402,41 @@ export default function ProjectDocumentsPage() {
   const hasBackendDocuments = rows.length > 0;
   const hasInFlightDocuments = documents.some(isDocumentProcessingInFlight);
 
-  return (
-    <div className="space-y-6" data-testid="documents-page">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="space-y-1">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push(`/projects/${projectId}`)}
-            className="mb-2 rounded-xl bg-background/95 shadow-sm"
-          >
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Volver al proyecto
-          </Button>
-          <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
-          <p className="text-muted-foreground">Proyecto: {projectName}</p>
+  const listUnavailable = loading || (error !== null && !hasBackendDocuments);
+  const reloadDocumentList = async () => {
+    setRetryingList(true);
+    try {
+      await refetch();
+    } finally {
+      setRetryingList(false);
+    }
+  };
+  const readFeedback = loading ? (
+    <DocumentReadFeedback state="loading" />
+  ) : error ? (
+    <DocumentReadFeedback
+      state="error"
+      error={error}
+      hasPreviousList={hasBackendDocuments}
+      retrying={retryingList}
+      onRetry={() => void reloadDocumentList()}
+    />
+  ) : null;
+  const header = (
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+      <div className="space-y-1">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => router.push(`/projects/${projectId}`)}
+          className="mb-2 rounded-xl bg-background/95 shadow-sm"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Volver al proyecto
+        </Button>
+        <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
+        <p className="text-muted-foreground">Proyecto: {projectName}</p>
+        {!listUnavailable ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
               {rows.length} documentos en total
@@ -423,12 +445,24 @@ export default function ProjectDocumentsPage() {
               {analyzedCount} analizados
             </span>
           </div>
-        </div>
+        ) : null}
+      </div>
+      {!listUnavailable ? (
         <Button className="rounded-xl shadow-sm" onClick={() => handleOpenUploadDialog()}>
           <Upload className="mr-2 h-4 w-4" />
           Subir documento
         </Button>
-      </div>
+      ) : null}
+    </div>
+  );
+  if (listUnavailable) {
+    return <div className="space-y-6" data-testid="documents-page">{header}{readFeedback}</div>;
+  }
+
+  return (
+    <div className="space-y-6" data-testid="documents-page">
+      {header}
+      {readFeedback}
 
       {hasInFlightDocuments ? (
         <AnalysisProgressTracker projectId={projectId} />
@@ -686,12 +720,6 @@ export default function ProjectDocumentsPage() {
         </DialogContent>
       </Dialog>
 
-      {error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          No se pudieron cargar los documentos: {error.message}
-        </div>
-      ) : null}
-
       <section className="rounded-2xl border bg-card/80 p-4 shadow-sm">
         <div
           className="flex flex-wrap items-center gap-3 rounded-2xl border bg-background/70 p-3 shadow-sm"
@@ -793,13 +821,7 @@ export default function ProjectDocumentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                    Cargando documentos...
-                  </td>
-                </tr>
-              ) : filteredRows.length > 0 ? (
+              {filteredRows.length > 0 ? (
                 filteredRows.map((doc) => {
                   const retryIsActive = !doc.sourceStored && (doc.retryInProgress || retryingDocumentId === doc.id);
                   const displayedStatus = retryIsActive ? 'processing' : doc.status;

@@ -676,22 +676,28 @@ describe("ProjectDocumentsPage", () => {
     );
   });
 
-  it("shows the backend error state when documents fail to load", () => {
+  it("does not turn an unavailable document list into a false empty project", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
       loading: false,
-      error: new Error("boom"),
-      refetch: vi.fn(),
+      error: new Error("Internal document source unavailable"),
+      refetch,
     });
 
     render(<ProjectDocumentsPage />);
 
-    expect(
-      screen.getByText("No se pudieron cargar los documentos: boom"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar los documentos");
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aún no has subido documentos/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Volver a cargar los documentos" }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(apiClientPostMock).not.toHaveBeenCalled();
   });
 
-  it("shows the loading state while documents are being fetched", () => {
+  it("announces the initial read without displaying zero counts or upload actions", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
       loading: true,
@@ -701,7 +707,31 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByText("Cargando documentos...")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando documentos...");
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+  });
+
+  it("labels cached documents as a previous read when an update fails", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc_synthetic", name: "Demo-EPC.pdf", type: "contract", status: "parsed", fileSize: 1 }],
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch: vi.fn(),
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Se muestra la última lista disponible");
+    expect(screen.getByRole("link", { name: "Demo-EPC.pdf" })).toBeInTheDocument();
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("still shows the upload next step when a successful read returns an empty project", () => {
+    useProjectDocumentsMock.mockReturnValue({ documents: [], loading: false, error: null, refetch: vi.fn() });
+    render(<ProjectDocumentsPage />);
+    expect(screen.getByText(/Aún no has subido documentos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Subir documento" })).toBeInTheDocument();
   });
 
   it("navigates back to the project overview", () => {
