@@ -1,0 +1,42 @@
+name: G2 Clerk Development preflight
+on:
+  push:
+    branches:
+      - ops/g2-clerk-preflight-20261227
+    paths:
+      - .github/workflows/g2-clerk-preflight.yml
+permissions: {}
+jobs:
+  verify-clerk-development:
+    runs-on: ubuntu-latest
+    environment: c2pro-e2e-isolado
+    timeout-minutes: 3
+    env:
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+    steps:
+      - name: Verify development credentials without disclosing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys, urllib.error, urllib.request
+          secret = os.environ.get("CLERK_SECRET_KEY", "")
+          public = os.environ.get("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "")
+          if not secret.startswith("sk_test_") or not public.startswith("pk_test_"):
+              print("FAIL: development secret or publishable key missing")
+              sys.exit(1)
+          req = urllib.request.Request("https://api.clerk.com/v1/users?limit=1", headers={"Authorization": "Bearer " + secret, "Accept": "application/json"})
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  if resp.status != 200:
+                      print("FAIL: Clerk returned HTTP", resp.status)
+                      sys.exit(1)
+                  print("PASS: Clerk Development API accepted the test secret")
+          except urllib.error.HTTPError as error:
+              print("FAIL: Clerk returned HTTP", error.code)
+              sys.exit(1)
+          except Exception as error:
+              print("FAIL: connection error", type(error).__name__)
+              sys.exit(1)
+          PY
