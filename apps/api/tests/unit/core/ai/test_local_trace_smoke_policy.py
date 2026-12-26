@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 from langsmith import Client
 from langsmith.run_trees import RunTree
+
 from scripts.generate_langsmith_traces import main
 
 
