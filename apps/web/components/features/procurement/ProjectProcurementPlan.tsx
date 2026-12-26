@@ -149,7 +149,15 @@ function ScopedPlan({
               {notice}
             </p>
           ) : null}
-          <ProcurementPackageCards packages={result.data.packages} />
+          <ProcurementPackageCards
+            packages={result.data.packages}
+            statusContext={{
+              projectId,
+              asOf: result.data.as_of,
+              canEdit,
+              refresh: () => client.invalidateQueries({ queryKey }),
+            }}
+          />
         </>
       ) : null}
     </section>

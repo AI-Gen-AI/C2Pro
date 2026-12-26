@@ -57,6 +57,8 @@ const saved = {
     },
   ],
   wbs_history: [],
+  current_status: null,
+  status_history: [],
 };
 
 beforeEach(() => {
