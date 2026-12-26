@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -22,6 +23,19 @@ from src.core.ai.prompt_cache import (
 from src.core.ai.service import AIRequest, AIService
 from src.core.ai.tools.base import BaseTool
 from src.core.ai.tools.metadata import RetryPolicy, ToolStatus
+
+
+@pytest.fixture(autouse=True)
+def admit_simulated_wire(monkeypatch):
+    """Use the fake SDK in this component suite after simulated admission."""
+    from src.core.ai import llm_client
+
+    @asynccontextmanager
+    async def wire(**_kwargs):
+        yield None
+
+    monkeypatch.setattr(llm_client, "require_document_egress_context", lambda: None)
+    monkeypatch.setattr(llm_client, "document_wire_guard", wire)
 
 
 class _CacheService:

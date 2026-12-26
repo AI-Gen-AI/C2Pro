@@ -82,6 +82,8 @@ from src.documents.application.document_source import (
     REVISION_HASH_MISMATCH,
     RevisionSourceError,
     fetch_source_file,
+    parse_rag_source,
+    rag_source_proof,
     resolve_source_revision,
 )
 from src.documents.application.page_span_lineage import (
@@ -1433,6 +1435,7 @@ async def _run_analysis_graph_best_effort(
             "analysis_blocker_code": blocker if blocker in (
                 "N4_BUDGET_NOT_CONFIGURED", "N4_BUDGET_EXCEEDED",
                 "N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
+                "DOCUMENT_AI_EGRESS_BLOCKED",
             ) else None,
             "n4_incremental_run_id": result.get("n4_incremental_run_id"),
             "n4_incremental_source_sha256": result.get("n4_incremental_source_sha256"),
@@ -1571,7 +1574,9 @@ def should_retry_analysis(
     """
     if status is DocumentStatus.ANALYZED:
         return False
-    return rag_outcome != RagIngestionOutcome.MISCONFIGURED.value
+    return rag_outcome not in {
+        RagIngestionOutcome.MISCONFIGURED.value, RagIngestionOutcome.EGRESS_BLOCKED.value,
+    }
 
 
 async def _run_document_analysis(
@@ -2058,6 +2063,7 @@ async def _analyze_owned(
         terminal_incomplete and graph_blocker_code in (
             "N4_BUDGET_NOT_CONFIGURED", "N4_BUDGET_EXCEEDED",
             "N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED",
+            "DOCUMENT_AI_EGRESS_BLOCKED",
         )
     ) else None
     # A reviewable coverage pin is a single revision/run/source identity.
@@ -2593,7 +2599,9 @@ async def _ingest_owned(
         storage=storage, document=document, revision=source_revision
     )
 
-    parsed_payload = await file_parser.parse_document_file(document, file_path)
+    parsed_payload, corpus_snapshot = await parse_rag_source(
+        parser=file_parser, document=document, file_path=file_path, revision=source_revision,
+    )
     logger.info("Document parsing successful for document %s.", document_id)
 
     extraction_summary = await entity_extraction.extract_entities_from_document(
@@ -2609,6 +2617,7 @@ async def _ingest_owned(
         # C3a: chunks are stamped with the pinned revision; readers only serve the
         # trusted-current revision's chunks.
         revision_id=source_revision.revision_id if source_revision else None,
+        **rag_source_proof(source_revision, corpus_snapshot),
     )
 
     document.document_metadata = document.document_metadata or {}

@@ -81,11 +81,11 @@ async def test_i12_adapter_integration_forwards_create_run_payload_and_parent_li
     )
 
     assert client.last_create_kwargs is not None
-    assert client.last_create_kwargs["name"] == "decision_flow"
+    assert client.last_create_kwargs["name"] == "c2pro.chain"
     assert client.last_create_kwargs["run_type"] == "chain"
     assert client.last_create_kwargs["parent_run_id"] == parent_id
-    assert client.last_create_kwargs["inputs"]["api_key"] == "[REDACTED]"
-    assert client.last_create_kwargs["metadata"]["token"] == "[REDACTED]"
+    assert client.last_create_kwargs["inputs"] == {}
+    assert client.last_create_kwargs["metadata"] == {}
 
 
 @pytest.mark.asyncio
@@ -105,21 +105,21 @@ async def test_i12_adapter_integration_forwards_eval_log_payload_shape_red() -> 
     )
 
     assert client.last_update_kwargs is not None
-    assert client.last_update_kwargs["dataset_name"] == "extraction_eval_dataset"
+    assert client.last_update_kwargs["dataset_name"] == "c2pro_metrics"
     assert client.last_update_kwargs["outputs"]["metric_name"] == "recall"
     assert client.last_update_kwargs["outputs"]["value"] == 0.91
 
 
 @pytest.mark.asyncio
-async def test_i12_adapter_integration_retries_once_on_timeout_red() -> None:
+async def test_i12_adapter_integration_creates_one_safe_run() -> None:
     """
     TS-I12-OBS-ADP-001:
-    transient timeout during create_run should be retried once before failing.
+    each trace start should call create_run once.
     """
     client = _TimeoutThenSuccessClient()
     adapter = LangSmithAdapter(langsmith_client=client)
 
     run = await adapter.start_run(name="retry_run", run_type="chain", inputs={"tenant_id": "tenant-a"})
 
-    assert run.name == "retry_run"
+    assert run.name == "c2pro.chain"
     assert client.create_attempts == 1

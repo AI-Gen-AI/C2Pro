@@ -11,6 +11,7 @@ from hashlib import sha256
 from typing import Any, cast
 
 from langgraph.graph import END, StateGraph
+from langsmith import tracing_context
 
 from src.analysis.adapters.graph.n4_governed_bridge import _identity, _limits
 from src.analysis.adapters.graph.nodes import risk_extractor_node
@@ -96,7 +97,9 @@ async def run_n4_only_pilot(initial_state: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(initial_state.get("n4_only_pilot"), dict):
         raise N4OnlyPilotDenied("no server-issued N4-only pilot marker")
     # Graph topology is fail-closed; N12 and HITL are not registered at all.
-    result = await build_n4_only_workflow().compile().ainvoke(cast(ProjectState, initial_state))
+    # Graph state may contain original document text. Never export it to tracing.
+    with tracing_context(enabled=False, parent=False):
+        result = await build_n4_only_workflow().compile().ainvoke(cast(ProjectState, initial_state))
     if result.get("workflow_terminated") is True:
         raise N4OnlyPilotIncomplete("N4 ledger incomplete or provider failed")
     coverage = result.get("n4_incremental_window_coverage") or {}

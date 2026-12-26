@@ -13,6 +13,8 @@ import structlog
 from langsmith import Client as NativeLangSmithClient
 from langsmith.run_helpers import get_current_run_tree
 
+from src.core.observability.document_safe_telemetry import safe_run_type, safe_telemetry
+
 logger = structlog.get_logger()
 
 
@@ -92,6 +94,7 @@ class LangSmithClient:
             self._client = NativeLangSmithClient(
                 api_key=self.config.api_key,
                 api_url=self.config.endpoint,
+                omit_traced_runtime_info=True,
             )
 
     @property
@@ -108,11 +111,11 @@ class LangSmithClient:
 
     def start_span(
         self,
-        name: str,
+        name: str,  # noqa: ARG002 - caller label must not reach telemetry
         run_type: str,
         metadata: dict[str, Any] | None = None,
         inputs: dict[str, Any] | None = None,
-        tags: list[str] | None = None,
+        tags: list[str] | None = None,  # noqa: ARG002 - arbitrary callback tags are not exported
     ) -> LangSmithSpanHandle | None:
         """TS-AI-LANGSMITH-001: Start a new span with SDK-required inputs."""
         if not self.is_enabled or not self._client:
@@ -122,24 +125,21 @@ class LangSmithClient:
         span = LangSmithSpanHandle(id=uuid4())
         create_run_kwargs: dict[str, Any] = {
             "id": span.id,
-            "name": name,
-            "run_type": run_type,
-            "inputs": inputs or {},
-            "metadata": metadata or {},
+            "name": f"c2pro.{safe_run_type(run_type)}",
+            "run_type": safe_run_type(run_type),
+            "inputs": safe_telemetry(inputs),
+            "metadata": safe_telemetry(metadata),
             "project_name": self.config.project_name,
-            "parent_run": parent_run,
+            "parent_run_id": parent_run.id if parent_run and isinstance(parent_run.id, UUID) else None,
         }
-        if tags:
-            create_run_kwargs["tags"] = tags
         try:
             self._client.create_run(**create_run_kwargs)
             return span
         except Exception as exc:  # noqa: BLE001 - telemetry must never block app flow
             logger.warning(
                 "langsmith_start_span_failed",
-                span_name=name,
-                run_type=run_type,
-                error=str(exc),
+                run_type=safe_run_type(run_type),
+                error_type=type(exc).__name__,
             )
             return None
 
@@ -153,19 +153,19 @@ class LangSmithClient:
         if not self.is_enabled or not self._client or not span:
             return
 
-        error_message = str(error) if error else None
+        error_message = "C2Pro operation failed" if error else None
         try:
             self._client.update_run(
                 run_id=span.id,
                 end_time=datetime.now(UTC),
                 error=error_message,
-                outputs=outputs or {},
+                outputs=safe_telemetry(outputs),
             )
         except Exception as exc:  # noqa: BLE001 - telemetry must never block app flow
             logger.warning(
                 "langsmith_end_span_failed",
                 run_id=str(span.id),
-                error=str(exc),
+                error_type=type(exc).__name__,
             )
 
     def update_span_metadata(self, span: LangSmithSpanHandle, metadata: dict[str, Any]) -> None:
@@ -173,9 +173,9 @@ class LangSmithClient:
         if not self.is_enabled or not self._client or not span:
             return
 
-        self._client.update_run(run_id=span.id, metadata=metadata)
+        self._client.update_run(run_id=span.id, metadata=safe_telemetry(metadata))
 
-    def create_event(self, name: str, metadata: dict[str, Any], event_type: str) -> None:
+    def create_event(self, name: str, metadata: dict[str, Any], event_type: str) -> None:  # noqa: ARG002
         """Creates a discrete event in the trace."""
         if not self.is_enabled or not self._client:
             return
@@ -186,9 +186,8 @@ class LangSmithClient:
 
         self._client.create_feedback(
             run_id=current_run.id,
-            key=event_type,
-            comment=name,
-            source_info={"metadata": metadata}
+            key="c2pro_alert" if event_type == "alert" else "c2pro_event",
+            source_info={"metadata": safe_telemetry(metadata)}
         )
 
     def build_tags(
@@ -236,7 +235,7 @@ class LangSmithClient:
         }
 
     def create_feedback(
-        self, *, run_id: str, key: str, score: float | None = None, comment: str | None = None
+        self, *, run_id: str, key: str, score: float | None = None, comment: str | None = None  # noqa: ARG002
     ) -> None:
         """Create feedback for a given run."""
         if not self.enabled or not self._client:
@@ -251,9 +250,8 @@ class LangSmithClient:
             return
         self._client.create_feedback(
             run_id=run_uuid,
-            key=key,
-            score=score,
-            comment=comment,
+            key="c2pro_feedback",
+            score=safe_telemetry({"value": score}).get("value"),
         )
 
 

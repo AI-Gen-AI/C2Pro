@@ -70,6 +70,7 @@ async def test_the_session_bypasses_rls_like_production(db) -> None:
 
 
 async def test_retrieval_returns_only_the_callers_tenant_and_project(db, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rag_service_module.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service_module, "_embed_texts", _embed)
     tenant_a, project_a = await _seed(db, "alpha")
     tenant_b, project_b = await _seed(db, "bravo")
@@ -84,6 +85,7 @@ async def test_retrieval_returns_only_the_callers_tenant_and_project(db, monkeyp
 
 async def test_a_foreign_project_id_returns_nothing_of_that_project(db, monkeypatch: pytest.MonkeyPatch) -> None:
     """A caller supplying another tenant's project id gets no chunk of it (the tenant binds too)."""
+    monkeypatch.setattr(rag_service_module.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service_module, "_embed_texts", _embed)
     tenant_a, _ = await _seed(db, "charlie")
     _, project_b = await _seed(db, "delta")
