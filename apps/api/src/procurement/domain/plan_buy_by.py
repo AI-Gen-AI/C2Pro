@@ -1,16 +1,18 @@
 """C2 launch limit for verified supply and subcontract paths (ADR-037 D4)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import StrEnum
 
 from src.procurement.domain.package_deadlines import (
+    BuyBy,
     DeadlineValue,
     OnSiteDate,
     ProcurementDuration,
     ProcurementTimingOrigin,
     TimingEvidence,
 )
+from src.procurement.domain.plan_mixed_sequence import VerifiedMixedSequence, dependent_mixed_buy_by
 from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, PackageTimingRevision
 
 
@@ -61,13 +63,6 @@ class SubcontractPath:
     contracting_cycle: ProcurementDuration | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class BuyBy:
-    limit: DeadlineValue | None = None
-    lead_days: int | None = None
-    missing_inputs: tuple[str, ...] = ()
-
-
 def _verified(evidence: TimingEvidence) -> bool:
     return evidence.origin is not ProcurementTimingOrigin.C2PRO_ESTIMATE
 
@@ -106,12 +101,18 @@ def subcontract_buy_by(path: SubcontractPath) -> BuyBy:
 def mixed_buy_by(
     supply: SupplyPath, subcontract: SubcontractPath, *,
     relationship: MixedRelationship | None, relationship_evidence: TimingEvidence | None,
+    sequence: VerifiedMixedSequence | None = None,
 ) -> BuyBy:
     if relationship is None or relationship_evidence is None or not _verified(relationship_evidence):
         return BuyBy(missing_inputs=("verified_mixed_relationship",))
     if relationship is MixedRelationship.DEPENDENT:
-        # The ordinary paths cannot describe a shared step or an evidenced dependency sequence.
-        return BuyBy(missing_inputs=("verified_mixed_sequence",))
+        result = dependent_mixed_buy_by(
+            onsite=supply.needed_on_site, execution_start=subcontract.execution_start, sequence=sequence,
+        )
+        if result.limit is None:
+            return result
+        evidence = tuple(dict.fromkeys((*result.limit.sources, relationship_evidence)))
+        return replace(result, limit=DeadlineValue(result.limit.value, evidence))
     left, right = supply_buy_by(supply), subcontract_buy_by(subcontract)
     if left.limit is None or right.limit is None:
         return BuyBy(missing_inputs=tuple(dict.fromkeys((*left.missing_inputs, *right.missing_inputs))))

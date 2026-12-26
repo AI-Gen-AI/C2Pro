@@ -83,6 +83,15 @@ class DeadlineValue:
 
 
 @dataclass(frozen=True, slots=True)
+class BuyBy:
+    """Verified launch limit and the duration of its controlling path, when known."""
+
+    limit: DeadlineValue | None = None
+    lead_days: int | None = None
+    missing_inputs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class PackageDeadlines:
     award_by: DeadlineValue | None = None
     request_offers_by: DeadlineValue | None = None
