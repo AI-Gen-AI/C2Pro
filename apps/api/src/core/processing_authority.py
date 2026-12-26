@@ -163,6 +163,8 @@ _LOCK_SQL = text(
     """
 )
 
+_READ_AUTHORITY_SQL = text(_LOCK_SQL.text.rstrip().removesuffix("FOR UPDATE"))
+
 _INSERT_SQL = text(
     """
     INSERT INTO document_processing_operations (
@@ -651,14 +653,29 @@ async def heartbeat(session: Any, authority: ProcessingAuthority) -> bool:
 
 
 async def verify_in_transaction(session: Any, authority: ProcessingAuthority) -> None:
-    """Fence a durable write: lock and re-verify the exact grant, or raise.
-
-    Must run inside the SAME transaction as the business mutation. The row
-    lock is held until that transaction ends, so a takeover cannot interleave.
-    """
+    """Fence a durable write in its transaction against a concurrent takeover."""
     row = await _lock(
         session, tenant_id=authority.tenant_id, document_id=authority.document_id
     )
+    _verify_grant_row(row, authority)
+
+
+async def verify_under_document_lock(session: Any, authority: ProcessingAuthority) -> None:
+    """Check exact current authority after the caller locks its document row.
+
+    The caller holds at least FOR SHARE on the document: competing grants need
+    its FOR UPDATE lock before taking ownership. Do not lock the operations
+    row over a dispatch, since its independent heartbeat must keep renewing.
+    This read check is not a substitute for verify_in_transaction on writes.
+    """
+    result = await session.execute(
+        _READ_AUTHORITY_SQL,
+        {"tenant_id": str(authority.tenant_id), "document_id": str(authority.document_id)},
+    )
+    _verify_grant_row(result.first(), authority)
+
+
+def _verify_grant_row(row: Any, authority: ProcessingAuthority) -> None:
     if row is None:
         raise ProcessingAuthorityLost(
             f"no processing authority row for document {authority.document_id}"

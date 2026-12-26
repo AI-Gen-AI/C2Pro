@@ -5,11 +5,14 @@ ports isolated. This is a routing and trust contract test, not semantic gold.
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import pytest
 
 from src.analysis.adapters.graph import nodes
 from src.analysis.adapters.graph import workflow as workflow_module
 from src.analysis.domain.node_result import NodeStatus
+from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 
 
 class FailedClassifier:
@@ -22,7 +25,8 @@ class FailedClassifier:
 
 
 @pytest.mark.asyncio
-async def test_unclassified_document_does_not_route_to_n4_n5_n9_or_human(monkeypatch):
+@pytest.mark.parametrize("admitted", [True, False], ids=["provider-failure", "consent-denied"])
+async def test_unclassified_document_does_not_route_to_n4_n5_n9_or_human(monkeypatch, admitted):
     async def n1(_state):
         return {"document_parsed": True, "document_category": "UNKNOWN"}
 
@@ -31,6 +35,13 @@ async def test_unclassified_document_does_not_route_to_n4_n5_n9_or_human(monkeyp
 
     async def forbidden(_state):
         raise AssertionError("Unknown document type MUST NOT start an extractor")
+
+    @asynccontextmanager
+    async def admission(_state, path):
+        assert path is EgressPath.N3
+        if not admitted:
+            raise EgressBlocked()
+        yield
 
     ai = FailedClassifier()
     monkeypatch.setattr(workflow_module, "document_ingestion_node", n1)
@@ -42,6 +53,7 @@ async def test_unclassified_document_does_not_route_to_n4_n5_n9_or_human(monkeyp
     monkeypatch.setattr(workflow_module, "human_interrupt_node", forbidden)
     monkeypatch.setattr(workflow_module, "save_to_db_node", forbidden)
     monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai)
+    monkeypatch.setattr(nodes, "bind_document_egress", admission)
 
     graph = workflow_module.build_workflow().compile()
     source = (
@@ -58,7 +70,8 @@ async def test_unclassified_document_does_not_route_to_n4_n5_n9_or_human(monkeyp
         "confidence_score": None,
     })
 
-    assert ai.calls == 1
+    assert ai.calls == int(admitted)
+    assert state.get("analysis_blocker_code") == (None if admitted else "DOCUMENT_AI_EGRESS_BLOCKED")
     assert state["doc_type"] == "classification_unassessed"
     assert state["workflow_terminated"] is True
     assert state["termination_reason"] == "classification_unassessed"

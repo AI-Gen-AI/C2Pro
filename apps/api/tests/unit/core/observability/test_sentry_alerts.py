@@ -15,45 +15,18 @@ def test_record_auth_failure_sends_event_when_dsn_is_set(monkeypatch):
     mock_settings.sentry_dsn = "https://dummy_dsn@sentry.io/12345"
     monkeypatch.setattr("src.core.observability.sentry_alerts.settings", mock_settings)
 
-    # Mock sentry_sdk
-    mock_new_scope = MagicMock()
-    mock_capture_event = MagicMock()
-
-    with patch("src.core.observability.sentry_alerts.sentry_sdk.new_scope", mock_new_scope) as _p1, \
-         patch("src.core.observability.sentry_alerts.sentry_sdk.capture_event", mock_capture_event) as _p2:
-
-        scope_manager = mock_new_scope.return_value.__enter__.return_value
-
-        tenant_id = uuid.uuid4()
-        reason_code = "test_reason"
-        path = "/test/path"
-        ip = "127.0.0.1"
-
+    with patch("src.core.observability.sentry_alerts.sentry_sdk.capture_event") as capture:
         record_auth_failure(
-            reason_code=reason_code,
-            tenant_id=tenant_id,
-            path=path,
-            ip=ip
+            reason_code="reason-canary",
+            tenant_id=uuid.uuid4(),
+            path="/document-path-canary",
+            ip="127.0.0.1",
         )
-
-        # Assertions
-        mock_new_scope.assert_called_once()
-
-        scope_manager.set_tag.assert_any_call("auth.reason", reason_code)
-        scope_manager.set_tag.assert_any_call("tenant.id", str(tenant_id))
-        scope_manager.set_tag.assert_any_call("http.path", path)
-        scope_manager.set_user.assert_called_once_with({"ip_address": ip})
-
-        mock_capture_event.assert_called_once()
-        call_args, call_kwargs = mock_capture_event.call_args
-
-        event_payload = call_args[0]
-        assert event_payload["message"] == f"Authentication failure: {reason_code}"
-        assert event_payload["level"] == "warning"
-
-        hint = call_kwargs.get("hint")
-        assert hint is not None
-        assert hint["fingerprint"] == [reason_code, path]
+    capture.assert_called_once_with({
+        "message": "C2Pro authentication failure",
+        "level": "warning",
+        "tags": {"c2pro.event": "auth_failure"},
+    })
 
 
 def test_record_auth_failure_is_noop_when_dsn_is_not_set(monkeypatch):

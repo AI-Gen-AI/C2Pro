@@ -70,6 +70,7 @@ async def _seed_document(db) -> tuple:
 async def test_reprocessing_same_document_replaces_chunks_not_appends(
     db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(rag_service_module.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service_module, "_embed_texts", _fake_embed())
 
     tenant_id, project_id, document_id = await _seed_document(db)
@@ -132,6 +133,7 @@ async def test_reprocessing_with_different_content_still_replaces_not_appends(
     must still fully replace the prior set, never leaving stale chunks
     mixed in alongside the new ones.
     """
+    monkeypatch.setattr(rag_service_module.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service_module, "_embed_texts", _fake_embed())
 
     tenant_id, project_id, document_id = await _seed_document(db)

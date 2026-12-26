@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMClient, LLMRequest, LLMResponse
 
 
@@ -11,8 +12,8 @@ class TestLLMClientCacheIntegration:
     """Tests for LLMClient with Flash cache integration."""
 
     @pytest.mark.asyncio
-    async def test_cache_hit_returns_cached_response(self):
-        """LLMClient should return cached response on cache hit."""
+    async def test_missing_document_context_does_not_read_even_a_cache_hit(self):
+        """A pre-existing cache entry is not a source of disclosure authority."""
         with patch("src.core.ai.llm_client.get_flash_cache_service") as mock_cache:
             mock_flash = MagicMock()
             # Return cached entry
@@ -43,12 +44,10 @@ class TestLLMClientCacheIntegration:
                 temperature=0.0,
             )
 
-            response = await client.generate(request)
+            with pytest.raises(EgressBlocked):
+                await client.generate(request)
+            mock_flash.get.assert_not_awaited()
 
-            # Should return cached response
-            assert response.content == "Cached response"
-            assert response.cached is True
-            assert response.cost_usd == 0.0  # No cost for cache hit
 
 
 class TestLLMRequestBypassCache:

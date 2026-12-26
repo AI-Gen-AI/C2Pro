@@ -24,6 +24,8 @@ from src.analysis.domain.n4_compact_window_response import (
     N4WindowContractError,
 )
 from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
+from src.core.ai.document_egress import document_wire_guard
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMPartialGenerationError, LLMRequest, LLMResponse
 
 logger = structlog.get_logger(__name__)
@@ -331,6 +333,7 @@ async def _invoke(
             "temperature": request.temperature,
         }
         if n4_openai:
+            body["store"] = False
             body.update(_n4_openai_tool_config())
     else:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{route.model}:generateContent"
@@ -347,9 +350,15 @@ async def _invoke(
         }
         if request.system:
             body["systemInstruction"] = {"parts": [{"text": request.system}]}
+    store = body.get("store")
+    if store is not None and not isinstance(store, bool):
+        raise EgressBlocked()
     began = time.monotonic()
     try:
-        response = await client.post(url, headers=headers, json=body)
+        async with document_wire_guard(
+            endpoint=url, model=route.model, credential=key, store=store,
+        ):
+            response = await client.post(url, headers=headers, json=body)
     except (httpx.TimeoutException, httpx.TransportError) as exc:
         # A timeout AFTER sending a request is not proof of zero provider usage.
         raise ProviderUsageUnknown(f"{route.provider}: ambiguous network failure") from exc
@@ -463,7 +472,9 @@ async def fallback_after_unbilled_rejection(
     fetch_key = key_lookup or default_key
     owns_client = client is None
     if client is None:
-        client = httpx.AsyncClient(timeout=httpx.Timeout(120, connect=15), follow_redirects=False)
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(120, connect=15), follow_redirects=False, trust_env=False,
+        )
     last_error: Exception = original_error
     try:
         for route in routes:

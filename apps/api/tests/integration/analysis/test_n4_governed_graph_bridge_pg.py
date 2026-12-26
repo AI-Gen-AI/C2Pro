@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from src.analysis.adapters.graph import n4_governed_bridge as bridge
 from src.analysis.application.n4_incremental_runner import N4ProviderReceipt, N4RunOutcome
 from src.core.processing_authority import bound_authority
+from tests.integration.analysis.test_n4_document_egress_pg import prepare_document_state
 from tests.integration.analysis.test_n4_window_runner_pg import (
     _prepare,
     _source,
@@ -112,6 +113,8 @@ async def test_graph_bridge_persists_retrieves_exact_revision_candidates_without
         lambda: async_sessionmaker(engine, expire_on_commit=False),
     )
     try:
+        await prepare_document_state(monkeypatch, authority, project, engine, original)
+        monkeypatch.setenv("C2PRO_GRAPH_AI_SYNTHETIC_CORPUS_SHA256", '["' + "a" * 64 + '"]')
         with bound_authority(authority):
             first = await bridge.run_governed_n4_in_graph(state)
             replay = await bridge.run_governed_n4_in_graph(state)

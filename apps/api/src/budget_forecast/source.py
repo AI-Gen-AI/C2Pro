@@ -14,7 +14,11 @@ from openpyxl.utils.cell import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from src.budget_forecast.summary import BudgetSourceExclusion, SourceLine
-from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
+from src.documents.adapters.parsers.excel_file_parser import (
+    FORECAST_AMOUNT_HEADERS,
+    ExcelFileParser,
+    ExcelParsingError,
+)
 
 MAX_LINES = 10_000
 _MAX_WORKSHEETS = 40
@@ -52,11 +56,8 @@ _AMOUNTS = {
     "importe",
     "importe total",
     "importe contratado",
-    "importe previsto",
-    "valor previsto",
-    "forecast amount",
+    *FORECAST_AMOUNT_HEADERS,
     "contracted amount",
-    "coste previsto",
     "precio total",
 }
 _CURRENCIES = {"currency", "moneda", "divisa"}

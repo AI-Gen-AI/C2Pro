@@ -1,0 +1,206 @@
+"""Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
+
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from src.core.auth.models import UserRole
+from src.procurement.adapters.http import package_plan_router as plan
+from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
+    SCRATCH_DSN,
+    _alembic,
+    _drop_scratch_database,
+    _recreate_scratch_database,
+)
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _project, _scope, _user
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not SCRATCH_DSN, reason="requires C2PRO_MIGRATION_SCRATCH_DSN"),
+]
+
+
+async def test_procurement_plan_api_exposes_only_operational_scoped_packages(monkeypatch):
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261223_0004")
+        async with sessionmaker() as db:
+            owner, outsider = await _scope(db), await _scope(db)
+            empty = await _project(db, owner.tenant)
+            viewer = await _user(db, owner.tenant, UserRole.VIEWER)
+            _, nodes, baseline = await _baseline_one(db, owner)
+            _, outsider_nodes, _ = await _baseline_one(db, outsider)
+
+        @asynccontextmanager
+        async def scoped_session(tenant_id):
+            async with sessionmaker() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"), {"tenant": str(tenant_id)})
+                try:
+                    yield db
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        async def actor():
+            return plan.User(id=viewer.user_id if read_only else owner.author.user_id, tenant_id=owner.tenant,
+                             role=UserRole.VIEWER if read_only else UserRole.USER, is_active=True)
+
+        read_only = False
+        monkeypatch.setattr(plan, "get_session_with_tenant", scoped_session)
+        app = FastAPI()
+        app.include_router(plan.router)
+        app.dependency_overrides[plan.get_current_user] = actor
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            path = f"/projects/{owner.project}/procurement-plan"
+            foreign_url = f"/projects/{outsider.project}/procurement-plan"
+            empty_url = f"/projects/{empty}/procurement-plan"
+            assert (await http.get(path)).json()["packages"] == []
+            assert (await http.get(empty_url)).json()["packages"] == []
+            assert (await http.get(foreign_url)).status_code == 404
+            payload = {
+                "reference": " BUY-01 ", "name": "Piping", "wbs_node_id": str(nodes["2"]),
+                "incoterm": {"code": "FCA", "place": "Puerto de Cartagena"},
+                "components": [
+                    {"reference": "B", "name": "Installation", "strategy": "subcontract_installation_only"},
+                    {"reference": "A", "name": "Supply", "strategy": "own_supply"},
+                    {"reference": "C", "name": "Supply and configure", "strategy": "subcontract_with_supply"},
+                ],
+            }
+            assert (await http.post(path + "/packages", json={**payload, "wbs_node_id": str(outsider_nodes["2"])})).status_code == 422
+            assert (await http.post(foreign_url + "/packages", json=payload)).status_code == 404
+            assert (await http.post(path + "/packages", json={**payload, "incoterm": {"code": "FCA"}})).status_code == 422
+            assert (await http.post(path + "/packages", json={**payload, "components": [payload["components"][0]] * 2})).status_code == 409
+            assert (await http.get(path)).json()["packages"] == []  # failed compound write rolled back all rows
+            response = await http.post(path + "/packages", json=payload)
+            assert response.status_code == 201, response.text
+            saved = response.json()
+            assert saved["reference"] == "BUY-01"
+            assert saved["incoterm"] == payload["incoterm"]
+            assert saved["wbs"] == {
+                "node_id": str(nodes["2"]), "name": "Electrical", "code": "2",
+                "baseline_id": str(baseline.baseline_id), "baseline_no": 1,
+            }
+            assert [(c["reference"], c["strategy"]) for c in saved["components"]] == [
+                ("A", "own_supply"), ("B", "subcontract_installation_only"), ("C", "subcontract_with_supply"),
+            ]
+            assert (await http.get(path)).json()["packages"] == [saved]
+            assert (await http.post(path + "/packages", json=payload)).status_code == 409
+            link_url = f"{path}/packages/{saved['id']}/wbs-link"
+            reassign = {"expected_node_id": str(nodes["2"]), "new_node_id": str(nodes["1.1"]),
+                        "expected_baseline_id": str(baseline.baseline_id)}
+            read_only = True
+            assert (await http.get(path)).status_code == 200
+            assert (await http.post(path + "/packages", json=payload)).status_code == 403
+            assert (await http.put(link_url, json=reassign)).status_code == 403
+            read_only = False
+            assert (await http.put(link_url, json={**reassign, "expected_baseline_id": str(uuid4())})).status_code == 409
+            assert (await http.put(link_url, json={**reassign, "new_node_id": str(outsider_nodes["2"])})).status_code == 422
+            assert (await http.put(f"{path}/packages/{uuid4()}/wbs-link", json=reassign)).status_code == 404
+            result = await http.put(link_url, json=reassign)
+            assert result.status_code == 200, result.text
+            assert result.json()["wbs"]["node_id"] == reassign["new_node_id"]
+            assert [v["node_id"] for v in result.json()["wbs_history"]] == [reassign["expected_node_id"], reassign["new_node_id"]]
+            assert (await http.put(link_url, json=reassign)).status_code == 409
+            status_url = f"{path}/packages/{saved['id']}/status-events"
+            today = datetime.now(UTC).date()
+            update = {"status": "in_transit", "effective_on": today.isoformat()}
+            assert saved["current_status"] is None and saved["status_history"] == []
+            assert (await http.post(status_url, json={**update, "actor_id": str(uuid4())})).status_code == 422
+            tomorrow = (today + timedelta(days=1)).isoformat()
+            assert (await http.post(status_url, json={**update, "effective_on": tomorrow})).status_code == 422
+            assert (await http.post(status_url, json={**update, "status": "unknown"})).status_code == 422
+            read_only = True
+            assert (await http.post(status_url, json=update)).status_code == 403
+            read_only = False
+            assert (await http.post(f"{foreign_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            assert (await http.post(f"{empty_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            result = await http.post(status_url, json=update)
+            assert result.status_code == 201, result.text
+            first = result.json()
+            assert first["actor_id"] == str(owner.author.user_id)
+            assert datetime.fromisoformat(first["recorded_at"]).astimezone(UTC).date() == today
+            result = await http.post(status_url, json={"status": "awarded",
+                "effective_on": (today - timedelta(days=1)).isoformat()})
+            assert result.status_code == 201, result.text
+            current = (await http.get(path)).json()["packages"][0]
+            assert current["current_status"] == first
+            assert [v["status"] for v in current["status_history"]] == ["in_transit", "awarded"]
+        await _component_rls_probe(owner.tenant, outsider.tenant)
+        await _status_ledger_probe(owner.tenant, outsider.tenant, owner.author.user_id, saved["id"])
+
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()
+
+
+async def _component_rls_probe(owner, outsider):
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    try:
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            await conn.execute("CREATE ROLE procurement_component_probe NOLOGIN NOBYPASSRLS")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO procurement_component_probe")
+            await conn.execute("GRANT SELECT, INSERT ON procurement_package_components TO procurement_component_probe")
+            assert tuple(await conn.fetchrow("SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                                             "WHERE oid='public.procurement_package_components'::regclass")) == (True, True)
+            await conn.execute("SET LOCAL ROLE procurement_component_probe")
+            for tenant, count in ((str(owner), 3), (str(outsider), 0), ("", 0)):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                assert await conn.fetchval("SELECT count(*) FROM procurement_package_components") == count
+            with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
+                await conn.execute("INSERT INTO procurement_package_components VALUES ($1,$2,$3,$4,'X','X','own_supply')",
+                                   uuid4(), owner, uuid4(), uuid4())
+        finally:
+            await tx.rollback()
+    finally:
+        await conn.close()
+
+
+async def _status_ledger_probe(owner, outsider, actor, package):
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    try:
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            rel = "procurement_package_status_history"
+            assert tuple(await conn.fetchrow("SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                                             "WHERE oid='public.procurement_package_status_history'::regclass")) == (True, True)
+            for command in (f"UPDATE {rel} SET status='awarded'", f"DELETE FROM {rel}"):
+                with pytest.raises(asyncpg.RestrictViolationError, match="append-only"):
+                    async with conn.transaction():
+                        await conn.execute(command)
+            await conn.execute("CREATE ROLE procurement_status_probe NOLOGIN NOBYPASSRLS")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO procurement_status_probe")
+            await conn.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {rel} TO procurement_status_probe")
+            await conn.execute("GRANT SELECT ON public.users TO procurement_status_probe")
+            await conn.execute("SET LOCAL ROLE procurement_status_probe")
+            for tenant, count in ((str(owner), 2), (str(outsider), 0), ("", 0)):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == count
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(owner))
+            assert await conn.execute(f"UPDATE {rel} SET status='awarded'") == "UPDATE 0"
+            assert await conn.execute(f"DELETE FROM {rel}") == "DELETE 0"
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                async with conn.transaction():
+                    await conn.execute(f"INSERT INTO {rel} (id,tenant_id,project_id,package_id,status,effective_on,actor_id) "
+                                       "VALUES ($1,$2,$3,$4,'awarded',(now() AT TIME ZONE 'UTC')::date,$5)",
+                                       uuid4(), owner, uuid4(), package, actor)
+            await conn.execute("RESET ROLE")
+            assert await conn.execute("DELETE FROM procurement_packages WHERE id=$1", package) == "DELETE 1"
+            assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == 0  # governed cleanup cascade only
+        finally:
+            await tx.rollback()
+    finally:
+        await conn.close()

@@ -141,7 +141,7 @@ def test_case_c_structured_document_without_graph_is_still_analyzed(
 
 
 # ---------------------------------------------------------------------------
-# RAG error contract - four distinguishable outcomes, no silent success.
+# RAG error contract - five distinguishable outcomes, no silent success.
 # ---------------------------------------------------------------------------
 
 
@@ -269,11 +269,12 @@ async def test_rag_result_never_carries_provider_error_text_to_the_caller() -> N
 
 
 def test_rag_ingestion_result_outcomes_are_exhaustive() -> None:
-    """The four states the caller must be able to tell apart."""
+    """The five states the caller must be able to tell apart."""
     assert {outcome.value for outcome in RagIngestionOutcome} == {
         "ingested",
         "not_required",
         "provider_unavailable",
+        "egress_blocked",
         "misconfigured",
     }
 
@@ -296,14 +297,15 @@ def test_only_ingested_and_not_required_permit_analyzed() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_misconfigured_does_not_schedule_a_pointless_retry() -> None:
-    """An operator must act; three backoff retries would change nothing."""
+@pytest.mark.parametrize("outcome", [RagIngestionOutcome.MISCONFIGURED, RagIngestionOutcome.EGRESS_BLOCKED])
+def test_operator_action_needed_does_not_schedule_a_pointless_retry(outcome: RagIngestionOutcome) -> None:
+    """Missing configuration or authorization cannot be fixed by backoff retries."""
     from src.core.tasks.ingestion_tasks import should_retry_analysis
 
     assert (
         should_retry_analysis(
             status=DocumentStatus.PARSED_PENDING_ANALYSIS,
-            rag_outcome=RagIngestionOutcome.MISCONFIGURED.value,
+            rag_outcome=outcome.value,
         )
         is False
     )
@@ -425,3 +427,23 @@ def test_structured_document_reaches_analyzed_without_the_graph() -> None:
     )
 
     assert status is DocumentStatus.ANALYZED
+
+
+@pytest.mark.asyncio
+async def test_rag_egress_denial_is_reported_as_pending_not_success():
+    from src.core.ai.document_egress_policy import EgressBlocked
+    from src.documents.adapters.rag.sqlalchemy_rag_ingestion_service import (
+        SqlAlchemyRagIngestionService,
+    )
+
+    service = SqlAlchemyRagIngestionService(db_session=object())
+
+    async def deny(**_kwargs: object) -> int:
+        raise EgressBlocked()
+
+    service._rag_service.ingest_document = deny  # type: ignore[method-assign]
+    result = await service.ingest_document_chunks(
+        document=_document(), parsed_payload={"text": "A synthetic contract clause."}, tenant_id=uuid4(),
+    )
+    assert result.outcome is RagIngestionOutcome.EGRESS_BLOCKED
+    assert result.chunks == 0 and result.requires_attention

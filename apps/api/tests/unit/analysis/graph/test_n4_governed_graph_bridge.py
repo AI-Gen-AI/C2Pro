@@ -26,6 +26,18 @@ from src.modules.hitl.domain.finding_source_membership import risk_source_item_i
 _TEST_REVISION = "00000000-0000-0000-0000-000000000001"
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 def _payload(claim, refs, source, **kwargs):
     return bridge._candidate_payload(claim, refs, source, revision_id=_TEST_REVISION, **kwargs)
 

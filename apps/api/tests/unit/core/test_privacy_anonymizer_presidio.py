@@ -15,10 +15,13 @@ recognizers for PERSON/LOCATION/PHONE_NUMBER. Two test tiers:
 from __future__ import annotations
 
 import importlib
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+
+from tests.support.document_egress_fakes import admit_mock_wrapper
 
 anonymizer_module = importlib.import_module("src.core.privacy.anonymizer")
 
@@ -44,6 +47,11 @@ def _presidio_actually_available() -> bool:
     try:
         from presidio_analyzer import AnalyzerEngine
         from presidio_analyzer.nlp_engine import NlpEngineProvider
+        from spacy.util import is_package
+
+        # Test collection must never ask Presidio to download a missing model.
+        if not is_package("es_core_news_md"):
+            return False
 
         provider = NlpEngineProvider(
             nlp_configuration={
@@ -58,6 +66,8 @@ def _presidio_actually_available() -> bool:
 
 
 _REAL_MODEL_AVAILABLE = _presidio_actually_available()
+if os.getenv("C2PRO_REQUIRE_REAL_PRESIDIO") == "1" and not _REAL_MODEL_AVAILABLE:
+    raise RuntimeError("SEC-003 requires a working local Presidio Spanish model")
 requires_real_presidio = pytest.mark.skipif(
     not _REAL_MODEL_AVAILABLE,
     reason="es_core_news_md spaCy model not installed in this environment",
@@ -390,6 +400,7 @@ class TestRealPresidioThroughAnthropicWrapper:
         from src.coherence.extraction import clause_extractor
 
         monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+        admit_mock_wrapper(monkeypatch)
         monkeypatch.setattr(clause_extractor, "get_anthropic_wrapper", lambda: wrapper)
 
         clause = (

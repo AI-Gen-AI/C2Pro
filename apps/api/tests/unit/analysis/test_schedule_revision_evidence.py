@@ -240,7 +240,7 @@ async def test_schedule_openpyxl_lifecycle_runs_off_event_loop(
         path, include_evidence=include_evidence
     )
     assert len(rows) == 3
-    assert len(called_on) == (2 if include_evidence else 1)
+    assert len(called_on) == 2
     assert all(worker is not caller_thread for worker in called_on)
 
 

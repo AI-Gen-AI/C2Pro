@@ -11,6 +11,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from uuid import UUID
 
+from langsmith import tracing_context
+
 from src.analysis.application.b3_source_inventory_bridge import B3SourceBridgeError
 
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -127,7 +129,8 @@ async def preview_b3_sources_in_project_graph(
         "node_results": [],
         "risk_source_binding_status": "NOT_CONFIGURED",
     }
-    result = await graph_factory().ainvoke(initial)
+    with tracing_context(enabled=False, parent=False):
+        result = await graph_factory().ainvoke(initial)
     if not isinstance(result, Mapping):
         raise B3SourceBridgeError("ProjectGraph returned invalid state")
     if (

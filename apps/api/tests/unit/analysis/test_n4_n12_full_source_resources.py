@@ -17,6 +17,7 @@ from src.core.ai.anthropic_wrapper import AIRequest, AIResponse, AnthropicWrappe
 from src.core.ai.llm_client import LLMClient, LLMRequest, LLMResponse
 from src.core.ai.model_capabilities import full_document_capacity
 from src.core.ai.model_router import AITaskType, ModelConfig, ModelTier
+from tests.support.document_egress_fakes import admit_mock_llm_sdk, admit_mock_wrapper
 
 
 def _msg(stop: str, text: str, i: int = 500, o: int = 150) -> SimpleNamespace:
@@ -35,7 +36,7 @@ def _stream(message: SimpleNamespace) -> MagicMock:
 
 def _client(messages: SimpleNamespace) -> LLMClient:
     client = object.__new__(LLMClient)
-    client.client = SimpleNamespace(messages=messages)
+    client.client = SimpleNamespace(base_url="https://api.anthropic.com", api_key="synthetic", messages=messages)
     client._calculate_cost = lambda **_kwargs: 0.01  # type: ignore[method-assign]
     return client
 
@@ -170,7 +171,8 @@ async def test_n4_continued_malformed_json_is_rejected_without_salvage() -> None
 
 
 @pytest.mark.asyncio
-async def test_wrapper_full_source_respects_per_call_limit_and_bypasses_legacy_cache() -> None:
+async def test_wrapper_full_source_respects_per_call_limit_and_bypasses_legacy_cache(monkeypatch) -> None:
+    admit_mock_wrapper(monkeypatch)
     wrapper = object.__new__(AnthropicWrapper)
     wrapper.total_requests = 0
     wrapper.total_cost_usd = 0
@@ -332,6 +334,7 @@ async def test_n4_full_source_fails_if_model_array_contains_non_object_item() ->
 async def test_full_source_end_to_end_client_accumulates_usage_without_flash_cache(
     monkeypatch,
 ) -> None:
+    admit_mock_llm_sdk(monkeypatch)
     from src.core.ai import llm_client as module
 
     client = _client(

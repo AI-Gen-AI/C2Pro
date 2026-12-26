@@ -639,7 +639,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectResponse'
+                $ref: '#/components/schemas/ProjectDetailResponse'
         '422':
           description: Validation Error
           content:
@@ -922,6 +922,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectWBSResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/grant:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Grant Project Ai
+      operationId: grant_project_ai_api_v1_projects__project_id__document_ai_authorization_grant_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantProjectAi'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/revoke:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Revoke Project Ai
+      operationId: revoke_project_ai_api_v1_projects__project_id__document_ai_authorization_revoke_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeProjectAi'
+      responses:
+        '204':
+          description: Successful Response
         '422':
           description: Validation Error
           content:
@@ -2426,6 +2488,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-governance/level-limit:
+    get:
+      tags:
+      - WBS governance
+      summary: Get Wbs Level Limit
+      description: Read the project level limit (the implicit project root is not
+        counted).
+      operationId: get_wbs_level_limit_api_v1_projects__project_id__wbs_governance_level_limit_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSLevelLimit'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      tags:
+      - WBS governance
+      summary: Set Wbs Level Limit
+      description: A human admin may choose up to five levels, without modifying an
+        approved baseline.
+      operationId: set_wbs_level_limit_api_v1_projects__project_id__wbs_governance_level_limit_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WBSLevelLimit'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSLevelLimit'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/wbs-governance/change-sets/{change_set_id}/commands:
     post:
       tags:
@@ -3149,6 +3278,76 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-proposals/preview:
+    post:
+      tags:
+      - WBS proposals
+      summary: Preview Initial Wbs
+      operationId: preview_initial_wbs_api_v1_projects__project_id__wbs_proposals_preview_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WBSProposalPreviewRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSProposalPreviewResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/wbs-proposals/candidates:
+    post:
+      tags:
+      - WBS proposals
+      summary: Create Wbs From Deterministic Proposal
+      operationId: create_wbs_from_deterministic_proposal_api_v1_projects__project_id__wbs_proposals_candidates_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WBSProposalCandidateRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WBSProposalCandidateResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/alerts/workspace-settings:
     get:
       tags:
@@ -3541,6 +3740,81 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/deadlines:
+    get:
+      tags:
+      - contract-deadlines
+      summary: Get Project Deadlines
+      operationId: get_project_deadlines_api_v1_projects__project_id__deadlines_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDeadlineListResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/deadlines/{deadline_id}/status:
+    patch:
+      tags:
+      - contract-deadlines
+      summary: Patch Deadline Status
+      operationId: patch_deadline_status_api_v1_projects__project_id__deadlines__deadline_id__status_patch
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: deadline_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Deadline Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeadlineStatusPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractDeadlineResponse'
+        '404':
+          description: Plazo no encontrado
+        '409':
+          description: "La revisi\xF3n contractual ha cambiado"
         '422':
           description: Validation Error
           content:
@@ -6205,12 +6479,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/projects/{project_id}/deadlines:
+  /api/v1/projects/{project_id}/procurement-plan:
     get:
       tags:
-      - contract-deadlines
-      summary: Get Project Deadlines
-      operationId: get_project_deadlines_api_v1_projects__project_id__deadlines_get
+      - procurement-plan
+      summary: Read Procurement Plan
+      operationId: read_procurement_plan_api_v1_projects__project_id__procurement_plan_get
       security:
       - HTTPBearer: []
       parameters:
@@ -6227,19 +6501,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ContractDeadlineListResponse'
+                $ref: '#/components/schemas/ProcurementPlanView'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/projects/{project_id}/deadlines/{deadline_id}/status:
-    patch:
+  /api/v1/projects/{project_id}/procurement-plan/packages:
+    post:
       tags:
-      - contract-deadlines
-      summary: Patch Deadline Status
-      operationId: patch_deadline_status_api_v1_projects__project_id__deadlines__deadline_id__status_patch
+      - procurement-plan
+      summary: Create Procurement Package
+      operationId: create_procurement_package_api_v1_projects__project_id__procurement_plan_packages_post
       security:
       - HTTPBearer: []
       parameters:
@@ -6250,30 +6524,111 @@ paths:
           type: string
           format: uuid
           title: Project Id
-      - name: deadline_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-          title: Deadline Id
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DeadlineStatusPatch'
+              $ref: '#/components/schemas/CreateProcurementPackage'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageView'
+        '409':
+          description: A package or component reference already exists
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/wbs-link:
+    put:
+      tags:
+      - procurement-plan
+      summary: Reassign Procurement Package
+      operationId: reassign_procurement_package_api_v1_projects__project_id__procurement_plan_packages__package_id__wbs_link_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReassignProcurementPackage'
       responses:
         '200':
           description: Successful Response
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ContractDeadlineResponse'
+                $ref: '#/components/schemas/ProcurementPackageView'
         '404':
-          description: Plazo no encontrado
+          description: Package not found
         '409':
-          description: "La revisi\xF3n contractual ha cambiado"
+          description: Package link or baseline changed
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events:
+    post:
+      tags:
+      - procurement-plan
+      summary: Record Procurement Package Status
+      operationId: record_procurement_package_status_api_v1_projects__project_id__procurement_plan_packages__package_id__status_events_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordProcurementPackageStatus'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+        '404':
+          description: Package not found
         '422':
           description: Validation Error
           content:
@@ -6452,6 +6807,13 @@ components:
         total:
           type: integer
           title: Total
+        selective_reviews:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/SelectiveReviewSummary'
+            type: array
+          - type: 'null'
+          title: Selective Reviews
       type: object
       required:
       - items
@@ -6498,6 +6860,29 @@ components:
             - low
           - type: 'null'
           title: Severity Proposed
+        approval_status:
+          anyOf:
+          - type: string
+            enum:
+            - PENDING
+            - APPROVED
+            - REJECTED
+          - type: 'null'
+          title: Approval Status
+        acceptance_source:
+          anyOf:
+          - type: string
+            enum:
+            - AUTO_C2PRO
+            - HUMAN
+          - type: 'null'
+          title: Acceptance Source
+        alert_metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Alert Metadata
         finding_source:
           anyOf:
           - $ref: '#/components/schemas/FindingSourceResponse'
@@ -6634,6 +7019,14 @@ components:
       - threshold
       - severity
       title: AlertRuleConfigPayload
+    AlertSeverity:
+      type: string
+      enum:
+      - low
+      - medium
+      - high
+      - critical
+      title: AlertSeverity
     AlertSubscriptionConfigPayload:
       properties:
         emailEnabled:
@@ -6889,6 +7282,33 @@ components:
       - retry_count
       - messages
       title: AnalyzeResponse
+    AppliedCap:
+      properties:
+        code:
+          $ref: '#/components/schemas/AppliedCapCode'
+        limit:
+          type: integer
+          maximum: 100.0
+          minimum: 0.0
+          title: Limit
+        evidence_ids:
+          items:
+            type: string
+          type: array
+          title: Evidence Ids
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - limit
+      - evidence_ids
+      title: AppliedCap
+    AppliedCapCode:
+      type: string
+      enum:
+      - late_critical_deliverable
+      - critical_contract_failure
+      title: AppliedCapCode
     ApprovalResponse:
       properties:
         resource_type:
@@ -7085,6 +7505,266 @@ components:
       example:
         detail: Invalid credentials
         error_code: INVALID_CREDENTIALS
+    B10Band:
+      type: string
+      enum:
+      - healthy
+      - watch
+      - at_risk
+      - critical
+      - no_data
+      title: B10Band
+    B10Dimension_ContractAudit_:
+      properties:
+        score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Score
+        band:
+          $ref: '#/components/schemas/B10Band'
+        reason_code:
+          $ref: '#/components/schemas/B10Reason'
+        reason_text:
+          type: string
+          minLength: 1
+          title: Reason Text
+        confidence:
+          type: string
+          enum:
+          - verified
+          - insufficient
+          title: Confidence
+        inputs:
+          $ref: '#/components/schemas/ContractAudit'
+        caps_applied:
+          items:
+            $ref: '#/components/schemas/AppliedCap'
+          type: array
+          title: Caps Applied
+          default: []
+        formula_version:
+          type: string
+          const: adr-036-pilot-v1
+          title: Formula Version
+          default: adr-036-pilot-v1
+      additionalProperties: false
+      type: object
+      required:
+      - score
+      - band
+      - reason_code
+      - reason_text
+      - confidence
+      - inputs
+      title: B10Dimension[ContractAudit]
+    B10Dimension_CostAudit_:
+      properties:
+        score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Score
+        band:
+          $ref: '#/components/schemas/B10Band'
+        reason_code:
+          $ref: '#/components/schemas/B10Reason'
+        reason_text:
+          type: string
+          minLength: 1
+          title: Reason Text
+        confidence:
+          type: string
+          enum:
+          - verified
+          - insufficient
+          title: Confidence
+        inputs:
+          $ref: '#/components/schemas/CostAudit'
+        caps_applied:
+          items:
+            $ref: '#/components/schemas/AppliedCap'
+          type: array
+          title: Caps Applied
+          default: []
+        formula_version:
+          type: string
+          const: adr-036-pilot-v1
+          title: Formula Version
+          default: adr-036-pilot-v1
+      additionalProperties: false
+      type: object
+      required:
+      - score
+      - band
+      - reason_code
+      - reason_text
+      - confidence
+      - inputs
+      title: B10Dimension[CostAudit]
+    B10Dimension_DeliverablesAudit_:
+      properties:
+        score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Score
+        band:
+          $ref: '#/components/schemas/B10Band'
+        reason_code:
+          $ref: '#/components/schemas/B10Reason'
+        reason_text:
+          type: string
+          minLength: 1
+          title: Reason Text
+        confidence:
+          type: string
+          enum:
+          - verified
+          - insufficient
+          title: Confidence
+        inputs:
+          $ref: '#/components/schemas/DeliverablesAudit'
+        caps_applied:
+          items:
+            $ref: '#/components/schemas/AppliedCap'
+          type: array
+          title: Caps Applied
+          default: []
+        formula_version:
+          type: string
+          const: adr-036-pilot-v1
+          title: Formula Version
+          default: adr-036-pilot-v1
+      additionalProperties: false
+      type: object
+      required:
+      - score
+      - band
+      - reason_code
+      - reason_text
+      - confidence
+      - inputs
+      title: B10Dimension[DeliverablesAudit]
+    B10Dimension_ScheduleAudit_:
+      properties:
+        score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Score
+        band:
+          $ref: '#/components/schemas/B10Band'
+        reason_code:
+          $ref: '#/components/schemas/B10Reason'
+        reason_text:
+          type: string
+          minLength: 1
+          title: Reason Text
+        confidence:
+          type: string
+          enum:
+          - verified
+          - insufficient
+          title: Confidence
+        inputs:
+          $ref: '#/components/schemas/ScheduleAudit'
+        caps_applied:
+          items:
+            $ref: '#/components/schemas/AppliedCap'
+          type: array
+          title: Caps Applied
+          default: []
+        formula_version:
+          type: string
+          const: adr-036-pilot-v1
+          title: Formula Version
+          default: adr-036-pilot-v1
+      additionalProperties: false
+      type: object
+      required:
+      - score
+      - band
+      - reason_code
+      - reason_text
+      - confidence
+      - inputs
+      title: B10Dimension[ScheduleAudit]
+    B10Reason:
+      type: string
+      enum:
+      - snapshot_not_assessed
+      - schedule_missing
+      - schedule_baseline_missing
+      - milestone_evidence_incomplete
+      - forecast_cadence_unknown
+      - forecast_expired
+      - budget_contracted_missing
+      - budget_forecast_missing
+      - budget_total_incomplete
+      - budget_scope_mismatch
+      - budget_tax_basis_mismatch
+      - budget_currency_mismatch
+      - contracted_total_not_positive
+      - deliverables_missing
+      - deliverables_evidence_incomplete
+      - deliverables_none_due
+      - contract_missing
+      - contract_controls_incomplete
+      - contract_controls_none_apply
+      - schedule_scored
+      - cost_scored
+      - deliverables_scored
+      - contract_scored
+      title: B10Reason
+    B10Report:
+      properties:
+        cutoff:
+          type: string
+          format: date-time
+          title: Cutoff
+        schedule:
+          $ref: '#/components/schemas/B10Dimension_ScheduleAudit_'
+        cost:
+          $ref: '#/components/schemas/B10Dimension_CostAudit_'
+        deliverables:
+          $ref: '#/components/schemas/B10Dimension_DeliverablesAudit_'
+        contract_v1:
+          $ref: '#/components/schemas/B10Dimension_ContractAudit_'
+      additionalProperties: false
+      type: object
+      required:
+      - cutoff
+      - schedule
+      - cost
+      - deliverables
+      - contract_v1
+      title: B10Report
+    BaselineHistory:
+      properties:
+        original:
+          $ref: '#/components/schemas/RevisionEvidence'
+        contractual_change:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        internal_replan:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - original
+      title: BaselineHistory
     Body_reupload_document_file_api_v1_documents__document_id__file_patch:
       properties:
         file:
@@ -7274,6 +7954,51 @@ components:
       - currency
       - percentage
       title: BudgetDeviation
+    BudgetExclusion:
+      properties:
+        side:
+          type: string
+          enum:
+          - contracted
+          - forecast
+          title: Side
+        scope:
+          type: string
+          enum:
+          - sheet
+          - row
+          title: Scope
+        sheet:
+          type: string
+          minLength: 1
+          title: Sheet
+        locator:
+          type: string
+          minLength: 1
+          title: Locator
+        item_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Item Code
+        reason:
+          type: string
+          minLength: 1
+          title: Reason
+        reason_text:
+          type: string
+          minLength: 1
+          title: Reason Text
+      additionalProperties: false
+      type: object
+      required:
+      - side
+      - scope
+      - sheet
+      - locator
+      - reason
+      - reason_text
+      title: BudgetExclusion
     BudgetForecastSummary:
       properties:
         project_id:
@@ -7336,6 +8061,40 @@ components:
       - deviation
       - top_deviations
       title: BudgetForecastSummary
+    BudgetForecastUse:
+      properties:
+        role:
+          type: string
+          const: budget_forecast
+          title: Role
+        contracted_revision_id:
+          type: string
+          format: uuid
+          title: Contracted Revision Id
+        scope_key:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Scope Key
+        tax_basis:
+          type: string
+          enum:
+          - net
+          - gross
+          title: Tax Basis
+        valid_until:
+          type: string
+          format: date-time
+          title: Valid Until
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - contracted_revision_id
+      - scope_key
+      - tax_basis
+      - valid_until
+      title: BudgetForecastUse
     BudgetItemCreate:
       properties:
         name:
@@ -7422,6 +8181,41 @@ components:
       type: object
       title: BudgetItemUpdate
       description: DTO for updating a budget item.
+    BudgetLineAudit:
+      properties:
+        id:
+          type: string
+          minLength: 1
+          title: Id
+        item_code:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Item Code
+        item_code_missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/BuyerReferenceMissingReason'
+          - type: 'null'
+        contracted:
+          anyOf:
+          - $ref: '#/components/schemas/MoneyEvidence'
+          - type: 'null'
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/MoneyEvidence'
+          - type: 'null'
+        deviation_amount:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Deviation Amount
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      title: BudgetLineAudit
     BudgetLineEvidence:
       properties:
         document_id:
@@ -7810,10 +8604,10 @@ components:
           type: integer
           title: Line Count
         is_partial:
+          type: boolean
+          title: Is Partial
           description: True when rows or sheets are excluded, independent of comparison
             status.
-          title: Is Partial
-          type: boolean
         exclusions:
           items:
             $ref: '#/components/schemas/BudgetSourceExclusion'
@@ -7951,6 +8745,16 @@ components:
       - alert_ids
       - decision
       title: BulkReviewRequest
+    BuyerReferenceMissingReason:
+      type: string
+      enum:
+      - contract_reference_unverified
+      - milestone_title_missing
+      - clause_reference_missing
+      - approved_activity_missing
+      - activity_not_applicable
+      - commercial_item_code_missing
+      title: BuyerReferenceMissingReason
     CanonicalTechnicalWBSLinkRequest:
       properties:
         review_event_id:
@@ -8692,6 +9496,78 @@ components:
           default: false
       type: object
       title: ConsentCategories
+    ContractAudit:
+      properties:
+        approved_contract:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        history:
+          anyOf:
+          - $ref: '#/components/schemas/BaselineHistory'
+          - type: 'null'
+        controls:
+          items:
+            $ref: '#/components/schemas/ControlCheck'
+          type: array
+          title: Controls
+          default: []
+        control_catalog_version:
+          type: string
+          const: c2pro-epc-core-1.1
+          title: Control Catalog Version
+          default: c2pro-epc-core-1.1
+        critical_weight:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Critical Weight
+        normal_weight:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Normal Weight
+        critical_failure_cap:
+          type: integer
+          maximum: 100.0
+          minimum: 0.0
+          title: Critical Failure Cap
+        total_weight:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Total Weight
+        compliant_weight:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Compliant Weight
+        uncapped_score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Uncapped Score
+        unknown_controls:
+          items:
+            type: string
+          type: array
+          title: Unknown Controls
+          default: []
+        critical_failure_ids:
+          items:
+            type: string
+          type: array
+          title: Critical Failure Ids
+          default: []
+      additionalProperties: false
+      type: object
+      required:
+      - critical_weight
+      - normal_weight
+      - critical_failure_cap
+      title: ContractAudit
     ContractClarityFinding:
       properties:
         rule_id:
@@ -8728,6 +9604,187 @@ components:
       description: "One clause-level clarity finding.\n\nSeverity only \u2014 deliberately\
         \ carries no score/confidence/weight field so\nit cannot be aggregated into\
         \ a Health dimension or the Coherence Score."
+    ContractClauseReference:
+      properties:
+        number:
+          type: string
+          minLength: 1
+          title: Number
+        page:
+          type: integer
+          minimum: 1.0
+          title: Page
+        page_end:
+          type: integer
+          minimum: 1.0
+          title: Page End
+      additionalProperties: false
+      type: object
+      required:
+      - number
+      - page
+      - page_end
+      title: ContractClauseReference
+    ContractDeadlineListResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ContractDeadlineResponse'
+          type: array
+          title: Items
+      type: object
+      required:
+      - items
+      title: ContractDeadlineListResponse
+    ContractDeadlineResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        alert_id:
+          type: string
+          format: uuid
+          title: Alert Id
+        title:
+          type: string
+          title: Title
+        source:
+          type: string
+          const: contract_clause
+          title: Source
+          default: contract_clause
+        due_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Due Date
+        unresolved_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Unresolved Reason
+        as_of:
+          type: string
+          format: date
+          title: As Of
+        days_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days Remaining
+        severity:
+          anyOf:
+          - $ref: '#/components/schemas/AlertSeverity'
+          - type: 'null'
+          description: Gravedad por fecha contractual; independiente del estado manual.
+        status:
+          $ref: '#/components/schemas/DeadlineStatus'
+        forecast_status:
+          anyOf:
+          - type: string
+            enum:
+            - on_track
+            - at_risk
+          - type: 'null'
+          title: Forecast Status
+          description: "Previsi\xF3n manual: en plazo o en riesgo. No cambia la gravedad\
+            \ ni cierra la alerta."
+        proposal:
+          type: string
+          enum:
+          - validated_by_c2pro
+          - at_risk_by_schedule
+          - unvalidated
+          title: Proposal
+          default: unvalidated
+        display_status:
+          $ref: '#/components/schemas/DeadlineDisplayStatus'
+        schedule_match:
+          anyOf:
+          - $ref: '#/components/schemas/DeadlineScheduleMatch'
+          - type: 'null'
+        evidence:
+          $ref: '#/components/schemas/DeadlineEvidence'
+      type: object
+      required:
+      - id
+      - alert_id
+      - title
+      - due_date
+      - unresolved_reason
+      - as_of
+      - days_remaining
+      - severity
+      - status
+      - forecast_status
+      - display_status
+      - evidence
+      title: ContractDeadlineResponse
+    ContractedBudgetUse:
+      properties:
+        role:
+          type: string
+          const: budget_contracted
+          title: Role
+        contract_revision_id:
+          type: string
+          format: uuid
+          title: Contract Revision Id
+        scope_key:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Scope Key
+        tax_basis:
+          type: string
+          enum:
+          - net
+          - gross
+          title: Tax Basis
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - contract_revision_id
+      - scope_key
+      - tax_basis
+      title: ContractedBudgetUse
+    ControlCheck:
+      properties:
+        id:
+          type: string
+          minLength: 1
+          title: Id
+        outcome:
+          $ref: '#/components/schemas/ControlOutcome'
+        critical:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Critical
+        evidence:
+          items:
+            $ref: '#/components/schemas/RevisionEvidence'
+          type: array
+          title: Evidence
+          default: []
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - outcome
+      title: ControlCheck
+    ControlOutcome:
+      type: string
+      enum:
+      - pass
+      - fail
+      - verified_absent
+      - unknown
+      - not_applicable
+      title: ControlOutcome
     CookieConsentCreateRequest:
       properties:
         tenantId:
@@ -8773,6 +9830,93 @@ components:
       - version
       - categories
       title: CookieConsentUpdateRequest
+    CostAudit:
+      properties:
+        contracted:
+          anyOf:
+          - $ref: '#/components/schemas/MoneyEvidence'
+          - type: 'null'
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/MoneyEvidence'
+          - type: 'null'
+        contracted_source:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        forecast_source:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        exclusions:
+          items:
+            $ref: '#/components/schemas/BudgetExclusion'
+          type: array
+          title: Exclusions
+          default: []
+        history:
+          anyOf:
+          - $ref: '#/components/schemas/BaselineHistory'
+          - type: 'null'
+        forecast_update_due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Forecast Update Due At
+        partial:
+          type: boolean
+          title: Partial
+          default: false
+        totals_complete:
+          type: boolean
+          title: Totals Complete
+          default: false
+        scope_reconciled:
+          type: boolean
+          title: Scope Reconciled
+          default: false
+        tax_basis_matches:
+          type: boolean
+          title: Tax Basis Matches
+          default: false
+        mixed_currencies:
+          type: boolean
+          title: Mixed Currencies
+          default: false
+        lines:
+          items:
+            $ref: '#/components/schemas/BudgetLineAudit'
+          type: array
+          title: Lines
+          default: []
+        overrun_threshold:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Overrun Threshold
+        deviation_amount:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Deviation Amount
+        deviation_ratio:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Deviation Ratio
+        currency:
+          anyOf:
+          - type: string
+            pattern: ^[A-Z]{3}$
+          - type: 'null'
+          title: Currency
+      additionalProperties: false
+      type: object
+      required:
+      - overrun_threshold
+      title: CostAudit
     CreateAlertRequest:
       properties:
         project_id:
@@ -8815,6 +9959,39 @@ components:
       - severity
       - message
       title: CreateAlertRequest
+    CreateProcurementPackage:
+      properties:
+        reference:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Reference
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        wbs_node_id:
+          type: string
+          format: uuid
+          title: Wbs Node Id
+        incoterm:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementIncoterm'
+          - type: 'null'
+        components:
+          items:
+            $ref: '#/components/schemas/ProcurementComponentInput'
+          type: array
+          maxItems: 200
+          title: Components
+      additionalProperties: false
+      type: object
+      required:
+      - reference
+      - name
+      - wbs_node_id
+      title: CreateProcurementPackage
     CreateWBSChangeSetRequest:
       properties:
         title:
@@ -9344,6 +10521,15 @@ components:
           anyOf:
           - $ref: '#/components/schemas/CoherenceV2Payload'
           - type: 'null'
+        includes_auto_accepted:
+          type: boolean
+          title: Includes Auto Accepted
+          default: false
+        includes_auto_accepted_label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Includes Auto Accepted Label
         trusted_score:
           anyOf:
           - type: number
@@ -9438,6 +10624,116 @@ components:
       description: "Consolidated view of project coherence for the dashboard.\n\n\
         ECOA v2 (ADR-009 \xA77.2 step 1): the optional `categories_v2` field carries\n\
         the locked v2 contract. Defaults to None so v1 clients are unaffected."
+    DatedEvidence:
+      properties:
+        date:
+          type: string
+          format: date
+          title: Date
+        source:
+          $ref: '#/components/schemas/RevisionEvidence'
+      additionalProperties: false
+      type: object
+      required:
+      - date
+      - source
+      title: DatedEvidence
+    DeadlineDisplayStatus:
+      type: string
+      enum:
+      - vencido_sin_confirmar
+      - on_track
+      - at_risk
+      - completed
+      - validated_by_c2pro
+      - at_risk_by_schedule
+      - unvalidated
+      title: DeadlineDisplayStatus
+    DeadlineEvidence:
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        clause_id:
+          type: string
+          format: uuid
+          title: Clause Id
+        clause:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Clause
+        quote:
+          type: string
+          title: Quote
+        page:
+          type: integer
+          title: Page
+        page_end:
+          type: integer
+          title: Page End
+      type: object
+      required:
+      - revision_id
+      - document_id
+      - clause_id
+      - quote
+      - page
+      - page_end
+      title: DeadlineEvidence
+    DeadlineScheduleMatch:
+      properties:
+        activity_id:
+          type: string
+          format: uuid
+          title: Activity Id
+        activity_name:
+          type: string
+          title: Activity Name
+        planned_date:
+          type: string
+          format: date
+          title: Planned Date
+        confidence:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Confidence
+      type: object
+      required:
+      - activity_id
+      - activity_name
+      - planned_date
+      - confidence
+      title: DeadlineScheduleMatch
+    DeadlineStatus:
+      type: string
+      enum:
+      - unconfirmed
+      - on_track
+      - at_risk
+      - completed
+      title: DeadlineStatus
+    DeadlineStatusPatch:
+      properties:
+        status:
+          $ref: '#/components/schemas/DeadlineStatus'
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      title: DeadlineStatusPatch
     DecideStructuredSourceTrustBody:
       properties:
         review_row_id:
@@ -9664,6 +10960,136 @@ components:
       - source_domain
       - evidence_tier
       title: DecisionProposalsSection
+    DeliverableAudit:
+      properties:
+        id:
+          type: string
+          minLength: 1
+          title: Id
+        critical:
+          type: boolean
+          title: Critical
+        due:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        forecast_acceptance:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        actual_acceptance:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        linked:
+          type: boolean
+          title: Linked
+          default: true
+        comparison_basis:
+          anyOf:
+          - type: string
+            enum:
+            - actual
+            - forecast
+          - type: 'null'
+          title: Comparison Basis
+        delay_days:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Delay Days
+        weight:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Weight
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - critical
+      title: DeliverableAudit
+    DeliverablesAudit:
+      properties:
+        baseline:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        acceptance_register:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        history:
+          anyOf:
+          - $ref: '#/components/schemas/BaselineHistory'
+          - type: 'null'
+        forecast_update_due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Forecast Update Due At
+        no_due_evidence:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        complete:
+          type: boolean
+          title: Complete
+          default: false
+        deliverables:
+          items:
+            $ref: '#/components/schemas/DeliverableAudit'
+          type: array
+          title: Deliverables
+          default: []
+        critical_weight:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Critical Weight
+        normal_weight:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Normal Weight
+        critical_late_cap:
+          type: integer
+          maximum: 100.0
+          minimum: 0.0
+          title: Critical Late Cap
+        total_weight:
+          anyOf:
+          - type: integer
+            exclusiveMinimum: 0.0
+          - type: 'null'
+          title: Total Weight
+        on_time_weight:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: On Time Weight
+        uncapped_score:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Uncapped Score
+        late_critical_ids:
+          items:
+            type: string
+          type: array
+          title: Late Critical Ids
+          default: []
+      additionalProperties: false
+      type: object
+      required:
+      - critical_weight
+      - normal_weight
+      - critical_late_cap
+      title: DeliverablesAudit
     DerivedCandidateRequest:
       properties:
         source_artifact_hash:
@@ -9883,6 +11309,10 @@ components:
           - type: string
           - type: 'null'
           title: Parsing Error
+        processing_failure:
+          anyOf:
+          - $ref: '#/components/schemas/ProcessingFailure'
+          - type: 'null'
         created_at:
           anyOf:
           - type: string
@@ -10124,6 +11554,14 @@ components:
           - type: string
           - type: 'null'
           title: Error Message
+        processing_failure:
+          anyOf:
+          - $ref: '#/components/schemas/ProcessingFailure'
+          - type: 'null'
+        retry_in_progress:
+          type: boolean
+          title: Retry In Progress
+          default: false
         uploaded_at:
           anyOf:
           - type: string
@@ -10172,6 +11610,7 @@ components:
       type: string
       enum:
       - queued
+      - stored_for_review
       - processing
       - parsed
       - error
@@ -10228,6 +11667,10 @@ components:
           - type: string
           - type: 'null'
           title: Parsing Error
+        processing_failure:
+          anyOf:
+          - $ref: '#/components/schemas/ProcessingFailure'
+          - type: 'null'
         created_at:
           anyOf:
           - type: string
@@ -10355,6 +11798,10 @@ components:
           - type: string
           - type: 'null'
           title: Parsing Error
+        processing_failure:
+          anyOf:
+          - $ref: '#/components/schemas/ProcessingFailure'
+          - type: 'null'
         created_at:
           anyOf:
           - type: string
@@ -10714,6 +12161,12 @@ components:
             type: object
           - type: 'null'
           title: Contract Source
+        facts:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Facts
       type: object
       required:
       - source_clause_id
@@ -11208,6 +12661,21 @@ components:
       required:
       - sub_scores
       title: ExposureSummary
+    FailureCode:
+      type: string
+      enum:
+      - INGESTION_FAILED
+      - ANALYSIS_FAILED
+      - PROCESSING_TIME_LIMIT
+      - RECOVERY_EXHAUSTED
+      - SETUP_REQUIRED
+      - MANUAL_REVIEW_REQUIRED
+      - N4_BUDGET_NOT_CONFIGURED
+      - N4_BUDGET_EXCEEDED
+      - N4_PARTIAL_RESULTS
+      - N4_PRIOR_RUN_RECONCILIATION_REQUIRED
+      - RETRY_UNAVAILABLE
+      title: FailureCode
     FindingClassification:
       properties:
         severity:
@@ -11548,6 +13016,17 @@ components:
       required:
       - status
       title: GlobalV2
+    GrantProjectAi:
+      properties:
+        customer_authorization_ref:
+          type: string
+          format: uuid
+          title: Customer Authorization Ref
+      additionalProperties: false
+      type: object
+      required:
+      - customer_authorization_ref
+      title: GrantProjectAi
     HTTPValidationError:
       properties:
         detail:
@@ -11805,6 +13284,10 @@ components:
         risk_coverage:
           anyOf:
           - $ref: '#/components/schemas/RiskCoverage'
+          - type: 'null'
+        b10:
+          anyOf:
+          - $ref: '#/components/schemas/B10Report'
           - type: 'null'
       additionalProperties: false
       type: object
@@ -12183,6 +13666,113 @@ components:
       - tenant
       title: MeResponse
       description: Response para endpoint /me.
+    MilestoneAudit:
+      properties:
+        id:
+          type: string
+          minLength: 1
+          title: Id
+        due:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        forecast:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        actual:
+          anyOf:
+          - $ref: '#/components/schemas/DatedEvidence'
+          - type: 'null'
+        linked:
+          type: boolean
+          title: Linked
+          default: true
+        relative_contract_source:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        milestone_title:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Milestone Title
+        milestone_title_missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/BuyerReferenceMissingReason'
+          - type: 'null'
+        clause_reference:
+          anyOf:
+          - $ref: '#/components/schemas/ContractClauseReference'
+          - type: 'null'
+        clause_reference_missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/BuyerReferenceMissingReason'
+          - type: 'null'
+        activity_code:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Activity Code
+        activity_code_missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/BuyerReferenceMissingReason'
+          - type: 'null'
+        exclusion_reason:
+          anyOf:
+          - type: string
+            const: 'Plazo sin fecha fija: depende de un hito'
+          - type: 'null'
+          title: Exclusion Reason
+        comparison_basis:
+          anyOf:
+          - type: string
+            enum:
+            - actual
+            - forecast
+          - type: 'null'
+          title: Comparison Basis
+        delay_days:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Delay Days
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      title: MilestoneAudit
+    MilestoneLink:
+      properties:
+        key:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Key
+        clause_code:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Clause Code
+        quote_contains:
+          type: string
+          maxLength: 240
+          minLength: 5
+          title: Quote Contains
+        completion:
+          type: boolean
+          title: Completion
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - key
+      - clause_code
+      - quote_contains
+      title: MilestoneLink
     MissingEvidenceData:
       properties:
         items:
@@ -12256,6 +13846,25 @@ components:
       - source_domain
       - evidence_tier
       title: MissingEvidenceSection
+    MoneyEvidence:
+      properties:
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Amount
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          title: Currency
+        source:
+          $ref: '#/components/schemas/RevisionEvidence'
+      additionalProperties: false
+      type: object
+      required:
+      - amount
+      - currency
+      - source
+      title: MoneyEvidence
     NotModeledSection:
       properties:
         status:
@@ -12413,6 +14022,13 @@ components:
           title: Sessionid
       type: object
       title: OnboardingRetryRequest
+    PackageSourcingStrategy:
+      type: string
+      enum:
+      - own_supply
+      - subcontract_with_supply
+      - subcontract_installation_only
+      title: PackageSourcingStrategy
     PasswordChangeRequest:
       properties:
         current_password:
@@ -12464,6 +14080,229 @@ components:
       - change_set_id
       - selections
       title: PreviewWBSIntelligenceRequest
+    ProcessingFailure:
+      properties:
+        code:
+          $ref: '#/components/schemas/FailureCode'
+        message:
+          type: string
+          title: Message
+        retryable:
+          type: boolean
+          title: Retryable
+        failed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Failed At
+      type: object
+      required:
+      - code
+      - message
+      - retryable
+      - failed_at
+      title: ProcessingFailure
+    ProcurementComponentInput:
+      properties:
+        reference:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Reference
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        strategy:
+          $ref: '#/components/schemas/PackageSourcingStrategy'
+      additionalProperties: false
+      type: object
+      required:
+      - reference
+      - name
+      - strategy
+      title: ProcurementComponentInput
+    ProcurementComponentView:
+      properties:
+        reference:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Reference
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        strategy:
+          $ref: '#/components/schemas/PackageSourcingStrategy'
+        id:
+          type: string
+          format: uuid
+          title: Id
+      additionalProperties: false
+      type: object
+      required:
+      - reference
+      - name
+      - strategy
+      - id
+      title: ProcurementComponentView
+    ProcurementIncoterm:
+      properties:
+        code:
+          type: string
+          enum:
+          - EXW
+          - FCA
+          - CPT
+          - CIP
+          - DAP
+          - DPU
+          - DDP
+          - FAS
+          - FOB
+          - CFR
+          - CIF
+          title: Code
+        place:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Place
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - place
+      title: ProcurementIncoterm
+    ProcurementPackageView:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        reference:
+          type: string
+          title: Reference
+        name:
+          type: string
+          title: Name
+        wbs:
+          $ref: '#/components/schemas/ProcurementWBSLinkView'
+        incoterm:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementIncoterm'
+          - type: 'null'
+        components:
+          items:
+            $ref: '#/components/schemas/ProcurementComponentView'
+          type: array
+          title: Components
+        wbs_history:
+          items:
+            $ref: '#/components/schemas/ProcurementWBSLinkHistory'
+          type: array
+          title: Wbs History
+        current_status:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+          - type: 'null'
+        status_history:
+          items:
+            $ref: '#/components/schemas/ProcurementPackageStatusEvent'
+          type: array
+          title: Status History
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - reference
+      - name
+      - wbs
+      - incoterm
+      - components
+      - wbs_history
+      - current_status
+      - status_history
+      title: ProcurementPackageView
+    ProcurementPlanView:
+      properties:
+        project_id:
+          type: string
+          format: uuid
+          title: Project Id
+        as_of:
+          type: string
+          format: date
+          title: As Of
+        packages:
+          items:
+            $ref: '#/components/schemas/ProcurementPackageView'
+          type: array
+          title: Packages
+      additionalProperties: false
+      type: object
+      required:
+      - project_id
+      - as_of
+      - packages
+      title: ProcurementPlanView
+    ProcurementWBSLinkHistory:
+      properties:
+        link_revision:
+          type: integer
+          title: Link Revision
+        baseline_id:
+          type: string
+          format: uuid
+          title: Baseline Id
+        node_id:
+          type: string
+          format: uuid
+          title: Node Id
+        linked_at:
+          type: string
+          format: date-time
+          title: Linked At
+      additionalProperties: false
+      type: object
+      required:
+      - link_revision
+      - baseline_id
+      - node_id
+      - linked_at
+      title: ProcurementWBSLinkHistory
+    ProcurementWBSLinkView:
+      properties:
+        node_id:
+          type: string
+          format: uuid
+          title: Node Id
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        baseline_id:
+          type: string
+          format: uuid
+          title: Baseline Id
+        baseline_no:
+          type: integer
+          title: Baseline No
+      additionalProperties: false
+      type: object
+      required:
+      - node_id
+      - code
+      - name
+      - baseline_id
+      - baseline_no
+      title: ProcurementWBSLinkView
     ProjectCreateRequest:
       properties:
         name:
@@ -12516,6 +14355,85 @@ components:
       - name
       title: ProjectCreateRequest
       description: Create project payload.
+    ProjectDetailResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        tenant_id:
+          type: string
+          format: uuid
+          title: Tenant Id
+        name:
+          type: string
+          title: Name
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        project_type:
+          type: string
+          title: Project Type
+          default: construction
+        status:
+          type: string
+          title: Status
+          default: draft
+        phase:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectPhase'
+          - type: 'null'
+        coherence_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Coherence Score
+        location:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Location
+        client_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Client Name
+        budget_planned:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Budget Planned
+        estimated_budget:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Estimated Budget
+        currency:
+          type: string
+          title: Currency
+          default: EUR
+        version:
+          type: integer
+          title: Version
+          default: 1
+        processing_failure:
+          anyOf:
+          - $ref: '#/components/schemas/ProjectProcessingFailure'
+          - type: 'null'
+          description: Most recent current document processing failure, if any.
+      type: object
+      required:
+      - id
+      - tenant_id
+      - name
+      title: ProjectDetailResponse
     ProjectIdentity:
       properties:
         id:
@@ -12578,6 +14496,34 @@ components:
       - EJECUCION
       title: ProjectPhase
       description: Contractual/commercial phase, independent of the application lifecycle.
+    ProjectProcessingFailure:
+      properties:
+        code:
+          $ref: '#/components/schemas/FailureCode'
+        message:
+          type: string
+          title: Message
+        retryable:
+          type: boolean
+          title: Retryable
+        failed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Failed At
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+      type: object
+      required:
+      - code
+      - message
+      - retryable
+      - failed_at
+      - document_id
+      title: ProjectProcessingFailure
     ProjectQuickViewAlertResponse:
       properties:
         id:
@@ -13256,6 +15202,27 @@ components:
       - question
       title: RagQuestionRequest
       description: Request for RAG questions.
+    ReassignProcurementPackage:
+      properties:
+        expected_node_id:
+          type: string
+          format: uuid
+          title: Expected Node Id
+        expected_baseline_id:
+          type: string
+          format: uuid
+          title: Expected Baseline Id
+        new_node_id:
+          type: string
+          format: uuid
+          title: New Node Id
+      additionalProperties: false
+      type: object
+      required:
+      - expected_node_id
+      - expected_baseline_id
+      - new_node_id
+      title: ReassignProcurementPackage
     RecentAnalysesResponse:
       properties:
         analyses:
@@ -13439,6 +15406,22 @@ components:
           maxLength: 2000
           minLength: 1
           title: Reason
+        health_use:
+          anyOf:
+          - oneOf:
+            - $ref: '#/components/schemas/ScheduleBaselineUse'
+            - $ref: '#/components/schemas/ScheduleForecastUse'
+            - $ref: '#/components/schemas/ContractedBudgetUse'
+            - $ref: '#/components/schemas/BudgetForecastUse'
+            discriminator:
+              propertyName: role
+              mapping:
+                budget_contracted: '#/components/schemas/ContractedBudgetUse'
+                budget_forecast: '#/components/schemas/BudgetForecastUse'
+                schedule_baseline: '#/components/schemas/ScheduleBaselineUse'
+                schedule_forecast: '#/components/schemas/ScheduleForecastUse'
+          - type: 'null'
+          title: Health Use
       additionalProperties: false
       type: object
       required:
@@ -13696,6 +15679,17 @@ components:
             $ref: '#/components/schemas/FindingDecisionEntry'
           type: array
           title: History
+        alert_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Alert Id
+        finding_hash:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Finding Hash
       type: object
       required:
       - ordinal
@@ -13744,12 +15738,16 @@ components:
           - type: 'null'
         decision_scope:
           type: string
-          const: PROVISIONAL_REVIEWER_INTENT
+          enum:
+          - PROVISIONAL_REVIEWER_INTENT
+          - PER_FINDING_TRUST_DECISION
           title: Decision Scope
           default: PROVISIONAL_REVIEWER_INTENT
         final_approval:
           type: string
-          const: SEPARATE_ACT
+          enum:
+          - SEPARATE_ACT
+          - PER_FINDING
           title: Final Approval
           default: SEPARATE_ACT
       type: object
@@ -13835,6 +15833,12 @@ components:
             type: object
           - type: 'null'
           title: Candidate Binding
+        health_use:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Health Use
       type: object
       required:
       - item_id
@@ -13871,6 +15875,28 @@ components:
       - ESCALATED
       - CLOSED
       title: ReviewStatus
+    RevisionEvidence:
+      properties:
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        locator:
+          type: string
+          minLength: 1
+          title: Locator
+        observed_at:
+          type: string
+          format: date-time
+          title: Observed At
+      additionalProperties: false
+      type: object
+      required:
+      - revision_id
+      - locator
+      - observed_at
+      title: RevisionEvidence
+      description: A published source revision and its locator, available since observed_at.
     RevisionProjection:
       properties:
         basis:
@@ -14001,6 +16027,22 @@ components:
       required:
       - revision_id
       title: RevisionStatus
+    RevocationReason:
+      type: string
+      enum:
+      - customer_withdrew
+      - scope_changed
+      - policy_hold
+      title: RevocationReason
+    RevokeProjectAi:
+      properties:
+        reason:
+          $ref: '#/components/schemas/RevocationReason'
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: RevokeProjectAi
     RiskCoverage:
       properties:
         state_fingerprint:
@@ -14082,6 +16124,106 @@ components:
       - confidence
       - impact_level
       title: RouteForReviewRequest
+    ScheduleAudit:
+      properties:
+        approved_baseline:
+          anyOf:
+          - $ref: '#/components/schemas/RevisionEvidence'
+          - type: 'null'
+        history:
+          anyOf:
+          - $ref: '#/components/schemas/BaselineHistory'
+          - type: 'null'
+        forecast_update_due_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Forecast Update Due At
+        milestones:
+          items:
+            $ref: '#/components/schemas/MilestoneAudit'
+          type: array
+          title: Milestones
+          default: []
+        inventory_complete:
+          type: boolean
+          title: Inventory Complete
+          default: false
+        completion_milestone_id:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Completion Milestone Id
+        coverage:
+          type: string
+          enum:
+          - complete
+          - partial
+          - insufficient
+          title: Coverage
+          default: insufficient
+        delay_threshold_days:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Delay Threshold Days
+        largest_delay_days:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Largest Delay Days
+      additionalProperties: false
+      type: object
+      required:
+      - delay_threshold_days
+      title: ScheduleAudit
+    ScheduleBaselineUse:
+      properties:
+        role:
+          type: string
+          const: schedule_baseline
+          title: Role
+        contract_document_id:
+          type: string
+          format: uuid
+          title: Contract Document Id
+        milestones:
+          items:
+            $ref: '#/components/schemas/MilestoneLink'
+          type: array
+          maxItems: 200
+          minItems: 1
+          title: Milestones
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - contract_document_id
+      - milestones
+      title: ScheduleBaselineUse
+    ScheduleForecastUse:
+      properties:
+        role:
+          type: string
+          const: schedule_forecast
+          title: Role
+        baseline_revision_id:
+          type: string
+          format: uuid
+          title: Baseline Revision Id
+        valid_until:
+          type: string
+          format: date-time
+          title: Valid Until
+      additionalProperties: false
+      type: object
+      required:
+      - role
+      - baseline_revision_id
+      - valid_until
+      title: ScheduleForecastUse
     ScoreExplanation:
       properties:
         positive_factors:
@@ -14131,6 +16273,104 @@ components:
       - not_modeled
       - error
       title: SectionStatus
+    SelectiveCoverageRow:
+      properties:
+        epc_control_id:
+          type: string
+          title: Epc Control Id
+        status:
+          type: string
+          enum:
+          - CON_RIESGO
+          - AUSENTE
+          - CUBIERTO
+          - NO_EVALUADO
+          title: Status
+      type: object
+      required:
+      - epc_control_id
+      - status
+      title: SelectiveCoverageRow
+    SelectiveDecisionCounts:
+      properties:
+        confirmed_human:
+          type: integer
+          title: Confirmed Human
+          default: 0
+        accepted_auto:
+          type: integer
+          title: Accepted Auto
+          default: 0
+        dismissed:
+          type: integer
+          title: Dismissed
+          default: 0
+        pending_decision:
+          type: integer
+          title: Pending Decision
+          default: 0
+      type: object
+      title: SelectiveDecisionCounts
+      description: 'ADR-034 Enmienda 1: the four numbers every screen and the report
+        must distinguish.'
+    SelectiveReviewSummary:
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        document_revision_id:
+          type: string
+          format: uuid
+          title: Document Revision Id
+        finding_count:
+          type: integer
+          title: Finding Count
+        counts:
+          $ref: '#/components/schemas/SelectiveDecisionCounts'
+        control_coverage:
+          items:
+            $ref: '#/components/schemas/SelectiveCoverageRow'
+          type: array
+          maxItems: 20
+          minItems: 20
+          title: Control Coverage
+        coverage_status:
+          type: string
+          enum:
+          - COMPLETE
+          - COMPLETE_WITH_GAPS
+          - UNKNOWN
+          - LEGACY
+          title: Coverage Status
+          default: UNKNOWN
+        page_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Page Count
+        section_coverage:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Section Coverage
+        unexamined_controls:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Unexamined Controls
+      type: object
+      required:
+      - document_id
+      - document_revision_id
+      - finding_count
+      - control_coverage
+      title: SelectiveReviewSummary
     Severity:
       type: string
       enum:
@@ -14891,9 +17131,27 @@ components:
           const: EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST
           title: Authority
           default: EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST
+        health_use:
+          anyOf:
+          - oneOf:
+            - $ref: '#/components/schemas/ScheduleBaselineUse'
+            - $ref: '#/components/schemas/ScheduleForecastUse'
+            - $ref: '#/components/schemas/ContractedBudgetUse'
+            - $ref: '#/components/schemas/BudgetForecastUse'
+            discriminator:
+              propertyName: role
+              mapping:
+                budget_contracted: '#/components/schemas/ContractedBudgetUse'
+                budget_forecast: '#/components/schemas/BudgetForecastUse'
+                schedule_baseline: '#/components/schemas/ScheduleBaselineUse'
+                schedule_forecast: '#/components/schemas/ScheduleForecastUse'
+          - type: 'null'
+          title: Health Use
         source_assessment:
           type: string
-          const: NOT_ASSESSED
+          enum:
+          - NOT_ASSESSED
+          - HEALTH_USE_APPROVED
           title: Source Assessment
           default: NOT_ASSESSED
       type: object
@@ -14953,9 +17211,27 @@ components:
         content_digest:
           type: string
           title: Content Digest
+        health_use:
+          anyOf:
+          - oneOf:
+            - $ref: '#/components/schemas/ScheduleBaselineUse'
+            - $ref: '#/components/schemas/ScheduleForecastUse'
+            - $ref: '#/components/schemas/ContractedBudgetUse'
+            - $ref: '#/components/schemas/BudgetForecastUse'
+            discriminator:
+              propertyName: role
+              mapping:
+                budget_contracted: '#/components/schemas/ContractedBudgetUse'
+                budget_forecast: '#/components/schemas/BudgetForecastUse'
+                schedule_baseline: '#/components/schemas/ScheduleBaselineUse'
+                schedule_forecast: '#/components/schemas/ScheduleForecastUse'
+          - type: 'null'
+          title: Health Use
         source_assessment:
           type: string
-          const: NOT_ASSESSED
+          enum:
+          - NOT_ASSESSED
+          - HEALTH_USE_PROPOSED
           title: Source Assessment
           default: NOT_ASSESSED
       type: object
@@ -16815,6 +19091,31 @@ components:
       - created_by
       - created_at
       title: WBSImportResponse
+    WBSInitialProposal:
+      properties:
+        provider:
+          type: string
+          enum:
+          - deterministic
+          - model
+          title: Provider
+        profile:
+          type: string
+          title: Profile
+        nodes:
+          items:
+            $ref: '#/components/schemas/WBSProposedNode'
+          type: array
+          maxItems: 200
+          minItems: 1
+          title: Nodes
+      additionalProperties: false
+      type: object
+      required:
+      - provider
+      - profile
+      - nodes
+      title: WBSInitialProposal
     WBSIntelligenceDecidedItem:
       properties:
         decision_id:
@@ -17369,6 +19670,18 @@ components:
       - item_id
       - decision
       title: WBSIntelligenceSelection
+    WBSLevelLimit:
+      properties:
+        max_levels:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Max Levels
+      additionalProperties: false
+      type: object
+      required:
+      - max_levels
+      title: WBSLevelLimit
     WBSLineageEdgeResponse:
       properties:
         kind:
@@ -17485,6 +19798,145 @@ components:
       required:
       - name
       title: WBSNodeSpecRequest
+    WBSProposalCandidateRequest:
+      properties:
+        profile:
+          type: string
+          pattern: ^[a-z][a-z0-9_]{1,40}$
+          title: Profile
+        expected_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+          title: Expected Digest
+        title:
+          type: string
+          maxLength: 300
+          minLength: 1
+          title: Title
+      additionalProperties: false
+      type: object
+      required:
+      - profile
+      - expected_digest
+      - title
+      title: WBSProposalCandidateRequest
+    WBSProposalCandidateResponse:
+      properties:
+        change_set_id:
+          type: string
+          format: uuid
+          title: Change Set Id
+        revision:
+          type: integer
+          title: Revision
+        status:
+          type: string
+          const: DRAFT
+          title: Status
+          default: DRAFT
+      type: object
+      required:
+      - change_set_id
+      - revision
+      title: WBSProposalCandidateResponse
+    WBSProposalOrigin:
+      properties:
+        family:
+          type: string
+          enum:
+          - schedule
+          - budget
+          title: Family
+        document_id:
+          type: string
+          format: uuid
+          title: Document Id
+        revision_id:
+          type: string
+          format: uuid
+          title: Revision Id
+        locator:
+          type: string
+          title: Locator
+      additionalProperties: false
+      type: object
+      required:
+      - family
+      - document_id
+      - revision_id
+      - locator
+      title: WBSProposalOrigin
+    WBSProposalPreviewRequest:
+      properties:
+        provider:
+          type: string
+          enum:
+          - deterministic
+          - model
+          title: Provider
+        profile:
+          anyOf:
+          - type: string
+            pattern: ^[a-z][a-z0-9_]{1,40}$
+          - type: 'null'
+          title: Profile
+      additionalProperties: false
+      type: object
+      required:
+      - provider
+      title: WBSProposalPreviewRequest
+    WBSProposalPreviewResponse:
+      properties:
+        proposal:
+          $ref: '#/components/schemas/WBSInitialProposal'
+        digest:
+          type: string
+          title: Digest
+      type: object
+      required:
+      - proposal
+      - digest
+      title: WBSProposalPreviewResponse
+    WBSProposedNode:
+      properties:
+        ref:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Ref
+        parent_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Parent Ref
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        work_package:
+          type: boolean
+          title: Work Package
+        rationale:
+          type: string
+          maxLength: 1000
+          minLength: 1
+          title: Rationale
+        origins:
+          items:
+            $ref: '#/components/schemas/WBSProposalOrigin'
+          type: array
+          minItems: 1
+          title: Origins
+      additionalProperties: false
+      type: object
+      required:
+      - ref
+      - name
+      - work_package
+      - rationale
+      - origins
+      title: WBSProposedNode
     WBSRecodeNodeCommand:
       properties:
         type:
@@ -17861,202 +20313,60 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
-    ContractDeadlineResponse:
+    ProcurementPackageStatusEvent:
       properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
         id:
           type: string
           format: uuid
           title: Id
-        alert_id:
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        actor_id:
           type: string
           format: uuid
-          title: Alert Id
-        title:
-          type: string
-          title: Title
-        source:
-          type: string
-          const: contract_clause
-          title: Source
-          default: contract_clause
-        due_date:
-          anyOf:
-          - type: string
-            format: date
-          - type: 'null'
-          title: Due Date
-        unresolved_reason:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Unresolved Reason
-        as_of:
-          type: string
-          format: date
-          title: As Of
-        days_remaining:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Days Remaining
-        severity:
-          anyOf:
-          - $ref: '#/components/schemas/AlertSeverity'
-          - type: 'null'
-          description: Gravedad por fecha contractual; independiente del estado manual.
-        status:
-          $ref: '#/components/schemas/DeadlineStatus'
-        forecast_status:
-          anyOf:
-          - type: string
-            enum:
-            - on_track
-            - at_risk
-          - type: 'null'
-          title: Forecast Status
-          description: "Previsi\xF3n manual: en plazo o en riesgo. No cambia la gravedad\
-            \ ni cierra la alerta."
-        proposal:
-          type: string
-          enum:
-          - validated_by_c2pro
-          - at_risk_by_schedule
-          - unvalidated
-          title: Proposal
-          default: unvalidated
-        display_status:
-          $ref: '#/components/schemas/DeadlineDisplayStatus'
-        schedule_match:
-          anyOf:
-          - $ref: '#/components/schemas/DeadlineScheduleMatch'
-          - type: 'null'
-        evidence:
-          $ref: '#/components/schemas/DeadlineEvidence'
-      type: object
-      required:
-      - id
-      - alert_id
-      - title
-      - due_date
-      - unresolved_reason
-      - as_of
-      - days_remaining
-      - severity
-      - status
-      - forecast_status
-      - display_status
-      - evidence
-      title: ContractDeadlineResponse
-    DeadlineEvidence:
-      properties:
-        revision_id:
-          type: string
-          format: uuid
-          title: Revision Id
-        document_id:
-          type: string
-          format: uuid
-          title: Document Id
-        clause_id:
-          type: string
-          format: uuid
-          title: Clause Id
-        quote:
-          type: string
-          title: Quote
-        page:
-          type: integer
-          title: Page
-        page_end:
-          type: integer
-          title: Page End
-      type: object
-      required:
-      - revision_id
-      - document_id
-      - clause_id
-      - quote
-      - page
-      - page_end
-      title: DeadlineEvidence
-    DeadlineDisplayStatus:
-      type: string
-      enum:
-      - vencido_sin_confirmar
-      - on_track
-      - at_risk
-      - completed
-      - validated_by_c2pro
-      - at_risk_by_schedule
-      - unvalidated
-      title: DeadlineDisplayStatus
-    DeadlineScheduleMatch:
-      properties:
-        activity_id:
-          type: string
-          format: uuid
-          title: Activity Id
-        activity_name:
-          type: string
-          title: Activity Name
-        planned_date:
-          type: string
-          format: date
-          title: Planned Date
-        confidence:
-          type: number
-          maximum: 1.0
-          minimum: 0.0
-          title: Confidence
-      type: object
-      required:
-      - activity_id
-      - activity_name
-      - planned_date
-      - confidence
-      title: DeadlineScheduleMatch
-    DeadlineStatus:
-      type: string
-      enum:
-      - unconfirmed
-      - on_track
-      - at_risk
-      - completed
-      title: DeadlineStatus
-    AlertSeverity:
-      type: string
-      enum:
-      - low
-      - medium
-      - high
-      - critical
-      title: AlertSeverity
-    DeadlineStatusPatch:
-      properties:
-        status:
-          $ref: '#/components/schemas/DeadlineStatus'
-        comment:
-          anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
-          title: Comment
+          title: Actor Id
       additionalProperties: false
       type: object
       required:
       - status
-      title: DeadlineStatusPatch
-    ContractDeadlineListResponse:
+      - effective_on
+      - id
+      - recorded_at
+      - actor_id
+      title: ProcurementPackageStatusEvent
+    RecordProcurementPackageStatus:
       properties:
-        items:
-          items:
-            $ref: '#/components/schemas/ContractDeadlineResponse'
-          type: array
-          title: Items
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+      additionalProperties: false
       type: object
       required:
-      - items
-      title: ContractDeadlineListResponse
+      - status
+      - effective_on
+      title: RecordProcurementPackageStatus
+    PackageStatus:
+      type: string
+      enum:
+      - pending_offers
+      - in_offers
+      - awarded
+      - order_issued
+      - in_fabrication
+      - in_transit
+      - received_on_site
+      title: PackageStatus
   securitySchemes:
     HTTPBearer:
       type: http
