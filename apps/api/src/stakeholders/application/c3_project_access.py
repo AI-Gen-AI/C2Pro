@@ -1,4 +1,4 @@
-"""TS-JV1-C3-READ-SCOPE-001: C3 matrix read scope, not a product authorization adapter."""
+"""TS-JV1-C3-PROJECT-ACCESS-001: scope of C3 matrix reads and writes, not a runtime access adapter."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from uuid import UUID
 
 
 @dataclass(frozen=True, slots=True)
-class C3ReadPrincipal:
+class C3Principal:
     tenant_id: UUID
     user_id: UUID
     role: str
@@ -40,7 +40,7 @@ class C3ReadScope:
 
 
 def c3_read_scope(
-    principal: C3ReadPrincipal,
+    principal: C3Principal,
     *,
     directors: tuple[ProjectDirectorAssignment, ...] = (),
     project_managers: tuple[ProjectManagerAssignment, ...] = (),
@@ -67,4 +67,29 @@ def c3_read_scope(
             for assignment in project_managers
             if (assignment.tenant_id, assignment.user_id) == (tenant, actor)
         ),
+    )
+
+
+def c3_write_allowed(
+    principal: C3Principal,
+    project_tenant_id: UUID,
+    project_id: UUID,
+    *,
+    project_managers: tuple[ProjectManagerAssignment, ...] = (),
+) -> bool:
+    """Check who may edit a C3 row or explicitly accept a proposed role.
+
+    Only the tenant administrator and the PM assigned to that project can
+    write. Matrix read scope, including director access, does not confer it.
+    The runtime must resolve and revalidate facts inside the write transaction.
+    This check does not authorize D5 evidence, activation or contact handling.
+    """
+    if not principal.active or principal.tenant_id != project_tenant_id:
+        return False
+    if principal.role == "admin":
+        return True
+    return principal.role == "user" and any(
+        (assignment.tenant_id, assignment.project_id, assignment.user_id)
+        == (project_tenant_id, project_id, principal.user_id)
+        for assignment in project_managers
     )

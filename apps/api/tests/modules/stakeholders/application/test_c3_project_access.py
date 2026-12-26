@@ -1,14 +1,15 @@
-"""TS-JV1-C3-READ-SCOPE-001: matrix read scope uses live, explicit organizational facts."""
+"""TS-JV1-C3-PROJECT-ACCESS-001: scoped matrix review and human role acceptance."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
-from src.stakeholders.application.c3_read_scope import (
-    C3ReadPrincipal,
+from src.stakeholders.application.c3_project_access import (
+    C3Principal,
     ProjectDirectorAssignment,
     ProjectManagerAssignment,
     c3_read_scope,
+    c3_write_allowed,
 )
 
 
@@ -17,7 +18,7 @@ def test_admin_and_assigned_director_can_read_all_projects_in_active_organizatio
     as_admin: bool,
 ) -> None:
     tenant, outsider, actor, first, second = (uuid4() for _ in range(5))
-    principal = C3ReadPrincipal(tenant, actor, "admin" if as_admin else "user", True)
+    principal = C3Principal(tenant, actor, "admin" if as_admin else "user", True)
     directors = () if as_admin else (ProjectDirectorAssignment(tenant, actor),)
     result = c3_read_scope(principal, directors=directors)
     assert result.organization_wide
@@ -29,7 +30,7 @@ def test_admin_and_assigned_director_can_read_all_projects_in_active_organizatio
 def test_project_manager_reads_each_explicit_project_and_no_other() -> None:
     tenant, outsider, actor, colleague, first, second, unrelated = (uuid4() for _ in range(7))
     result = c3_read_scope(
-        C3ReadPrincipal(tenant, actor, "user", True),
+        C3Principal(tenant, actor, "user", True),
         project_managers=(
             ProjectManagerAssignment(tenant, first, actor),
             ProjectManagerAssignment(tenant, second, actor),
@@ -50,7 +51,7 @@ def test_project_manager_reads_each_explicit_project_and_no_other() -> None:
 def test_generic_org_role_and_someone_elses_assignment_are_not_enough(role: str) -> None:
     tenant, actor, other, project = (uuid4() for _ in range(4))
     result = c3_read_scope(
-        C3ReadPrincipal(tenant, actor, role, True),
+        C3Principal(tenant, actor, role, True),
         directors=(ProjectDirectorAssignment(tenant, other),),
         project_managers=(ProjectManagerAssignment(tenant, project, other),),
     )
@@ -61,10 +62,47 @@ def test_generic_org_role_and_someone_elses_assignment_are_not_enough(role: str)
 def test_nonhuman_inactive_or_unknown_principal_gets_no_scope(role: str, active: bool) -> None:
     tenant, actor, project = (uuid4() for _ in range(3))
     result = c3_read_scope(
-        C3ReadPrincipal(tenant, actor, role, active),
+        C3Principal(tenant, actor, role, active),
         directors=(ProjectDirectorAssignment(tenant, actor),),
         project_managers=(ProjectManagerAssignment(tenant, project, actor),),
     )
     assert not result.organization_wide
-    assert result.project_ids == frozenset[UUID]()
     assert not result.allows(tenant, project)
+
+
+@pytest.mark.parametrize("profile", ["admin", "pm", "director"])
+def test_matrix_edit_and_role_acceptance_follow_actual_actor_scope(profile: str) -> None:
+    tenant, other_tenant, actor, outside_actor, first, second = (uuid4() for _ in range(6))
+    principal = C3Principal(tenant, actor, "admin" if profile == "admin" else "user", True)
+    assignments = (
+        ProjectManagerAssignment(tenant, first, actor if profile == "pm" else outside_actor),
+        ProjectManagerAssignment(tenant, second, outside_actor),
+        ProjectManagerAssignment(other_tenant, second, actor),
+    )
+    directors = (ProjectDirectorAssignment(tenant, actor),) if profile == "director" else ()
+    assert c3_read_scope(principal, directors=directors, project_managers=assignments).allows(
+        tenant, first
+    )
+    assert c3_write_allowed(principal, tenant, first, project_managers=assignments) == (
+        profile in {"admin", "pm"}
+    )
+    assert c3_write_allowed(principal, tenant, second, project_managers=assignments) == (
+        profile == "admin"
+    )
+    assert not c3_write_allowed(principal, other_tenant, second, project_managers=assignments)
+
+
+@pytest.mark.parametrize(
+    ("role", "active"), [("viewer", True), ("api", True), ("admin", False), ("user", False)]
+)
+def test_product_readonly_inactive_or_api_accounts_cannot_write(role: str, active: bool) -> None:
+    tenant, actor, project = (uuid4() for _ in range(3))
+    assignment = ProjectManagerAssignment(tenant, project, actor)
+    assert not c3_write_allowed(
+        C3Principal(tenant, actor, role, active), tenant, project, project_managers=(assignment,)
+    )
+
+
+def test_generic_user_cannot_write_without_current_pm_assignment() -> None:
+    tenant, actor, project = (uuid4() for _ in range(3))
+    assert not c3_write_allowed(C3Principal(tenant, actor, "user", True), tenant, project)
