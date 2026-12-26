@@ -1,7 +1,10 @@
-'use client';
-
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DemoBanner } from "@/components/layout/DemoBanner";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: true },
+};
 
 export default function DemoLayout({ children }: { children: ReactNode }) {
   return (

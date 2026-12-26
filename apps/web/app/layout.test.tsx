@@ -63,6 +63,15 @@ describe("RootLayout local fonts", () => {
     });
   });
 
+  it("WEB-00 mounts no analytics until privacy and referrer are decided", () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), "app", "layout.tsx"),
+      "utf8",
+    );
+
+    expect(source).not.toMatch(/SiteAnalytics|@vercel\/analytics/);
+  });
+
   it("includes required local font files for next/font/local", () => {
     const fontDir = path.resolve(process.cwd(), "fonts");
     const requiredFonts = [

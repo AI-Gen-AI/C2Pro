@@ -162,6 +162,16 @@ describe("landing sitemap and robots", () => {
   });
 });
 
+describe("WEB-00-C2P-03 non-landing public routes stay out of the index", () => {
+  it.each([
+    ["auth", () => import("./(auth)/layout")],
+    ["demo", () => import("./demo/layout")],
+  ])("marks the %s segment as noindex", async (_segment, load) => {
+    const mod = (await load()) as { metadata?: { robots?: unknown } };
+    expect(mod.metadata?.robots).toEqual({ index: false, follow: true });
+  });
+});
+
 describe("landing Open Graph image metadata", () => {
   it("exports the expected OG image contract", async () => {
     const image = await import("./opengraph-image");

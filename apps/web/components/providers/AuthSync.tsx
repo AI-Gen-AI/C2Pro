@@ -4,9 +4,11 @@ import React from "react";
 import { useAuth, useOrganization, useOrganizationList } from "@clerk/nextjs";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { usePathname } from "next/navigation";
 import { handleAuthErrorStatus } from "@/lib/api/client";
 import { useAuthStore } from "@/stores/auth";
 import { getTenantIdFromOrganizationMetadata } from "@/lib/clerk-tenant";
+import { isMarketingPath } from "@/lib/marketing-routes";
 
 type ClerkGetToken = ReturnType<typeof useAuth>["getToken"];
 
@@ -183,6 +185,7 @@ function SignedInAuthSync({
  
 export function AuthSync({ children }: { children: React.ReactNode }) {
   const { getToken, isSignedIn, isLoaded } = useAuth();
+  const isMarketingPage = isMarketingPath(usePathname());
   const queryClient = useQueryClient();
   const setAuth = useAuthStore((s) => s.setAuth);
   const clearAuth = useAuthStore((s) => s.clear);
@@ -221,7 +224,9 @@ export function AuthSync({ children }: { children: React.ReactNode }) {
           onTokenSynchronized={markTokenSynchronized}
         />
       ) : null}
-      {isLoaded && (!isSignedIn || isTokenSynchronized) ? children : null}
+      {isMarketingPage || (isLoaded && (!isSignedIn || isTokenSynchronized))
+        ? children
+        : null}
     </>
   );
 }

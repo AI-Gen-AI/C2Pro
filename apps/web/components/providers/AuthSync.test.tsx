@@ -17,6 +17,12 @@ let getTokenMock = vi.fn().mockResolvedValue("token-123");
 const setActiveMock = vi.fn();
 const useOrganizationListMock = vi.fn();
 const useOrganizationMock = vi.fn();
+let pathname = "/projects";
+
+vi.mock("next/navigation", async () => ({
+  ...(await vi.importActual<typeof import("next/navigation")>("next/navigation")),
+  usePathname: () => pathname,
+}));
 
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({
@@ -74,6 +80,7 @@ vi.mock("@/lib/api/generated", () => ({}));
 
 describe("AuthSync", () => {
   beforeEach(() => {
+    pathname = "/projects";
     getTokenMock = vi.fn().mockResolvedValue("token-123");
     setAuth.mockReset();
     clearAuth.mockReset();
@@ -150,6 +157,40 @@ describe("AuthSync", () => {
       expect(screen.getByText("Token dependent child")).toBeInTheDocument(),
     );
   });
+
+  it.each(["/", "/en"])(
+    "WEB-00-C2P-01 renders the public landing %s before Clerk loads",
+    (publicPath) => {
+      pathname = publicPath;
+      isLoaded = false;
+      isSignedIn = false;
+
+      renderWithProviders(
+        <AuthSync>
+          <div>landing content</div>
+        </AuthSync>,
+      );
+
+      expect(screen.getByText("landing content")).toBeInTheDocument();
+    },
+  );
+
+  it.each(["/projects", "/dashboard", "/en/private", "/demo/coherence-v1"])(
+    "WEB-00-C2P-01 keeps withholding %s until Clerk loads",
+    (gatedPath) => {
+      pathname = gatedPath;
+      isLoaded = false;
+      isSignedIn = false;
+
+      renderWithProviders(
+        <AuthSync>
+          <div>gated content</div>
+        </AuthSync>,
+      );
+
+      expect(screen.queryByText("gated content")).not.toBeInTheDocument();
+    },
+  );
 
   it("clears the query cache on org switch", async () => {
     tenantIdInStore = "tenant-uuid-1";
