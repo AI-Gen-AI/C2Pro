@@ -2,10 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ProcurementNeedDate } from "./ProcurementNeedDate";
 import { ProjectProcurementPlan } from "./ProjectProcurementPlan";
 
 const mock = vi.hoisted(() => ({
   load: vi.fn(),
+  needActivities: vi.fn(),
+  needPreview: vi.fn(),
   save: vi.fn(),
   wbs: vi.fn(),
   auth: { isLoaded: true, userId: "actor-1", orgId: "org-1" },
@@ -21,6 +24,10 @@ vi.mock("@/lib/api/generated/authentication/authentication", () => ({
 }));
 vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: mock.load,
+  listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet:
+    mock.needActivities,
+  previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet:
+    mock.needPreview,
   createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost:
     mock.save,
 }));
@@ -210,5 +217,103 @@ describe("Plan de compras", () => {
     expect(form.getByLabelText("Referencia")).toHaveValue("BUY-10");
     await user.click(form.getByRole("button", { name: "Cancelar" }));
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});
+
+describe("Fecha necesaria en obra", () => {
+  beforeEach(() => {
+    mock.needActivities.mockReset();
+    mock.needPreview.mockReset();
+    mock.needActivities.mockResolvedValue({
+      activities: [
+        {
+          link_event_id: "opaque-event-a",
+          activity: "ACT-100",
+          row_locator: "Plan!2",
+        },
+        {
+          link_event_id: "opaque-event-b",
+          activity: "ACT-200",
+          row_locator: "Plan!3",
+        },
+      ],
+      list_may_be_incomplete: false,
+    });
+  });
+
+  function mountNeedDate() {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ProcurementNeedDate
+          projectId="one"
+          packageId="package"
+          cacheScope="org/user"
+        />
+      </QueryClientProvider>,
+    );
+    return userEvent.setup();
+  }
+
+  it("uses only the chosen activity and shows its approved date and row without a calendar-day shift", async () => {
+    mock.needPreview.mockResolvedValue({
+      needed_on_site: "2026-11-01",
+      activity: "ACT-200",
+      row_locator: "Plan!3",
+    });
+    const user = mountNeedDate();
+    expect(mock.needActivities).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    const picker = await screen.findByRole("combobox", {
+      name: "Actividad enlazada",
+    });
+    const submit = screen.getByRole("button", { name: "Comprobar fecha" });
+    expect(picker).toHaveValue("");
+    expect(submit).toBeDisabled();
+    await user.selectOptions(picker, "opaque-event-b");
+    expect(mock.needPreview).not.toHaveBeenCalled();
+    await user.click(submit);
+    expect(
+      await screen.findByText(/Cronograma aprobado: ACT-200 · Plan!3/),
+    ).toBeVisible();
+    expect(screen.getByText(/1 nov 2026/)).toHaveAttribute(
+      "datetime",
+      "2026-11-01",
+    );
+    expect(mock.needPreview).toHaveBeenCalledWith(
+      "one",
+      "package",
+      { link_event_id: "opaque-event-b" },
+      expect.any(AbortSignal),
+    );
+    await user.selectOptions(picker, "opaque-event-a");
+    expect(
+      screen.queryByText(/Cronograma aprobado: ACT-200/),
+    ).not.toBeInTheDocument();
+    expect(mock.needPreview).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Ocultar consulta" }));
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    expect(await screen.findByRole("combobox")).toHaveValue("");
+  });
+
+  it("leaves the date unavailable for an unverified source without substituting another activity", async () => {
+    mock.needPreview.mockResolvedValue({
+      needed_on_site: null,
+      missing_reason: "need_milestone_link_not_current_or_not_authorized",
+    });
+    const user = mountNeedDate();
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    await user.selectOptions(
+      await screen.findByRole("combobox"),
+      "opaque-event-a",
+    );
+    await user.click(screen.getByRole("button", { name: "Comprobar fecha" }));
+    expect(await screen.findByText(/Fecha no disponible/)).toBeVisible();
+    expect(document.querySelector("time")).not.toBeInTheDocument();
   });
 });
