@@ -53,5 +53,5 @@ runs:
         # to an unconstrained resolution when the file is missing.
         test -r constraints.txt
         python -m pip install --upgrade pip
-        python -m pip install --only-binary=:all: -r requirements.txt -c constraints.txt
-        python -m pip install python-magic
+        pip install --only-binary=:all: -r requirements.txt -c constraints.txt
+        pip install python-magic
