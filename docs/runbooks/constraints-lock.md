@@ -2,6 +2,10 @@
 
 `Constraints Lock` checks whether the Python 3.11 production constraints still resolve from `apps/api/requirements.txt`. It writes the resolver output to a temporary copy seeded from the current `apps/api/constraints.txt`, then compares the result byte-for-byte. `uv pip compile` uses pins in an existing output file as preferences, so a clean check does not update dependencies just because newer versions exist. Intentional upgrades remain a separately reviewed change. Do not use this check to make mass dependency updates.
 
+## How backend CI uses the lock
+
+The shared backend setup installs `apps/api/requirements.txt` against `apps/api/constraints.txt` on both Python 3.11 and the Python 3.12 integration compatibility job. It requires a readable constraints file and binary distributions; missing or incompatible pins fail the job rather than triggering an unconstrained install. Python 3.11 remains the production runtime and the version used to validate the lock. `python-magic`, the separate platform-specific test dependency, is unchanged.
+
 ## When it blocks
 
 - A push to `integration/journey-v1` is blocking.

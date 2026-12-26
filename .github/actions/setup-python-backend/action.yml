@@ -49,10 +49,9 @@ runs:
       shell: bash
       working-directory: apps/api
       run: |
+        # Use the production lock for every CI interpreter; never fall back
+        # to an unconstrained resolution when the file is missing.
+        test -r constraints.txt
         python -m pip install --upgrade pip
-        if [ "${{ inputs.python-version }}" = "3.11" ] && [ -f constraints.txt ]; then
-          pip install --only-binary=:all: -r requirements.txt -c constraints.txt
-        else
-          pip install -r requirements.txt
-        fi
-        pip install python-magic
+        python -m pip install --only-binary=:all: -r requirements.txt -c constraints.txt
+        python -m pip install python-magic
