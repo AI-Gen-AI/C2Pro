@@ -14,7 +14,7 @@ from src.coherence.cross_document.triad import (
     assess_triad_advisories,
 )
 from src.coherence.models import Clause
-from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
+from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 
 
 def clause(text: str, **extra) -> Clause:
@@ -180,10 +180,19 @@ async def test_literal_monetary_headers_supply_currency_without_rewriting_source
         (("Unit price (EUR)", "Total (EUR)"), "USD"),
     ],
 )
-async def test_conflicting_currency_fails_closed(tmp_path, headers, row_currency):
+async def test_conflicting_currency_warns_and_never_rejects_the_file(tmp_path, headers, row_currency):
+    """Plan decision: mixed currencies WARN. The file is never rejected, the mix is flagged and the declared
+    aggregate is marked not comparable (no single currency is invented for it); the line data is preserved."""
     path = _budget_file(tmp_path, *headers, row_currency=row_currency)
-    with pytest.raises(ExcelParsingError, match="[Cc]onflict"):
-        await ExcelFileParser().parse_budget(path, include_evidence=True)
+    result = await ExcelFileParser().parse_budget(path, include_evidence=True)  # must NOT raise ExcelParsingError
+    assert {"EUR", "USD"} <= set(result.currencies)  # both currencies are surfaced, none silently dropped
+    assert len(result) == 1  # line data preserved
+    assert result[0]["item"] == "Works"
+    assert result[0]["total"] == 200
+    [declared] = result.declared_total_rows
+    assert declared["warnings"] == ["mixed_budget_currencies"]  # the mix is flagged
+    assert declared["currency"] is None  # the aggregate is NOT comparable across currencies
+    assert result.stated_total is None  # and it is never used as a comparable stated total
 
 
 def test_relative_deadline_uses_explicit_start_and_binds_both_contract_clauses():
