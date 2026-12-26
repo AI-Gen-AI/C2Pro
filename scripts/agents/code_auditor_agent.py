@@ -24,6 +24,7 @@ from typing import Optional
 
 from anthropic import Anthropic
 from langgraph.graph import StateGraph, END
+from langsmith import tracing_context
 
 import base as gh_base
 
@@ -267,12 +268,14 @@ def main() -> None:
         return
 
     compiled = graph.compile()
-    result = compiled.invoke(AuditorState(
-        repo_name=args.repo,
-        pr_number=args.pr_number,
-        base_sha=args.base_sha,
-        head_sha=args.head_sha,
-    ))
+    # Source code, PR diffs and run logs must never enter LangSmith traces.
+    with tracing_context(enabled=False, parent=False):
+        result = compiled.invoke(AuditorState(
+            repo_name=args.repo,
+            pr_number=args.pr_number,
+            base_sha=args.base_sha,
+            head_sha=args.head_sha,
+        ))
     print(f"[code-auditor] Complete. review_posted={result.review_posted}")
 
 
