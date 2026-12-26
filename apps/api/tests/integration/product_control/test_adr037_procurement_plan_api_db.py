@@ -66,7 +66,8 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             foreign_url = f"/projects/{outsider.project}/procurement-plan"
             empty_url = f"/projects/{empty}/procurement-plan"
             assert (await http.get(path)).json()["packages"] == []
-            assert (await http.get(empty_url)).json()["packages"] == []
+            empty_plan = (await http.get(empty_url)).json()
+            assert empty_plan["packages"] == empty_plan["coverage"] == empty_plan["deadlines"] == []
             assert (await http.get(foreign_url)).status_code == 404
             payload = {
                 "reference": " BUY-01 ", "name": "Piping", "wbs_node_id": str(nodes["2"]),
@@ -94,7 +95,16 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert [(c["reference"], c["strategy"]) for c in saved["components"]] == [
                 ("A", "own_supply"), ("B", "subcontract_installation_only"), ("C", "subcontract_with_supply"),
             ]
-            assert (await http.get(path)).json()["packages"] == [saved]
+            projected = (await http.get(path)).json()
+            assert projected["packages"] == [saved]
+            assert projected["deadlines"] == [{
+                "package_id": saved["id"], "buy_by": None, "days_remaining": None, "band": None,
+                "purchased": False, "missing_reason": "timing_not_confirmed",
+            }]
+            coverage = {node["code"]: node for node in projected["coverage"]}
+            assert coverage["2"]["package_ids"] == [saved["id"]]
+            assert coverage["2"]["state"] is None  # no status is not an unstarted status
+            assert coverage["1"]["state"] == "no_purchases"
             assert (await http.post(path + "/packages", json=payload)).status_code == 409
             link_url = f"{path}/packages/{saved['id']}/wbs-link"
             reassign = {"expected_node_id": str(nodes["2"]), "new_node_id": str(nodes["1.1"]),
@@ -133,7 +143,11 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             result = await http.post(status_url, json={"status": "awarded",
                 "effective_on": (today - timedelta(days=1)).isoformat()})
             assert result.status_code == 201, result.text
-            current = (await http.get(path)).json()["packages"][0]
+            projected = (await http.get(path)).json()
+            current = projected["packages"][0]
+            # Transit without a documented issuance is not enough to claim the package was purchased.
+            assert projected["deadlines"][0]["purchased"] is False
+            assert next(n for n in projected["coverage"] if n["code"] == "1.1")["package_ids"] == [saved["id"]]
             assert current["current_status"] == first
             assert [v["status"] for v in current["status_history"]] == ["in_transit", "awarded"]
         await _component_rls_probe(owner.tenant, outsider.tenant)

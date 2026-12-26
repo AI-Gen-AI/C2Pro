@@ -14572,6 +14572,17 @@
         "required": ["overrun_threshold"],
         "title": "CostAudit"
       },
+      "Coverage": {
+        "type": "string",
+        "enum": [
+          "covered",
+          "partial",
+          "in_progress",
+          "pending",
+          "no_purchases"
+        ],
+        "title": "Coverage"
+      },
       "CreateAlertRequest": {
         "properties": {
           "project_id": {
@@ -20910,11 +20921,31 @@
             },
             "type": "array",
             "title": "Packages"
+          },
+          "deadlines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseDeadlineView"
+            },
+            "type": "array",
+            "title": "Deadlines"
+          },
+          "coverage": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseCoverageView"
+            },
+            "type": "array",
+            "title": "Coverage"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["project_id", "as_of", "packages"],
+        "required": [
+          "project_id",
+          "as_of",
+          "packages",
+          "deadlines",
+          "coverage"
+        ],
         "title": "ProcurementPlanView"
       },
       "ProcurementWBSLinkHistory": {
@@ -22114,6 +22145,152 @@
         "required": ["artifact_id", "artifact_version", "artifact_hash"],
         "title": "ProjectionCandidate",
         "description": "The exact #714 candidate envelope the projection substituted."
+      },
+      "PurchaseBand": {
+        "type": "string",
+        "enum": ["late", "tight", "on_time"],
+        "title": "PurchaseBand"
+      },
+      "PurchaseCoverageView": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Node Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Package Ids"
+          },
+          "outstanding_package_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Outstanding Package Ids"
+          },
+          "first_open_package_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Open Package Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "node_id",
+          "code",
+          "name",
+          "depth",
+          "state",
+          "package_ids",
+          "outstanding_package_ids",
+          "first_open_package_id"
+        ],
+        "title": "PurchaseCoverageView"
+      },
+      "PurchaseDeadlineView": {
+        "properties": {
+          "package_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Package Id"
+          },
+          "buy_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy By"
+          },
+          "days_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Remaining"
+          },
+          "band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchased": {
+            "type": "boolean",
+            "title": "Purchased"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "timing_not_confirmed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "package_id",
+          "buy_by",
+          "days_remaining",
+          "band",
+          "purchased",
+          "missing_reason"
+        ],
+        "title": "PurchaseDeadlineView"
       },
       "QueryResult": {
         "properties": {

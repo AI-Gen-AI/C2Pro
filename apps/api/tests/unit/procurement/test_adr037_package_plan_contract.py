@@ -38,7 +38,8 @@ def test_operational_procurement_contract_matches_checked_in_schema():
         assert {path: ops for path, ops in stored["paths"].items() if "/procurement-plan" in path} == paths
         for name, schema in live["components"]["schemas"].items():
             if "Procurement" in name or name in {
-                "PackageSourcingStrategy", "PackageStatus",
+                "PackageSourcingStrategy", "PackageStatus", "PurchaseBand", "Coverage",
+                "PurchaseCoverageView", "PurchaseDeadlineView",
                 "NeedActivityOption", "NeedActivityOptions", "NeedDateMissing", "NeedDatePreview",
             }:
                 assert stored["components"]["schemas"][name] == schema

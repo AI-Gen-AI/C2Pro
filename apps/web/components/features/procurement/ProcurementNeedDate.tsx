@@ -43,6 +43,12 @@ export function ProcurementNeedDate({
     retry: false,
   });
   const options = activities.data?.activities ?? [];
+  const labels = options.map(
+    (item) => item.activity_name?.trim() || "Actividad sin nombre",
+  );
+  const repeatedNames = new Set(
+    labels.filter((name, index) => labels.indexOf(name) !== index),
+  );
   const selectedActivity = options.find(
     (item) => item.link_event_id === selected,
   );
@@ -127,10 +133,12 @@ export function ProcurementNeedDate({
               }}
             >
               <option value="">Selecciona una actividad</option>
-              {options.map((item) => (
+              {options.map((item, index) => (
                 <option key={item.link_event_id} value={item.link_event_id}>
-                  {item.activity_name ?? "Actividad sin nombre"} (
-                  {item.row_locator})
+                  {labels[index]}
+                  {repeatedNames.has(labels[index])
+                    ? ` (${[item.activity, item.row_locator].filter(Boolean).join(" · ")})`
+                    : ""}
                 </option>
               ))}
             </select>
