@@ -34,6 +34,7 @@ import logging
 import re
 import threading
 from dataclasses import dataclass
+from importlib.util import find_spec
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -73,6 +74,10 @@ class AnonymizedResult:
     mapping: dict[str, str]
 
 
+class PiiAnonymizationUnavailable(RuntimeError):
+    """The caller requires NER, and it did not run successfully on this text."""
+
+
 class PiiAnonymizerService:
     """Small singleton-compatible anonymizer used by legacy privacy imports."""
 
@@ -95,8 +100,8 @@ class PiiAnonymizerService:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def anonymize_document(self, text: str) -> AnonymizedResult:
-        """Replace supported PII with stable placeholder tokens."""
+    def anonymize_document(self, text: str, *, require_ner: bool = False) -> AnonymizedResult:
+        """Replace supported PII; strict callers get no result on an NER failure."""
         mapping: dict[str, str] = {}
         anonymized = text
 
@@ -110,14 +115,16 @@ class PiiAnonymizerService:
             mapping[token] = match
             anonymized = anonymized.replace(match, token, 1)
 
-        anonymized = self._apply_presidio(anonymized, mapping)
+        anonymized = self._apply_presidio(anonymized, mapping, require_ner=require_ner)
 
         return AnonymizedResult(anonymized_text=anonymized, mapping=mapping)
 
-    def _apply_presidio(self, text: str, mapping: dict[str, str]) -> str:
-        """Best-effort PERSON/LOCATION/PHONE_NUMBER pass. Never raises."""
-        analyzer = self._get_analyzer()
+    def _apply_presidio(self, text: str, mapping: dict[str, str], *, require_ner: bool) -> str:
+        """PERSON/LOCATION/PHONE_NUMBER pass. The compatibility default is best effort."""
+        analyzer = self._get_required_analyzer() if require_ner else self._get_analyzer()
         if analyzer is None:
+            if require_ner:
+                raise PiiAnonymizationUnavailable("NER is unavailable")
             return text
 
         original_text = text
@@ -157,9 +164,23 @@ class PiiAnonymizerService:
 
             mapping.update(presidio_mapping)
             return text
-        except Exception as exc:  # pragma: no cover - defensive runtime fallback
+        except Exception as exc:
+            if require_ner:
+                # Analyzer errors can include source text. The strict path neither logs nor returns it.
+                raise PiiAnonymizationUnavailable("NER did not complete") from None
             logger.warning("presidio_analysis_failed_fallback_to_regex", exc_info=exc)
             return original_text
+
+    @classmethod
+    def _get_required_analyzer(cls) -> AnalyzerEngine | None:
+        """Strict callers never attempt a runtime download for a missing model."""
+        if cls._analyzer is None and find_spec(_PRESIDIO_MODEL) is None:
+            return None
+        try:
+            return cls._get_analyzer()
+        except SystemExit:
+            # Some NLP library initialization failures use SystemExit instead of Exception.
+            return None
 
     @classmethod
     def _get_analyzer(cls) -> AnalyzerEngine | None:
