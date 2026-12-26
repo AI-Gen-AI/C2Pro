@@ -6,6 +6,7 @@ FAILED with typed error evidence.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -81,6 +82,8 @@ async def test_n4_zero_findings_must_be_degraded_not_provider_failure(monkeypatc
         state["risk_extraction_error_type"] = None
         return state
 
+    # This unit test starts after admission and never makes a provider request.
+    monkeypatch.setattr(nodes, "bind_document_egress", lambda *_: nullcontext())
     monkeypatch.setattr(tools, "get_tool", lambda *a, **kw: successful_zero)
     async def unexpected_persistence(*a, **kw):
         raise AssertionError("No processing_error event for valid zero output")

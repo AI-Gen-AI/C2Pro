@@ -55,6 +55,14 @@ class _FakeCache:
         self.set_calls.append((key, value, ttl_seconds))
 
 
+@pytest.fixture(autouse=True)
+def admit_simulated_wrapper_request(monkeypatch):
+    """Cache and anonymizer tests exercise the wrapper with a fake LLM client."""
+    from src.core.ai import anthropic_wrapper
+
+    monkeypatch.setattr(anthropic_wrapper, "require_document_egress_context", lambda: None)
+
+
 def _bare_wrapper(*, cache: _FakeCache | None = None) -> AnthropicWrapper:
     wrapper = object.__new__(AnthropicWrapper)
     wrapper.total_requests = 0

@@ -14,6 +14,7 @@ from src.analysis.adapters.ai.tools.risk_extraction_tool import (
 from src.analysis.domain.ai_extraction import CritiqueExtractionService
 from src.core.ai.anthropic_wrapper import AIResponse
 from src.core.ai.llm_client import LLMClient, LLMRequest
+from tests.support.document_egress_fakes import admit_mock_llm_sdk
 
 
 def _risk_tool() -> RiskExtractionTool:
@@ -77,6 +78,7 @@ async def test_n12_receives_complete_source_not_only_first_16000_chars() -> None
 
 @pytest.mark.asyncio
 async def test_llm_max_tokens_cannot_be_accepted_or_cached(monkeypatch) -> None:
+    admit_mock_llm_sdk(monkeypatch)
     from src.core.ai import llm_client as module
 
     client = object.__new__(LLMClient)
@@ -88,9 +90,13 @@ async def test_llm_max_tokens_cannot_be_accepted_or_cached(monkeypatch) -> None:
     client.flash_cache = SimpleNamespace(
         get=AsyncMock(return_value=None), set=AsyncMock(), size=0,
     )
-    client.client = SimpleNamespace(messages=SimpleNamespace(create=MagicMock(
-        return_value=SimpleNamespace(stop_reason="max_tokens")
-    )))
+    client.client = SimpleNamespace(
+        base_url="https://api.anthropic.com",
+        api_key="synthetic",
+        messages=SimpleNamespace(
+            create=MagicMock(return_value=SimpleNamespace(stop_reason="max_tokens"))
+        ),
+    )
     monkeypatch.setattr(module, "get_token_counter", lambda: SimpleNamespace(
         estimate_request=lambda **kwargs: SimpleNamespace(
             warnings=[], input_tokens=2000, estimated_output_tokens=100,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
@@ -43,6 +44,18 @@ from src.core.ai.review.spend import (
 from src.core.ai.review.token_counter import openai_encoding
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def admit_simulated_wire(monkeypatch):
+    """Review protocol tests use a fake SDK or an HTTP MockTransport."""
+    from src.core.ai.review import providers
+
+    @asynccontextmanager
+    async def wire(**_kwargs):
+        yield None
+
+    monkeypatch.setattr(providers, "document_wire_guard", wire)
 
 
 class Output(BaseModel):
@@ -162,6 +175,8 @@ async def test_anthropic_mock_sdk(truncated):
                                      input={"answer": "ok"})],
         )),
     ))
+    client.base_url = "https://api.anthropic.com"
+    client.api_key = "synthetic-fixture"
     client.with_options = lambda **_options: client
     provider = AnthropicReviewProvider(client, r)
     assert await provider.count_tokens(**request(r)) == 42

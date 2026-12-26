@@ -35,6 +35,11 @@ from tests.integration.analysis.test_n4_window_runner_pg import (
     _runner,
     _source,
 )
+from tests.support.document_egress_fakes import (
+    admit_mock_direct_http,
+    admit_mock_llm_sdk,
+    admit_mock_wrapper,
+)
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -169,6 +174,7 @@ async def test_known_charge_unverified_model_settles_once_and_requires_review(ob
 
 @pytest.mark.parametrize("failure", ["429", "timeout"])
 async def test_uncertain_transport_retains_hold_without_retry(monkeypatch, failure):
+    admit_mock_direct_http(monkeypatch)
     authority, project, engine = await _prepare()
     calls = []
     monkeypatch.setenv(
@@ -235,6 +241,7 @@ async def test_terminal_get_requires_complete_ledger(monkeypatch, terminal_state
 
 
 async def test_openai_known_overrun_settles_full_cost_and_blocks_replay(monkeypatch):
+    admit_mock_direct_http(monkeypatch)
     authority, project, engine = await _prepare()
     calls = []
     monkeypatch.setenv(
@@ -335,6 +342,9 @@ async def test_anthropic_observed_model_rate_settles_once_and_requires_review(mo
                                             "examined_clauses": [], "outstanding_references": []})],
         )
 
+    client.client = SimpleNamespace(base_url="https://api.anthropic.com", api_key="synthetic")
+    admit_mock_wrapper(monkeypatch)
+    admit_mock_llm_sdk(monkeypatch)
     monkeypatch.setattr(client, "_provider_message", provider_message)
     monkeypatch.setattr(llm_module, "get_token_counter", lambda: SimpleNamespace(
         estimate_request=lambda **kw: SimpleNamespace(
@@ -396,6 +406,7 @@ async def test_anthropic_observed_model_rate_settles_once_and_requires_review(mo
 
 @pytest.mark.parametrize("unknown", [False, True], ids=["known-overrun", "unknown-usage"])
 async def test_n4_fallback_overrun_or_unknown_is_never_replayed(monkeypatch, unknown):
+    admit_mock_direct_http(monkeypatch)
     import anthropic
 
     from src.analysis.application.n4_incremental_runner import N4ProviderReceipt
@@ -478,6 +489,7 @@ async def test_n4_fallback_overrun_or_unknown_is_never_replayed(monkeypatch, unk
 ])
 async def test_a6b_alias_snapshot_unknown_operator_settlement(monkeypatch, capsys, case):
     """The actual direct guard and operator CLI share a real scratch ledger."""
+    admit_mock_direct_http(monkeypatch)
     import asyncio
     import json
 
@@ -653,6 +665,7 @@ async def test_a6b_alias_snapshot_unknown_operator_settlement(monkeypatch, capsy
     ("domain_shape", "N4 v2 requires examined_clauses array"),
 ])
 async def test_a6e_openai_forced_tool_ledger(monkeypatch, caplog, case, detail):
+    admit_mock_direct_http(monkeypatch)
     from src.analysis.domain.n4_window_tool import RECORD_WINDOW_FINDINGS_TOOL
 
     authority, project, engine = await _prepare()

@@ -6,6 +6,7 @@ Test Suite IDs: TS-I12-OBS-APP-001, TS-I12-OBS-APP-004, TS-I12-OBS-ADP-001
 from typing import Any
 from uuid import UUID
 
+from src.core.observability.document_safe_telemetry import safe_run_type, safe_telemetry
 from src.modules.observability.domain.entities import EvalMetricResult
 from src.modules.observability.ports.langsmith_gateway import (
     ILangSmithGateway,
@@ -15,49 +16,29 @@ from src.modules.observability.ports.langsmith_gateway import (
 
 _RECENT_METRICS_KEY = "recent_metrics"
 _BASELINE_METRICS_KEY = "baseline_metrics"
-_REDACTED_KEYS = {"password", "token", "authorization", "api_key", "secret", "access_token", "refresh_token"}
+_EVAL_DATASET = "c2pro_metrics"
+_EVAL_METRICS = frozenset({"precision", "recall", "accuracy", "f1", "faithfulness", "groundedness"})
 
 
 class LangSmithAdapter(ILangSmithGateway):
-    """Async-friendly wrapper over LangSmith SDK run operations."""
+    """Async-friendly wrapper over LangSmith SDK with metadata-only egress."""
 
     def __init__(self, langsmith_client: LangSmithClientSDKProtocol):
         self.client = langsmith_client
 
-    def _sanitize_payload(self, payload: dict[str, Any] | None) -> dict[str, Any]:
-        if not payload:
-            return {}
-        sanitized = self._sanitize_value(payload)
-        return sanitized if isinstance(sanitized, dict) else {}
-
-    def _sanitize_value(self, value: object) -> object:
-        if isinstance(value, dict):
-            sanitized: dict[str, Any] = {}
-            for key, item in value.items():
-                if isinstance(key, str) and key.lower() in _REDACTED_KEYS:
-                    sanitized[key] = "[REDACTED]"
-                    continue
-                sanitized[key] = self._sanitize_value(item)
-            return sanitized
-        if isinstance(value, list):
-            return [self._sanitize_value(item) for item in value]
-        if isinstance(value, tuple):
-            return tuple(self._sanitize_value(item) for item in value)
-        return value
-
     async def start_run(
         self,
-        name: str,
+        name: str,  # noqa: ARG002 - caller label must not reach telemetry
         run_type: str,
         inputs: dict[str, Any],
         parent_run_id: UUID | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> LangSmithRunProtocol:
-        safe_inputs = self._sanitize_payload(inputs)
-        safe_metadata = self._sanitize_payload(metadata)
+        safe_inputs = safe_telemetry(inputs)
+        safe_metadata = safe_telemetry(metadata)
         return self._create_run_once(
-            name=name,
-            run_type=run_type,
+            name=f"c2pro.{safe_run_type(run_type)}",
+            run_type=safe_run_type(run_type),
             inputs=safe_inputs,
             parent_run_id=parent_run_id,
             metadata=safe_metadata,
@@ -84,23 +65,31 @@ class LangSmithAdapter(ILangSmithGateway):
         run: LangSmithRunProtocol,
         outputs: dict[str, Any] | None = None,
         error: dict[str, Any] | None = None,
-        **kwargs: Any,
+        **kwargs: Any,  # noqa: ARG002 - not a wire payload
     ) -> None:
-        run.end(outputs=outputs, error=error, **kwargs)
+        run.end(outputs=safe_telemetry(outputs), error={"status": "error"} if error else None)
 
-    async def log_eval_result(self, dataset_name: str, eval_result: EvalMetricResult, run_id: UUID) -> None:
+    async def log_eval_result(
+        self, dataset_name: str, eval_result: EvalMetricResult, run_id: UUID,  # noqa: ARG002
+    ) -> None:
         self.client.update_run(
             run_id,
-            dataset_name=dataset_name,
-            outputs=eval_result.model_dump(mode="json"),
+            dataset_name=_EVAL_DATASET,
+            outputs={
+                "metric_name": eval_result.metric_name if eval_result.metric_name in _EVAL_METRICS else "other",
+                **safe_telemetry({"value": eval_result.value}),
+            },
         )
 
     async def get_dataset_eval_metrics(self, dataset_name: str) -> dict[str, dict[str, float]]:
+        # No request-derived dataset name may become an outgoing SDK parameter.
+        if dataset_name != _EVAL_DATASET:
+            return _empty_metrics_payload()
         fetch = getattr(self.client, "get_dataset_eval_metrics", None)
         if not callable(fetch):
             return _empty_metrics_payload()
 
-        payload = fetch(dataset_name)
+        payload = fetch(_EVAL_DATASET)
         if not isinstance(payload, dict):
             return _empty_metrics_payload()
 

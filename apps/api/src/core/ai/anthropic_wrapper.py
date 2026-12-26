@@ -26,6 +26,8 @@ import structlog
 from pydantic import BaseModel
 
 from src.config import settings
+from src.core.ai.document_egress import has_document_egress_scope, require_document_egress_context
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMClient, LLMRequest
 from src.core.ai.model_router import AITaskType, ModelTier, get_model_router
 from src.core.ai.structured_output import parse_llm_json
@@ -272,6 +274,7 @@ class AnthropicWrapper:
         """
         Genera respuesta del LLM con anonimización, routing, caché y retry.
         """
+        require_document_egress_context()
         start_time = time.perf_counter()
         self.total_requests += 1
 
@@ -375,7 +378,8 @@ class AnthropicWrapper:
 
         cache_key = None
         cache_allowed = (
-            request.use_cache
+            not has_document_egress_scope()
+            and request.use_cache
             and request.tools is None
             and request.tool_choice is None
             and self.cache_service is not None
@@ -452,6 +456,8 @@ class AnthropicWrapper:
 
         try:
             llm_response = await self.llm_client.generate(llm_request)
+        except EgressBlocked:
+            raise
         except Exception as e:
             logger.warning(
                 "anthropic_wrapper_primary_failed",

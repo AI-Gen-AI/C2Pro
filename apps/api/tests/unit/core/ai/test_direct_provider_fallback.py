@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -22,6 +23,19 @@ from src.core.ai.direct_provider_fallback import (
 )
 from src.core.ai.llm_client import LLMPartialGenerationError, LLMRequest, LLMResponse
 from src.core.ai.model_router import AITaskType, ModelTier
+
+
+@pytest.fixture(autouse=True)
+def admit_simulated_wire(monkeypatch):
+    """Exercise retry and billing semantics against offline provider doubles."""
+    from src.core.ai import anthropic_wrapper, direct_provider_fallback
+
+    @asynccontextmanager
+    async def wire(**_kwargs):
+        yield None
+
+    monkeypatch.setattr(anthropic_wrapper, "require_document_egress_context", lambda: None)
+    monkeypatch.setattr(direct_provider_fallback, "document_wire_guard", wire)
 
 
 def _credit_rejection() -> anthropic.BadRequestError:
