@@ -67,7 +67,7 @@ spacy==3.7.2
 # anonymization silently.
 
 # Observability
-sentry-sdk[fastapi]>=2.0.0
+sentry-sdk[fastapi]>=2.0.0,<3
 structlog==24.1.0
 prometheus-client==0.26.0
 
@@ -118,3 +118,10 @@ types-redis==4.6.0.20241004
 types-PyYAML>=6.0.12.20260724
 types-python-dateutil>=2.8.0
 asgi-lifespan==2.1.0
+
+# Runtime security floors for transitive dependencies; keep resolved pins in constraints.txt.
+certifi>=2026.10.18
+# email-validator resolver dependency.
+dnspython>=2.9.2,<3
+# presidio-analyzer's tldextract lock dependency.
+filelock>=4.2.1,<5
