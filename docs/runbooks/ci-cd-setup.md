@@ -108,6 +108,7 @@ With auto-deploy on `main`, this active ruleset is the repository-side productio
 
 ## Deploys, Migrations, Rollback
 
+- **Constraints Lock:** `docs/runbooks/constraints-lock.md` describes the seeded resolver check and its blocking versus informational contexts.
 - **Railway** (`c2pro-api` project, `C2Pro` service): builds from GitHub `apps/api` (Railpack), health check `/api/v1/health`. `start.sh` runs `alembic upgrade head` at boot — migrations apply on every backend deploy.
 - **Vercel** (`v0-c2-pro` → c2pro.io): automatic Git deployments are allowlisted to `main`, `hotfix/**`, `release-candidate/**`, and `preview/**`. Ordinary `feat/**`, `fix/**`, `docs/**`, `diag/**`, Dependabot and other branches do not deploy automatically. Use `preview/<purpose>` when a real interactive preview is needed; allowed branches are still skipped when no web/root build input changed.
 - **Migration safety in CI**: any PR touching `apps/api/alembic/**` or `supabase/migrations/**` triggers `backend-migrations`, which recreates a scratch Postgres, applies the full chain from zero, and asserts a **single Alembic head** (the dual-head crash-loop of 2026-06 is now a PR-time failure).

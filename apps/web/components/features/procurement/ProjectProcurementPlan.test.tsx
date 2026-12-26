@@ -1,0 +1,214 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ProjectProcurementPlan } from "./ProjectProcurementPlan";
+
+const mock = vi.hoisted(() => ({
+  load: vi.fn(),
+  save: vi.fn(),
+  wbs: vi.fn(),
+  auth: { isLoaded: true, userId: "actor-1", orgId: "org-1" },
+  profile: {
+    data: { user: { role: "admin", is_active: true } },
+    isError: false,
+  },
+}));
+vi.mock("@clerk/nextjs", () => ({ useAuth: () => mock.auth }));
+vi.mock("@/hooks/useWBSTree", () => ({ useWBSTree: () => mock.wbs() }));
+vi.mock("@/lib/api/generated/authentication/authentication", () => ({
+  useGetMeApiV1AuthMeGet: () => mock.profile,
+}));
+vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
+  readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: mock.load,
+  createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost:
+    mock.save,
+}));
+const approved = { approved: true, baseline_id: "wbs-1" };
+const nodes = [
+  {
+    id: "parent",
+    code: "1",
+    name: "Estructura",
+    children: [
+      { id: "approved-node", code: "1.2", name: "Montaje", children: [] },
+    ],
+  },
+];
+const project = { project_id: "project-1", as_of: "2026-12-23" };
+const saved = {
+  id: "pkg-1",
+  reference: "BUY-10",
+  name: "Paquete de montaje",
+  wbs: {
+    node_id: "approved-node",
+    code: "1.2",
+    name: "Montaje",
+    baseline_id: "wbs-1",
+    baseline_no: 2,
+  },
+  incoterm: { code: "FCA", place: "Cartagena" },
+  components: [
+    {
+      id: "part-1",
+      reference: "1A",
+      name: "Montaje de soportes",
+      strategy: "subcontract_installation_only",
+    },
+  ],
+  wbs_history: [],
+  current_status: null,
+  status_history: [],
+};
+
+beforeEach(() => {
+  mock.load.mockReset().mockResolvedValue({ ...project, packages: [] });
+  mock.save.mockReset().mockResolvedValue(saved);
+  mock.wbs.mockReset().mockReturnValue({ authority: approved, items: nodes });
+  mock.profile.data.user.role = "admin";
+});
+
+function start() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <ProjectProcurementPlan projectId="project-1" />
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+}
+
+async function fill(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "Nuevo paquete" }),
+  );
+  const form = within(screen.getByRole("form"));
+  await user.type(form.getByLabelText("Referencia"), "BUY-10");
+  await user.type(
+    form.getByLabelText("Nombre del paquete"),
+    "Paquete de montaje",
+  );
+  await user.selectOptions(
+    form.getByLabelText("Nodo WBS aprobado"),
+    "approved-node",
+  );
+  return form;
+}
+
+describe("Plan de compras", () => {
+  it("loads only the real plan and retries without showing a fake empty state", async () => {
+    mock.load
+      .mockReset()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce({ ...project, packages: [] });
+    const user = start();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo cargar",
+    );
+    expect(screen.queryByText(/No hay paquetes/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText(/No hay paquetes/)).toBeVisible();
+    expect(mock.load).toHaveBeenCalledWith(
+      "project-1",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("renders approved WBS, sourced components and Incoterm but no editor for a viewer", async () => {
+    mock.profile.data.user.role = "viewer";
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [
+        saved,
+        {
+          ...saved,
+          id: "2",
+          reference: "BUY-11",
+          incoterm: null,
+          components: [],
+        },
+      ],
+    });
+    start();
+    const card = within(await screen.findByRole("article", { name: /BUY-10/ }));
+    expect(card.getByText("1.2 · Montaje")).toBeVisible();
+    expect(card.getByText("Línea base 2")).toBeVisible();
+    expect(card.getByText("FCA · Cartagena")).toBeVisible();
+    expect(card.getByText("Subcontrata solo montaje")).toBeVisible();
+    expect(screen.getByText("Sin informar")).toBeVisible();
+    expect(screen.getByText("Sin componentes registrados.")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Nuevo paquete" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer creation from a WBS draft", async () => {
+    mock.wbs.mockReturnValue({ authority: { approved: false }, items: nodes });
+    start();
+    expect(
+      await screen.findByRole("link", { name: "Abrir WBS" }),
+    ).toHaveAttribute("href", "/projects/project-1/wbs");
+    expect(
+      screen.queryByRole("button", { name: "Nuevo paquete" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("requires an explicit component strategy and saves only the chosen approved node", async () => {
+    mock.load
+      .mockResolvedValueOnce({ ...project, packages: [] })
+      .mockResolvedValue({ ...project, packages: [saved] });
+    const user = start();
+    const form = await fill(user);
+    await user.selectOptions(form.getByLabelText("Incoterm 2020"), "FCA");
+    await user.type(form.getByLabelText("Lugar pactado"), "Cartagena");
+    await user.click(form.getByRole("button", { name: "Añadir componente" }));
+    const part = within(form.getByRole("group", { name: "Componente 1" }));
+    await user.type(part.getByLabelText("Referencia"), "1A");
+    await user.type(part.getByLabelText("Nombre"), "Montaje de soportes");
+    expect(part.getByLabelText("Estrategia")).toHaveValue("");
+    await user.click(form.getByRole("button", { name: "Guardar paquete" }));
+    expect(mock.save).not.toHaveBeenCalled();
+    await user.selectOptions(
+      part.getByLabelText("Estrategia"),
+      "subcontract_installation_only",
+    );
+    await user.click(form.getByRole("button", { name: "Guardar paquete" }));
+    expect(await screen.findByText("Paquete registrado.")).toBeVisible();
+    expect(mock.save).toHaveBeenCalledWith("project-1", {
+      reference: "BUY-10",
+      name: "Paquete de montaje",
+      wbs_node_id: "approved-node",
+      incoterm: { code: "FCA", place: "Cartagena" },
+      components: [
+        {
+          reference: "1A",
+          name: "Montaje de soportes",
+          strategy: "subcontract_installation_only",
+        },
+      ],
+    });
+    expect(
+      await screen.findByRole("article", { name: /BUY-10/ }),
+    ).toBeVisible();
+  });
+
+  it("preserves entries when saving fails and lets the user cancel or remove unneeded components", async () => {
+    mock.save.mockRejectedValue(new Error("stale node"));
+    const user = start();
+    const form = await fill(user);
+    await user.click(form.getByRole("button", { name: "Añadir componente" }));
+    await user.click(form.getByRole("button", { name: "Quitar componente 1" }));
+    expect(
+      form.queryByRole("group", { name: "Componente 1" }),
+    ).not.toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "Guardar paquete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo guardar",
+    );
+    expect(form.getByLabelText("Referencia")).toHaveValue("BUY-10");
+    await user.click(form.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});

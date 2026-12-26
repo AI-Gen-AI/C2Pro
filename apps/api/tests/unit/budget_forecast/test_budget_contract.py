@@ -1,3 +1,5 @@
+"""Budget forecast contracts and Excel upload routing (TS-UD-DOC-XLS-001)."""
+
 import json
 import runpy
 from decimal import Decimal
@@ -88,6 +90,49 @@ def test_budget_migration_follows_the_integrated_deadline_chain() -> None:
     assert deadline_match.down_revision == deadlines.revision
     assert Path(deadlines.path).name == "20261220_0002_contract_deadlines.py"
     assert (ROOT / "supabase/migrations/20261220000300_deadline_schedule_match.sql").is_file()
+
+
+def _save_upload(tmp_path: Path, headers: list[str], row: list[object]) -> tuple[Document, Path]:
+    from uuid import uuid4
+
+    xlsx = tmp_path / "budget.xlsx"
+    book = Workbook()
+    book.active.append(headers)
+    book.active.append(row)
+    book.save(xlsx)
+    book.close()
+    return (
+        Document(
+            id=uuid4(),
+            tenant_id=uuid4(),
+            project_id=uuid4(),
+            document_type=DocumentType.BUDGET,
+            filename=xlsx.name,
+            upload_status=DocumentStatus.UPLOADED,
+            file_format=".xlsx",
+        ),
+        xlsx,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("amount_header", ["Importe previsto", "Forecast amount", "Valor previsto (EUR)"])
+async def test_forecast_upload_does_not_bypass_the_amount_only_contract(
+    tmp_path: Path, amount_header: str
+) -> None:
+    # Forecast amounts must be literal, even when the workbook declares currency.
+    doc, path = _save_upload(tmp_path, ["Partida", amount_header, "Moneda"], ["P.01", "=100+25", "EUR"])
+    with pytest.raises(ValueError, match="Excel budget parsing failed"):
+        await CompositeFileParser.create().parse_document_file(doc, path)
+
+
+@pytest.mark.asyncio
+async def test_generic_amount_only_upload_still_retains_b1_shape(tmp_path: Path) -> None:
+    doc, path = _save_upload(tmp_path, ["Concepto", "Importe"], ["Cable", 125.10])
+    parsed = await CompositeFileParser.create().parse_document_file(doc, path)
+    row = parsed["budget"][0]
+    assert (row["item"], row["quantity"], row["unit_price"], row["total"]) == ("Cable", None, None, 125.10)
+    assert parsed["document_coverage"]["origin"] == "excel_file_parser"
 
 
 @pytest.mark.asyncio
