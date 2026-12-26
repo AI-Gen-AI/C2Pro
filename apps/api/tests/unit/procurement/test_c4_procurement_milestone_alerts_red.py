@@ -1,10 +1,15 @@
 """RED-first contract for C4 procurement milestone alerts (ADR-037 D7).
 
 These tests pin the expected C4 domain behavior before implementation. Each test
-is strict-xfail while C4 is pending: remove the marker for the corresponding
-test only when its behavior is implemented and independently verified.
+is strict-xfail while C4 is pending and only accepts the explicit AssertionError
+from the missing-API guard: unexpected ImportError, TypeError, or fixture errors
+must fail the test instead of being hidden as XFAIL. Remove the marker for the
+corresponding test only when its behavior is implemented and independently
+verified.
 """
 
+import importlib
+import importlib.util
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -25,8 +30,16 @@ C4_PENDING = "C4 pendiente"
 
 
 def _api():
-    from src.procurement.domain import package_milestone_alerts as api
-
+    module_name = "src.procurement.domain.package_milestone_alerts"
+    spec = importlib.util.find_spec(module_name)
+    assert spec is not None, f"C4 pending: expected module {module_name} is absent"
+    api = importlib.import_module(module_name)
+    for symbol in (
+        "PackageMilestone",
+        "PackageMilestoneAlert",
+        "evaluate_package_milestone_alerts",
+    ):
+        assert hasattr(api, symbol), f"C4 pending: expected {module_name}.{symbol} is absent"
     return api
 
 
@@ -43,7 +56,7 @@ def _milestone(api, **overrides):
     return api.PackageMilestone(**values)
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_each_milestone_alert_uses_its_own_due_limit() -> None:
     api = _api()
     milestones = (
@@ -90,7 +103,7 @@ def test_each_milestone_alert_uses_its_own_due_limit() -> None:
     assert by_id[THIRD_ID].linked_milestone == "Montaje de bombas"
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_overdue_unfulfilled_milestone_is_critical_and_vencido_sin_confirmar() -> None:
     api = _api()
     cases = (
@@ -122,7 +135,7 @@ def test_overdue_unfulfilled_milestone_is_critical_and_vencido_sin_confirmar() -
             assert alert.display_status is not DeadlineDisplayStatus.COMPLETED
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_fulfilled_milestone_with_real_date_and_comment_closes_only_its_alert() -> None:
     api = _api()
     fulfilled = _milestone(
@@ -157,7 +170,7 @@ def test_fulfilled_milestone_with_real_date_and_comment_closes_only_its_alert() 
     assert by_id[SECOND_ID].completion_comment is None
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_recalculating_twice_reuses_stable_alert_identity_without_duplicates() -> None:
     api = _api()
     milestones = (
@@ -184,7 +197,7 @@ def test_recalculating_twice_reuses_stable_alert_identity_without_duplicates() -
     assert [alert.id for alert in second] == [FIRST_ID, SECOND_ID]
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_procurement_milestone_alerts_do_not_change_health_scoring() -> None:
     api = _api()
     cutoff = datetime(2027, 2, 10, 12, 0, tzinfo=UTC)
@@ -201,7 +214,7 @@ def test_procurement_milestone_alerts_do_not_change_health_scoring() -> None:
     assert after == before
 
 
-@pytest.mark.xfail(strict=True, reason=C4_PENDING)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=C4_PENDING)
 def test_manual_status_never_lowers_milestone_severity() -> None:
     api = _api()
     milestones = (
