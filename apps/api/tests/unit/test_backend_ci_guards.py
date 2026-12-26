@@ -613,3 +613,48 @@ def test_legacy_api_root_test_runner_is_removed() -> None:
 
     repo_root = Path(__file__).resolve().parents[4]
     assert not (repo_root / "apps" / "api" / "test.py").exists()
+
+
+def test_migrated_integrity_database_is_separate_from_mutable_test_fixtures() -> None:
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[4]
+    workflow = yaml.safe_load((repo_root / ".github" / "workflows" / "ci.yml").read_text())
+    job = workflow["jobs"]["backend-migrations"]
+    steps = {step["name"]: step for step in job["steps"]}
+    setup = steps["Prepare migrated-schema integrity database"]
+    check = steps["Migrated-schema integrity tests (IR-6, ADR-025)"]
+    from urllib.parse import urlsplit
+
+    dsn = setup["env"]["MIGRATED_INTEGRITY_DSN"]
+    scratch = check["env"]["C2PRO_MIGRATION_SCRATCH_DSN"]
+    mutable = check["env"]["TEST_DATABASE_URL"]
+    assert check["env"]["DATABASE_URL"] == mutable
+    assert len({urlsplit(value).path for value in (dsn, scratch, mutable)}) == 3
+    assert list(steps).index(setup["name"]) < list(steps).index(check["name"])
+    assert "CREATE DATABASE c2pro_migrated_schema_test" in setup["run"]
+    assert (
+        'DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN"'
+        in setup["run"]
+    )
+    assert "python -m alembic upgrade head" in setup["run"]
+    assert dsn.endswith("/c2pro_migrated_schema_test")
+    assert check["env"]["C2PRO_MIGRATED_TEST_DSN"] == dsn
+    assert check["env"]["C2PRO_MIGRATION_SCRATCH_DSN"] != dsn
+    assert check["env"]["C2PRO_REQUIRE_MIGRATED_TEST_DSN"] == "1"
+    assert "tests/integration/persistence tests/integration/product_control" in check["run"]
+    assert "--junit-xml=migrated-schema-integrity.xml" in check["run"]
+    results = steps["Upload migrated-schema integrity results"]
+    assert results["with"]["path"] == "apps/api/migrated-schema-integrity.xml"
+    assert results["with"]["if-no-files-found"] == "error"
+    assert "backend-migrations" in workflow["jobs"]["ci-status"]["needs"]
+
+    integration = workflow["jobs"]["backend-integration"]
+    steps = {step["name"]: step for step in integration["steps"]}
+    setup = steps["Prepare migrated-schema database for PQ1054"]
+    pq1054 = steps["PQ1054 real PostgreSQL and psql regression (no skips)"]
+    pq1054_dsn = setup["env"]["MIGRATED_INTEGRITY_DSN"]
+    assert list(steps).index(setup["name"]) < list(steps).index(pq1054["name"])
+    assert "python -m alembic upgrade head" in setup["run"]
+    assert pq1054["env"]["C2PRO_MIGRATED_TEST_DSN"] == pq1054_dsn
+    assert urlsplit(pq1054_dsn).path != urlsplit(integration["env"]["TEST_DATABASE_URL"]).path
