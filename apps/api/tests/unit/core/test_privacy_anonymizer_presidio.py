@@ -479,3 +479,13 @@ class TestPresidioNerGateCIVerification:
         assert any(k.startswith("[LOCATION_") for k in result.mapping), (
             "No [LOCATION_NNN] token in mapping — LOCATION NER detection did not fire."
         )
+
+
+@requires_real_presidio
+def test_strict_mode_runs_real_ner_on_spanish_synthetic_clause() -> None:
+    """TS-JV1-ROLE-SOURCE-001: no regex-only result can pass this strict path."""
+    result = anonymizer_module.PiiAnonymizerService().anonymize_document(
+        "El contrato es firmado por Juan Perez, domiciliado en Madrid.", require_ner=True
+    )
+    assert "Juan Perez" not in result.anonymized_text
+    assert "Madrid" not in result.anonymized_text

@@ -912,15 +912,25 @@ jobs:
           C2PRO_REQUIRE_BUDGET_FORECAST_TEST_DSN: "1"
         run: python -m pytest tests/integration/budget_forecast -q
 
-      # The default pytest `db` fixture builds its schema with ORM create_all, which
-      # hides Alembic drift (IR-5 FK target, IR-6 enum labels, ADR-025 canonical WBS).
-      # These suites run against the database the previous step migrated, plus a
-      # disposable *_test database for the ADR-025 legacy-data upgrade/downgrade
-      # round trip. REQUIRE=1 turns a missing DSN into a failure instead of a skip.
+      # The default pytest `db` fixture rebuilds TEST_DATABASE_URL with ORM
+      # create_all and may leave it empty. Do not point migrated-schema probes
+      # at that database: they must run against real Alembic/RLS, independent
+      # of pytest ordering. Keep the destructive migration scratch DB separate.
+      - name: Prepare migrated-schema integrity database
+        working-directory: apps/api
+        env:
+          MIGRATED_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          MIGRATED_INTEGRITY_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
+        run: |
+          set -euo pipefail
+          psql "$MIGRATED_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_migrated_schema_test'
+          DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN" \
+            python -m alembic upgrade head
+
       - name: Migrated-schema integrity tests (IR-6, ADR-025)
         working-directory: apps/api
         env:
-          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
           C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_adr025_migration_test
           C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
         run: python -m pytest tests/integration/persistence tests/integration/product_control -q
