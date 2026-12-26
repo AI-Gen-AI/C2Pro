@@ -5,7 +5,7 @@
 ## When it blocks
 
 - A push to `integration/journey-v1` is blocking.
-- A pull request that changes a `package.json` or a supported JavaScript lockfile (`pnpm-lock.yaml`, `package-lock.json`, `yarn.lock`, `bun.lock`, or `bun.lockb`) is blocking.
+- A pull request that changes `package.json`, `pnpm-lock.yaml`, `requirements*.txt`, `constraints*.txt` or `pyproject.toml` is blocking.
 - Other branch pushes and pull requests are informational. The workflow still reports a resolver or setup failure, but that failure does not block CI.
 
 `Install Drift Guard` remains blocking under the repository's required checks. This resolver check does not replace it.
