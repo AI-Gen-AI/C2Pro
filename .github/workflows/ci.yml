@@ -590,6 +590,52 @@ jobs:
               raise SystemExit("PQ1054 real-PostgreSQL gate failed or skipped")
           PY
 
+      - name: Contract deadline proposals on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          COVERAGE_FILE: .coverage.deadlinespg
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE c2pro_deadlines_test'
+          export C2PRO_DEADLINES_TEST_DSN="${DATABASE_URL%/*}/c2pro_deadlines_test"
+          python -m pytest tests/integration/alerts/test_contract_deadline_pg.py -q -ra \
+            --junit-xml=contract-deadlines-pg.xml --cov=src --cov-report=
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("contract-deadlines-pg.xml").getroot().find("testsuite")
+          if (suite is None or int(suite.attrib["tests"]) < 4
+                  or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
+              raise SystemExit("Contract deadline PostgreSQL regression failed or skipped")
+          PY
+
+      - name: Approved WBS purchasing plan on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_procurement_ci_test
+          C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
+          COVERAGE_FILE: .coverage.deadlinespg
+        run: |
+          set -euo pipefail
+          python -m pytest tests/integration/product_control/test_adr037_procurement_wbs_migration_db.py \
+            tests/integration/product_control/test_adr037_procurement_plan_api_db.py -q -ra \
+            --junit-xml=procurement-plan-pg.xml --cov=src --cov-append --cov-report=
+          python - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("procurement-plan-pg.xml").getroot().find("testsuite")
+          if (suite is None or int(suite.attrib["tests"]) < 2
+                  or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
+              raise SystemExit("Procurement plan PostgreSQL regression failed or skipped")
+          PYTHON
+
+      - name: Upload deadline and purchasing PostgreSQL coverage data
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          retention-days: 3
+          name: deadline-pg-coverage
+          path: apps/api/.coverage.deadlinespg
+          include-hidden-files: true
+          if-no-files-found: error
+
       - name: Install Tesseract for real OCR lease regression
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
 
@@ -758,7 +804,7 @@ jobs:
     name: Backend Combined Coverage
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [detect-changes, backend-unit, backend-core, backend-coherence, backend-modules, backend-security, backend-migrations]
+    needs: [detect-changes, backend-unit, backend-core, backend-coherence, backend-modules, backend-security, backend-migrations, backend-integration]
     if: needs.detect-changes.outputs.backend == 'true'
     steps:
       - name: Checkout
@@ -795,6 +841,11 @@ jobs:
         with:
           name: n4-pg-coverage
           path: apps/api/coverage-data/n4-pg
+      - name: Download deadline PostgreSQL coverage data
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: deadline-pg-coverage
+          path: apps/api/coverage-data/deadline-pg
       - name: Merge and enforce backend coverage ratchet
         working-directory: apps/api
         run: |
@@ -804,6 +855,7 @@ jobs:
           cp coverage-data/modules/.coverage .coverage.modules
           cp coverage-data/c25-c26-security/.coverage.c25_c26* .
           cp coverage-data/n4-pg/.coverage.n4pg .coverage.n4pg
+          cp coverage-data/deadline-pg/.coverage.deadlinespg .coverage.deadlinespg
           coverage combine
           coverage report --fail-under=70
           coverage xml -o merged-coverage.xml
@@ -852,6 +904,13 @@ jobs:
       - name: Single-head regression test
         working-directory: apps/api
         run: python -m pytest tests/unit/test_alembic_single_head.py -q
+
+      - name: Budget forecast API, migrations and RLS on PostgreSQL
+        working-directory: apps/api
+        env:
+          C2PRO_BUDGET_FORECAST_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          C2PRO_REQUIRE_BUDGET_FORECAST_TEST_DSN: "1"
+        run: python -m pytest tests/integration/budget_forecast -q
 
       # The default pytest `db` fixture builds its schema with ORM create_all, which
       # hides Alembic drift (IR-5 FK target, IR-6 enum labels, ADR-025 canonical WBS).

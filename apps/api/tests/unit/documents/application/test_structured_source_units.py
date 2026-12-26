@@ -131,7 +131,7 @@ async def test_partial_workbook_is_not_marked_complete(tmp_path):
     result = await stage_structured_source_units(**scope, family="schedule")
     assert result["state"] == "SOURCE_OBSERVED"
     assert result["parser_coverage"] == "PARTIAL"
-    assert result["source_scope"] == "active_worksheet_only"
+    assert result["source_scope"] == "header_selected_worksheet"
 
 
 def test_duplicate_or_missing_locator_is_never_silently_deduplicated():
@@ -191,3 +191,17 @@ async def test_reader_rejects_other_document_families():
             family="contract",
         )
     session.execute.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_b1_stages_real_recalculated_source_row():
+    """TS-UD-DOC-XLS-001: the staged immutable payload records formula provenance."""
+    from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
+
+    fixture = Path(__file__).resolve().parents[6] / 'evals' / 'fixtures' / 'robustness' / 'b1_budget_formulas.xlsx'
+    scope = _scope(fixture)
+    scope['parser'] = ExcelFileParser()
+    result = await stage_structured_source_units(**scope, family='budget')
+    assert result['state'] == 'SOURCE_OBSERVED'
+    assert result['units'] == 2
+    payloads = [json.loads(row['payload']) for row in scope['session'].execute.await_args.args[1]]
+    assert all(p['recalculated_fields']['total']['status'] == 'recalculated' for p in payloads)

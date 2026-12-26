@@ -4,8 +4,12 @@
  * branching on the RAW text (the N4 prefixes); only what is displayed goes through this function.
  */
 const EXACT: Record<string, string> = {
+  "El procesamiento superó el tiempo máximo; puedes reintentarlo.":
+    "El procesamiento superó el tiempo máximo; puedes reintentarlo.",
   "Upload accepted. Ingestion is queued; analysis has not started.":
     "Archivo recibido. Pendiente de lectura.",
+  "Schedule source stored. Request review for this exact version.":
+    "Cronograma CSV guardado. Puedes pedir la validación de esta versión.",
   "Document parsing is in progress. Analysis has not started.":
     "Se está leyendo el documento. El análisis no ha empezado.",
   "Document parsing and RAG ingestion completed. Analysis must be triggered separately.":
@@ -36,7 +40,10 @@ const EXACT: Record<string, string> = {
     "Un documento fuente de WBS nunca se ingiere ni se analiza; crea una importación WBS para leerlo de forma determinista.",
 };
 
-export function localizeStatusDetail(detail: string | null | undefined): string | null {
+export function localizeStatusDetail(
+  detail: string | null | undefined,
+  unknownDetail?: string,
+): string | null {
   if (typeof detail !== "string") return null;
   const text = detail.trim();
   if (!text) return null;
@@ -48,14 +55,14 @@ export function localizeStatusDetail(detail: string | null | undefined): string 
     return "Una ejecución anterior de N4 requiere conciliación financiera. Puede haber hallazgos ya guardados. El reintento automático está desactivado para evitar cobros duplicados.";
   }
   if (text.startsWith("AI budget authorization required:")) {
-    return "Falta autorizar el presupuesto de IA: no hay un tope de gasto N4 aprobado para este proyecto o documento. El documento se leyó, pero el análisis contractual con IA no se ha ejecutado. Reintentar no servirá hasta configurar el presupuesto.";
+    return "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.";
   }
   if (text.startsWith("AI budget limit reached.")) {
-    return "Límite de presupuesto de IA alcanzado. El análisis contractual con IA está incompleto. Hace falta una decisión autorizada sobre el presupuesto antes de reintentar.";
+    return "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe";
   }
   const pending = /^(\d+) reviews are pending for this document\. Open the project review queue to act on them\.$/.exec(text);
   if (pending) return `Hay ${pending[1]} revisiones pendientes para este documento. Abre la cola de revisión del proyecto para resolverlas.`;
   const stored = /^WBS source stored\. (.+)$/.exec(text);
   if (stored) return `Fuente WBS guardada. ${localizeStatusDetail(stored[1])}`;
-  return text;
+  return unknownDetail ?? text;
 }

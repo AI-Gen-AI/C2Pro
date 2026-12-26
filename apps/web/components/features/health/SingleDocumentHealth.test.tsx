@@ -27,6 +27,7 @@ import {
   SingleDocumentHealth,
 } from "./SingleDocumentHealth";
 import type { HealthVectorWithRiskCoverage, RiskCoverage } from "./RiskCoverageSummary";
+import { b10 } from "@/src/tests/browser/jv1-health-b10/t3-mixed-example.json";
 
 const healthQueryMock = vi.fn();
 
@@ -118,7 +119,8 @@ function vector(overrides: Partial<HealthVectorWithRiskCoverage> = {}): HealthVe
   } as HealthVectorWithRiskCoverage;
 }
 
-function resolved(data: HealthVectorWithRiskCoverage) {
+// The mock can also return malformed B10 payloads to exercise the runtime guard.
+function resolved(data: Omit<HealthVectorWithRiskCoverage, "b10"> & { b10?: unknown }) {
   return { data, isLoading: false, isError: false, error: null };
 }
 
@@ -128,6 +130,67 @@ function renderHealth() {
 
 beforeEach(() => {
   healthQueryMock.mockReset();
+});
+
+describe("Dimensiones de Salud B10 en la pestaña", () => {
+  const legacy = vector({ risk_coverage: {
+    status: "partial", extracted: 3, included: 2, excluded: 1,
+    excluded_risks: [{ title: "Garantía de obra", reason: "unverified_quote", document_id: "doc-1", revision_id: "rev-1" }],
+  } });
+  const panel = () => screen.queryByRole("region", { name: "Dimensiones de salud" });
+
+  it("muestra el resultado añadido y conserva evidencia y riesgos verificados", async () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(within(screen.getByRole("region", { name: "Dimensiones de salud" })).getByRole("article", { name: "Entregables" })).toHaveTextContent("Sin puntuación");
+    expect(screen.getByRole("region", { name: "Salud del documento" })).toBeVisible();
+    await userEvent.click(screen.getByText("Pendientes de verificar"));
+    expect(screen.getByText("Garantía de obra")).toBeVisible();
+  });
+
+  it.each([undefined, null])("conserva la vista anterior si no hay B10 (%s)", (optionalB10) => {
+    const data = { ...legacy, b10: optionalB10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("presenta un error aislado si B10 es ilegible y no oculta lo verificado", () => {
+    const data = { ...legacy, b10: { ...b10, cost: { ...b10.cost, score: null } } };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron mostrar las dimensiones de salud");
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("no reutiliza una puntuación B10 que se está actualizando", () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue({ ...resolved(data), isFetching: true });
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Actualizando las dimensiones de salud…")).toBeVisible();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("no muestra un B10 anterior si la actualización está en pausa por la conexión", () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue({ ...resolved(data), isPaused: true });
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText(/Comprueba la conexión/)).toBeVisible();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("dibuja B10 aunque el contrato no tenga cobertura anterior", () => {
+    const data = { ...legacy, single_document_coverage: null, b10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).toBeVisible();
+    expect(screen.getByTestId("health-unavailable")).toBeVisible();
+  });
 });
 
 describe("Cobertura de riesgos", () => {

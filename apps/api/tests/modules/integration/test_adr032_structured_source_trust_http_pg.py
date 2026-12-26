@@ -300,3 +300,101 @@ async def test_legacy_hitl_routes_answer_409_and_expose_the_exact_candidate(
         assert response.candidate_binding is not None
         assert response.candidate_binding["artifact_hash"] == receipt.artifact_hash
         assert response.decision_ready is True
+
+
+async def test_http_read_only_user_cannot_request_structured_source_validation(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w, storage = await _world(db, tmp_path), _Storage()
+    doc = await _document(db, w, tmp_path, storage)
+    await db.execute(update(User).where(User.id == w["actor"]).values(role=UserRole.VIEWER))
+    await db.commit()
+    viewer = await db.get(User, w["actor"])
+    assert viewer is not None and viewer.role == UserRole.VIEWER
+
+    monkeypatch.setattr(routes, "_verifier", lambda: _verifier(storage))
+    app = FastAPI()
+    app.include_router(routes.router)
+    app.dependency_overrides[get_current_user] = lambda: viewer
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/documents/{doc['document']}/revisions/{doc['revision']}/trust-candidate",
+            json={"idempotency_key": "http-read-only-request", "reason": "Synthetic validation request"},
+        )
+    assert response.status_code == 403, response.text
+    assert await db.scalar(
+        select(func.count()).select_from(DocumentArtifactORM).where(
+            DocumentArtifactORM.document_id == doc["document"],
+        )
+    ) == 0
+    assert await db.scalar(
+        select(func.count()).select_from(ProjectEventORM).where(
+            ProjectEventORM.project_id == w["project"],
+            ProjectEventORM.event_type == "structured_source.trust_requested",
+        )
+    ) == 0
+
+
+async def test_health_use_receipt_is_exact_scoped_and_only_visible_after_approval(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use an amount-only workbook without weakening generic ADR-032 approval."""
+    import hashlib
+    from datetime import UTC, datetime, timedelta
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from src.documents.adapters.persistence.models import DocumentORM
+    from src.documents.domain.models import DocumentType
+    from src.health.adapters.b10_source_receipts import read_health_source_receipts
+
+    w, storage = await _world(db, tmp_path), _Storage()
+    approver_id = await _approver(db, w)
+    requester, approver = await db.get(User, w["actor"]), await db.get(User, approver_id)
+    assert requester is not None and approver is not None
+    await db.execute(update(DocumentORM).where(DocumentORM.id == w["document"]).values(document_type=DocumentType.CONTRACT))
+    book = Workbook()
+    book.active.append(["Código", "Descripción", "Moneda", "Importe"])
+    book.active.append(["001", "Obra", "EUR", 240])
+    stream = BytesIO()
+    book.save(stream)
+    book.close()
+    data_bytes = stream.getvalue()
+    doc = await _document(db, w, tmp_path, storage, source_bytes=data_bytes)
+    sha = hashlib.sha256(data_bytes).hexdigest()
+
+    monkeypatch.setattr(routes, "_verifier", lambda: _verifier(storage))
+    app = FastAPI()
+    app.include_router(routes.router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: requester
+    url = f"/api/v1/documents/{doc['document']}/revisions/{doc['revision']}/trust-candidate"
+    decide_url = "/api/v1/structured-source-trust/decisions"
+    start = datetime.now(UTC)
+    use = {"role": "budget_contracted", "contract_revision_id": str(w["revision"]), "scope_key": "scope-A", "tax_basis": "net"}
+    body = {"idempotency_key": "health-amount-only-request", "reason": "Review the exact Health use"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(url, json=body)).status_code == 422
+        assert (await client.post(url, json={**body, "health_use": {**use, "contract_revision_id": str(uuid4())}})).status_code == 422
+        proposed = await client.post(url, json={**body, "health_use": use})
+        assert proposed.status_code == 201, proposed.text
+        data = proposed.json()
+        assert data["source_assessment"] == "HEALTH_USE_PROPOSED" and data["health_use"] == use
+        assert data["row_count"] == 1
+        assert not await read_health_source_receipts(db, w["tenant"], w["project"], datetime.now(UTC))
+        decision = {k: data[k] for k in ("review_row_id", "artifact_id", "artifact_version", "artifact_hash")}
+        decision.update(decision="APPROVE", idempotency_key="health-amount-only-approval", reason="Approved the exact award use")
+        own = await client.post(decide_url, json=decision)
+        assert own.status_code == 403 and own.json()["detail"]["code"] == "SEPARATION_OF_DUTIES_REQUIRED"
+        app.dependency_overrides[get_current_user] = lambda: approver
+        accepted = await client.post(decide_url, json=decision)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["source_assessment"] == "HEALTH_USE_APPROVED" and accepted.json()["health_use"] == use
+    await db.rollback()
+    now = datetime.now(UTC)
+    assert not await read_health_source_receipts(db, w["tenant"], w["project"], start - timedelta(seconds=1))
+    assert not await read_health_source_receipts(db, uuid4(), w["project"], now)
+    (receipt,) = await read_health_source_receipts(db, w["tenant"], w["project"], now)
+    assert receipt.evidence.revision_id == doc["revision"]
+    assert receipt.source.blob_sha256 == sha and receipt.source.health_budget_rows[0].item_code == "001"
+    assert receipt.source.health_budget_rows[0].amount == 240

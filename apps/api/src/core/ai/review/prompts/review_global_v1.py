@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 
-PROMPT_VERSION = "review-global-v1-directed-coverage-v3"
+PROMPT_VERSION = "review-global-v1-directed-coverage-v4"
 PLAYBOOK_DIR = Path(__file__).resolve().parent.parent / "playbook"
 CORE_PLAYBOOK_PATH = PLAYBOOK_DIR / "core_general.yaml"
 PAGE_MARKER = "<<<PAGINA {n}>>>"
@@ -60,7 +60,7 @@ class _Strict(BaseModel):
 
 
 class Quote(_Strict):
-    text: str = Field(description="Copia literal exacta del documento, sin parafrasear.")
+    text: str = Field(description="Copia literal exacta en el idioma del documento, sin traducción ni paráfrasis.")
     page: int = Field(description="Número de la marca <<<PAGINA n>>> donde empieza la cita.")
     clause_ref: str | None = Field(
         description="Cláusula o anexo, tal como aparece en el documento."
@@ -324,7 +324,8 @@ máxima es NINGUNA no crees hallazgo, solo márcalo AUSENTE en la cobertura.
 
 REGLAS DE EVIDENCIA (obligatorias)
 5. Cada cita es una COPIA LITERAL EXACTA del documento: mismas palabras, números, signos y \
-negaciones. Nunca parafrasees, resumas ni completes una cita. Incluye la frase entera con \
+negaciones. No traduzcas citas del inglés ni de ningún otro idioma. Nunca parafrasees, \
+resumas ni completes una cita. Incluye la frase entera con \
 todas sus cifras, porcentajes, excepciones y condiciones. Si una frase continúa en la \
 página siguiente, cita solo la parte de la página indicada.
 6. No inventes cifras, cláusulas ni obligaciones que no estén citadas. Si un importe se \
@@ -366,7 +367,8 @@ importes o plazos va al control de la materia, no a EPC-20.
 de estilo sin efecto.
 - No hay número máximo de hallazgos: incluye todos los que cumplan estas reglas.
 - negotiation_ask debe ser concreta y aplicable (qué cambio de texto o de cifra pedir).
-- Todo el texto de salida, en español.
+- Escribe el análisis en español, al igual que el título, la propuesta de negociación y las notas. \
+Conserva en su idioma original las citas, las referencias a cláusulas y los nombres de anexos.
 
 COBERTURA
 - control_coverage: un registro por cada control EPC-01 a EPC-20, con su estado: CONFORME, \

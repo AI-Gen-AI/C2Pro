@@ -71,6 +71,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
     tesseract-ocr \
+    tesseract-ocr-eng \
     tesseract-ocr-spa \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean

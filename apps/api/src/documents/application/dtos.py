@@ -91,6 +91,7 @@ class RagAnswer:
 class DocumentPollingStatus(StrEnum):
     """Polling status exposed to clients."""
     QUEUED = "queued"
+    STORED_FOR_REVIEW = "stored_for_review"
     PROCESSING = "processing"
     PARSED = "parsed"
     ERROR = "error"
@@ -181,6 +182,27 @@ def document_is_retryable(lifecycle_status: DocumentLifecycleStatus) -> bool:
     return lifecycle_status in _RETRYABLE_LIFECYCLE_STATUSES
 
 
+class FailureCode(StrEnum):
+    INGESTION_FAILED = "INGESTION_FAILED"
+    ANALYSIS_FAILED = "ANALYSIS_FAILED"
+    PROCESSING_TIME_LIMIT = "PROCESSING_TIME_LIMIT"
+    RECOVERY_EXHAUSTED = "RECOVERY_EXHAUSTED"
+    SETUP_REQUIRED = "SETUP_REQUIRED"
+    MANUAL_REVIEW_REQUIRED = "MANUAL_REVIEW_REQUIRED"
+    N4_BUDGET_NOT_CONFIGURED = "N4_BUDGET_NOT_CONFIGURED"
+    N4_BUDGET_EXCEEDED = "N4_BUDGET_EXCEEDED"
+    N4_PARTIAL_RESULTS = "N4_PARTIAL_RESULTS"
+    N4_PRIOR_RUN_RECONCILIATION_REQUIRED = "N4_PRIOR_RUN_RECONCILIATION_REQUIRED"
+    RETRY_UNAVAILABLE = "RETRY_UNAVAILABLE"
+
+
+class ProcessingFailure(BaseModel):
+    code: FailureCode
+    message: str
+    retryable: bool
+    failed_at: datetime | None
+
+
 class DocumentResponse(BaseModel):
     """Base response DTO for documents."""
     model_config = ConfigDict(from_attributes=True)
@@ -197,6 +219,7 @@ class DocumentResponse(BaseModel):
     file_size_bytes: int | None = None
     parsed_at: datetime | None = None
     parsing_error: str | None = None
+    processing_failure: ProcessingFailure | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     version: int = 1  # TASK-BCK-023
@@ -229,6 +252,8 @@ class DocumentListItem(BaseModel):
     review_count: int | None = None
     review_item_id: UUID | None = None
     error_message: str | None = None
+    processing_failure: ProcessingFailure | None = None
+    retry_in_progress: bool = False
     uploaded_at: datetime | None = None
     file_size_bytes: int | None = None
 

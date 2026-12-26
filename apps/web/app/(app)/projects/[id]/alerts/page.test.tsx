@@ -3,7 +3,7 @@
  * Route Coverage: Project alerts page uses generated backend alerts client
  */
 import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AlertsPage from "./page";
 
 vi.mock('@/lib/pilot-review/use-selective-run', () => ({
@@ -20,6 +20,12 @@ const alertReviewCenterMock = vi.fn();
 const reviewAlertMock = vi.fn();
 const resolveAlertMock = vi.fn();
 const invalidateQueriesMock = vi.fn();
+const getProjectDeadlinesMock = vi.fn();
+
+vi.mock("@/lib/alerts/deadlines-api", async (original) => ({
+  ...(await original<typeof import("@/lib/alerts/deadlines-api")>()),
+  getProjectDeadlines: (...args: unknown[]) => getProjectDeadlinesMock(...args),
+}));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-real-42" }),
@@ -99,9 +105,47 @@ describe("Project alerts route", () => {
     reviewAlertMock.mockReset();
     resolveAlertMock.mockReset();
     invalidateQueriesMock.mockReset();
+    getProjectDeadlinesMock.mockReset();
+    getProjectDeadlinesMock.mockResolvedValue({ items: [] });
     reviewAlertMock.mockResolvedValue({});
     resolveAlertMock.mockResolvedValue({});
     invalidateQueriesMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["development", "1", true],
+    ["development", "0", false],
+    ["production", "1", false],
+  ] as const)("only shows the mock in opted-in development (%s, flag %s)", async (nodeEnv, flag, visible) => {
+    vi.stubEnv("NODE_ENV", nodeEnv);
+    vi.stubEnv("NEXT_PUBLIC_PREVIEW_DEADLINE_ALERTS", flag);
+    useProjectAlertsQueryMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    renderWithProviders(<AlertsPage />);
+    expect(screen.getByText("Alert review for proj-real-42")).toBeVisible();
+    if (visible) {
+      expect(screen.getByRole("region", { name: "Alertas de plazo" })).toBeVisible();
+      expect(screen.getByText(/Los cambios son simulados y no se guardan/)).toBeVisible();
+      expect(getProjectDeadlinesMock).not.toHaveBeenCalled();
+    } else {
+      expect(await screen.findByText(/No hay plazos contractuales/)).toBeVisible();
+      expect(getProjectDeadlinesMock).toHaveBeenCalledWith("proj-real-42", expect.any(AbortSignal));
+      expect(screen.queryByText(/Datos de ejemplo/)).not.toBeInTheDocument();
+    }
+    expect(reviewAlertMock).not.toHaveBeenCalled();
+    expect(resolveAlertMock).not.toHaveBeenCalled();
+  });
+
+  it("does not offer generic approve or resolve actions for canonical deadline records", async () => {
+    useProjectAlertsQueryMock.mockReturnValue({data:{items:[
+      {id:"canonical-1",rule_code:"contract_deadline",category:"schedule",severity:"low",status:"open",message:"Una alerta ya mostrada en plazos"},
+      {id:"general-1",rule_code:"TIME-1",category:"schedule",severity:"low",status:"open",message:"Otra alerta"},
+    ]},isLoading:false,error:null});
+    renderWithProviders(<AlertsPage />);
+    expect(screen.getByText("Otra alerta")).toBeVisible();
+    expect(screen.queryByText("Una alerta ya mostrada en plazos")).not.toBeInTheDocument();
+    expect(await screen.findByText(/No hay plazos contractuales/)).toBeVisible();
   });
 
   it("loads project alerts through the generated backend query", async () => {

@@ -3,6 +3,7 @@
  * Types for API responses from the backend
  */
 
+import type { ProcessingFailure } from './document';
 import type { Alert, Project } from './project';
 
 /**
@@ -80,7 +81,7 @@ export interface DocumentListResponse {
   id: string;
   filename: string;
   document_type?: string | null;
-  status: 'queued' | 'processing' | 'parsed' | 'error';
+  status: 'queued' | 'processing' | 'parsed' | 'error' | 'stored_for_review';
   status_detail?: string;
   /** Honest lifecycle state; absent in older payloads. */
   lifecycle_status?:
@@ -100,6 +101,8 @@ export interface DocumentListResponse {
   /** Exact pending review item id, only when review_count is exactly 1 (#712). */
   review_item_id?: string | null;
   error_message?: string | null;
+  processing_failure?: ProcessingFailure | null;
+  retry_in_progress?: boolean;
   uploaded_at: string;
   file_size_bytes: number;
 }

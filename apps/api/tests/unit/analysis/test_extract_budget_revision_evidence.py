@@ -209,7 +209,7 @@ async def test_budget_workbooks_are_parsed_off_event_loop(
     monkeypatch.setattr(openpyxl, "load_workbook", _record_open)
     result = await ExcelFileParser().parse_budget(path, include_evidence=include_evidence)
     assert len(result) == 1
-    assert len(calls) == (2 if include_evidence else 1)
+    assert len(calls) == 2
     assert all(worker is not caller for worker in calls)
 
 
@@ -329,10 +329,10 @@ async def test_immutable_budget_evidence_handles_es_decimal_source_text(
 
 @pytest.mark.parametrize("formula_column", ["unit price", "total"])
 @pytest.mark.asyncio
-async def test_rejects_unverified_formula_cells_even_if_workbook_is_hash_verified(
+async def test_recalculates_numeric_formula_cells_in_hash_verified_workbook(
     tmp_path: Path, formula_column: str
 ) -> None:
-    """Hash pins bytes, but does not prove a formula was evaluated or its cache is fresh."""
+    """The numeric formula is evaluated from pinned bytes rather than its cache."""
     source = tmp_path / "formula.xlsx"
     workbook = openpyxl.Workbook()
     sheet = workbook.active
@@ -341,13 +341,15 @@ async def test_rejects_unverified_formula_cells_even_if_workbook_is_hash_verifie
     sheet.cell(row=2, column=4 if formula_column == "unit price" else 5).value = "=B2*4"
     workbook.save(source)
 
-    with pytest.raises(ExcelParsingError, match="Unverified formula-derived budget evidence"):
-        await ExtractBudgetRevisionEvidenceUseCase(
-            parser=ExcelFileParser(), approved_scope_service=_ApprovedScopeService()
-        ).execute(
-            document=_document(), revision=_revision(source), source_path=source,
-            existing_row_identities=frozenset(),
-        )
+    result = await ExtractBudgetRevisionEvidenceUseCase(
+        parser=ExcelFileParser(), approved_scope_service=_ApprovedScopeService()
+    ).execute(
+        document=_document(), revision=_revision(source), source_path=source,
+        existing_row_identities=frozenset(),
+    )
+    row = result.rows[0]
+    assert (row.unit_price if formula_column == "unit price" else row.amount) == Decimal("48")
+
 
 
 @pytest.mark.parametrize(

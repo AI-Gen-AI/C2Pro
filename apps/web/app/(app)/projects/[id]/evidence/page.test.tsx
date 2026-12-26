@@ -15,6 +15,11 @@ const reviewAlertMutateAsyncMock = vi.fn();
 const resolveAlertMutateAsyncMock = vi.fn();
 
 const useRequestedQuoteMock = vi.fn();
+const useDeadlineEvidenceMock = vi.fn();
+
+vi.mock("@/lib/alerts/deadline-evidence", () => ({
+  useDeadlineEvidence: (...args: unknown[]) => useDeadlineEvidenceMock(...args),
+}));
 
 vi.mock("@/lib/pilot-review/use-requested-quote", () => ({
   useRequestedQuote: (...args: unknown[]) => useRequestedQuoteMock(...args),
@@ -105,6 +110,7 @@ vi.mock("@/components/features/evidence/LazyPdfEvidenceViewer", () => ({
     highlights,
     activeHighlightId,
     onHighlightClick,
+    quote,
   }: {
     fileUrl: string;
     highlights: Array<{
@@ -115,9 +121,11 @@ vi.mock("@/components/features/evidence/LazyPdfEvidenceViewer", () => ({
     }>;
     activeHighlightId: string | null;
     onHighlightClick: (id: string) => void;
+    quote?: {page: number | null; text: string} | null;
   }) => (
     <div>
       <div data-testid="viewer-file-url">{fileUrl}</div>
+      {quote ? <output aria-label="Cita mostrada">{quote.page}: {quote.text}</output> : null}
       <div data-testid="viewer-active-highlight">
         {activeHighlightId ?? "none"}
       </div>
@@ -227,6 +235,8 @@ vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
 
 describe("EvidencePage highlight mapping", () => {
   beforeEach(() => {
+    useDeadlineEvidenceMock.mockReset();
+    useDeadlineEvidenceMock.mockReturnValue({ quote: null, unavailable: false });
     useRequestedQuoteMock.mockReset();
     useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: false });
     useSearchParamsMock.mockReset();
@@ -424,6 +434,19 @@ describe("EvidencePage highlight mapping", () => {
     expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", {
       page: 7, findingId: "f-9", quoteIndex: 1, revisionId: null, documentId: "doc-1",
     });
+  });
+
+  it("opens a deadline quote from the validated project response on the pinned PDF, never from the URL", async () => {
+    useSearchParamsMock.mockReturnValue(new URLSearchParams({
+      documentId:"doc-1", revisionId:"rev-b", highlightId:"clause-52", deadline:"deadline-1", page:"3", quote:"Texto no autorizado por el servidor",
+    }));
+    useDocumentDetailMock.mockReturnValue({data:{id:"doc-1",project_id:"proj-1",revision_id:"rev-b",clauses:[]},isLoading:false});
+    useDeadlineEvidenceMock.mockReturnValue({quote:{page:8,text:"Delivery is due on December 20."},unavailable:false});
+    render(<EvidencePage />);
+    expect(await screen.findByRole("status", {name:"Cita mostrada"})).toHaveTextContent("8: Delivery is due on December 20.");
+    expect(useDeadlineEvidenceMock).toHaveBeenCalledWith("proj-1", {deadlineId:"deadline-1",documentId:"doc-1",revisionId:"rev-b",clauseId:"clause-52"});
+    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", null);
+    expect(screen.getByTestId("viewer-file-url").textContent).toContain("/documents/doc-1/download?revision_id=rev-b");
   });
 
   it("a finding link loads the PDF of the exact revision the finding was raised on", () => {

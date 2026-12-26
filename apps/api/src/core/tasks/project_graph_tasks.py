@@ -38,6 +38,8 @@ from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
 from src.core.tasks.project_graph_governance import ProjectGraphGovernance
 from src.core.tenants.types import TenantId, require_tenant_id
+from src.health.adapters.b10_runtime import integrated_b10_scoring
+from src.health.application.b10_scoring import B10ScoringService
 from src.temporal.adapters.persistence.project_snapshot_repository import (
     SqlAlchemyProjectSnapshotRepository,
 )
@@ -219,6 +221,7 @@ async def run_project_graph_once(
     structured_source_units: list[dict[str, Any]] | None = None,
     structured_document_quotes: list[dict[str, Any]] | None = None,
     snapshot_repository: Any | None = None,
+    b10_scoring: B10ScoringService | None = None,
     knowledge_graph_materializer: Any | None = None,
     alert_correlation_runner: Any | None = None,
     risk_source_clause_id_loader: Any | None = None,
@@ -290,6 +293,8 @@ async def run_project_graph_once(
                     graph_input["risk_source_clause_ids"] = dict(clause_ids)
     if snapshot_repository is not None:
         graph_input["snapshot_repository"] = snapshot_repository
+    if b10_scoring is not None:
+        graph_input["b10_scoring"] = b10_scoring
     if alert_correlation_runner is not None:
         graph_input["alert_correlation_runner"] = alert_correlation_runner
     result = await build_project_graph().ainvoke(graph_input)
@@ -555,6 +560,7 @@ async def _run_project_graph_async(
                     structured_source_units=rows,
                     structured_document_quotes=quotes,
                     snapshot_repository=SqlAlchemyProjectSnapshotRepository(session),
+                    b10_scoring=integrated_b10_scoring(session),
                     knowledge_graph_materializer=SqlAlchemyTrustedArtifactGraphMaterializer(
                         session
                     ),

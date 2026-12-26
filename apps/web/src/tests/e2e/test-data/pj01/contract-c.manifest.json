@@ -1,0 +1,46 @@
+{
+  "schema": "c2pro-pj01-contract-fixture/v2",
+  "fixture_id": "PJ01-CONTRACT-C",
+  "revision_of": "PJ01-CONTRACT-A",
+  "revision_number": 2,
+  "derived_from": "contract-a.source.txt",
+  "document_type": "contract",
+  "files": {
+    "pdf": "contract-c.pdf",
+    "source_text": "contract-c.source.txt"
+  },
+  "renderer": "apps/api/scripts/generate_pj01_contract_fixture.py:render_contract_pdf",
+  "expected_revision_change": {
+    "change_cause": "BUSINESS_STATE_CHANGED",
+    "changes": [
+      {
+        "key": "contract_price",
+        "anchor": "2",
+        "change_type": "modified",
+        "before_text": "2,400,000.00 EUR (two million four hundred thousand euros)",
+        "after_text": "2,850,000.00 EUR (two million eight hundred and fifty thousand euros)"
+      },
+      {
+        "key": "practical_completion_date",
+        "anchor": "3",
+        "change_type": "modified",
+        "before_text": "no later than 31/12/2025",
+        "after_text": "no later than 30/04/2026"
+      },
+      {
+        "key": "quality_plan_and_inspection",
+        "anchor": "5",
+        "change_type": "removed",
+        "before_text": "5. - QUALITY PLAN, INSPECTION AND TEST PLAN",
+        "after_text": null
+      },
+      {
+        "key": "archaeological_discoveries",
+        "anchor": "7",
+        "change_type": "added",
+        "before_text": null,
+        "after_text": "7. - ARCHAEOLOGICAL DISCOVERIES\n7.1 The Contractor shall halt excavation in the affected area and notify the competent heritage authority if archaeological remains are discovered."
+      }
+    ]
+  }
+}

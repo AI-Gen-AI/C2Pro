@@ -18,10 +18,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import IntegrityError
 
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
+from src.core.exceptions import C2ProException
 from src.core.tenants.types import require_tenant_id
 from src.wbs.adapters.http.governance_router import WBSChangeSetSummary, change_set_summary
 from src.wbs.adapters.persistence.governance_repository import Actor
@@ -41,10 +43,12 @@ from src.wbs.application.governed_change_service import (
     enqueue_baseline_snapshot,
 )
 from src.wbs.domain.governance import ActorKind
+from src.wbs.domain.governed_change import MAX_WBS_LEVELS, MIN_WBS_LEVELS
 
 router = APIRouter(prefix="/projects", tags=["WBS governance"])
 
 _PREFIX = "/{project_id}/wbs-governance/change-sets"
+_LEVELS_PATH = "/{project_id}/wbs-governance/level-limit"
 
 
 class _Strict(BaseModel):
@@ -52,6 +56,10 @@ class _Strict(BaseModel):
 
 
 # ---------------------------------------------------------------------------- requests
+class WBSLevelLimit(_Strict):
+    max_levels: int = Field(strict=True, ge=MIN_WBS_LEVELS, le=MAX_WBS_LEVELS)
+
+
 class WBSNodeSpecRequest(_Strict):
     name: str = Field(min_length=1, max_length=255)
     code: str | None = Field(default=None, max_length=50)
@@ -235,6 +243,32 @@ def _command(body: CommandBody) -> EditCommand:
 
 
 # ---------------------------------------------------------------------------- endpoints
+@router.get(_LEVELS_PATH, response_model=WBSLevelLimit)
+async def get_wbs_level_limit(
+    project_id: UUID,
+    current_user: User = Depends(get_current_user),
+    service: WBSGovernedChangeService = Depends(get_governed_change_service),
+) -> WBSLevelLimit:
+    """Read the project level limit (the implicit project root is not counted)."""
+    levels = await service.get_max_wbs_levels(project_id, require_tenant_id(current_user.tenant_id))
+    return WBSLevelLimit(max_levels=levels)
+
+
+@router.put(_LEVELS_PATH, response_model=WBSLevelLimit)
+async def set_wbs_level_limit(
+    project_id: UUID,
+    body: WBSLevelLimit,
+    current_user: User = Depends(get_current_user),
+    service: WBSGovernedChangeService = Depends(get_governed_change_service),
+) -> WBSLevelLimit:
+    """A human admin may choose up to five levels, without modifying an approved baseline."""
+    levels = await service.set_max_wbs_levels(
+        project_id=project_id, tenant_id=require_tenant_id(current_user.tenant_id),
+        actor=_actor(current_user), max_levels=body.max_levels,
+    )
+    return WBSLevelLimit(max_levels=levels)
+
+
 @router.post(_PREFIX, response_model=WBSChangeSetSummary, status_code=status.HTTP_201_CREATED)
 async def create_wbs_change_set(
     project_id: UUID,
@@ -338,7 +372,19 @@ async def approve_wbs_change_set(
         project_id=project_id, change_set_id=change_set_id, tenant_id=tenant_id, actor=_actor(current_user),
         expected_revision=body.expected_revision, expected_digest=body.expected_digest,
     )
-    await service.session.commit()
+    try:
+        await service.session.commit()
+    except IntegrityError as exc:
+        cause = exc.orig.__cause__ if exc.orig is not None else None
+        if getattr(cause, "constraint_name", None) not in {
+            "trg_procurement_baseline_require_links", "fk_procurement_package_current_wbs",
+        }:
+            raise
+        await service.session.rollback()
+        raise C2ProException(
+            message="Reasigna los paquetes de compra enlazados a los nodos retirados antes de aplicar la WBS.",
+            code="PROCUREMENT_WBS_REASSIGNMENT_REQUIRED", status_code=409,
+        ) from exc
     enqueued = enqueue_baseline_snapshot(project_id=project_id, tenant_id=tenant_id, result=result)
     return WBSApplyResponse(
         change_set_id=result.change_set_id, baseline_id=result.baseline_id, baseline_no=result.baseline_no,

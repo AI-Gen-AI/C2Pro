@@ -19,6 +19,7 @@ from sentry_sdk.utils import BadDsn
 import src.analysis.adapters.ai.tools  # noqa: F401
 from src.admin.adapters.http.router import router as dlq_admin_router
 from src.ai_feedback.router import router as ai_feedback_router
+from src.alerts.adapters.http.deadline_router import router as deadline_router
 from src.alerts.adapters.http.router import project_alerts_router
 from src.alerts.adapters.http.router import router as alerts_router
 from src.analysis.adapters.graph.workflow import (
@@ -38,6 +39,7 @@ from src.analysis.adapters.http.structured_wbs_link_router import (
 from src.analysis.adapters.http.technical_wbs_review_router import (
     router as technical_wbs_review_router,
 )
+from src.budget_forecast.router import router as budget_forecast_router
 from src.bulk_operations.router import router as bulk_operations_router
 from src.config import settings
 from src.core.ai.analytics_router import router as ai_analytics_router
@@ -72,6 +74,7 @@ from src.modules.hitl.adapters.http.notification_settings_router import (
     router as notification_settings_router,  # TASK-BCK-025
 )
 from src.modules.hitl.adapters.http.router import router as hitl_router
+from src.procurement.adapters.http.package_plan_router import router as package_plan_router
 from src.projects.adapters.http.router import router as projects_router
 from src.reporting.adapters.http.router import router as project_reports_router
 from src.temporal.adapters.http.router import router as temporal_router
@@ -80,6 +83,7 @@ from src.wbs.adapters.http.governed_change_router import router as wbs_governed_
 from src.wbs.adapters.http.import_router import router as wbs_import_router
 from src.wbs.adapters.http.intelligence_router import router as wbs_intelligence_router
 from src.wbs.adapters.http.profile_catalog_router import router as wbs_profile_catalog_router
+from src.wbs.adapters.http.proposal_router import router as wbs_proposal_router
 
 configure_logging()
 logger = structlog.get_logger()
@@ -327,7 +331,9 @@ def create_application() -> FastAPI:
     app.include_router(wbs_profile_catalog_router, prefix=api_v1_prefix)  # PC-2b.1 read-only profile catalog
     app.include_router(wbs_intelligence_router, prefix=api_v1_prefix)  # PC-2b.2 intelligence store + human decisions
     app.include_router(wbs_import_router, prefix=api_v1_prefix)  # PC-2b.3 WBS import + explicit human candidate
+    app.include_router(wbs_proposal_router, prefix=api_v1_prefix)  # ADR-037 approved-source initial proposals
     app.include_router(alerts_router, prefix=api_v1_prefix)
+    app.include_router(deadline_router, prefix=api_v1_prefix)
     app.include_router(project_alerts_router, prefix=api_v1_prefix)
     # COMPATIBILITY: Register project alerts without v1 prefix for legacy frontend calls
     app.include_router(project_alerts_router, prefix="/api")
@@ -419,12 +425,16 @@ def create_application() -> FastAPI:
         logger.info("router_skipped", feature="raci_generation", reason="feature_flag_disabled")
 
     # Budget is a project capability, independent of the optional RFQ workflow.
+    app.include_router(budget_forecast_router, prefix=api_v1_prefix)
     try:
         from src.procurement.adapters.http.router import budget_router
         app.include_router(budget_router, prefix=api_v1_prefix)
         logger.info("router_registered", feature="budget")
     except ImportError:
         logger.warning("router_unavailable", feature="budget", reason="module_not_ready")
+
+    # Operational plan is not the RFQ sample adapter.
+    app.include_router(package_plan_router, prefix=api_v1_prefix)
 
     # RFQ / Procurement (feature_rfq_generation)
     if settings.feature_rfq_generation:

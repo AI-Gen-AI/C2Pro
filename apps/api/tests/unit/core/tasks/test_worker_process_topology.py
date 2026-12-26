@@ -25,25 +25,32 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[4] / "scripts" / "run_worker.sh"
 
 _EXPERIMENT = r'''
-import json, sys, threading, time
+import json, threading
+from contextlib import ExitStack
 from celery import Celery
 from celery.contrib.testing.worker import start_worker
+from celery.exceptions import TimeoutError as CeleryTimeoutError
 
 def build():
     app = Celery("sat", broker="memory://", backend="cache+memory://", set_as_current=False)
     app.conf.task_routes = {"slow": {"queue": "document_ingestion"}, "reconcile": {"queue": "maintenance"}}
     app.conf.task_default_queue = "document_analysis"
     release = threading.Event()
-    @app.task(name="slow")
-    def slow():
-        release.wait(30); return "done"
-    @app.task(name="reconcile")
+    started = [threading.Event() for _ in range(2)]
+    # Each app needs its own task closures. By default @app.task also registers
+    # a finalizer for future apps, which can reuse the previous release event.
+    @app.task(name="slow", shared=False)
+    def slow(slot):
+        started[slot].set()
+        release.wait()
+        return "done"
+    @app.task(name="reconcile", shared=False)
     def reconcile():
         return "reconciled"
-    return app, release
+    return app, started, release
 
 def run(dedicated: bool):
-    app, release = build()
+    app, started, release = build()
     out = {}
     ctxs = []
     if dedicated:
@@ -51,18 +58,24 @@ def run(dedicated: bool):
         ctxs.append(start_worker(app, pool="threads", concurrency=1, perform_ping_check=False, queues="maintenance", hostname="maintenance@x", loglevel="ERROR"))
     else:
         ctxs.append(start_worker(app, pool="threads", concurrency=2, perform_ping_check=False, queues="document_ingestion,document_analysis,maintenance,document_parsing", hostname="main@x", loglevel="ERROR"))
-    for c in ctxs: c.__enter__()
-    try:
-        slow = [app.send_task("slow") for _ in range(2)]   # saturate both main slots
-        time.sleep(1)
-        r = app.send_task("reconcile")
+    with ExitStack() as stack:
+        for ctx in ctxs:
+            stack.enter_context(ctx)
         try:
-            out["reconcile"] = r.get(timeout=5)
-        except Exception as e:
-            out["reconcile"] = type(e).__name__
-    finally:
-        release.set()
-        for c in reversed(ctxs): c.__exit__(None, None, None)
+            for slot in range(2):
+                app.send_task("slow", args=[slot])
+            for slot, signal in enumerate(started):
+                if not signal.wait(10):
+                    raise AssertionError(f"{dedicated=}: slow task {slot} did not occupy a slot")
+            r = app.send_task("reconcile")
+            try:
+                out["reconcile"] = r.get(timeout=5)
+            except CeleryTimeoutError:
+                out["reconcile"] = "TimeoutError"
+        finally:
+            release.set()
+        if not dedicated:
+            out["after_release"] = r.get(timeout=5)
     return out
 
 print(json.dumps({"dedicated": run(True), "shared": run(False)}))
@@ -84,6 +97,7 @@ def test_dedicated_maintenance_worker_runs_while_main_slots_are_saturated() -> N
     assert outcome["dedicated"]["reconcile"] == "reconciled"
     # Control: with one shared pool of 2 the same load starves it (the finding).
     assert outcome["shared"]["reconcile"] == "TimeoutError"
+    assert outcome["shared"]["after_release"] == "reconciled"
 
 
 @pytest.fixture
