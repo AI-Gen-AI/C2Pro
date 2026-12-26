@@ -206,7 +206,8 @@ describe('ReviewPage', () => {
   it('shows loading state', () => {
     setupMock({ isLoading: true, data: undefined });
     render(<ReviewPage />);
-    expect(screen.getByTestId('review-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('review-loading')).toHaveAttribute('role', 'status');
+    expect(screen.queryByTestId('review-empty')).not.toBeInTheDocument();
   });
 
   it('shows error state', () => {
@@ -218,10 +219,42 @@ describe('ReviewPage', () => {
     expect(englishFindings(container)).toEqual([]);
   });
 
-  it('shows empty state when no items', () => {
+  it('offers a read-only retry after the queue fails to load', async () => {
+    setupMock({ error: new Error('Network error'), data: undefined });
+    render(<ReviewPage />);
+
+    expect(screen.queryByTestId('review-empty')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a cargar la revisión' }));
+
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+    expect(mockApproveMutate).not.toHaveBeenCalled();
+    expect(mockRejectMutate).not.toHaveBeenCalled();
+  });
+
+  it('helps the buyer check document status when the whole queue is empty', () => {
     setupMock({ data: { items: [], total: 0 } });
     render(<ReviewPage />);
-    expect(screen.getByTestId('review-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('review-empty')).toHaveTextContent('No hay elementos de revisión en este proyecto');
+    expect(screen.getByRole('link', { name: 'Ir a Documentos' })).toHaveAttribute('href', '/projects/test-project-id/documents');
+  });
+
+  it('distinguishes a filter with no matches and returns to all without changing a decision', async () => {
+    mockUseQueue.mockImplementation(params => ({
+      data: params?.status ? { items: [], total: 0 } : { items: MOCK_ITEMS, total: MOCK_ITEMS.length },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    } as unknown as ReturnType<typeof useListReviewQueueApiV1HitlQueueGet>));
+    render(<ReviewPage />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Escalado' }));
+    expect(screen.getByTestId('review-empty')).toHaveTextContent('No hay elementos con el estado seleccionado');
+    expect(screen.queryByRole('link', { name: 'Ir a Documentos' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver todos los estados' }));
+
+    expect(screen.getByTestId('review-item-item-1')).toBeInTheDocument();
+    expect(mockApproveMutate).not.toHaveBeenCalled();
+    expect(mockRejectMutate).not.toHaveBeenCalled();
   });
 
   it('renders review queue with items', () => {
