@@ -34,7 +34,14 @@ jobs:
                       sys.exit(1)
                   print("PASS: Clerk Development API accepted the test secret")
           except urllib.error.HTTPError as error:
+              import json
               print("FAIL: Clerk returned HTTP", error.code)
+              try:
+                  result = json.load(error)
+                  print("RESPONSE_CLASS:", "cloudflare" if isinstance(result, dict) and "cloudflare_error" in result else "clerk_or_other")
+                  print("OWNER_ACTION_REQUIRED:", bool(result.get("owner_action_required", False)) if isinstance(result, dict) else False)
+              except Exception:
+                  print("RESPONSE_CLASS: non_json")
               sys.exit(1)
           except Exception as error:
               print("FAIL: connection error", type(error).__name__)
