@@ -1,6 +1,6 @@
 # ADR-037: Fase 2, WBS genérica, plan de compras y registro de roles y entidades con RACI
 
-**Estado:** Decisión inicial aprobada por Jesús el 23/12/2026 en `6acda044`, con autorización para empezar por la WBS mínima. Esta revisión incorpora las aclaraciones solicitadas ese mismo día; queda pendiente su revisión técnica, sin ampliar la autorización a las demás entregas.
+**Estado:** Decisión inicial aprobada por Jesús el 23/12/2026 en `6acda044`, con autorización para empezar por la WBS mínima. Esta revisión incorpora las aclaraciones solicitadas ese mismo día; queda pendiente su revisión técnica, sin ampliar la autorización a las demás entregas. La enmienda del 26/12/2026 recoge la decisión de orientar Compras a cobertura por WBS y calendario.
 
 **Fecha:** 2026-12-23
 
@@ -24,6 +24,10 @@ El [inventario B1](https://github.com/AI-Gen-AI/C2Pro/pull/1453) separa las capa
 
 Se conserva la revisión y el localizador de cada evidencia. Una revisión propuesta no reemplaza la fuente aprobada ni sus referencias operativas. Al aprobarse una nueva revisión se reevalúan los enlaces y avisos afectados conservando historial. Un enlace ambiguo, obsoleto o ausente se indica; no se sustituye en silencio ni se supone «en plazo».
 
+## Perfil de proyecto (futuro)
+
+El motor de ingesta, cruce y evidencia es agnóstico al dominio. La taxonomía de obligaciones, los tipos de paquete, las plantillas de hitos de compra y el vocabulario son configuración por proyecto, no reglas fijas en el código. Hoy el único perfil de dominio es EPC/construcción. No se construirá un marco de perfiles hasta que el piloto EPC demuestre que los clientes se quedan. Compras aplica ya este principio: tipos, plantillas y plazos por defecto se definen como datos configurables por proyecto.
+
 ## D1 · WBS genérica: cargar, proponer o combinar
 
 Una sola WBS canónica por proyecto, con raíz implícita, identidad estable y cambios gobernados según [ADR-025](ADR-025-canonical-project-controls-wbs-backbone.md), [ADR-029](ADR-029-wbs-governance-identity-baseline.md) y [ADR-030](ADR-030-wbs-intelligence-proposals-qualification-profiles.md). El modelo de nodos no depende de un sector. Puede describir, por ejemplo, un montaje EPC o un paquete de desarrollo de software sin cambiar las reglas de identidad ni aprobación.
@@ -46,9 +50,11 @@ Si un cambio de WBS retira el nodo, los paquetes operativos afectados requieren 
 
 El plan no depende de la granularidad presupuestaria. Una partida se puede dividir en componentes, como suministro e instalación, y cada componente conserva su estrategia: **suministro propio**, **subcontrata con suministro** o **subcontrata solo montaje**. Si hay un reparto de cantidades o importes, se documenta sin duplicar la partida ni modificar el original. Una propuesta no envía ofertas, no adjudica y no emite pedidos. El plan y el Excel mantienen las mismas referencias legibles, componentes, estados, plazos y alertas.
 
+Los tipos de paquete son **Suministro**, **Subcontrato** y **Mixto**. El tipo determina qué plazos se restan, no cómo se mide la cobertura. En la ficha se guardan proveedor, número de pedido o contrato, fabricación, transporte, movilización, ciclo de compra o contratación, Incoterm 2020 y partida presupuestaria enlazada, según corresponda. El ciclo tiene un valor por defecto configurable por proyecto.
+
 ### Estados e historial del paquete
 
-Estados del plan: **pendiente de pedir ofertas → en ofertas → adjudicado → pedido emitido → en fabricación → en tránsito → recibido en obra**. El usuario cambia el estado y queda registrada la fecha de cada cambio en el historial; se conserva el recorrido, no solo el estado actual. Una actualización de fecha por parte de un proveedor no da por aprobado un cambio de estado. Este historial alimenta el indicador y la alerta de plazo de ofertas vencido sin adjudicar. El aviso no desaparece por estar «en ofertas». Un estado que acredita que el paquete ya fue adjudicado no se trata como pendiente de adjudicación; no se inventa su fecha histórica si falta.
+Estados del plan: **pendiente de pedir ofertas → en ofertas → adjudicado → pedido emitido → en fabricación → en tránsito → recibido en obra**. El usuario cambia el estado y queda registrada la fecha de cada cambio en el historial; se conserva el recorrido, no solo el estado actual. Una actualización de fecha por parte de un proveedor no da por aprobado un cambio de estado. El historial aporta evidencia para clasificar la cobertura y evaluar alertas a una fecha de corte. No se inventan fechas históricas ni documentos de compra.
 
 ## D3 · Dos plazos editables en el plan, sin modificar el cronograma
 
@@ -58,7 +64,19 @@ La IA revisa ambos plazos, avisa si no cuadran con el contrato o el cronograma, 
 
 ## D4 · Estimar con fuente, confirmar y actualizar
 
-No hay plazos fijos. Por paquete se guardan fabricación, Incoterm, transporte, inspección o FAT (prueba de aceptación en fábrica) y aduanas cuando apliquen, además de los tiempos de petición de ofertas y adjudicación. El Incoterm describe responsabilidades; no es una duración. Se distinguen los pasos que no aplican de los que carecen de dato. Se conserva la lógica de calcular hacia atrás desde la fecha en obra: el recorrido aplicable permite obtener el límite de adjudicación y, al considerar petición de ofertas y adjudicación, el límite para iniciar la petición. Se respetan el orden y los solapes respaldados, sin sumar dos veces una espera. No se presenta un límite como confirmado cuando faltan datos.
+No hay plazos universales: se pueden configurar valores por defecto por proyecto. El detalle operativo conserva inspección o FAT (prueba de aceptación en fábrica), aduanas y los hitos de petición de ofertas y adjudicación cuando apliquen. El Incoterm describe responsabilidades; no es una duración. Se distingue lo que no aplica de lo que carece de dato. Se respetan el orden y los solapes respaldados, sin sumar dos veces una espera.
+
+### Comprar antes de
+
+La fecha límite para lanzar la compra o contratación se calcula hacia atrás desde la actividad enlazada del **cronograma aprobado**:
+
+| Tipo | Fecha «comprar antes de» |
+| --- | --- |
+| Suministro | Fecha necesaria en obra − (fabricación + transporte) − ciclo de compra. |
+| Subcontrato | Inicio de ejecución − movilización − ciclo de contratación. |
+| Mixto | Se aplican los plazos de los componentes que correspondan; la regla de combinación queda pendiente de concretar. |
+
+El paquete muestra la fecha límite, los días restantes, su procedencia y el estado **a tiempo**, **justo** o **tarde**, con las bandas vigentes. Si el límite ya pasó y el paquete no está comprado, se indica **«inviable: replanificar»**. Si falta una fecha aprobada o un plazo aplicable, no se muestra un estado confirmado. Los datos confirmados se guardan en el plan y se muestran tras volver a abrirlo; una consulta sin guardar no sustituye al dato persistido.
 
 La misma regla se aplica al plazo de **entrega** y al plazo de **ejecución de la actividad**: la IA estima, etiqueta el resultado e indica de dónde lo obtuvo; el usuario lo confirma o lo edita. Nunca se confirma solo. Se preserva la procedencia y se distingue una estimación de IA, una confirmación del usuario y una fecha confirmada por el proveedor. Al incorporar esta última se actualiza el plan, se mantiene el historial y se recalculan las alertas con el motor de Fase 1. No se altera el cronograma aprobado ni se considera recibido el suministro por tener fecha confirmada.
 
@@ -72,13 +90,15 @@ La IA también propone roles ausentes que conviene cubrir según el tipo de proy
 
 Una fila por **paquete de la WBS** o por **obligación contractual clave**, con **R** (ejecuta), **A** (responde), **C** (se consulta), **I** (se informa) y **exactamente un A** por fila válida. Si una propuesta aún no cumple, puede mostrarse como borrador, pero el servidor rechaza guardar una fila operativa sin A o con más de un A. Ni la IA ni una revisión nueva de la fuente reasignan responsabilidades automáticamente.
 
-## D7 · Compras en plazo, alertas y Salud
+## D7 · Cobertura por WBS, calendario y alertas
 
-Se reutilizan la evaluación por fecha de corte, el escalado y el ciclo de vida de [Fase 1](../../runbooks/journey-v1-pilot-deadline-escalation.md), con procedencia propia de compras. Se mantienen las señales de **plazo de ofertas vencido sin adjudicar** y **llegada a obra inviable**. Para la primera se cruza el límite vencido con el estado registrado a la fecha de corte; para la segunda se compara la previsión o fecha confirmada con la necesidad en obra. Las fechas y el historial de estados permiten distinguir el riesgo actual de una estimación o de datos incompletos. Una actualización del plan, una fecha confirmada por el proveedor, un cambio de estado o una revisión aprobada que afecta al enlace vuelve a evaluar las alertas sin duplicarlas.
+**Qué hay comprado y qué falta.** «Cobertura por WBS» muestra el árbol aprobado. Cada nodo suma sus paquetes y los de sus descendientes sin contarlos dos veces: **Comprado** (pedido o contrato emitido), **En curso** (petición de ofertas o adjudicación) y **Pendiente**. Se muestra el número de paquetes y su importe por grupo frente al presupuesto aprobado del nodo. Un importe o presupuesto que falte no se muestra como cero. La cobertura sustituye al avance ponderado por subproceso.
 
-**Compras en plazo** muestra qué porcentaje de paquetes va bien para su fecha en obra y cuáles ponen en riesgo un hito, con su motivo, actividad o hito enlazado. Se muestra **en el Plan de compras y en Alertas durante el piloto**. Se propone presentar el recuento y el denominador junto con los paquetes que no se pueden evaluar: sin evidencia no se marca un paquete como en plazo ni como atraso confirmado. Se distingue una estimación de una fecha confirmada.
+**Cuándo hay que comprar.** El detalle del paquete muestra «comprar antes de» (D4) y la actividad aprobada que lo respalda. El calendario lista lo que hay que lanzar en los próximos **30, 60 y 90 días**, ordenado por fecha límite y usando los mismos datos guardados que la vista de cobertura. El Excel lee la misma proyección.
 
-**Punto abierto pospiloto:** con datos reales del piloto se valorará si Compras en plazo debe afectar a Salud, mediante el mismo proceso de revisión y calibración de [ADR-036](ADR-036-full-health-b10.md). Hasta que exista esa decisión, **no cambia la fórmula, las dimensiones, los topes ni la compuesta de Salud**. El piloto no añade el indicador a Entregables ni cambia puntuaciones.
+**Alertas de C4.** Se evalúan «comprar antes de» y la fecha en obra con las bandas actuales y la fecha de corte de [Fase 1](../../runbooks/journey-v1-pilot-deadline-escalation.md). Se conserva la evidencia del cronograma, de los plazos y del estado. Un cambio confirmado o una revisión aprobada que afecte al enlace vuelve a evaluar las alertas sin duplicarlas. Las pruebas de C4 se ajustarán a «comprar antes de».
+
+**Punto abierto pospiloto:** con datos reales del piloto se valorará si el seguimiento de Compras debe afectar a Salud, mediante el mismo proceso de revisión y calibración de [ADR-036](ADR-036-full-health-b10.md). Hasta que exista esa decisión, **no cambia la fórmula, las dimensiones, los topes ni la compuesta de Salud**. El piloto no añade el indicador a Entregables ni cambia puntuaciones.
 
 ## Decisiones para Jesús: versión final para revisión
 
@@ -90,9 +110,9 @@ Se reutilizan la evaluación por fecha de corte, el escalado y el ciclo de vida 
 | **D4 · Confirmaciones** | Se mantienen condiciones y plazos por paquete y se amplía la regla a ejecución: la IA estima con fuente, el usuario confirma. Una fecha confirmada por el proveedor actualiza el plan y recalcula alertas. |
 | **D5 · Roles que faltan** | La IA explica por qué propone un rol ausente. Solo se añade si el usuario lo acepta y queda marcado «propuesto por C2Pro». Los roles designados por contrato conservan su evidencia. |
 | **D6 · RACI** | Sin cambios: una fila por paquete de la WBS o por obligación contractual clave, con R, A, C e I y un único A por fila válida. |
-| **D7 · Compras en plazo** | Plan y Alertas durante el piloto. Estudiar con datos reales si afecta a Salud, siguiendo ADR-036; no cambia la fórmula ahora. |
+| **D7 · Cobertura y calendario** | Resumen por WBS, fecha límite por paquete y calendario 30/60/90. Alertas sobre la fecha límite y la fecha en obra, sin alterar Salud. |
 
-**Además:** siete estados de paquete con fecha e historial. Orden de construcción: **WBS mínima → Compras → Roles y RACI → WBS avanzada**. La revisión actual documenta las aclaraciones posteriores a la aprobación inicial.
+**Además:** siete estados de paquete con fecha e historial. Orden de construcción: **WBS mínima → Compras → Roles y RACI → WBS avanzada**. La enmienda actualiza el enfoque de Compras sin reordenar las entregas.
 
 ## Orden de construcción y pruebas de aceptación
 
@@ -103,7 +123,7 @@ Tras la aprobación de `6acda044`, el orden de Fase 2 es el siguiente, con el ob
 | Paso | Entrega y prueba mínima |
 | --- | --- |
 | **1 · WBS mínima** | Cargar o proponer, combinar, editar y aprobar. Gate 0 sintético para EPC y software; cuatro niveles por defecto y hasta cinco por proyecto, validación de profundidad, evidencia de nodos y aprobación del árbol exacto. Ninguna propuesta escribe en la WBS canónica. |
-| **2 · Plan de compras** | Cargar o proponer paquetes, rechazar sin nodo válido; comprobar componentes, estrategias, los dos plazos en el nivel elegido, Incoterm, confirmaciones e historial de los siete estados. Verificar aviso de diferencia sin mutar el cronograma, oferta vencida sin adjudicación, recálculo tras una fecha del proveedor, riesgo de hito e indicador en Plan y Alertas sin alterar Salud. Incluir Excel y una demostración sintética del recorrido que ya esté disponible. |
+| **2 · Plan de compras** | Rechazar paquetes sin nodo válido. Probar el recuento y los importes por estado en el árbol aprobado, «comprar antes de» con la revisión aprobada y plazos configurados, el calendario 30/60/90, el recálculo de alertas sin alterar Salud y la igualdad de datos con Excel. La demo verifica una fecha guardada tras recargar. |
 | **3 · Roles y RACI** | Distinguir entidad o rol contractual de rol sugerido y aceptado; sin aceptación no entra al registro. Probar cita segura, persona manual opcional, rechazo de cero o dos A, y RLS en PostgreSQL. |
 | **4 · Mejoras avanzadas de WBS** | Añadir revisión y navegación de cobertura, enlaces con evidencia y los tres huecos: partida sin actividad, actividad sin partida y alcance contractual sin nodo. Comprobar tratamiento explícito de fuentes ausentes y revisiones propuestas. |
 
