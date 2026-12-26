@@ -226,6 +226,9 @@ class DocumentListItem(BaseModel):
     status_detail: str
     lifecycle_status: DocumentLifecycleStatus
     retryable: bool = False
+    # Typed machine code for an active N4/budget blocker (VS-1 R-01). The UI
+    # must branch on this, never on the localisable status_detail text.
+    analysis_blocker_code: str | None = None
     review_count: int | None = None
     review_item_id: UUID | None = None
     error_message: str | None = None

@@ -18,8 +18,8 @@ from fastapi.testclient import TestClient
 from src.documents.adapters.http.router import (
     _PENDING_REVIEW_STATUSES,
     get_list_documents_use_case,
-    get_pending_review_document_ids,
     get_missing_n4_cap_lookup,
+    get_pending_review_document_ids,
 )
 from src.documents.adapters.http.router import router as documents_router
 from src.documents.domain.models import Document, DocumentStatus, DocumentType
@@ -207,6 +207,8 @@ def test_exhausted_retry_is_distinguishable_from_active_analysis(app, project_id
     item = response.json()["items"][0]
     assert item["lifecycle_status"] == "failed_retryable"
     assert item["retryable"] is True
+    # No active blocker: the UI must not receive a code to branch on.
+    assert item["analysis_blocker_code"] is None
 
 
 def test_needs_changes_is_retryable_and_stops_looking_like_processing(
@@ -246,6 +248,7 @@ def test_missing_n4_budget_is_not_retryable_and_explains_action(app, project_id)
     assert item["retryable"] is False
     assert "AI budget authorization required" in item["status_detail"]
     assert "Retry will not work" in item["status_detail"]
+    assert item["analysis_blocker_code"] == "N4_BUDGET_NOT_CONFIGURED"
 
 
 def test_exceeded_n4_budget_requires_cap_decision_before_retry(app, project_id) -> None:
@@ -258,6 +261,7 @@ def test_exceeded_n4_budget_requires_cap_decision_before_retry(app, project_id) 
     item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
     assert item["retryable"] is False
     assert "AI budget limit reached" in item["status_detail"]
+    assert item["analysis_blocker_code"] == "N4_BUDGET_EXCEEDED"
 
 
 def test_legacy_budget_block_detected_by_readonly_lookup_without_metadata_write(
@@ -295,3 +299,21 @@ def test_legacy_not_labeled_budget_when_caps_have_been_configured(app, project_i
     item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
     assert item["retryable"] is True
     assert "AI budget" not in item["status_detail"]
+
+
+
+@pytest.mark.parametrize(
+    "code", ["N4_PARTIAL_RESULTS", "N4_PRIOR_RUN_RECONCILIATION_REQUIRED"],
+)
+def test_vs1_n4_blocker_is_exposed_as_typed_code(app, project_id, code) -> None:
+    """VS-1 R-01: the web UI branches on this code, never on status_detail copy."""
+    document = _document(project_id, DocumentStatus.PARSED_PENDING_ANALYSIS)
+    document.document_metadata = {
+        "analysis_last_attempt_incomplete": True,
+        "analysis_blocker_code": code,
+    }
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["lifecycle_status"] == "failed_retryable"
+    assert item["retryable"] is False
+    assert item["analysis_blocker_code"] == code

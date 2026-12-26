@@ -95,6 +95,8 @@ export interface DocumentListResponse {
     | 'error';
   /** Whether the UI's Retry action is honest for this document (#712). */
   retryable?: boolean;
+  /** Typed active N4/budget blocker code; branch on this, never on status_detail (VS-1 R-01). */
+  analysis_blocker_code?: string | null;
   /** Pending HITL review count when lifecycle_status is review_required (#712). */
   review_count?: number | null;
   /** Exact pending review item id, only when review_count is exactly 1 (#712). */

@@ -48,6 +48,8 @@ export interface DocumentInfo {
   statusDetail?: string;
   /** Whether the UI's Retry action is honest for this document (#712) */
   retryable?: boolean;
+  /** Typed active N4/budget blocker code from the backend (VS-1 R-01) */
+  analysisBlockerCode?: string;
   /** Pending HITL review count when lifecycleStatus is review_required (#712) */
   reviewCount?: number;
   /** Exact pending review item id, only when reviewCount is exactly 1 (#712) */

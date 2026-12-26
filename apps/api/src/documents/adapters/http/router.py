@@ -1196,6 +1196,9 @@ async def list_documents_for_project(
                 ),
                 lifecycle_status=lifecycle,
                 retryable=not wbs_source and not budget_blocked and document_is_retryable(lifecycle),
+                analysis_blocker_code=(
+                    blocker_code if budget_blocked and not wbs_source else None
+                ),
                 review_count=review_count if has_pending_review else None,
                 review_item_id=review_item_id if has_pending_review else None,
                 error_message=doc.parsing_error if doc.upload_status == DocumentStatus.ERROR else None,

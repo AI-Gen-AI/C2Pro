@@ -498,6 +498,7 @@ describe("ProjectDocumentsPage", () => {
           status: "error",
           lifecycleStatus: "error",
           statusDetail: "AI budget authorization required: no approved N4 spending cap is configured for this project/document. Retry will not work until the budget is configured.",
+          analysisBlockerCode: "N4_BUDGET_NOT_CONFIGURED",
           retryable: false,
         },
       ],
@@ -523,6 +524,7 @@ describe("ProjectDocumentsPage", () => {
           status: "processing",
           lifecycleStatus: "failed_retryable",
           statusDetail: "AI budget authorization required: no approved N4 spending cap is configured for this project/document. Retry will not work until the budget is configured.",
+          analysisBlockerCode: "N4_BUDGET_NOT_CONFIGURED",
           retryable: false,
         },
       ],
@@ -535,6 +537,60 @@ describe("ProjectDocumentsPage", () => {
     expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("AI budget authorization required");
     expect(screen.getByLabelText("Errors")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /retry processing large-contract\.pdf/i })).not.toBeInTheDocument();
+  });
+
+  it("VS-1 R-01: derives the N4 partial badge and read-only link from the typed code, not the copy", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [
+        {
+          id: "doc_n4_partial",
+          name: "Contrato.pdf",
+          type: "contract",
+          fileSize: 1000,
+          uploadedAt: new Date("2026-11-20T09:00:00Z"),
+          status: "failed_retryable",
+          lifecycleStatus: "failed_retryable",
+          // Localised/changed copy must not change behaviour.
+          statusDetail: "Resultados parciales de N4 disponibles, no aprobados.",
+          analysisBlockerCode: "N4_PARTIAL_RESULTS",
+          retryable: false,
+        },
+      ],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const row = screen.getByTestId("document-row-doc_n4_partial");
+    expect(row).toHaveTextContent("Partial N4 results");
+    expect(screen.getByTestId("document-n4-readonly-cta")).toHaveAttribute(
+      "href", expect.stringContaining("/documents/doc_n4_partial/n4-findings"),
+    );
+    expect(screen.queryByRole("button", { name: /retry processing contrato\.pdf/i })).not.toBeInTheDocument();
+  });
+
+  it("VS-1 R-01: status text alone, without the typed code, never opens the N4 panel", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [
+        {
+          id: "doc_text_only",
+          name: "Legacy.pdf",
+          type: "contract",
+          fileSize: 1000,
+          uploadedAt: new Date("2026-11-20T09:00:00Z"),
+          status: "failed_retryable",
+          lifecycleStatus: "failed_retryable",
+          statusDetail: "Partial N4 findings are available but not approved.",
+          retryable: false,
+        },
+      ],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    expect(screen.queryByTestId("document-n4-readonly-cta")).not.toBeInTheDocument();
+    expect(screen.getByTestId("document-row-doc_text_only")).not.toHaveTextContent("Partial N4 results");
   });
 
   it("shows a rejected document as a durable needs-changes state without a retry action (#712)", () => {

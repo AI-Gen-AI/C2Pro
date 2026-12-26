@@ -317,6 +317,8 @@ export default function ProjectDocumentsPage() {
           canReextract: doc.type === 'budget' && /\.xlsx$/i.test(doc.name),
           status,
           statusDetail: doc.statusDetail,
+          // VS-1 R-01: typed blocker code drives N4/budget badges and links.
+          analysisBlockerCode: doc.analysisBlockerCode,
           // The backend is authoritative on whether Retry is honest for this
           // lifecycle state (#712); fall back to the old polling-status
           // heuristic only for payloads that predate the field.
@@ -802,16 +804,16 @@ export default function ProjectDocumentsPage() {
                         >
                           <StatusIcon className="mr-1 h-3 w-3" />
                           {(doc.status === 'failed_retryable' || doc.status === 'error') &&
-                          doc.statusDetail?.startsWith('Partial N4 findings')
+                          doc.analysisBlockerCode === 'N4_PARTIAL_RESULTS'
                             ? 'Partial N4 results'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                              doc.statusDetail?.startsWith('An earlier N4 execution')
+                              doc.analysisBlockerCode === 'N4_PRIOR_RUN_RECONCILIATION_REQUIRED'
                               ? 'Reconciliation required'
                               : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                          doc.statusDetail?.startsWith('AI budget authorization required:')
+                          doc.analysisBlockerCode === 'N4_BUDGET_NOT_CONFIGURED'
                             ? 'Budget required'
                             : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                              doc.statusDetail?.startsWith('AI budget limit reached.')
+                              doc.analysisBlockerCode === 'N4_BUDGET_EXCEEDED'
                               ? 'Budget limit reached'
                               : LIFECYCLE_LABELS[doc.status]}
                         </Badge>
@@ -827,8 +829,8 @@ export default function ProjectDocumentsPage() {
                       </td>
                       <td className="px-4 py-4">
                         <div className="flex items-center justify-end gap-2">
-                          {(doc.statusDetail?.startsWith('Partial N4 findings') ||
-                            doc.statusDetail?.startsWith('An earlier N4 execution')) && (
+                          {(doc.analysisBlockerCode === 'N4_PARTIAL_RESULTS' ||
+                            doc.analysisBlockerCode === 'N4_PRIOR_RUN_RECONCILIATION_REQUIRED') && (
                             <Button variant="outline" size="sm" asChild>
                               <Link href={`/projects/${projectId}/documents/${doc.id}/n4-findings`}
                                 data-testid="document-n4-readonly-cta">
