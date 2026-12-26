@@ -272,6 +272,7 @@ class StructuredLinkView:
     source_assessment: Literal["NOT_ASSESSED"] = "NOT_ASSESSED"
     verified_start_date: date | None = None
     verified_activity_id: str | None = None
+    verified_activity_name: str | None = None
 
 
 def _safe_uuid(value: object) -> UUID | None:
@@ -371,6 +372,7 @@ class ReadStructuredWBSLinksService:
             source_current = False
             verified_start = None
             verified_activity_id = None
+            verified_activity_name = None
             unverified = False
             if valid and doc_id is not None and rev_id is not None:
                 document = await self.session.scalar(select(DocumentORM.id).where(
@@ -417,6 +419,9 @@ class ReadStructuredWBSLinksService:
                             )
                             if source_current and family == "schedule":
                                 verified_start = _schedule_calendar_start(row.get("start_date"))
+                                activity_name = row.get("task")
+                                if isinstance(activity_name, str):
+                                    verified_activity_name = " ".join(activity_name.split()) or None
                                 activity_id = row.get("source_activity_id")
                                 if isinstance(activity_id, str):
                                     verified_activity_id = activity_id.strip() or None
@@ -441,6 +446,7 @@ class ReadStructuredWBSLinksService:
                 wbs_baseline_id=baseline_id, wbs_node_id=node_id,
                 state=state, verified_start_date=verified_start if state == "CURRENT" else None,
                 verified_activity_id=verified_activity_id if state == "CURRENT" else None,
+                verified_activity_name=verified_activity_name if state == "CURRENT" else None,
             ))
         return output
 

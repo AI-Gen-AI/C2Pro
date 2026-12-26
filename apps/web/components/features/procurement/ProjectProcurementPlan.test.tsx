@@ -228,11 +228,13 @@ describe("Fecha necesaria en obra", () => {
       activities: [
         {
           link_event_id: "opaque-event-a",
+          activity_name: "Montar soportes",
           activity: "ACT-100",
           row_locator: "Plan!2",
         },
         {
           link_event_id: "opaque-event-b",
+          activity_name: "Instalar tubería",
           activity: "ACT-200",
           row_locator: "Plan!3",
         },
@@ -271,7 +273,11 @@ describe("Fecha necesaria en obra", () => {
     const submit = screen.getByRole("button", { name: "Comprobar fecha" });
     expect(picker).toHaveValue("");
     expect(submit).toBeDisabled();
+    expect(
+      screen.getByRole("option", { name: "Instalar tubería (Plan!3)" }),
+    ).toBeVisible();
     await user.selectOptions(picker, "opaque-event-b");
+    expect(screen.getByText("Fila de origen: Plan!3 · ACT-200.")).toBeVisible();
     expect(mock.needPreview).not.toHaveBeenCalled();
     await user.click(submit);
     expect(

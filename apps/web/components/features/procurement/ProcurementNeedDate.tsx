@@ -43,6 +43,9 @@ export function ProcurementNeedDate({
     retry: false,
   });
   const options = activities.data?.activities ?? [];
+  const selectedActivity = options.find(
+    (item) => item.link_event_id === selected,
+  );
   const previewResult = preview.data;
   const date = previewResult?.needed_on_site;
   const formatted = date
@@ -116,6 +119,7 @@ export function ProcurementNeedDate({
             <select
               id={`${id}-activity`}
               className="block max-w-full rounded-md border bg-background p-2"
+              aria-describedby={selectedActivity ? `${id}-evidence` : undefined}
               value={selected}
               onChange={(event) => {
                 setSelected(event.target.value);
@@ -125,12 +129,23 @@ export function ProcurementNeedDate({
               <option value="">Selecciona una actividad</option>
               {options.map((item) => (
                 <option key={item.link_event_id} value={item.link_event_id}>
-                  {item.activity
-                    ? `${item.activity} · ${item.row_locator}`
-                    : item.row_locator}
+                  {item.activity_name ?? "Actividad sin nombre"} (
+                  {item.row_locator})
                 </option>
               ))}
             </select>
+            {selectedActivity ? (
+              <p
+                id={`${id}-evidence`}
+                className="break-words text-xs text-muted-foreground"
+              >
+                Fila de origen: {selectedActivity.row_locator}
+                {selectedActivity.activity
+                  ? ` · ${selectedActivity.activity}`
+                  : ""}
+                .
+              </p>
+            ) : null}
             <Button
               type="submit"
               variant="secondary"

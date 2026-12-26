@@ -140,6 +140,7 @@ class ProcurementPlanView(_Strict):
 
 class NeedActivityOption(_Strict):
     link_event_id: UUID
+    activity_name: str | None
     activity: str | None
     row_locator: str
 
@@ -237,8 +238,8 @@ async def list_need_activities(
     )
     return NeedActivityOptions(
         activities=[
-            NeedActivityOption(link_event_id=link.event_id, activity=link.verified_activity_id,
-                               row_locator=link.source_locator)
+            NeedActivityOption(link_event_id=link.event_id, activity_name=link.verified_activity_name,
+                               activity=link.verified_activity_id, row_locator=link.source_locator)
             for link in links if link.state == "CURRENT" and link.verified_start_date is not None
         ],
         list_may_be_incomplete=len(links) == limit,

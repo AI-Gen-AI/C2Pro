@@ -20101,6 +20101,17 @@
             "format": "uuid",
             "title": "Link Event Id"
           },
+          "activity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Name"
+          },
           "activity": {
             "anyOf": [
               {
@@ -20119,7 +20130,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["link_event_id", "activity", "row_locator"],
+        "required": [
+          "link_event_id",
+          "activity_name",
+          "activity",
+          "row_locator"
+        ],
         "title": "NeedActivityOption"
       },
       "NeedActivityOptions": {

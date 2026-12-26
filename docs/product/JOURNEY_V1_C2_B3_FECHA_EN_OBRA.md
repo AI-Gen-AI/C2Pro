@@ -3,7 +3,7 @@
 En la tarjeta del paquete, entre **Estado de compra** y **Componentes**:
 
 1. **Consultar fecha necesaria en obra** abre la consulta y busca las actividades con un enlace humano vigente al nodo de la WBS aprobada. No preselecciona ninguna.
-2. **Actividad enlazada** muestra la referencia y la fila. **Comprobar fecha** verifica la actividad seleccionada contra el cronograma aprobado vigente.
+2. **Actividad enlazada** muestra primero el nombre de la actividad y deja la fila como evidencia secundaria. **Comprobar fecha** verifica la actividad seleccionada contra el cronograma aprobado vigente.
 3. Si la fuente se verifica, se muestra su fecha de inicio, junto con la referencia de actividad y la fila. Si no se puede verificar, se muestra «Fecha no disponible» y no se sustituye por otra actividad ni por la fecha de fin.
 
 La consulta es de solo lectura, también para un usuario con permiso de lectura. No guarda la selección ni modifica el paquete o su estado. Si se cierra la consulta, cambia la actividad o se reasigna el nodo, se descarta el resultado anterior. Guardar el vínculo queda para el corte 2.

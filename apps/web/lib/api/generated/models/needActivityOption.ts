@@ -40,6 +40,7 @@
 
 export interface NeedActivityOption {
   link_event_id: string;
+  activity_name: string | null;
   activity: string | null;
   row_locator: string;
 }

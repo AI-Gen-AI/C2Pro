@@ -248,7 +248,8 @@ async def test_need_date_preview_requires_exact_link_on_existing_package(monkeyp
             assert activities.status_code == 200
             assert activities.headers["Cache-Control"] == "private, no-store"
             assert activities.json() == {"activities": [{
-                "link_event_id": str(link.event_id), "activity": "ACT-100", "row_locator": "Sheet!2",
+                "link_event_id": str(link.event_id), "activity_name": "Foundations",
+                "activity": "ACT-100", "row_locator": "Sheet!2",
             }], "list_may_be_incomplete": False}
             url = f"{path}/{package}/need-date-preview"
             assert (await http.get(url)).status_code == 422

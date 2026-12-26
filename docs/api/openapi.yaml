@@ -13877,6 +13877,11 @@ components:
           type: string
           format: uuid
           title: Link Event Id
+        activity_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity Name
         activity:
           anyOf:
           - type: string
@@ -13889,6 +13894,7 @@ components:
       type: object
       required:
       - link_event_id
+      - activity_name
       - activity
       - row_locator
       title: NeedActivityOption
