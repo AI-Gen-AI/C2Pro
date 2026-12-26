@@ -1003,6 +1003,22 @@ jobs:
           DATABASE_URL="$N4_SCRATCH_DSN" TEST_DATABASE_URL="$N4_SCRATCH_DSN" \
             python -m alembic upgrade head
 
+      # N4 disclosure tests exercise Presidio's real anonymizer. Provision the
+      # pinned model here so spaCy never attempts a runtime compatibility lookup.
+      - name: Install SHA-256-verified Spanish spaCy model for N4 tests
+        run: |
+          set -euo pipefail
+          wheel="$RUNNER_TEMP/es_core_news_md-3.7.0-py3-none-any.whl"
+          curl --fail --proto '=https' --proto-redir '=https' \
+            --location --retry 3 --max-time 180 \
+            --output "$wheel" \
+            "https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.7.0/es_core_news_md-3.7.0-py3-none-any.whl"
+          printf '%s  %s\n' \
+            '0d6d6ebed875869a9759c8c096f2cef581fa32d861646030f771c83e5799de82' "$wheel" \
+            | sha256sum --check --status
+          python -m pip install --no-deps --force-reinstall "$wheel"
+          python -c 'import importlib.metadata as metadata; import spacy; assert metadata.version("es-core-news-md") == "3.7.0"; spacy.load("es_core_news_md")'
+
       - name: N4 ledger PostgreSQL suites (JV1-A0c, no skips, A2 IDs)
         working-directory: apps/api
         env:

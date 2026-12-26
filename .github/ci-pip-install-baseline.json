@@ -117,6 +117,20 @@
     {
       "behavior": {
         "env": {},
+        "run": "set -euo pipefail\nwheel=\"$RUNNER_TEMP/es_core_news_md-3.7.0-py3-none-any.whl\"\ncurl --fail --proto '=https' --proto-redir '=https' \\\n  --location --retry 3 --max-time 180 \\\n  --output \"$wheel\" \\\n  \"https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.7.0/es_core_news_md-3.7.0-py3-none-any.whl\"\nprintf '%s  %s\\n' \\\n  '0d6d6ebed875869a9759c8c096f2cef581fa32d861646030f771c83e5799de82' \"$wheel\" \\\n  | sha256sum --check --status\npython -m pip install --no-deps --force-reinstall \"$wheel\"\npython -c 'import importlib.metadata as metadata; import spacy; assert metadata.version(\"es-core-news-md\") == \"3.7.0\"; spacy.load(\"es_core_news_md\")'\n",
+        "shell": null,
+        "working_directory": null
+      },
+      "context": ".github/workflows/ci.yml::jobs.backend-migrations::name:Install SHA-256-verified Spanish spaCy model for N4 tests",
+      "file": ".github/workflows/ci.yml",
+      "owner": "@AI-Gen-AI",
+      "reason": "N4 disclosure tests require es_core_news_md 3.7.0. Download the pinned HTTPS wheel and verify its SHA-256 before forced no-dependency installation; verify model availability before running the PostgreSQL suite.",
+      "remediation_issue": "#1485",
+      "sha256": "e29d75732fbcf4e2799ee28c9234e12e61ac7eeba6d4d68ed712e47750271cac"
+    },
+    {
+      "behavior": {
+        "env": {},
         "run": "pip install \"https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.7.0/es_core_news_md-3.7.0-py3-none-any.whl\"",
         "shell": null,
         "working_directory": null
