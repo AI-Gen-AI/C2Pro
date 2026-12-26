@@ -1,5 +1,5 @@
 """
-Composite File Parser Adapter.
+Composite File Parser Adapter (TS-UD-DOC-XLS-001).
 
 This adapter implements the IFileParserService port, delegating parsing
 to specific parsers based on document type and format.
@@ -12,7 +12,11 @@ from typing import Any
 from src.budget_forecast.source import BudgetSourceError, extract_xlsx_budget
 from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser, BC3ParsingError
 from src.documents.adapters.parsers.docx_file_parser import DocxFileParser, DocxParsingError
-from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser, ExcelParsingError
+from src.documents.adapters.parsers.excel_file_parser import (
+    ExcelFileParser,
+    ExcelParsingError,
+    ForecastBudgetUpload,
+)
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser, PDFParsingError
 from src.documents.adapters.parsers.source_inventory import (
     inspect_docx_source_inventory,
@@ -124,23 +128,27 @@ class CompositeFileParser(IFileParserService):
                     return {
                         "file_format": file_format,
                         "schedule": schedule,
-                        "document_coverage": await self.excel_parser.inspect_coverage(file_path),
+                        "document_coverage": getattr(schedule, "coverage", None) or await self.excel_parser.inspect_coverage(file_path),
                     }
                 except ExcelParsingError as e:
                     raise ValueError(f"Excel schedule parsing failed: {e}")
             if document.document_type == DocumentType.BUDGET:
                 try:
-                    budget = await self.excel_parser.parse_budget(file_path)
+                    budget = await self.excel_parser.parse_budget(
+                        file_path, route_forecast_upload=file_format == ".xlsx"
+                    )
                     return {
                         "file_format": file_format,
                         "budget": budget,
-                        "document_coverage": await self.excel_parser.inspect_coverage(file_path),
+                        "document_coverage": getattr(budget, "coverage", None) or await self.excel_parser.inspect_coverage(file_path),
                     }
                 except ExcelParsingError as e:
-                    # The existing budget reader expects quantity and unit price.
-                    # A forecast workbook is allowed to contain extended amounts only.
-                    # It must still pass the strict item/amount/currency parser.
-                    if file_format == ".xlsx" and "Missing one or more required headers" in str(e):
+                    # Explicit amount-only forecasts keep their stricter upload contract.
+                    # The existing fallback also supports legacy forecast-only headers.
+                    if file_format == ".xlsx" and (
+                        isinstance(e, ForecastBudgetUpload)
+                        or "Missing one or more required headers" in str(e)
+                    ):
                         try:
                             source = await asyncio.to_thread(file_path.read_bytes)
                             extracted = await asyncio.to_thread(extract_xlsx_budget, source)

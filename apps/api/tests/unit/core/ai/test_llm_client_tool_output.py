@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,6 +11,20 @@ import pytest
 from src.core.ai.anthropic_wrapper import AIRequest, AnthropicWrapper
 from src.core.ai.llm_client import LLMClient, LLMPartialGenerationError, LLMRequest, LLMResponse
 from src.core.ai.model_router import AITaskType, ModelTier
+
+
+@pytest.fixture(autouse=True)
+def admit_simulated_wire(monkeypatch):
+    """These component tests have fake SDKs; document authority has distinct tests."""
+    from src.core.ai import anthropic_wrapper, llm_client
+
+    @asynccontextmanager
+    async def wire(**_kwargs):
+        yield None
+
+    monkeypatch.setattr(llm_client, "require_document_egress_context", lambda: None)
+    monkeypatch.setattr(anthropic_wrapper, "require_document_egress_context", lambda: None)
+    monkeypatch.setattr(llm_client, "document_wire_guard", wire)
 
 
 def _bare_client() -> LLMClient:

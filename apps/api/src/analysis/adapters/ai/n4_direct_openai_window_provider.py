@@ -105,7 +105,7 @@ class DirectOpenAIN4WindowProvider:
         if _estimate_max_charge(self.route, request) > self.reservation_usd:
             raise FallbackUnavailable("Worst-case cost exceeds committed per-window escrow")
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(90, connect=15), follow_redirects=False,
+            timeout=httpx.Timeout(90, connect=15), follow_redirects=False, trust_env=False,
         ) as client:
             receipt = await _invoke(self.route, request, key=key, client=client)
         # The runner settles the complete measured cost, including overruns,

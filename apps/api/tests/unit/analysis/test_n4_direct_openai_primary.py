@@ -63,6 +63,20 @@ async def test_openai_direct_denies_unreserved_oversize_no_network(monkeypatch):
         await provider.generate(window=window,tenant_id=uuid4(),request_id=str(uuid4()))
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    from src.analysis.adapters.graph import n4_governed_bridge as bridge
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 def test_openai_direct_unapproved_route_denied(monkeypatch):
     monkeypatch.setenv("C2PRO_N4_DIRECT_OPENAI_ROUTE", json.dumps({
         "provider":"gemini","model":"gemini-test","context_tokens":100000,
