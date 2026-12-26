@@ -322,4 +322,71 @@ describe("Fecha necesaria en obra", () => {
     expect(await screen.findByText(/Fecha no disponible/)).toBeVisible();
     expect(document.querySelector("time")).not.toBeInTheDocument();
   });
+
+  it("can retry a failed activity list and reports an empty result without guessing", async () => {
+    mock.needActivities
+      .mockReset()
+      .mockRejectedValueOnce(new Error("source unreachable"))
+      .mockResolvedValueOnce({ activities: [], list_may_be_incomplete: true });
+    const user = mountNeedDate();
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudieron consultar las actividades",
+    );
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(
+      await screen.findByText(/No se encontraron actividades vigentes/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Se muestran hasta 20 enlaces recientes/),
+    ).toBeVisible();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(mock.needPreview).not.toHaveBeenCalled();
+  });
+
+  it("shows unnamed evidence and rechecks the same row after a temporary preview error", async () => {
+    mock.needActivities.mockResolvedValue({
+      activities: [
+        {
+          link_event_id: "opaque-event-c",
+          activity_name: null,
+          activity: null,
+          row_locator: "Plan!4",
+        },
+      ],
+      list_may_be_incomplete: false,
+    });
+    mock.needPreview
+      .mockRejectedValueOnce(new Error("source unreachable"))
+      .mockResolvedValueOnce({
+        needed_on_site: "2026-11-01",
+        activity: "H4",
+        row_locator: "Plan!4",
+      });
+    const user = mountNeedDate();
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    const picker = await screen.findByRole("combobox", {
+      name: "Actividad enlazada",
+    });
+    expect(
+      screen.getByRole("option", { name: "Actividad sin nombre (Plan!4)" }),
+    ).toBeVisible();
+    await user.selectOptions(picker, "opaque-event-c");
+    expect(screen.getByText("Fila de origen: Plan!4.")).toBeVisible();
+    const submit = screen.getByRole("button", { name: "Comprobar fecha" });
+    await user.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo comprobar la fecha",
+    );
+    expect(document.querySelector("time")).not.toBeInTheDocument();
+    await user.click(submit);
+    expect(
+      await screen.findByText(/Cronograma aprobado: H4 · Plan!4/),
+    ).toBeVisible();
+    expect(mock.needPreview).toHaveBeenCalledTimes(2);
+  });
 });
