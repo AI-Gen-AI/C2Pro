@@ -1,0 +1,18 @@
+name: G2 isolated C2Pro E2E
+on:
+  push:
+    branches: [ops/g2-clerk-preflight-20261227]
+    paths: [.github/workflows/g2-isolated-e2e.yml]
+permissions: {}
+jobs:
+  e2e:
+    runs-on: [g2-t6-c2ede74dccc3a11dd34389f4]
+    environment: c2pro-e2e-isolado
+    timeout-minutes: 30
+    env:
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+    steps:
+      - name: Run isolated journey
+        shell: bash
+        run: bash /e2e-job.sh
