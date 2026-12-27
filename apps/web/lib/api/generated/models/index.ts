@@ -423,6 +423,8 @@ export * from "./procurementPackageView";
 export * from "./procurementPlanView";
 export * from "./procurementWBSLinkHistory";
 export * from "./procurementWBSLinkView";
+export * from "./projectAiAuthorizationView";
+export * from "./projectAiAuthorizationViewAvailableAuthorizationsItem";
 export * from "./projectCreateRequest";
 export * from "./projectDetailResponse";
 export * from "./projectIdentity";
