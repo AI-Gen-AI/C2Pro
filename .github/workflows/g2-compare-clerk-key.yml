@@ -1,0 +1,28 @@
+name: G2 compare test credential identity
+on:
+  push:
+    branches:
+      - ops/g2-clerk-preflight-20261227
+    paths:
+      - .github/workflows/g2-compare-clerk-key.yml
+permissions: {}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    environment: c2pro-e2e-isolado
+    timeout-minutes: 2
+    env:
+      G2_TEST_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      G2_REFERENCE: ${{ secrets.G2_T6_FINGERPRINT }}
+    steps:
+      - name: Compare key identity without printing values
+        run: |
+          python3 - <<'PY'
+          import hashlib, hmac, os, sys
+          a=os.environ.get('G2_TEST_KEY','')
+          b=os.environ.get('G2_REFERENCE','')
+          if not a.startswith('sk_test_') or len(b)!=64:
+              print('COMPARISON_UNAVAILABLE')
+              sys.exit(1)
+          print('SAME_KEY' if hmac.compare_digest(hashlib.sha256(a.encode()).hexdigest(),b) else 'DIFFERENT_KEYS')
+          PY
