@@ -26,7 +26,7 @@ jobs:
           if not secret.startswith("sk_test_") or not public.startswith("pk_test_"):
               print("FAIL: development secret or publishable key missing")
               sys.exit(1)
-          req = urllib.request.Request("https://api.clerk.com/v1/users?limit=1", headers={"Authorization": "Bearer " + secret, "Accept": "application/json"})
+          req = urllib.request.Request("https://api.clerk.com/v1/users?limit=1", headers={"Authorization": "Bearer " + secret, "Accept": "application/json", "User-Agent": "C2Pro-E2E-Preflight/1.0"})
           try:
               with urllib.request.urlopen(req, timeout=20) as resp:
                   if resp.status != 200:
