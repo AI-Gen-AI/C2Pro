@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Coroutine
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict
 
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
 from src.core.security import CurrentTenantId, CurrentUserId
 from src.projects.adapters.persistence.project_ai_authorization import (
@@ -86,8 +88,7 @@ class RevokeProjectAi(BaseModel):
 @router.get(_PATH, response_model=ProjectAiAuthorizationView)
 async def read_project_ai_authorization(
     project_id: UUID,
-    tenant_id: CurrentTenantId,
-    caller: CurrentUserId,
+    current_user: Annotated[User, Depends(get_current_user)],
 ) -> ProjectAiAuthorizationView:
     """The project's AI consent state, as the administration screen needs it.
 
@@ -98,7 +99,11 @@ async def read_project_ai_authorization(
     """
     from sqlalchemy import text
 
+    tenant_id = current_user.tenant_id
+    caller = current_user.id
     async with get_session_with_tenant(tenant_id) as session:
+        # Same access rule as every other project route: the project must exist in the caller's
+        # tenant, otherwise 404 without disclosing whether it exists elsewhere.
         project_exists = await session.scalar(
             text("SELECT 1 FROM public.projects WHERE tenant_id = :tenant AND id = :project"),
             {"tenant": tenant_id, "project": project_id},

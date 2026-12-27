@@ -36,6 +36,7 @@ def _args(**overrides: Any) -> argparse.Namespace:
         "register_authorization": False,
         "evidence_locator": None,
         "verified_by": None,
+        "operator": "g2-operador",
         "valid_from": None,
         "valid_until": None,
         "assign_admin": False,
@@ -67,6 +68,7 @@ class _Session:
         self.authorization_valid = authorization_valid
         self.admin = admin
         self.statements: list[str] = []
+        self.calls: list[tuple[str, dict[str, Any]]] = []
         self.commits = 0
 
     async def scalar(self, statement: Any, params: Any = None) -> Any:
@@ -84,6 +86,7 @@ class _Session:
     async def execute(self, statement: Any, params: Any = None) -> Any:
         sql = str(statement)
         self.statements.append(sql)
+        self.calls.append((sql, dict(params or {})))
         if "project_ai_admin_assignments" in sql and "INSERT" in sql:
             self.admin = True
         if "project_ai_customer_authorizations" in sql and "INSERT" in sql:
@@ -238,3 +241,24 @@ async def test_the_happy_path_registers_assigns_and_records_the_grant() -> None:
     assert "INSERT INTO public.project_ai_customer_authorizations" in joined
     assert "INSERT INTO public.project_ai_admin_assignments" in joined
     assert "INSERT INTO public.project_ai_authorization_events" in joined
+
+
+def test_the_operator_identity_is_required_and_recorded() -> None:
+    with pytest.raises(ValueError, match="--operator"):
+        consent.build_plan(_args(authorization_ref=str(uuid4()), operator=""), now=NOW)
+
+    plan = consent.build_plan(_args(authorization_ref=str(uuid4())), now=NOW)
+    assert plan.operator == "g2-operador"
+
+
+@pytest.mark.asyncio
+async def test_the_operator_identity_reaches_the_audit_event() -> None:
+    plan = consent.build_plan(_args(authorization_ref=str(uuid4())), now=NOW)
+    session = _Session(authorization_valid=True, admin=True, tenant=plan.tenant_id)
+
+    summary = await consent.apply_plan(session, plan)
+
+    assert summary["operator"] == "g2-operador"
+    event_calls = [c for c in session.calls if "project_ai_authorization_events" in c[0]]
+    assert event_calls, "the grant must reach the append-only events table"
+    assert event_calls[0][1]["operator"] == "g2-operador"

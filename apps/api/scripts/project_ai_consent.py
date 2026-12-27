@@ -62,6 +62,7 @@ logger = structlog.get_logger()
 
 MAX_EVIDENCE_LOCATOR = 256
 MAX_VERIFIED_BY = 128
+MAX_OPERATOR = 128
 
 
 class ConsentRefused(RuntimeError):
@@ -81,6 +82,7 @@ class Plan:
     valid_from: datetime | None
     valid_until: datetime | None
     verified_by: str
+    operator: str
     assign_admin: bool
     grant: bool
     steps: list[str] = field(default_factory=list)
@@ -105,6 +107,11 @@ def build_plan(args: argparse.Namespace, *, now: datetime | None = None) -> Plan
     authorization_ref = getattr(args, "authorization_ref", None)
     evidence_locator = (getattr(args, "evidence_locator", None) or "").strip()
     verified_by = (getattr(args, "verified_by", None) or "").strip()
+    operator = (getattr(args, "operator", None) or "").strip()
+    if not operator:
+        raise ValueError("--operator is required: the audit event records who ran the command")
+    if len(operator) > MAX_OPERATOR:
+        raise ValueError(f"--operator is longer than {MAX_OPERATOR} characters")
 
     if not register and not authorization_ref:
         raise ValueError(
@@ -156,6 +163,7 @@ def build_plan(args: argparse.Namespace, *, now: datetime | None = None) -> Plan
         valid_from=valid_from,
         valid_until=valid_until,
         verified_by=verified_by,
+        operator=operator,
         assign_admin=assign_admin,
         grant=grant,
         steps=steps,
@@ -257,6 +265,7 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
             project=plan.project_id,
             actor=plan.actor_id,
             customer_authorization_ref=plan.authorization_ref,
+            operator_identity=plan.operator,
         )
 
     await session.commit()
@@ -268,6 +277,7 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
         "valid_from": plan.valid_from.isoformat() if plan.valid_from else None,
         "valid_until": plan.valid_until.isoformat() if plan.valid_until else None,
         "actor_id": str(plan.actor_id),
+        "operator": plan.operator,
     }
 
 
@@ -343,6 +353,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--tenant-id", required=True)
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--actor-id", help="the administrator who decides; required unless --show")
+    parser.add_argument(
+        "--operator",
+        help="identity of the person running this command (name or account); recorded in the audit event",
+    )
     parser.add_argument("--authorization-ref", help="UUID of an authorization already registered")
     parser.add_argument(
         "--register-authorization",
@@ -379,6 +393,9 @@ async def _run(args: argparse.Namespace) -> int:
         if not args.actor_id:
             print("error: --actor-id is required unless --show", file=sys.stderr)
             return 1
+        if not (args.operator or "").strip():
+            print("error: --operator is required: the audit event records who ran the command", file=sys.stderr)
+            return 1
         try:
             plan = build_plan(args)
         except (ValueError, TypeError) as exc:
@@ -393,6 +410,7 @@ async def _run(args: argparse.Namespace) -> int:
                         "project_id": str(plan.project_id),
                         "actor_id": str(plan.actor_id),
                         "authorization_ref": str(plan.authorization_ref),
+                        "operator": plan.operator,
                         "steps": plan.steps,
                     },
                     ensure_ascii=False,
