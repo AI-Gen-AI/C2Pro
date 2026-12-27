@@ -581,14 +581,24 @@ def test_processing_task_forwards_the_pinned_revision_to_the_worker() -> None:
 # --- delete blocked by provenance rows (punto 5 del encargo de demo) ------------------------
 
 
-def _fk_violation(constraint: str) -> IntegrityError:
+class _DriverError(Exception):
+    """Lo que expone el driver: el SQLSTATE es lo que decide si el borrado se explica o revienta."""
+
+    def __init__(self, message: str, sqlstate: str = "23503") -> None:
+        super().__init__(message)
+        self.sqlstate = sqlstate
+        self.pgcode = sqlstate
+
+
+def _fk_violation(constraint: str, sqlstate: str = "23503") -> IntegrityError:
     """What PostgreSQL raises when a row still references the document's revision."""
     return IntegrityError(
         "DELETE FROM documents",
         {},
-        Exception(
+        _DriverError(
             'update or delete on table "documents" violates foreign key constraint '
-            f'"{constraint}" on table "otra"'
+            f'"{constraint}" on table "otra"',
+            sqlstate=sqlstate,
         ),
     )
 
@@ -656,3 +666,19 @@ async def test_delete_of_an_errored_document_still_succeeds_and_removes_its_obje
 
     assert document.id not in doc_repo.documents
     assert storage.objects == {}
+
+
+@pytest.mark.asyncio
+async def test_a_non_foreign_key_integrity_error_still_fails_loudly(tmp_path: Path) -> None:
+    """Solo una clave foránea se traduce a 409. Cualquier otra violación sigue siendo un fallo real."""
+    storage, doc_repo, rev_repo = _MemoryStorage(tmp_path), _DocumentRepo(), _RevisionRepo()
+    tenant_id = uuid4()
+    _, document = await _upload(
+        storage, doc_repo, rev_repo, tenant_id=tenant_id, project_id=uuid4(), content=b"%PDF A"
+    )
+    doc_repo.fail_delete = _fk_violation("uq_algo", sqlstate="23505")
+
+    with pytest.raises(IntegrityError):
+        await _delete_use_case(storage, doc_repo, document).execute(document.id, uuid4(), tenant_id)
+
+    assert storage.deleted_prefixes == [] and storage.deleted_files == []
