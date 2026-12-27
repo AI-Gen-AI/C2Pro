@@ -1,0 +1,27 @@
+name: G2 private VPS connectivity preflight
+on:
+  push:
+    branches:
+      - ops/g2-clerk-preflight-20261227
+    paths:
+      - .github/workflows/g2-vps-connectivity.yml
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: c2pro-e2e-isolado
+    timeout-minutes: 2
+    env:
+      G2_HOST: ${{ secrets.G2_T6_VPS_HOST }}
+    steps:
+      - name: Check existing SSH endpoint
+        run: |
+          python3 - <<'PY'
+          import os, socket, sys
+          try:
+              with socket.create_connection((os.environ['G2_HOST'],22),timeout=10):
+                  print("VPS_SSH_REACHABLE")
+          except Exception as e:
+              print("VPS_SSH_UNREACHABLE", type(e).__name__)
+              sys.exit(1)
+          PY
