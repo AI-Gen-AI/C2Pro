@@ -64,6 +64,13 @@ _MESSAGES = {
     **BLOCKER_MESSAGES,
 }
 
+def _is_ai_authorization_blocker(blocker_code: object) -> bool:
+    return blocker_code in (
+        "DOCUMENT_AI_EGRESS_BLOCKED",
+        FailureCode.AI_AUTHORIZATION_REQUIRED,
+    )
+
+
 _FAILED_STATES = frozenset(
     {DocumentLifecycleStatus.ERROR, DocumentLifecycleStatus.FAILED_RETRYABLE}
 )
@@ -114,6 +121,12 @@ def public_processing_failure(
         if isinstance(recovery, dict) and recovery.get("outcome") == "fail_retryable"
         else None
     )
+    # The stored blocker is evidence of the last attempt, not of the project's current consent. If
+    # consent exists now, the document is no longer blocked: it is a failure that can be retried, and
+    # the next attempt replaces the marker with its own result. Without this, the buyer would keep
+    # reading "Bloqueado" while the retry already works.
+    if _is_ai_authorization_blocker(blocker_code) and context.ai_consent_granted is True:
+        blocker_code = None
     denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
     retryable = denial is None
     if denial is not None:

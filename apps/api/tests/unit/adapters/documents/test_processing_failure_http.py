@@ -218,7 +218,7 @@ def route_client(monkeypatch):
     doc = make_document()
     stmt_results = SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: doc))
     project_session = AsyncMock()
-    project_session.execute.side_effect = [stmt_results, [(DOC, True, None, False, None, None)]]
+    project_session.execute.side_effect = [stmt_results, [(DOC, True, None, False, None, None, None)]]
     project = SimpleNamespace(
         id=PROJECT,
         tenant_id=TENANT,
@@ -251,7 +251,7 @@ def route_client(monkeypatch):
     app.dependency_overrides[get_current_user_id_with_bearer] = lambda: USER
     app.dependency_overrides[get_current_tenant_id] = lambda: TENANT
     app.dependency_overrides[get_session] = lambda: AsyncMock(
-        execute=AsyncMock(return_value=[(DOC, True, None, False, None, None)])
+        execute=AsyncMock(return_value=[(DOC, True, None, False, None, None, None)])
     )
     app.dependency_overrides[documents.get_get_document_with_clauses_use_case] = lambda: (
         SimpleNamespace(execute=AsyncMock(return_value=doc))
@@ -332,7 +332,9 @@ def test_rejected_document_only_offers_retry_when_post_can_queue(monkeypatch, pr
     doc = make_document(status=DocumentStatus.NEEDS_CHANGES, parsing_error=None)
     app = FastAPI()
     app.include_router(documents.router)
-    session = AsyncMock(execute=AsyncMock(return_value=[(DOC, prior_usage, None, False, None, None)]))
+    session = AsyncMock(
+        execute=AsyncMock(return_value=[(DOC, prior_usage, None, False, None, None, None)])
+    )
     repo = SimpleNamespace(
         session=session,
         get_by_id=AsyncMock(return_value=doc),

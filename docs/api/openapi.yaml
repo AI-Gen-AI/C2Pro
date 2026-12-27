@@ -928,6 +928,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization:
+    get:
+      tags:
+      - Project AI authorization
+      summary: Read Project Ai Authorization
+      description: 'The project''s AI consent state, as the administration screen
+        needs it.
+
+
+        ``effective`` is derived, never stored: ``never`` when no decision exists,
+        ``granted`` when the
+
+        last decision is a grant whose customer authorization is still valid, ``revoked``
+        after a
+
+        revocation, and ``expired`` when the grant''s authorization is no longer valid.
+        An unknown
+
+        project answers 404 rather than disclosing whether it exists in another tenant.'
+      operationId: read_project_ai_authorization_api_v1_projects__project_id__document_ai_authorization_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAiAuthorizationView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/document-ai-authorization/grant:
     post:
       tags:
@@ -12754,6 +12797,8 @@ components:
       - N4_PARTIAL_RESULTS
       - N4_PRIOR_RUN_RECONCILIATION_REQUIRED
       - RETRY_UNAVAILABLE
+      - STRUCTURED_SOURCE_FORMAT
+      - AI_AUTHORIZATION_REQUIRED
       title: FailureCode
     FindingClassification:
       properties:
@@ -14501,6 +14546,55 @@ components:
       - baseline_id
       - baseline_no
       title: ProcurementWBSLinkView
+    ProjectAiAuthorizationView:
+      properties:
+        project_id:
+          type: string
+          format: uuid
+          title: Project Id
+        effective:
+          type: string
+          title: Effective
+        last_decision_kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Decision Kind
+        last_decision_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Decision At
+        last_decision_authorization_ref:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Last Decision Authorization Ref
+        caller_is_project_ai_admin:
+          type: boolean
+          title: Caller Is Project Ai Admin
+        available_authorizations:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          title: Available Authorizations
+          default: []
+        assigned_admins:
+          type: integer
+          title: Assigned Admins
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - project_id
+      - effective
+      - caller_is_project_ai_admin
+      title: ProjectAiAuthorizationView
+      description: 'Read-only consent state. Identifiers, labels and instants only:
+        no evidence text, no secrets.'
     ProjectCreateRequest:
       properties:
         name:
