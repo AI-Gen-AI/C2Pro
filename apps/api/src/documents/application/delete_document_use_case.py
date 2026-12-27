@@ -55,6 +55,19 @@ _DELETE_BLOCKED_DETAIL = (
 )
 
 
+FOREIGN_KEY_VIOLATION = "23503"
+
+
+def _sqlstate(exc: IntegrityError) -> str:
+    """The PostgreSQL SQLSTATE of the driver error, or an empty string when it is not exposed."""
+    orig = getattr(exc, "orig", None)
+    for attribute in ("sqlstate", "pgcode"):
+        value = getattr(orig, attribute, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
 def _integrity_constraint(exc: IntegrityError) -> str:
     """The known provenance constraint named by the database error, or an empty string."""
     message = str(getattr(exc, "orig", exc))
@@ -98,12 +111,19 @@ class DeleteDocumentUseCase:
             # The same holds for the N4 ledger, human review decisions, extracted stakeholders and
             # revision-bound clauses: the delete is refused, never an unhandled 500. The constraint
             # is logged so the next occurrence is diagnosable without the server traceback.
+            sqlstate = _sqlstate(exc)
+            if sqlstate != FOREIGN_KEY_VIOLATION:
+                # Only a foreign-key refusal is a legitimate "this document is referenced". Any other
+                # integrity error is a defect and must keep failing loudly.
+                raise
             constraint = _integrity_constraint(exc)
+            # Never the whole exception: the constraint name and the SQLSTATE are enough to diagnose
+            # it, and the driver message can carry row values.
             logger.warning(
                 "document_delete_blocked_by_integrity",
                 document_id=str(document_id),
                 constraint=constraint or "unrecognized",
-                error=str(getattr(exc, "orig", exc)),
+                sqlstate=sqlstate,
             )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
