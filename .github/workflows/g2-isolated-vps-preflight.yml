@@ -1,0 +1,41 @@
+name: G2 isolated VPS runner preflight
+on:
+  push:
+    branches:
+      - ops/g2-clerk-preflight-20261227
+    paths:
+      - .github/workflows/g2-isolated-vps-preflight.yml
+permissions: {}
+jobs:
+  verify:
+    runs-on: [g2-t6-c2ede74dccc3a11dd34389f4]
+    environment: c2pro-e2e-isolado
+    timeout-minutes: 3
+    env:
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+    steps:
+      - name: Confirm isolation and development authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, socket, sys, urllib.error, urllib.request
+          ip=os.environ.get('G2_DENY_IP','')
+          if not ip: print('ISOLATION_NOT_PROVEN'); sys.exit(1)
+          with socket.socket() as sock:
+              sock.settimeout(3)
+              if sock.connect_ex((ip,22)) == 0:
+                  print('ISOLATION_FAIL_HOST_REACHABLE'); sys.exit(1)
+          secret=os.environ.get('CLERK_SECRET_KEY','')
+          public=os.environ.get('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY','')
+          if not secret.startswith('sk_test_') or not public.startswith('pk_test_'):
+              print('DEV_CREDENTIALS_MISSING'); sys.exit(1)
+          req=urllib.request.Request('https://api.clerk.com/v1/users?limit=1',headers={'Authorization':'Bearer '+secret,'Accept':'application/json','User-Agent':'C2Pro-E2E-Preflight/1.0'})
+          try:
+              with urllib.request.urlopen(req,timeout=20) as response:
+                  if response.status != 200: sys.exit(1)
+              print('VPS_RUNNER_ISOLATION_AND_CLERK_OK')
+          except urllib.error.HTTPError as error:
+              print('CLERK_HTTP',error.code); sys.exit(1)
+          PY
