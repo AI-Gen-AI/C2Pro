@@ -150,3 +150,36 @@ async def test_a_project_in_the_callers_tenant_returns_its_state() -> None:
     assert view.caller_is_project_ai_admin is False
     assert view.assigned_admins == 0
     assert view.available_authorizations == []
+
+
+@pytest.mark.asyncio
+async def test_only_a_project_ai_admin_sees_the_evidence_locators() -> None:
+    """Decision del orquestador (27/12, 19:21): el localizador de la evidencia y la referencia de la
+    autorizacion solo los ve un administrador de IA del proyecto. El resto ve el estado, la decision
+    y su fecha, pero ni referencia ni lista de autorizaciones."""
+    from datetime import UTC, datetime
+
+    reference = uuid4()
+    last = ("grant", datetime(2026, 12, 27, 17, 0, tzinfo=UTC), reference)
+    available = [
+        (reference, "DPA-2026-014#3.2", datetime(2026, 12, 27, tzinfo=UTC), datetime(2027, 3, 31, tzinfo=UTC)),
+    ]
+
+    admin_view = await _call(
+        _Session(project_exists=True, is_admin=True, admins=1, last=last, available=available)
+    )
+    member_view = await _call(
+        _Session(project_exists=True, is_admin=False, admins=1, last=last, available=available)
+    )
+
+    assert admin_view.effective == "granted"
+    assert admin_view.last_decision_authorization_ref == reference
+    assert [item["evidence_locator"] for item in admin_view.available_authorizations] == [
+        "DPA-2026-014#3.2"
+    ]
+
+    assert member_view.effective == "granted"
+    assert member_view.last_decision_at == admin_view.last_decision_at
+    assert member_view.last_decision_authorization_ref is None
+    assert member_view.available_authorizations == []
+    assert member_view.caller_is_project_ai_admin is False

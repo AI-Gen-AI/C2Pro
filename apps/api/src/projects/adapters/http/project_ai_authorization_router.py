@@ -159,6 +159,7 @@ async def read_project_ai_authorization(
             {"tenant": tenant_id, "project": project_id},
         )
 
+    is_project_ai_admin = is_admin is not None
     available_ids = {str(row[0]) for row in available}
     effective = effective_consent(
         last[0] if last is not None else None,
@@ -171,9 +172,14 @@ async def read_project_ai_authorization(
         effective=effective,
         last_decision_kind=last[0] if last is not None else None,
         last_decision_at=last[1].isoformat() if last is not None and last[1] is not None else None,
-        last_decision_authorization_ref=last[2] if last is not None else None,
-        caller_is_project_ai_admin=is_admin is not None,
-        available_authorizations=[
+        # The evidence locators name where the customer's agreement is filed: only the project's AI
+        # administrators see them. Everyone else gets the state, the decision and its date, but no
+        # reference and an empty list.
+        last_decision_authorization_ref=(
+            last[2] if last is not None and is_project_ai_admin else None
+        ),
+        caller_is_project_ai_admin=is_project_ai_admin,
+        available_authorizations=[] if not is_project_ai_admin else [
             {
                 "id": str(row[0]),
                 "evidence_locator": row[1],
