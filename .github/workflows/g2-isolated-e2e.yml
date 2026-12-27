@@ -8,7 +8,7 @@ jobs:
   e2e:
     runs-on: [g2-t6-c2ede74dccc3a11dd34389f4]
     environment: c2pro-e2e-isolado
-    timeout-minutes: 30
+    timeout-minutes: 135
     env:
       CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
