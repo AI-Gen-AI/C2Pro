@@ -6,7 +6,12 @@ from typing import Protocol
 from src.core.json_types import JsonDict
 from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_CODE, PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode, ProcessingFailure
-from src.documents.application.retry_policy import RetryContext, RetryDocument, retry_denial
+from src.documents.application.retry_policy import (
+    RetryContext,
+    RetryDocument,
+    retry_denial,
+    structured_budget_format,
+)
 
 
 class DocumentDiagnostics(RetryDocument, Protocol):
@@ -17,7 +22,22 @@ class DocumentDiagnostics(RetryDocument, Protocol):
     def updated_at(self) -> datetime | None: ...
 
 
-BLOCKER_MESSAGES = {
+BLOCKERSTRUCTURED_SOURCE_FORMAT_MESSAGES = {
+    ".pdf": (
+        "El presupuesto tiene que estar en Excel (.xlsx). Este archivo es PDF y C2Pro no puede "
+        "extraer las partidas, así que no hay nada que comparar con el contrato. Convierte el "
+        "presupuesto a Excel y súbelo como nueva versión; si no tienes el Excel, pídelo a quien "
+        "emitió la oferta."
+    ),
+    ".docx": (
+        "El presupuesto tiene que estar en Excel (.xlsx). Este archivo es Word y C2Pro no puede "
+        "extraer las partidas, así que no hay nada que comparar con el contrato. Convierte el "
+        "presupuesto a Excel y súbelo como nueva versión; si no tienes el Excel, pídelo a quien "
+        "emitió la oferta."
+    ),
+}
+
+_MESSAGES = {
     FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
     FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
     FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
@@ -62,6 +82,23 @@ def public_processing_failure(
     if not is_processing_failure(lifecycle):
         return None
     metadata = document.document_metadata or {}
+    # A budget in a format that cannot yield structured rows has a specific, actionable reason.
+    # Retrying the same file can never work, so the retry is not offered.
+    unsupported_format = structured_budget_format(document)
+    if unsupported_format is not None:
+        failed_at = context.failed_at or document.updated_at
+        if failed_at is not None:
+            failed_at = (
+                failed_at.replace(tzinfo=UTC)
+                if failed_at.tzinfo is None
+                else failed_at.astimezone(UTC)
+            )
+        return ProcessingFailure(
+            code=FailureCode.STRUCTURED_SOURCE_FORMAT,
+            message=STRUCTURED_SOURCE_FORMAT_MESSAGES[unsupported_format],
+            retryable=False,
+            failed_at=failed_at,
+        )
     recovery = metadata.get("processing_recovery")
     recovery_reason = (
         recovery.get("reason")

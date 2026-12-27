@@ -194,6 +194,9 @@ class FailureCode(StrEnum):
     N4_PARTIAL_RESULTS = "N4_PARTIAL_RESULTS"
     N4_PRIOR_RUN_RECONCILIATION_REQUIRED = "N4_PRIOR_RUN_RECONCILIATION_REQUIRED"
     RETRY_UNAVAILABLE = "RETRY_UNAVAILABLE"
+    # A budget uploaded as PDF or Word: it parses as free text and never yields the structured
+    # rows the comparison needs, so retrying the same file can never succeed.
+    STRUCTURED_SOURCE_FORMAT = "STRUCTURED_SOURCE_FORMAT"
 
 
 class ProcessingFailure(BaseModel):
