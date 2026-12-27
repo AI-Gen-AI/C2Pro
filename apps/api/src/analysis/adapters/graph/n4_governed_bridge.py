@@ -40,6 +40,8 @@ from src.analysis.domain.n4_reference_register import build_reference_register
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.analysis.domain.risk_provenance import classify_quote
 from src.core.ai.anthropic_wrapper import AnthropicWrapper
+from src.core.ai.document_egress import bind_document_egress
+from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 from src.core.ai.model_router import ModelTier
 from src.core.database import get_session_factory
 from src.core.processing_authority import ProcessingStage, current_authority
@@ -929,7 +931,7 @@ async def _run_global_in_graph(
     async with httpx.AsyncClient(
         headers={"Authorization": f"Bearer {key}"},
         timeout=httpx.Timeout(settings.timeout_s, connect=min(15, settings.timeout_s)),
-        follow_redirects=False, transport=httpx.AsyncHTTPTransport(retries=0),
+        follow_redirects=False, trust_env=False, transport=httpx.AsyncHTTPTransport(retries=0, trust_env=False),
     ) as client:
         report = await run_global_review(
             ledger=ledger, provider=OpenAIReviewProvider(client, settings.route),
@@ -943,16 +945,24 @@ async def _run_global_in_graph(
 
 async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
     """Run N4 against exact N2 source; sanitize the entire opt-in global path."""
+    if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
+        raise N4GraphBridgeBlocked("N4 graph ledger is disabled")
+    if os.getenv("C2PRO_AI_MOCK") == "1":
+        raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
-    if not global_engine:
-        return await _run_governed_n4_in_graph(state, global_engine=False)
+    path = EgressPath.N4_GLOBAL if global_engine else EgressPath.N4_DIRECT
     try:
-        return await _run_governed_n4_in_graph(state, global_engine=True)
+        async with bind_document_egress(state, path):
+            return await _run_governed_n4_in_graph(state, global_engine=global_engine)
+    except EgressBlocked:
+        raise
     except N4GraphBridgeBlocked as exc:
         # Internal bounded errors (including N4RunIncomplete) retain their
         # type and structured fields, but never a raw chained exception.
         raise exc from None
     except Exception as exc:
+        if not global_engine:
+            raise
         # Covers preflight, generation, ledger reads and candidate projection.
         raise N4GraphBridgeBlocked(f"global review failed: {type(exc).__name__}") from None
 
@@ -960,10 +970,6 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
 async def _run_governed_n4_in_graph(
     state: Mapping[str, Any], *, global_engine: bool,
 ) -> dict[str, Any]:
-    if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
-        raise N4GraphBridgeBlocked("N4 graph ledger is disabled")
-    if os.getenv("C2PRO_AI_MOCK") == "1":
-        raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
     review_diagnostics = None

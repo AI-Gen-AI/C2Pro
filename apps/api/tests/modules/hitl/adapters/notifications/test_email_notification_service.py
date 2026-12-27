@@ -101,7 +101,8 @@ class TestEmailNotificationServiceUnit:
             # behaviour was a bug; notifications never routed).
             assert sent_message["To"] == "reviewer@example.com"
             assert sent_message["Subject"] is not None
-            assert message in sent_message.get_content()
+            assert "Review required. Open the C2Pro dashboard." in sent_message.get_content()
+            assert message not in sent_message.as_string()
 
             mock_smtp.quit.assert_awaited_once()
 
@@ -231,10 +232,10 @@ class TestEmailNotificationServiceUnit:
 
             # Verify key details are present
             assert str(test_review_item.item_id) in body
-            assert test_review_item.item_type in body
+            assert test_review_item.item_type not in sent_message.as_string()
             assert "HIGH" in body  # Impact level
             assert "0.65" in body  # Confidence
-            assert "Contract_2026_Q1.pdf" in body  # Document name
+            assert "Contract_2026_Q1.pdf" not in sent_message.as_string()
 
 
 class TestEmailNotificationServiceIntegration:

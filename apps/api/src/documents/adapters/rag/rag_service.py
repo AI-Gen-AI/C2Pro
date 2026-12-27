@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+from datetime import datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -15,6 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.core.ai.anthropic_wrapper import AIRequest, get_anthropic_wrapper
+from src.core.ai.document_egress import (
+    RagRevisionSource,
+    bind_rag_egress,
+    document_wire_guard,
+    require_document_egress_context,
+    require_live_customer_evidence,
+)
+from src.core.ai.document_egress_policy import OPENAI_EMBEDDINGS, EgressBlocked, EgressPath
 from src.core.ai.model_router import AITaskType
 from src.core.resilience import with_circuit_breaker
 from src.core.resilience.config import get_circuit_breaker_settings
@@ -29,6 +38,7 @@ logger = structlog.get_logger()
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMENSION = 1536
 DEFAULT_TOP_K = 5
+LOCAL_EMBEDDING_MODEL = "local_lexical_hash_v1"
 
 
 def _resolve_openai_api_key() -> str | None:
@@ -91,6 +101,7 @@ class RagService:
         project_id: UUID,
         text_content: str,
         metadata: dict[str, Any] | None = None,
+        verified_source: RagRevisionSource | None = None,
     ) -> int:
         chunks = _split_text(text_content, chunk_size=1000, overlap=200)
         if not chunks:
@@ -99,8 +110,19 @@ class RagService:
         # Embed before touching any existing row: a failed/unavailable
         # provider must leave the document's current chunks untouched
         # rather than deleting a working RAG index and inserting nothing.
-        embeddings: list[list[float]] = await _embed_texts(chunks)
-        chunk_metadata = metadata or {}
+        if _embeddings_are_local():
+            embeddings = await _embed_texts(chunks)
+        else:
+            if verified_source is None or verified_source.document_id != document_id:
+                raise EgressBlocked()
+            async with bind_rag_egress(
+                tenant_id=tenant_id, project_id=project_id,
+                path=EgressPath.RAG_EMBEDDINGS, source=verified_source,
+            ):
+                embeddings = await _embed_texts(chunks)
+        chunk_metadata = {**(metadata or {}), "embedding_model": _embedding_model()}
+        if verified_source is not None:
+            chunk_metadata["revision_id"] = str(verified_source.revision_id)
 
         rows = []
         for chunk, embedding in zip(chunks, embeddings, strict=False):
@@ -157,7 +179,9 @@ class RagService:
             raise RagProjectNotFoundError("Project not found or access denied.")
 
         try:
-            embedding = (await _embed_texts([question]))[0]
+            embedding = (await embed_project_rag_query(
+                [question], tenant_id=tenant_id, project_id=project_id,
+            ))[0]
         except httpx.HTTPStatusError as exc:
             status_code = exc.response.status_code if exc.response is not None else None
             logger.warning(
@@ -183,38 +207,52 @@ class RagService:
         context = "\n\n".join(chunk.content for chunk in chunks)
         prompt = _build_answer_prompt(question=question, context=context)
 
-        wrapper = get_anthropic_wrapper()
         try:
-            response = await wrapper.generate(
-                AIRequest(
-                    prompt=prompt,
-                    system_prompt=(
-                        "Responde solo con texto en espanol. "
-                        "Si no sabes, di: 'No lo encuentro en el documento'."
+            if settings.rag_embeddings_local:
+                return RagAnswer(
+                    answer=_extractive_answer(question=question, chunks=chunks)
+                    or "No lo encuentro en el documento", sources=chunks,
+                )
+            async with bind_rag_egress(
+                tenant_id=tenant_id, project_id=project_id, path=EgressPath.RAG_ANSWER,
+            ):
+                response = await get_anthropic_wrapper().generate(
+                    AIRequest(
+                        prompt=prompt,
+                        system_prompt=(
+                            "Responde solo con texto en espanol. "
+                            "Si no sabes, di: 'No lo encuentro en el documento'."
+                        ),
+                        task_type=AITaskType.COMPLEX_EXTRACTION,
+                        tenant_id=tenant_id,
+                        use_cache=False,
+                        temperature=0.0,
                     ),
-                    task_type=AITaskType.COMPLEX_EXTRACTION,
-                    temperature=0.0,
-                ),
-            )
+                )
             answer_text = response.content.strip()
             if _is_no_answer(answer_text):
                 fallback_answer = _extractive_answer(question=question, chunks=chunks)
                 if fallback_answer is not None:
                     return RagAnswer(answer=fallback_answer, sources=chunks)
             return RagAnswer(answer=answer_text, sources=chunks)
+        except EgressBlocked:
+            return RagAnswer(
+                answer=_extractive_answer(question=question, chunks=chunks)
+                or "No lo encuentro en el documento", sources=chunks,
+            )
         except Exception as exc:
             fallback_answer = _extractive_answer(question=question, chunks=chunks)
             if fallback_answer is not None:
                 logger.warning(
                     "rag_llm_answer_failed_extractively_answered",
                     project_id=str(project_id),
-                    error=str(exc),
+                    error_type=type(exc).__name__,
                 )
                 return RagAnswer(answer=fallback_answer, sources=chunks)
             logger.warning(
                 "rag_answer_provider_unavailable",
                 project_id=str(project_id),
-                error=str(exc),
+                error_type=type(exc).__name__,
             )
             raise RagProviderUnavailableError(
                 "RAG answer provider is temporarily unavailable. Please retry later."
@@ -243,48 +281,81 @@ def _get_openai_cb_config() -> tuple[int, float]:
     return settings.openai_failure_threshold, settings.openai_recovery_timeout
 
 
-@with_circuit_breaker(
-    "openai_embeddings",
-    failure_threshold=5,
-    recovery_timeout=60.0,
-)
-async def _embed_texts(texts: list[str]) -> list[list[float]]:
-    """
-    Generate embeddings for texts using OpenAI API.
+def _embeddings_are_local() -> bool:
+    return settings.rag_embeddings_local or settings.embeddings_mock
 
-    Protected by circuit breaker to prevent cascading failures
-    when OpenAI API is unavailable.
-    """
+
+def _embedding_model() -> str:
+    return LOCAL_EMBEDDING_MODEL if settings.rag_embeddings_local else EMBEDDING_MODEL
+
+
+def _local_lexical_embedding(text_value: str) -> list[float]:
+    """Normalized lexical features; deterministic, CPU-only, no download or network."""
+    counts = [0.0] * EMBEDDING_DIMENSION
+    for word in re.findall(r"\w+", text_value.casefold()):
+        digest = hashlib.blake2b(word.encode("utf-8"), digest_size=8).digest()
+        counts[int.from_bytes(digest, "big") % EMBEDDING_DIMENSION] += 1.0
+    norm = math.sqrt(sum(value * value for value in counts)) or 1.0
+    return [value / norm for value in counts]
+
+
+async def embed_project_rag_query(
+    texts: list[str], *, tenant_id: UUID, project_id: UUID,
+) -> list[list[float]]:
+    if _embeddings_are_local():
+        return await _embed_texts(texts)
+    async with bind_rag_egress(
+        tenant_id=tenant_id, project_id=project_id, path=EgressPath.RAG_EMBEDDINGS,
+    ):
+        return await _embed_texts(texts)
+
+
+async def _embed_texts(texts: list[str]) -> list[list[float]]:
+    if settings.rag_embeddings_local:
+        return [_local_lexical_embedding(text_value) for text_value in texts]
     if settings.embeddings_mock:
-        # Provider/network boundary only: chunking, vector shape and the chunk
-        # INSERT stay exactly as in production, so the acceptance journey still
-        # exercises the seam that silently produced zero chunks. Refused in
-        # production by validate_security_posture.
         return [_deterministic_embedding(text_value) for text_value in texts]
+
+    require_document_egress_context()
+
+    from src.anonymizer.application.anonymization_service import (
+        AnonymizationConfig,
+        AnonymizationService,
+        AnonymizationStrategy,
+    )
+    from src.anonymizer.domain.pii_detector_service import PiiDetectorService, PiiType
 
     api_key = _resolve_openai_api_key()
     if not api_key:
         raise RagProviderMisconfiguredError("OPENAI_API_KEY is not configured.")
+    anonymizer = AnonymizationService(PiiDetectorService())
+    config = AnonymizationConfig(strategies=dict.fromkeys(PiiType, AnonymizationStrategy.REDACT))
+    inputs = [await anonymizer.anonymize(item, config) for item in texts]
+    failure_threshold, recovery_timeout = _get_openai_cb_config()
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            "https://api.openai.com/v1/embeddings",
-            headers={"Authorization": f"Bearer {api_key}"},
-            json={"model": EMBEDDING_MODEL, "input": texts},
-        )
-        response.raise_for_status()
-        payload = response.json()
-        embeddings = [item["embedding"] for item in payload.get("data", [])]
-
-    if len(embeddings) != len(texts):
-        raise RuntimeError("Embedding response size mismatch.")
-
-    logger.debug(
-        "openai_embeddings_success",
-        text_count=len(texts),
-        embedding_count=len(embeddings),
+    @with_circuit_breaker(
+        "openai_embeddings", failure_threshold=failure_threshold, recovery_timeout=recovery_timeout,
     )
-    return embeddings
+    async def post(deadline: datetime | None) -> list[list[float]]:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False, trust_env=False) as client:
+            require_live_customer_evidence(deadline)
+            response = await client.post(
+                OPENAI_EMBEDDINGS,
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={"model": EMBEDDING_MODEL, "input": inputs},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            embeddings = [item["embedding"] for item in payload.get("data", [])]
+        if len(embeddings) != len(texts):
+            raise RuntimeError("Embedding response size mismatch.")
+        logger.debug("openai_embeddings_success", text_count=len(texts), embedding_count=len(embeddings))
+        return embeddings
+
+    async with document_wire_guard(
+        endpoint=OPENAI_EMBEDDINGS, model=EMBEDDING_MODEL, credential=api_key,
+    ) as deadline:
+        return await post(deadline)
 
 
 async def _delete_and_insert_chunks(
@@ -395,6 +466,7 @@ async def _retrieve_chunks(
         WHERE dc.tenant_id = CAST(:tenant_id AS uuid)
           AND dc.project_id = CAST(:project_id AS uuid)
           AND {chunk_in_current_scope("dc", "cur")}
+          AND COALESCE(dc.metadata->>'embedding_model', :default_embedding_model) = :embedding_model
         ORDER BY dc.embedding <=> CAST(:embedding AS vector)
         LIMIT CAST(:match_count AS integer)
         """
@@ -406,6 +478,8 @@ async def _retrieve_chunks(
             "project_id": str(project_id),
             "embedding": _format_vector(embedding),
             "match_count": top_k,
+            "default_embedding_model": EMBEDDING_MODEL,
+            "embedding_model": _embedding_model(),
         },
     )
     rows = result.fetchall()
