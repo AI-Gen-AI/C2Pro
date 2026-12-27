@@ -37,6 +37,14 @@ class RetryContext:
     unavailable: bool = False
 
 
+# A budget only produces comparable rows from Excel. A PDF or Word budget is accepted at upload
+# (upload_policy) but parses as free text, so its analysis can never complete: retrying the same
+# file is a guaranteed failure, not a transient one.
+UNSTRUCTURED_BUDGET_FORMATS = frozenset({".pdf", ".docx"})
+
+_BLOCKER_ALIASES = {"DOCUMENT_AI_EGRESS_BLOCKED": FailureCode.AI_AUTHORIZATION_REQUIRED}
+
+
 class RetryDocument(Protocol):
     @property
     def upload_status(self) -> DocumentStatus: ...
@@ -67,16 +75,35 @@ def retry_lifecycle(
     )
 
 
+def structured_budget_format(document: RetryDocument) -> str | None:
+    """The unsupported file format of a budget document, or None when it is not one."""
+    if document.document_type is not DocumentType.BUDGET:
+        return None
+    name = str(getattr(document, "filename", "") or "").lower()
+    dot = name.rfind(".")
+    suffix = name[dot:] if dot >= 0 else ""
+    return suffix if suffix in UNSTRUCTURED_BUDGET_FORMATS else None
+
+
 def retry_policy_blocker(
     document: RetryDocument, *, blocker_code: object = None
 ) -> RetryDenial | None:
     """State-independent exclusions; check before acquiring retry locks."""
     if is_analysis_excluded(document.document_type):
         return RetryDenial(FailureCode.RETRY_UNAVAILABLE, WBS_ANALYSIS_EXCLUDED_DETAIL)
+    if structured_budget_format(document) is not None:
+        return RetryDenial(
+            FailureCode.STRUCTURED_SOURCE_FORMAT,
+            "A PDF/Word budget cannot produce structured rows; upload the Excel version.",
+        )
     metadata = document.document_metadata or {}
     if blocker_code is None:
         blocker_code = metadata.get("analysis_blocker_code")
+    # The persisted blocker code names the transport gate; the buyer-facing failure is the missing
+    # project AI authorization it implies.
+    blocker_code = _BLOCKER_ALIASES.get(str(blocker_code), blocker_code)
     for code in (
+        FailureCode.AI_AUTHORIZATION_REQUIRED,
         FailureCode.N4_PARTIAL_RESULTS,
         FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED,
         FailureCode.N4_BUDGET_NOT_CONFIGURED,
