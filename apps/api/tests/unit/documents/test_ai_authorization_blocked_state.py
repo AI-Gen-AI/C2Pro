@@ -10,8 +10,6 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
-import pytest
-
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode
 from src.documents.application.processing_failure import public_processing_failure
 from src.documents.application.retry_policy import retry_policy_blocker
