@@ -15,16 +15,18 @@ smaller than ``max(min_days, pct x plazo)``. Defaults: 25 %, 50 % for critical
 packages, ``min_days`` 3 in both. Equality with the window is **not** "Justo".
 The day of the limit is still "Justo"; "Tarde" starts the day after.
 
+Severity, closed by Dirección on 27/12 at 21:17:
+
+* "Justo" -> HIGH;
+* "Tarde" -> CRITICAL;
+* "Sin evidencia" -> MEDIUM, carrying the reason for the missing datum;
+* "A tiempo" and "Comprado" -> no alert at all.
+
 The contractual day bands (``DeadlineThresholds``) stay in Phase 1, on the
 on-site date check and in Health. This battery does **not** extrapolate them to
 every milestone: ``test_contract_bands_are_not_applied_to_every_milestone``
 pins that a long lead time is judged by its own window, not by the contractual
 days.
-
-DECISIÓN PROVISIONAL (pending Jesús / Dirección): the band severity for
-"Justo" is not pinned here, because the instruction fixes bands but not the
-severity scale for them. Only "Tarde" carries a severity assertion (CRITICAL,
-reusing the Phase 1 escalation of an overdue unfulfilled deadline).
 """
 
 from __future__ import annotations
@@ -115,6 +117,7 @@ def _milestone(api: Any, **overrides: Any) -> PackageMilestone:
         "due_date": date(2027, 3, 1),
         "linked_milestone": "Suministro de bombas",
         "lead_time_days": 40,
+        "purchased": False,
     }
     values.update(overrides)
     return api.PackageMilestone(**values)
@@ -171,16 +174,14 @@ def test_each_milestone_alert_uses_its_own_due_limit() -> None:
     alerts = _evaluate(api, milestones)
     by_id = {alert.id: alert for alert in alerts}
 
-    assert len(alerts) == 3
-    assert by_id[FIRST_ID].due_date == AS_OF + timedelta(days=30)
-    assert by_id[FIRST_ID].linked_milestone == "Licitación de bombas"
+    assert len(alerts) == 2
+    assert FIRST_ID not in by_id
     assert by_id[SECOND_ID].due_date == AS_OF + timedelta(days=8)
     assert by_id[SECOND_ID].linked_milestone == "Suministro de bombas"
+    assert by_id[SECOND_ID].severity is AlertSeverity.HIGH
     assert by_id[THIRD_ID].due_date == AS_OF + timedelta(days=2)
     assert by_id[THIRD_ID].linked_milestone == "Montaje de bombas"
-    assert by_id[FIRST_ID].band is api.MilestoneBand.ON_TIME
-    assert by_id[SECOND_ID].band is api.MilestoneBand.FAIR
-    assert by_id[THIRD_ID].band is api.MilestoneBand.FAIR
+    assert by_id[THIRD_ID].severity is AlertSeverity.HIGH
 
 
 @pending_c4
@@ -188,36 +189,38 @@ def test_fair_window_uses_maximum_of_minimum_days_and_percentage() -> None:
     api = require_c4_api()
     # plazo 100 -> 25 % = 25 días de ventana; min_days 3 no manda.
     window = (
-        (100, 25, api.MilestoneBand.ON_TIME),
-        (100, 24, api.MilestoneBand.FAIR),
+        (100, 25, False),
+        (100, 24, True),
         # plazo 8 -> 25 % = 2 días, pero min_days 3 manda.
-        (8, 3, api.MilestoneBand.ON_TIME),
-        (8, 2, api.MilestoneBand.FAIR),
+        (8, 3, False),
+        (8, 2, True),
     )
 
-    for lead_time_days, remaining_days, expected in window:
+    for lead_time_days, remaining_days, fair in window:
         milestone = _milestone(
             api,
             due_date=AS_OF + timedelta(days=remaining_days),
             lead_time_days=lead_time_days,
             linked_milestone=f"Hito a {remaining_days} días con plazo {lead_time_days}",
         )
-        [alert] = _evaluate(api, (milestone,))
+        alerts = _evaluate(api, (milestone,))
 
-        assert alert.band is expected, (lead_time_days, remaining_days)
-        assert alert.closed is False
-        assert alert.display_status is not DeadlineDisplayStatus.OVERDUE
+        if fair:
+            [alert] = alerts
+            assert alert.severity is AlertSeverity.HIGH, (lead_time_days, remaining_days)
+            assert alert.closed is False
+            assert alert.display_status is not DeadlineDisplayStatus.OVERDUE
+        else:
+            assert len(alerts) == 0, (lead_time_days, remaining_days)
 
 
 @pending_c4
 def test_equality_with_the_window_is_not_fair() -> None:
     api = require_c4_api()
-    # plazo 40 -> ventana 10 días con 25 %. Igualdad: a tiempo, no justo.
+    # plazo 40 -> ventana 10 días con 25 %. Igualdad: a tiempo, sin alerta.
     milestone = _milestone(api, due_date=AS_OF + timedelta(days=10), lead_time_days=40)
 
-    [alert] = _evaluate(api, (milestone,))
-
-    assert alert.band is api.MilestoneBand.ON_TIME
+    assert len(_evaluate(api, (milestone,))) == 0
 
 
 @pending_c4
@@ -229,9 +232,9 @@ def test_the_day_of_the_limit_is_fair_and_the_next_day_is_late() -> None:
     alerts = _evaluate(api, (limit_day, late))
     by_id = {alert.id: alert for alert in alerts}
 
-    assert by_id[FIRST_ID].band is api.MilestoneBand.FAIR
+    assert len(alerts) == 2
+    assert by_id[FIRST_ID].severity is AlertSeverity.HIGH
     assert by_id[FIRST_ID].display_status is not DeadlineDisplayStatus.OVERDUE
-    assert by_id[SECOND_ID].band is api.MilestoneBand.LATE
     assert by_id[SECOND_ID].severity is AlertSeverity.CRITICAL
     assert by_id[SECOND_ID].display_status is DeadlineDisplayStatus.OVERDUE
     assert by_id[SECOND_ID].closed is False
@@ -242,13 +245,12 @@ def test_project_configuration_changes_the_window() -> None:
     api = require_c4_api()
     milestone = _milestone(api, due_date=AS_OF + timedelta(days=30), lead_time_days=100)
 
-    [with_defaults] = _evaluate(api, (milestone,))
+    assert len(_evaluate(api, (milestone,))) == 0
     [with_project_policy] = _evaluate(
         api, (milestone,), config=_config(api, fair_pct=Decimal(40), min_days=5)
     )
 
-    assert with_defaults.band is api.MilestoneBand.ON_TIME
-    assert with_project_policy.band is api.MilestoneBand.FAIR
+    assert with_project_policy.severity is AlertSeverity.HIGH
 
 
 @pending_c4
@@ -256,11 +258,10 @@ def test_critical_packages_use_the_wider_percentage() -> None:
     api = require_c4_api()
     milestone = _milestone(api, due_date=AS_OF + timedelta(days=15), lead_time_days=40)
 
-    [regular] = _evaluate(api, (milestone,))
+    assert len(_evaluate(api, (milestone,))) == 0
     [critical] = _evaluate(api, (milestone,), critical=True)
 
-    assert regular.band is api.MilestoneBand.ON_TIME
-    assert critical.band is api.MilestoneBand.FAIR
+    assert critical.severity is AlertSeverity.HIGH
 
 
 @pending_c4
@@ -281,10 +282,9 @@ def test_purchased_package_does_not_fire_the_late_alert() -> None:
     alerts = _evaluate(api, (purchased, not_purchased))
     by_id = {alert.id: alert for alert in alerts}
 
-    assert by_id[FIRST_ID].band is api.MilestoneBand.PURCHASED
-    assert by_id[FIRST_ID].closed is True
-    assert by_id[FIRST_ID].severity is None
-    assert by_id[SECOND_ID].band is api.MilestoneBand.LATE
+    assert len(alerts) == 1
+    assert FIRST_ID not in by_id
+    assert by_id[SECOND_ID].severity is AlertSeverity.CRITICAL
 
 
 @pending_c4
@@ -296,9 +296,9 @@ def test_missing_evidence_is_not_labelled_on_time() -> None:
     alerts = _evaluate(api, (without_lead_time, without_purchase_state))
     by_id = {alert.id: alert for alert in alerts}
 
+    assert len(alerts) == 2
     for milestone_id in (FIRST_ID, SECOND_ID):
-        assert by_id[milestone_id].band is api.MilestoneBand.NO_EVIDENCE
-        assert by_id[milestone_id].band is not api.MilestoneBand.ON_TIME
+        assert by_id[milestone_id].severity is AlertSeverity.MEDIUM
         assert by_id[milestone_id].missing_evidence_reason
 
 
@@ -312,8 +312,8 @@ def test_contract_bands_are_not_applied_to_every_milestone() -> None:
     assert DeadlineThresholds().medium_days == 30
     [alert] = _evaluate(api, (milestone,))
 
-    assert alert.band is api.MilestoneBand.FAIR
-    assert alert.band is not api.MilestoneBand.LATE
+    assert alert.severity is AlertSeverity.HIGH
+    assert alert.severity is not AlertSeverity.MEDIUM
 
 
 @pending_c4
@@ -346,7 +346,7 @@ def test_fulfilled_milestone_with_real_date_and_comment_closes_only_its_alert() 
     assert by_id[FIRST_ID].completed_on == AS_OF - timedelta(days=1)
     assert by_id[FIRST_ID].completion_comment == "Adjudicación comunicada con acta de Compras."
     assert by_id[SECOND_ID].closed is False
-    assert by_id[SECOND_ID].band is api.MilestoneBand.LATE
+    assert by_id[SECOND_ID].severity is AlertSeverity.CRITICAL
     assert by_id[SECOND_ID].display_status is DeadlineDisplayStatus.OVERDUE
     assert by_id[SECOND_ID].completed_on is None
     assert by_id[SECOND_ID].completion_comment is None
@@ -417,7 +417,6 @@ def test_manual_status_never_lowers_milestone_severity() -> None:
     alerts = _evaluate(api, milestones)
     by_id = {alert.id: alert for alert in alerts}
 
-    assert by_id[FIRST_ID].band is api.MilestoneBand.LATE
     assert by_id[FIRST_ID].severity is AlertSeverity.CRITICAL
     assert by_id[FIRST_ID].display_status is DeadlineDisplayStatus.OVERDUE
-    assert by_id[SECOND_ID].band is api.MilestoneBand.FAIR
+    assert by_id[SECOND_ID].severity is AlertSeverity.HIGH
