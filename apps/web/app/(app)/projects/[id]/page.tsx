@@ -317,7 +317,8 @@ function DocumentsLine({ id }: Readonly<{ id: string }>) {
   const checklist = deriveTripletChecklist(documents, { selective: true });
   // A B1 run exists, so the contract was analysed whatever the legacy polling status of its document says.
   const text = (state: string, type: string) =>
-    type === 'contract' && state !== 'missing' ? 'listo'
+    state === 'error' ? 'con error'
+      : type === 'contract' && state !== 'missing' ? 'listo'
       : state === 'ready' || state === 'analyzed' ? 'listo'
       : state === 'processing' || state === 'awaiting_approval' ? 'en proceso' : 'no subido';
   return (
