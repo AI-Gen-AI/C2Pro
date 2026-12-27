@@ -42,6 +42,8 @@ class RetryContext:
 # file is a guaranteed failure, not a transient one.
 UNSTRUCTURED_BUDGET_FORMATS = frozenset({".pdf", ".docx"})
 
+_BLOCKER_ALIASES = {"DOCUMENT_AI_EGRESS_BLOCKED": FailureCode.AI_AUTHORIZATION_REQUIRED}
+
 
 class RetryDocument(Protocol):
     @property
@@ -97,7 +99,11 @@ def retry_policy_blocker(
     metadata = document.document_metadata or {}
     if blocker_code is None:
         blocker_code = metadata.get("analysis_blocker_code")
+    # The persisted blocker code names the transport gate; the buyer-facing failure is the missing
+    # project AI authorization it implies.
+    blocker_code = _BLOCKER_ALIASES.get(str(blocker_code), blocker_code)
     for code in (
+        FailureCode.AI_AUTHORIZATION_REQUIRED,
         FailureCode.N4_PARTIAL_RESULTS,
         FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED,
         FailureCode.N4_BUDGET_NOT_CONFIGURED,

@@ -22,7 +22,19 @@ class DocumentDiagnostics(RetryDocument, Protocol):
     def updated_at(self) -> datetime | None: ...
 
 
-BLOCKERSTRUCTURED_SOURCE_FORMAT_MESSAGES = {
+BLOCKER_MESSAGES = {
+    FailureCode.AI_AUTHORIZATION_REQUIRED: (
+        "Bloqueado: falta autorización de IA. Este proyecto no envía documentos al proveedor de IA "
+        "hasta que un administrador del proyecto lo autorice, así que no se ha analizado nada. "
+        "Pide a un administrador que active la autorización de IA del proyecto."
+    ),
+    FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
+    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
+    FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
+    FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED: "Hay que comprobar una ejecución anterior antes de repetir el análisis. Contacta con la persona responsable del proyecto.",
+}
+
+STRUCTURED_SOURCE_FORMAT_MESSAGES = {
     ".pdf": (
         "El presupuesto tiene que estar en Excel (.xlsx). Este archivo es PDF y C2Pro no puede "
         "extraer las partidas, así que no hay nada que comparar con el contrato. Convierte el "
@@ -35,13 +47,6 @@ BLOCKERSTRUCTURED_SOURCE_FORMAT_MESSAGES = {
         "presupuesto a Excel y súbelo como nueva versión; si no tienes el Excel, pídelo a quien "
         "emitió la oferta."
     ),
-}
-
-_MESSAGES = {
-    FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
-    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
-    FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
-    FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED: "Hay que comprobar una ejecución anterior antes de repetir el análisis. Contacta con la persona responsable del proyecto.",
 }
 
 _MESSAGES = {

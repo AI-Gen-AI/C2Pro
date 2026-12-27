@@ -197,6 +197,10 @@ class FailureCode(StrEnum):
     # A budget uploaded as PDF or Word: it parses as free text and never yields the structured
     # rows the comparison needs, so retrying the same file can never succeed.
     STRUCTURED_SOURCE_FORMAT = "STRUCTURED_SOURCE_FORMAT"
+    # The project has not authorized sending its documents to the external AI provider, so no
+    # analysis ran. It is a blocked state with an action for the project administrator, never
+    # "analizado" and never a retry that cannot work.
+    AI_AUTHORIZATION_REQUIRED = "AI_AUTHORIZATION_REQUIRED"
 
 
 class ProcessingFailure(BaseModel):
