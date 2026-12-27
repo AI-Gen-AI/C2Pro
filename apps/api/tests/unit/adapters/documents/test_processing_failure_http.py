@@ -199,9 +199,10 @@ def test_only_a_reached_spending_limit_uses_the_approved_message():
         doc, DocumentLifecycleStatus.ERROR, blocker_code="N4_BUDGET_NOT_CONFIGURED"
     )
     assert reached is not None and reached.message == (
-        "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe"
+        "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar."
     )
-    assert missing is not None and "que lo configure" in missing.message
+    assert missing is not None and "falta configurar el tope de gasto de IA" in missing.message
+    assert "tiene que fijarlo" in missing.message
     assert not reached.retryable and not missing.retryable
 
 

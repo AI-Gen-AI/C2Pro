@@ -60,3 +60,27 @@ def test_a_document_with_a_completed_analysis_is_not_a_blocked_failure() -> None
     assert (
         public_processing_failure(_document(), DocumentLifecycleStatus.ANALYZED) is None
     )
+
+
+def test_the_missing_ai_spending_cap_is_its_own_blocked_state_without_retry() -> None:
+    """Segunda puerta, distinta del consentimiento de egress: sin tope de gasto de IA aprobado el
+    analisis no arranca (N4_BUDGET_NOT_CONFIGURED) y reintentar no lo cambia."""
+    document = _document()
+    document.document_metadata = {
+        "analysis_blocker_code": "N4_BUDGET_NOT_CONFIGURED",
+        "analysis_last_attempt_incomplete": True,
+    }
+
+    failure = public_processing_failure(
+        document,
+        DocumentLifecycleStatus.FAILED_RETRYABLE,
+        blocker_code="N4_BUDGET_NOT_CONFIGURED",
+    )
+
+    assert failure is not None
+    assert failure.code is FailureCode.N4_BUDGET_NOT_CONFIGURED
+    assert failure.message.startswith("Bloqueado: falta configurar el tope de gasto de IA")
+    assert "administrador" in failure.message
+    assert failure.retryable is False
+    denial = retry_policy_blocker(document)
+    assert denial is not None and denial.code is FailureCode.N4_BUDGET_NOT_CONFIGURED

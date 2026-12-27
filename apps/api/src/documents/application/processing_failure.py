@@ -28,8 +28,12 @@ BLOCKER_MESSAGES = {
         "hasta que un administrador del proyecto lo autorice, así que no se ha analizado nada. "
         "Pide a un administrador que active la autorización de IA del proyecto."
     ),
-    FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
-    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
+    FailureCode.N4_BUDGET_NOT_CONFIGURED: (
+        "Bloqueado: falta configurar el tope de gasto de IA del proyecto. Sin tope aprobado no se "
+        "analiza nada, y reintentar no lo cambia. Un administrador del proyecto tiene que fijarlo "
+        "antes de volver a analizar."
+    ),
+    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.",
     FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
     FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED: "Hay que comprobar una ejecución anterior antes de repetir el análisis. Contacta con la persona responsable del proyecto.",
 }

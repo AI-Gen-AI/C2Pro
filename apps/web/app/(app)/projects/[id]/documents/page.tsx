@@ -70,7 +70,7 @@ function processingFailureTitle(code?: string, detail?: string): string | undefi
     return 'Límite de gasto de IA alcanzado';
   }
   if (code === 'N4_BUDGET_NOT_CONFIGURED' || detail?.startsWith('AI budget authorization required:')) {
-    return 'Falta configurar el límite de gasto de IA';
+    return 'Bloqueado: falta configurar el tope de gasto de IA';
   }
   if (code === 'N4_PARTIAL_RESULTS' || detail?.startsWith('Partial N4 findings')) {
     return 'Resultados parciales';
