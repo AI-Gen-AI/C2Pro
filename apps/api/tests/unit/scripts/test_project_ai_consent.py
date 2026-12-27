@@ -28,22 +28,22 @@ _spec.loader.exec_module(consent)
 
 
 def _args(**overrides: Any) -> argparse.Namespace:
-    base = dict(
-        tenant_id=str(uuid4()),
-        project_id=str(uuid4()),
-        actor_id=str(uuid4()),
-        authorization_ref=None,
-        register_authorization=False,
-        evidence_locator=None,
-        verified_by=None,
-        valid_from=None,
-        valid_until=None,
-        assign_admin=False,
-        no_grant=False,
-        show=False,
-        dry_run=True,
-        confirm=False,
-    )
+    base = {
+        "tenant_id": str(uuid4()),
+        "project_id": str(uuid4()),
+        "actor_id": str(uuid4()),
+        "authorization_ref": None,
+        "register_authorization": False,
+        "evidence_locator": None,
+        "verified_by": None,
+        "valid_from": None,
+        "valid_until": None,
+        "assign_admin": False,
+        "no_grant": False,
+        "show": False,
+        "dry_run": True,
+        "confirm": False,
+    }
     base.update(overrides)
     return argparse.Namespace(**base)
 

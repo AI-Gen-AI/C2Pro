@@ -8,8 +8,8 @@ sin asignación sigue siendo rechazado por la base (no solo por el comando).
 from __future__ import annotations
 
 import importlib.util
-import sys
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -45,22 +45,22 @@ _spec.loader.exec_module(consent)
 def _args(tenant, project, actor, **overrides):
     import argparse
 
-    base = dict(
-        tenant_id=str(tenant),
-        project_id=str(project),
-        actor_id=str(actor),
-        authorization_ref=None,
-        register_authorization=False,
-        evidence_locator=None,
-        verified_by=None,
-        valid_from=None,
-        valid_until=None,
-        assign_admin=False,
-        no_grant=False,
-        show=False,
-        dry_run=False,
-        confirm=True,
-    )
+    base = {
+        "tenant_id": str(tenant),
+        "project_id": str(project),
+        "actor_id": str(actor),
+        "authorization_ref": None,
+        "register_authorization": False,
+        "evidence_locator": None,
+        "verified_by": None,
+        "valid_from": None,
+        "valid_until": None,
+        "assign_admin": False,
+        "no_grant": False,
+        "show": False,
+        "dry_run": False,
+        "confirm": True,
+    }
     base.update(overrides)
     return argparse.Namespace(**base)
 

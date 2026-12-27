@@ -56,6 +56,8 @@ from uuid import UUID, uuid4
 import structlog
 from sqlalchemy import text
 
+from src.projects.adapters.persistence.project_ai_authorization import ProjectAiAuthorization
+
 logger = structlog.get_logger()
 
 MAX_EVIDENCE_LOCATOR = 256
@@ -250,8 +252,6 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
                 "the actor is not an assigned project AI administrator; pass --assign-admin to assign it"
             )
         # Same command object the API uses: the append-only trigger audits actor, time and reference.
-        from src.projects.adapters.persistence.project_ai_authorization import ProjectAiAuthorization
-
         await ProjectAiAuthorization(session).record(
             tenant=plan.tenant_id,
             project=plan.project_id,
