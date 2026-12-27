@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode
 from src.documents.application.processing_failure import public_processing_failure
-from src.documents.application.retry_policy import retry_policy_blocker
+from src.documents.application.retry_policy import RetryContext, retry_policy_blocker
 from src.documents.domain.models import DocumentStatus, DocumentType
 
 BLOCKER = "DOCUMENT_AI_EGRESS_BLOCKED"
@@ -82,3 +82,39 @@ def test_the_missing_ai_spending_cap_is_its_own_blocked_state_without_retry() ->
     assert failure.retryable is False
     denial = retry_policy_blocker(document)
     assert denial is not None and denial.code is FailureCode.N4_BUDGET_NOT_CONFIGURED
+
+
+def test_a_retry_re_evaluates_the_gate_and_runs_when_consent_exists_now() -> None:
+    """La marca guardada no es el consentimiento actual: con consentimiento vigente, el reintento
+    avanza y el estado deja de ser Bloqueado (pasa a fallo reintentable)."""
+    document = _document()
+
+    assert retry_policy_blocker(document, consent_granted=True) is None
+
+    failure = public_processing_failure(
+        document,
+        DocumentLifecycleStatus.FAILED_RETRYABLE,
+        blocker_code=BLOCKER,
+        context=RetryContext(ai_consent_granted=True),
+    )
+
+    assert failure is not None
+    assert failure.code is not FailureCode.AI_AUTHORIZATION_REQUIRED
+    assert failure.retryable is True
+
+
+def test_a_retry_stays_blocked_when_the_consent_is_revoked() -> None:
+    document = _document()
+
+    denial = retry_policy_blocker(document, consent_granted=False)
+    assert denial is not None and denial.code is FailureCode.AI_AUTHORIZATION_REQUIRED
+
+    failure = public_processing_failure(
+        document,
+        DocumentLifecycleStatus.FAILED_RETRYABLE,
+        blocker_code=BLOCKER,
+        context=RetryContext(ai_consent_granted=False),
+    )
+    assert failure is not None
+    assert failure.code is FailureCode.AI_AUTHORIZATION_REQUIRED
+    assert failure.retryable is False
