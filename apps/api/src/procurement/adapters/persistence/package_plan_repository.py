@@ -9,25 +9,14 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
-class PackagePlanRepository:
-    def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
-        self.db = db
-        self.scope = {"tenant": tenant_id, "project": project_id}
-
-    async def project_exists(self) -> bool:
-        return bool(await self.db.scalar(text(
-            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = :project AND tenant_id = :tenant)"
-        ), self.scope))
-
-    async def read(self, package_id: UUID | None = None) -> list[dict[str, Any]]:
-        # One statement so package, components, history and baseline are from the same snapshot.
-        result = await self.db.execute(text("""
-            WITH current_wbs AS (
+_CURRENT_WBS = """
+WITH current_wbs AS (
                 SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
                 ORDER BY baseline_no DESC LIMIT 1
             )
-            SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
+"""
+_PACKAGE_ROWS = """
+SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
@@ -53,12 +42,46 @@ class PackagePlanRepository:
                     ORDER BY e.effective_on DESC, e.recorded_at DESC, e.id DESC) AS items
                 FROM procurement_package_status_history e
                 WHERE e.tenant_id=p.tenant_id AND e.project_id=p.project_id AND e.package_id=p.id
+                    AND (CAST(:as_of AS date) IS NULL OR (
+                        e.effective_on <= CAST(:as_of AS date)
+                        AND e.recorded_at < ((CAST(:as_of AS date) + 1)::timestamp AT TIME ZONE 'UTC')
+                    ))
             ) e ON true
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
-            ORDER BY p.reference, p.id
-        """), {**self.scope, "package": package_id})
+"""
+_TREE_AND_PACKAGES = text(f"""
+    {_CURRENT_WBS}, package_rows AS ({_PACKAGE_ROWS})
+    SELECT COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.reference, p.id) FROM package_rows p),
+                    '[]'::jsonb) AS packages,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                    'node_id', n.node_id, 'parent_id', n.parent_id, 'code', n.code,
+                    'name', n.name, 'sort_order', n.sort_order
+                ) ORDER BY n.sort_order, n.node_id)
+                FROM wbs_baseline_nodes n JOIN current_wbs b ON b.id=n.baseline_id
+                WHERE n.tenant_id=:tenant AND n.project_id=:project), '[]'::jsonb) AS nodes
+""")
+_READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.id")
+
+
+class PackagePlanRepository:
+    def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
+        self.db = db
+        self.scope = {"tenant": tenant_id, "project": project_id}
+
+    async def project_exists(self) -> bool:
+        return bool(await self.db.scalar(text(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = :project AND tenant_id = :tenant)"
+        ), self.scope))
+
+    async def read(self, package_id: UUID | None = None) -> list[dict[str, Any]]:
+        # One statement so package, components, history and baseline are from the same snapshot.
+        result = await self.db.execute(_READ_PACKAGES, {**self.scope, "package": package_id, "as_of": None})
         return [dict(row) for row in result.mappings()]
+
+    async def read_plan_snapshot(self, *, as_of: date) -> dict[str, Any]:
+        result = await self.db.execute(_TREE_AND_PACKAGES, {**self.scope, "package": None, "as_of": as_of})
+        return dict(result.mappings().one())
 
     async def create(self, package_id: UUID, values: dict[str, Any], components: list[dict[str, Any]]) -> None:
         await self.db.execute(text("""

@@ -13,7 +13,7 @@ import {
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet as readPlan,
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
-import { ProcurementPackageCards } from "./ProcurementPackageCards";
+import { ProcurementPlanList } from "./ProcurementPlanList";
 
 function flatten(nodes: WBSTreeItem[]): WBSTreeItem[] {
   return nodes.flatMap((node) => [node, ...flatten(node.children)]);
@@ -149,8 +149,8 @@ function ScopedPlan({
               {notice}
             </p>
           ) : null}
-          <ProcurementPackageCards
-            packages={result.data.packages}
+          <ProcurementPlanList
+            plan={result.data}
             statusContext={{
               projectId,
               asOf: result.data.as_of,

@@ -38,9 +38,13 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { ProcurementPackageView } from "./procurementPackageView";
+import type { PurchaseCoverageView } from "./purchaseCoverageView";
+import type { PurchaseDeadlineView } from "./purchaseDeadlineView";
 
 export interface ProcurementPlanView {
   project_id: string;
   as_of: string;
   packages: ProcurementPackageView[];
+  deadlines: PurchaseDeadlineView[];
+  coverage: PurchaseCoverageView[];
 }

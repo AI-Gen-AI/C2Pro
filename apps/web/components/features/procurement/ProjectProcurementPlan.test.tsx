@@ -42,7 +42,12 @@ const nodes = [
     ],
   },
 ];
-const project = { project_id: "project-1", as_of: "2026-12-23" };
+const project = {
+  project_id: "project-1",
+  as_of: "2026-12-23",
+  deadlines: [],
+  coverage: [],
+};
 const saved = {
   id: "pkg-1",
   reference: "BUY-10",
@@ -138,17 +143,134 @@ describe("Plan de compras", () => {
         },
       ],
     });
-    start();
+    const user = start();
     const card = within(await screen.findByRole("article", { name: /BUY-10/ }));
+    await user.click(card.getByText("Detalle de BUY-10"));
+    await user.click(screen.getByText("Detalle de BUY-11"));
     expect(card.getByText("1.2 · Montaje")).toBeVisible();
     expect(card.getByText("Línea base 2")).toBeVisible();
-    expect(card.getByText("FCA · Cartagena")).toBeVisible();
+    expect(card.getByText("Incoterm 2020: FCA · Cartagena")).toBeVisible();
     expect(card.getByText("Subcontrata solo montaje")).toBeVisible();
-    expect(screen.getByText("Sin informar")).toBeVisible();
+    expect(screen.getByText("Incoterm 2020: Sin informar")).toBeVisible();
     expect(screen.getByText("Sin componentes registrados.")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Nuevo paquete" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("uses shared order and separates purchase state from urgency when filtering the WBS", async () => {
+    const event = {
+      id: "event",
+      status: "in_offers",
+      effective_on: "2026-12-22",
+      recorded_at: "2026-12-22T12:00:00Z",
+      actor_id: "actor",
+    };
+    const overdue = {
+      ...saved,
+      id: "overdue",
+      reference: "COM-03",
+      current_status: event,
+    };
+    const open = {
+      ...saved,
+      id: "open",
+      reference: "COM-02",
+      current_status: event,
+    };
+    const undated = {
+      ...saved,
+      id: "undated",
+      reference: "COM-01",
+      wbs: { ...saved.wbs, node_id: "supports", code: "2", name: "Apoyos" },
+    };
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [overdue, open, undated],
+      deadlines: [
+        {
+          package_id: "overdue",
+          buy_by: "2026-12-24",
+          days_remaining: -2,
+          band: "late",
+          purchased: false,
+          missing_reason: null,
+        },
+        {
+          package_id: "open",
+          buy_by: "2026-12-29",
+          days_remaining: 3,
+          band: "tight",
+          purchased: false,
+          missing_reason: null,
+        },
+        {
+          package_id: "undated",
+          buy_by: null,
+          days_remaining: null,
+          band: null,
+          purchased: false,
+          missing_reason: "timing_not_confirmed",
+        },
+      ],
+      coverage: [
+        {
+          node_id: "approved-node",
+          code: "1.2",
+          name: "Montaje",
+          depth: 1,
+          state: "in_progress",
+          package_ids: ["overdue", "open"],
+          outstanding_package_ids: ["overdue", "open"],
+          first_open_package_id: "overdue",
+        },
+        {
+          node_id: "supports",
+          code: "2",
+          name: "Apoyos",
+          depth: 0,
+          state: "pending",
+          package_ids: ["undated"],
+          outstanding_package_ids: ["undated"],
+          first_open_package_id: null,
+        },
+      ],
+    });
+    const user = start();
+    const list = within(
+      await screen.findByRole("list", { name: "Paquetes de compra" }),
+    );
+    expect(
+      list
+        .getAllByRole("article")
+        .map((row) => row.getAttribute("aria-label")?.split(":")[0]),
+    ).toEqual(["COM-03", "COM-02", "COM-01"]);
+    const first = within(list.getByRole("article", { name: /^COM-03/ }));
+    expect(first.getByText("En ofertas")).toBeVisible();
+    expect(first.getByText("Tarde")).toBeVisible();
+    expect(first.getByText("Hace 2 días")).toBeVisible();
+    const last = within(list.getByRole("article", { name: /^COM-01/ }));
+    expect(last.getByText("Sin fecha confirmada")).toBeVisible();
+    expect(last.getByText("Sin evaluar")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Ver cobertura por WBS" }),
+    );
+    const panel = within(
+      screen.getByRole("region", { name: "Cobertura por WBS" }),
+    );
+    await user.click(panel.getByText("1.2 · Montaje"));
+    expect(panel.getByText(/Vencido:/).closest("p")).toHaveTextContent(
+      /COM-03.*Hace 2 días/,
+    );
+    expect(panel.getByText("En curso")).toBeVisible();
+    expect(panel.getByText("Pendiente")).toBeVisible();
+    expect(panel.queryByRole("columnheader")).not.toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Filtrar por WBS aprobada" }),
+      "supports",
+    );
+    expect(list.getAllByRole("article")).toHaveLength(1);
+    expect(list.getByRole("article", { name: /^COM-01/ })).toBeVisible();
   });
 
   it("does not offer creation from a WBS draft", async () => {
@@ -274,7 +396,7 @@ describe("Fecha necesaria en obra", () => {
     expect(picker).toHaveValue("");
     expect(submit).toBeDisabled();
     expect(
-      screen.getByRole("option", { name: "Instalar tubería (Plan!3)" }),
+      screen.getByRole("option", { name: "Instalar tubería" }),
     ).toBeVisible();
     await user.selectOptions(picker, "opaque-event-b");
     expect(screen.getByText("Fila de origen: Plan!3 · ACT-200.")).toBeVisible();
@@ -303,6 +425,47 @@ describe("Fecha necesaria en obra", () => {
       screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
     );
     expect(await screen.findByRole("combobox")).toHaveValue("");
+  });
+
+  it("keeps duplicate activity names selectable by adding secondary evidence only to the collisions", async () => {
+    mock.needActivities.mockResolvedValue({
+      activities: [
+        {
+          link_event_id: "a",
+          activity_name: "Montaje",
+          activity: "M-1",
+          row_locator: "Plan!2",
+        },
+        {
+          link_event_id: "b",
+          activity_name: "Montaje",
+          activity: "M-2",
+          row_locator: "Plan!3",
+        },
+        {
+          link_event_id: "c",
+          activity_name: "Tendido",
+          activity: "T-1",
+          row_locator: "Plan!4",
+        },
+      ],
+      list_may_be_incomplete: false,
+    });
+    const user = mountNeedDate();
+    await user.click(
+      screen.getByRole("button", { name: "Consultar fecha necesaria en obra" }),
+    );
+    const picker = await screen.findByRole("combobox", {
+      name: "Actividad enlazada",
+    });
+    expect(screen.getByRole("option", { name: "Tendido" })).toBeVisible();
+    await user.selectOptions(
+      picker,
+      screen.getByRole("option", { name: "Montaje (M-2 · Plan!3)" }),
+    );
+    expect(picker).toHaveValue("b");
+    expect(screen.getByText("Fila de origen: Plan!3 · M-2.")).toBeVisible();
+    expect(mock.needPreview).not.toHaveBeenCalled();
   });
 
   it("leaves the date unavailable for an unverified source without substituting another activity", async () => {
@@ -373,7 +536,7 @@ describe("Fecha necesaria en obra", () => {
       name: "Actividad enlazada",
     });
     expect(
-      screen.getByRole("option", { name: "Actividad sin nombre (Plan!4)" }),
+      screen.getByRole("option", { name: "Actividad sin nombre" }),
     ).toBeVisible();
     await user.selectOptions(picker, "opaque-event-c");
     expect(screen.getByText("Fila de origen: Plan!4.")).toBeVisible();

@@ -37,6 +37,14 @@ from src.procurement.adapters.persistence.approved_need_date import (
 )
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
 from src.procurement.domain.package_status_risk import PackageStatus
+from src.procurement.domain.plan_projection import (
+    Coverage,
+    PlanPackage,
+    PurchaseBand,
+    PurchasePolicy,
+    project_purchase_plan,
+)
+from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])
 
@@ -132,10 +140,32 @@ class ProcurementPackageView(_Strict):
     status_history: list[ProcurementPackageStatusEvent]
 
 
+class PurchaseDeadlineView(_Strict):
+    package_id: UUID
+    buy_by: date | None
+    days_remaining: int | None
+    band: PurchaseBand | None
+    purchased: bool
+    missing_reason: Literal["timing_not_confirmed"] | None
+
+
+class PurchaseCoverageView(_Strict):
+    node_id: UUID
+    code: str
+    name: str
+    depth: int
+    state: Coverage | None
+    package_ids: list[UUID]
+    outstanding_package_ids: list[UUID]
+    first_open_package_id: UUID | None
+
+
 class ProcurementPlanView(_Strict):
     project_id: UUID
     as_of: date
     packages: list[ProcurementPackageView]
+    deadlines: list[PurchaseDeadlineView]
+    coverage: list[PurchaseCoverageView]
 
 
 class NeedActivityOption(_Strict):
@@ -206,8 +236,36 @@ def _integrity_error(exc: IntegrityError) -> HTTPException | None:
 async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
+    as_of = datetime.now(UTC).date()
+    return _project_plan(await repo.read_plan_snapshot(as_of=as_of), project_id=project_id, as_of=as_of)
+
+
+def _project_plan(snapshot: dict[str, Any], *, project_id: UUID, as_of: date) -> ProcurementPlanView:
+    packages = [_package(item) for item in snapshot["packages"]]
+    by_id = {package.id: package for package in packages}
+    rows = project_purchase_plan((PlanPackage(
+        id=package.id, reference=package.reference,
+        status=package.current_status.status if package.current_status else None,
+        has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
+        # This cut has no repository of confirmed dates. Never use the activity preview here.
+    ) for package in packages), as_of=as_of, policy=PurchasePolicy())
+    branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
+        node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
+        code=item["code"], name=item["name"], sort_order=item["sort_order"],
+    ) for item in snapshot["nodes"]), links={package.id: package.wbs.node_id for package in packages})
     return ProcurementPlanView(
-        project_id=project_id, as_of=datetime.now(UTC).date(), packages=[_package(row) for row in await repo.read()],
+        project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
+        deadlines=[PurchaseDeadlineView(
+            package_id=row.package.id, buy_by=row.package.confirmed_limit, days_remaining=row.days_remaining,
+            band=row.band, purchased=row.package.purchased,
+            missing_reason="timing_not_confirmed" if row.package.confirmed_limit is None else None,
+        ) for row in rows],
+        coverage=[PurchaseCoverageView(
+            node_id=branch.node.node_id, code=branch.node.code, name=branch.node.name, depth=branch.depth,
+            state=branch.coverage.state, package_ids=list(branch.package_ids),
+            outstanding_package_ids=[row.package.id for row in branch.coverage.outstanding],
+            first_open_package_id=branch.coverage.first_open_limit.package.id if branch.coverage.first_open_limit else None,
+        ) for branch in branches],
     )
 
 
