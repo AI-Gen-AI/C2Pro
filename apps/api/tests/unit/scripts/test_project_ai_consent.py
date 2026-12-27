@@ -37,6 +37,8 @@ def _args(**overrides: Any) -> argparse.Namespace:
         "evidence_locator": None,
         "verified_by": None,
         "operator": "g2-operador",
+        "revoke": False,
+        "reason": None,
         "valid_from": None,
         "valid_until": None,
         "assign_admin": False,
@@ -262,3 +264,31 @@ async def test_the_operator_identity_reaches_the_audit_event() -> None:
     event_calls = [c for c in session.calls if "project_ai_authorization_events" in c[0]]
     assert event_calls, "the grant must reach the append-only events table"
     assert event_calls[0][1]["operator"] == "g2-operador"
+
+
+def test_a_revocation_needs_a_reason_and_takes_no_reference() -> None:
+    with pytest.raises(ValueError, match="reason"):
+        consent.build_plan(_args(revoke=True), now=NOW)
+
+    with pytest.raises(ValueError, match="does not take"):
+        consent.build_plan(
+            _args(revoke=True, reason="customer_withdrew", authorization_ref=str(uuid4())), now=NOW
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_revocation_records_its_reason_and_the_operator() -> None:
+    plan = consent.build_plan(
+        _args(revoke=True, reason="customer_withdrew", assign_admin=True), now=NOW
+    )
+    session = _Session(admin=False, tenant=plan.tenant_id)
+
+    summary = await consent.apply_plan(session, plan)
+
+    assert summary["steps"] == ["assign_project_ai_admin", "revoke_project_ai_consent"]
+    event_calls = [c for c in session.calls if "project_ai_authorization_events" in c[0]]
+    assert event_calls
+    params = event_calls[0][1]
+    assert params["kind"] == "revoke"
+    assert params["reason"] == "customer_withdrew"
+    assert params["operator"] == "g2-operador"

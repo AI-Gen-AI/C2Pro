@@ -56,7 +56,10 @@ from uuid import UUID, uuid4
 import structlog
 from sqlalchemy import text
 
-from src.projects.adapters.persistence.project_ai_authorization import ProjectAiAuthorization
+from src.projects.adapters.persistence.project_ai_authorization import (
+    ProjectAiAuthorization,
+    RevocationReason,
+)
 
 logger = structlog.get_logger()
 
@@ -85,6 +88,8 @@ class Plan:
     operator: str
     assign_admin: bool
     grant: bool
+    revoke: bool
+    reason: str | None
     steps: list[str] = field(default_factory=list)
 
 
@@ -113,7 +118,18 @@ def build_plan(args: argparse.Namespace, *, now: datetime | None = None) -> Plan
     if len(operator) > MAX_OPERATOR:
         raise ValueError(f"--operator is longer than {MAX_OPERATOR} characters")
 
-    if not register and not authorization_ref:
+    revoke = bool(getattr(args, "revoke", False))
+    reason = (getattr(args, "reason", None) or "").strip() or None
+    if revoke:
+        if register or authorization_ref:
+            raise ValueError("--revoke does not take an authorization reference or a registration")
+        if reason not in {item.value for item in RevocationReason}:
+            raise ValueError(
+                "--revoke requires --reason, one of: "
+                + ", ".join(item.value for item in RevocationReason)
+            )
+
+    if not revoke and not register and not authorization_ref:
         raise ValueError(
             "give --authorization-ref for an authorization already registered, "
             "or --register-authorization with --evidence-locator and its validity window"
@@ -146,6 +162,27 @@ def build_plan(args: argparse.Namespace, *, now: datetime | None = None) -> Plan
     grant = not bool(getattr(args, "no_grant", False))
 
     steps: list[str] = []
+    if revoke:
+        if assign_admin:
+            steps.append("assign_project_ai_admin")
+        steps.append("revoke_project_ai_consent")
+        return Plan(
+            tenant_id=UUID(str(args.tenant_id)),
+            project_id=UUID(str(args.project_id)),
+            actor_id=UUID(str(args.actor_id)),
+            authorization_ref=UUID(int=0),
+            register_authorization=False,
+            evidence_locator=None,
+            valid_from=None,
+            valid_until=None,
+            verified_by="",
+            operator=operator,
+            assign_admin=assign_admin,
+            grant=False,
+            revoke=True,
+            reason=reason,
+            steps=steps,
+        )
     if register:
         steps.append("register_customer_authorization")
     if assign_admin:
@@ -166,6 +203,8 @@ def build_plan(args: argparse.Namespace, *, now: datetime | None = None) -> Plan
         operator=operator,
         assign_admin=assign_admin,
         grant=grant,
+        revoke=False,
+        reason=None,
         steps=steps,
     )
 
@@ -213,7 +252,11 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
 
     # Checked before any write: a grant by a non-administrator must not leave a registered
     # authorization or an assignment behind.
-    if plan.grant and not plan.assign_admin and not await _is_project_ai_admin(session, plan):
+    if (
+        (plan.grant or plan.revoke)
+        and not plan.assign_admin
+        and not await _is_project_ai_admin(session, plan)
+    ):
         raise ConsentRefused(
             "the actor is not an assigned project AI administrator; pass --assign-admin to assign it"
         )
@@ -237,7 +280,7 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
                 "valid_until": plan.valid_until,
             },
         )
-    elif not await _authorization_is_valid(session, plan):
+    elif not plan.revoke and not await _authorization_is_valid(session, plan):
         raise ConsentRefused(
             "the referenced customer authorization is not registered, is revoked or is out of its validity window"
         )
@@ -252,6 +295,19 @@ async def apply_plan(session: Any, plan: Plan) -> dict[str, Any]:
                 """
             ),
             {"tenant": plan.tenant_id, "project": plan.project_id, "actor": plan.actor_id},
+        )
+
+    if plan.revoke:
+        if not await _is_project_ai_admin(session, plan):
+            raise ConsentRefused(
+                "the actor is not an assigned project AI administrator; pass --assign-admin to assign it"
+            )
+        await ProjectAiAuthorization(session).record(
+            tenant=plan.tenant_id,
+            project=plan.project_id,
+            actor=plan.actor_id,
+            revoked_for=RevocationReason(plan.reason or ""),
+            operator_identity=plan.operator,
         )
 
     if plan.grant:
@@ -373,6 +429,15 @@ def _parser() -> argparse.ArgumentParser:
         help="assign the actor as project AI administrator (idempotent)",
     )
     parser.add_argument("--no-grant", action="store_true", help="prepare only; do not record the grant")
+    parser.add_argument(
+        "--revoke",
+        action="store_true",
+        help="record a revocation instead of a grant; requires --reason",
+    )
+    parser.add_argument(
+        "--reason",
+        help="revocation reason: customer_withdrew, scope_changed or policy_hold",
+    )
     parser.add_argument("--show", action="store_true", help="read-only: print the current state")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     parser.add_argument("--confirm", action="store_true", help="required to write")
@@ -412,6 +477,7 @@ async def _run(args: argparse.Namespace) -> int:
                         "authorization_ref": str(plan.authorization_ref),
                         "operator": plan.operator,
                         "steps": plan.steps,
+                        "revoke": plan.revoke,
                     },
                     ensure_ascii=False,
                 )
