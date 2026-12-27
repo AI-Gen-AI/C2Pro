@@ -13,6 +13,7 @@ import {
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet as readPlan,
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
+import { ProcurementCalendar } from "./ProcurementCalendar";
 import { ProcurementPlanList } from "./ProcurementPlanList";
 
 function flatten(nodes: WBSTreeItem[]): WBSTreeItem[] {
@@ -159,6 +160,7 @@ function ScopedPlan({
               refresh: () => client.invalidateQueries({ queryKey }),
             }}
           />
+          <ProcurementCalendar plan={result.data} />
         </>
       ) : null}
     </section>
