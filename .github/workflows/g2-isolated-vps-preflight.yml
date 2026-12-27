@@ -39,3 +39,28 @@ jobs:
           except urllib.error.HTTPError as error:
               print('CLERK_HTTP',error.code); sys.exit(1)
           PY
+      - name: Check existing synthetic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+          key=os.environ.get('CLERK_SECRET_KEY','')
+          if not key.startswith('sk_test_'):
+              print('DEV_CREDENTIALS_MISSING'); sys.exit(1)
+          def fetch(path):
+              req=urllib.request.Request('https://api.clerk.com/v1'+path,headers={'Authorization':'Bearer '+key,'Accept':'application/json','User-Agent':'C2Pro-E2E-Fixture-Check/1.0'})
+              with urllib.request.urlopen(req,timeout=20) as r:
+                  return json.load(r)
+          try:
+              users=fetch('/users?limit=100')
+              matches=[u for u in users if any(e.get('email_address','').lower()=='testuser@c2pro.com' for e in u.get('email_addresses',[]))]
+              print('SYNTHETIC_USER_MATCHES:',len(matches))
+              if len(matches)!=1: sys.exit(1)
+              result=fetch('/users/'+matches[0]['id']+'/organization_memberships?limit=100')
+              members=result.get('data',[]) if isinstance(result,dict) else result
+              print('SYNTHETIC_MEMBERSHIPS:',len(members))
+              print('DEDICATED_ORG_MATCHES:',sum((m.get('organization') or {}).get('name')=='C2Pro E2E' for m in members))
+          except urllib.error.HTTPError as error:
+              print('CLERK_HTTP',error.code); sys.exit(1)
+          PY
