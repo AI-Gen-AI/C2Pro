@@ -57,6 +57,15 @@ const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
 };
 
 function processingFailureTitle(code?: string, detail?: string): string | undefined {
+  // Punto 3: sin autorización de IA el proyecto no analiza nada. El título lo dice y el detalle
+  // trae la acción del administrador; no se ofrece reintento porque no cambia el consentimiento.
+  if (code === 'AI_AUTHORIZATION_REQUIRED') {
+    return 'Bloqueado: falta autorización de IA';
+  }
+  // Punto 4: un presupuesto en PDF o Word no puede dar partidas; el formato admitido es Excel.
+  if (code === 'STRUCTURED_SOURCE_FORMAT') {
+    return 'El presupuesto debe estar en Excel (.xlsx)';
+  }
   if (code === 'N4_BUDGET_EXCEEDED' || detail?.startsWith('AI budget limit reached.')) {
     return 'Límite de gasto de IA alcanzado';
   }
