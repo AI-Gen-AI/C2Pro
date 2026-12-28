@@ -52,7 +52,15 @@ const SIN_DATO = "sin dato";
  * mismo importe tiene que verse igual en el navegador, en las pruebas y en el servidor.
  */
 function groupThousands(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  // Sin expresión regular: la de antes tenía retroceso superlineal (Sonar S8786) y aquí
+  // solo hacen falta tres cifras por grupo contadas desde el final.
+  let grouped = "";
+  for (let index = 0; index < digits.length; index += 1) {
+    const remaining = digits.length - index;
+    grouped += digits[index];
+    if (remaining > 1 && remaining % 3 === 1) grouped += ".";
+  }
+  return grouped;
 }
 
 export function formatMoney(value: Money | null, currency: string): string {
@@ -71,7 +79,7 @@ export function formatSignedMoney(value: Money | null, currency: string): string
   return value.trim().startsWith("-") || /^0(\.0+)?$/.test(value.trim()) ? text : `+${text}`;
 }
 
-function CostsCells({ costs }: { costs: PackageCosts }) {
+function CostsCells({ costs }: Readonly<{ costs: PackageCosts }>) {
   return (
     <>
       <td className={CELL}>{formatMoney(costs.contracted, costs.currency)}</td>
@@ -110,10 +118,10 @@ function CostsHeader() {
 export function ProcurementCostsTable({
   packages,
   nodes,
-}: {
+}: Readonly<{
   packages: CostsByPackage[];
   nodes: CostsByNode[];
-}) {
+}>) {
   return (
     <section className="space-y-6" aria-labelledby="procurement-costs-title">
       <h2 id="procurement-costs-title" className="text-lg font-semibold">
@@ -163,7 +171,7 @@ export function PackageCostsEditor({
   onSaveAmount,
   onLinkCostLine,
   onUnlinkCostLine,
-}: {
+}: Readonly<{
   reference: string;
   costs: PackageCosts;
   pending?: boolean;

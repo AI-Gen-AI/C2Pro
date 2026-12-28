@@ -50,7 +50,7 @@ function toCosts(row: GeneratedCosts): PackageCosts {
   };
 }
 
-export function ProcurementCostsPanel({ projectId }: { projectId: string }) {
+export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: string }>) {
   const queryClient = useQueryClient();
   const plan = useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet(projectId, {
     query: { enabled: Boolean(projectId) },
