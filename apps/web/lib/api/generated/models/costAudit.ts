@@ -57,7 +57,6 @@ export interface CostAudit {
   tax_basis_matches?: boolean;
   mixed_currencies?: boolean;
   lines?: BudgetLineAudit[];
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   overrun_threshold: string;
   deviation_amount?: string | null;
   deviation_ratio?: string | null;
