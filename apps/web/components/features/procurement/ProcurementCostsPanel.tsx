@@ -63,6 +63,8 @@ export function ProcurementCostsPanel({ projectId }: { projectId: string }) {
       queryKey: getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey(projectId),
     });
 
+  // Los avisos de «guardando» y «falló» van como opciones de la mutación, no dentro de
+  // las variables: dentro viajarían al cuerpo de la petición y no se ejecutarían nunca.
   const settle = (packageId: string) => ({
     onMutate: () => {
       setPending(packageId);
@@ -118,28 +120,26 @@ export function ProcurementCostsPanel({ projectId }: { projectId: string }) {
           pending={pending === row.package_id}
           failed={failed === row.package_id}
           onSaveAmount={(amount, currency) =>
-            saveAmount.mutate({
-              projectId,
-              packageId: row.package_id,
-              data: { amount, currency },
-              ...settle(row.package_id),
-            })
+            saveAmount.mutate(
+              { projectId, packageId: row.package_id, data: { amount, currency } },
+              settle(row.package_id),
+            )
           }
           onLinkCostLine={(itemCode, parentItemCode) =>
-            linkLine.mutate({
-              projectId,
-              packageId: row.package_id,
-              data: { item_code: itemCode, parent_item_code: parentItemCode },
-              ...settle(row.package_id),
-            })
+            linkLine.mutate(
+              {
+                projectId,
+                packageId: row.package_id,
+                data: { item_code: itemCode, parent_item_code: parentItemCode },
+              },
+              settle(row.package_id),
+            )
           }
           onUnlinkCostLine={(itemCode) =>
-            unlinkLine.mutate({
-              projectId,
-              packageId: row.package_id,
-              itemCode,
-              ...settle(row.package_id),
-            })
+            unlinkLine.mutate(
+              { projectId, packageId: row.package_id, itemCode },
+              settle(row.package_id),
+            )
           }
         />
       ))}

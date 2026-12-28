@@ -88,12 +88,13 @@ describe("pantalla de importes cableada", () => {
     await user.clear(input);
     await user.type(input, "1234.56");
     await user.click(screen.getByRole("button", { name: "Guardar importe" }));
-    expect(spies.setAmount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectId: "proj-1",
-        packageId: "pkg-1",
-        data: { amount: "1234.56", currency: "EUR" },
-      }),
-    );
+    expect(spies.setAmount).toHaveBeenCalledTimes(1);
+    const [variables, options] = spies.setAmount.mock.calls[0];
+    expect(variables).toEqual({
+      projectId: "proj-1",
+      packageId: "pkg-1",
+      data: { amount: "1234.56", currency: "EUR" },
+    });
+    expect(typeof options.onSettled).toBe("function");
   });
 });
