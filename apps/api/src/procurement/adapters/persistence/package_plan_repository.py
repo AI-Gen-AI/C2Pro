@@ -18,6 +18,11 @@ WITH current_wbs AS (
 _PACKAGE_ROWS = """
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
+                   p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
+                    WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
+                       AS lead_days,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p

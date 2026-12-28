@@ -42,6 +42,7 @@ from src.procurement.domain.package_cost_summary import (
     from_budget_rows,
     summarise_by_node,
 )
+from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
 from src.procurement.domain.package_status_risk import PackageStatus
 from src.procurement.domain.plan_projection import (
     Coverage,
@@ -50,6 +51,7 @@ from src.procurement.domain.plan_projection import (
     PurchasePolicy,
     project_purchase_plan,
 )
+from src.procurement.domain.plan_timing_confirmation import purchase_limit
 from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])
@@ -260,6 +262,19 @@ def _cost_fields(summary: Any) -> dict[str, Any]:
         "unbudgeted_cost": summary.unbudgeted_cost,
     }
 
+def _confirmed_limit(row: Mapping[str, Any]) -> Any:
+    """«Comprar antes de» del paquete, solo con la confirmación persistida."""
+
+    origin = row["route_order_evidence_origin"]
+    return purchase_limit(
+        required_on_site=row["required_on_site"],
+        lead_days=row["lead_days"],
+        confirmed_at=row["timing_confirmed_at"],
+        confirmed_by=row["timing_confirmed_by"],
+        evidence_origin=ProcurementTimingOrigin(origin) if origin else None,
+        evidence_ref=row["route_order_evidence_ref"],
+    )
+
 
 def _project_plan(
     snapshot: dict[str, Any], *, project_id: UUID, as_of: date,
@@ -267,11 +282,16 @@ def _project_plan(
 ) -> ProcurementPlanView:
     packages = [_package(item) for item in snapshot["packages"]]
     by_id = {package.id: package for package in packages}
+    by_package_id = {item["id"]: item for item in snapshot["packages"]}
     rows = project_purchase_plan((PlanPackage(
         id=package.id, reference=package.reference,
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
-        # This cut has no repository of confirmed dates. Never use the activity preview here.
+        # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
+        buy_by=_confirmed_limit(by_package_id[package.id]),
+        lead_days=by_package_id[package.id]["lead_days"],
+        # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
+        # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
         node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
