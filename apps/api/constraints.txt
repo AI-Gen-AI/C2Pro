@@ -166,7 +166,7 @@ typer==0.9.4
 types-cffi==2.1.0.20260827
 types-pyopenssl==24.1.0.20240722
 types-python-dateutil==2.9.0.20260807
-types-pyyaml==6.0.12.20260906
+types-pyyaml==6.0.12.20261223
 types-redis==4.6.0.20241004
 types-setuptools==84.0.0.20260812
 typing-extensions==4.16.0
