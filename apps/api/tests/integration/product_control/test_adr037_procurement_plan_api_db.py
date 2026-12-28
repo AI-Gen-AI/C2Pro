@@ -34,7 +34,7 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
     sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        _alembic("upgrade", "20261223_0004")
+        _alembic("upgrade", "head")
         async with sessionmaker() as db:
             owner, outsider = await _scope(db), await _scope(db)
             empty = await _project(db, owner.tenant)
@@ -228,7 +228,7 @@ async def test_need_date_preview_requires_exact_link_on_existing_package(monkeyp
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        _alembic("upgrade", "20261223_0004")
+        _alembic("upgrade", "head")
         async with sessions() as db:
             owner, _, _, _, _, _, reader, link = await _schedule_world(db, sessions, tmp_path)
             foreign, _, _, _, _, _, _, foreign_link = await _schedule_world(db, sessions, tmp_path)

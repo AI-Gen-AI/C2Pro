@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
@@ -36,6 +37,13 @@ from src.procurement.adapters.persistence.approved_need_date import (
     resolve_linked_approved_need_date,
 )
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
+from src.procurement.domain.package_cost_summary import (
+    COST_BASELINE,
+    PackageCosts,
+    from_budget_rows,
+    rollup_by_node,
+)
+from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
 from src.procurement.domain.package_status_risk import PackageStatus
 from src.procurement.domain.plan_projection import (
     Coverage,
@@ -44,6 +52,7 @@ from src.procurement.domain.plan_projection import (
     PurchasePolicy,
     project_purchase_plan,
 )
+from src.procurement.domain.plan_timing_confirmation import purchase_limit
 from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])
@@ -166,6 +175,9 @@ class ProcurementPlanView(_Strict):
     packages: list[ProcurementPackageView]
     deadlines: list[PurchaseDeadlineView]
     coverage: list[PurchaseCoverageView]
+    # Los tres importes y sus dos comparaciones, por paquete y por nodo de la WBS aprobada.
+    package_costs: list[PackageCostsByPackage] = []
+    node_costs: list[PackageCostsByNode] = []
 
 
 class NeedActivityOption(_Strict):
@@ -237,22 +249,89 @@ async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
     as_of = datetime.now(UTC).date()
-    return _project_plan(await repo.read_plan_snapshot(as_of=as_of), project_id=project_id, as_of=as_of)
+    snapshot = await repo.read_plan_snapshot(as_of=as_of)
+    return _project_plan(
+        snapshot, project_id=project_id, as_of=as_of, costs=await repo.read_cost_rows(),
+    )
 
 
-def _project_plan(snapshot: dict[str, Any], *, project_id: UUID, as_of: date) -> ProcurementPlanView:
+def _cost_fields(summary: Any) -> dict[str, Any]:
+    return {
+        "contracted": summary.contracted, "forecast": summary.forecast, "purchased": summary.purchased,
+        "variance_vs_forecast": summary.variance_vs_forecast,
+        "margin_vs_contracted": summary.margin_vs_contracted,
+        "unbudgeted_cost": summary.unbudgeted_cost,
+    }
+
+def _confirmed_limit(row: Mapping[str, Any]) -> Any:
+    """«Comprar antes de» del paquete, solo con la confirmación persistida."""
+
+    origin = row["route_order_evidence_origin"]
+    return purchase_limit(
+        required_on_site=row["required_on_site"],
+        lead_days=row["lead_days"],
+        confirmed_at=row["timing_confirmed_at"],
+        confirmed_by=row["timing_confirmed_by"],
+        evidence_origin=ProcurementTimingOrigin(origin) if origin else None,
+        evidence_ref=row["route_order_evidence_ref"],
+    )
+
+
+def _project_plan(
+    snapshot: dict[str, Any], *, project_id: UUID, as_of: date,
+    costs: Mapping[UUID, dict[str, Any]] | None = None,
+) -> ProcurementPlanView:
     packages = [_package(item) for item in snapshot["packages"]]
     by_id = {package.id: package for package in packages}
+    # El snapshot llega del jsonb con los identificadores en texto; la vista los tiene como UUID.
+    by_package_id = {str(item["id"]): item for item in snapshot["packages"]}
     rows = project_purchase_plan((PlanPackage(
         id=package.id, reference=package.reference,
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
-        # This cut has no repository of confirmed dates. Never use the activity preview here.
+        # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
+        buy_by=_confirmed_limit(by_package_id[str(package.id)]),
+        lead_days=by_package_id[str(package.id)]["lead_days"],
+        # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
+        # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
         node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
         code=item["code"], name=item["name"], sort_order=item["sort_order"],
     ) for item in snapshot["nodes"]), links={package.id: package.wbs.node_id for package in packages})
+    costs = costs or {}
+    # Sin moneda en el paquete no hay unidad acreditada: no se supone EUR.
+    package_currency = {
+        package.id: (costs.get(package.id, {}).get("currency") or None) for package in packages
+    }
+    summaries = {
+        package.id: from_budget_rows(
+            purchased=costs.get(package.id, {"amount": None})["amount"],
+            rows=costs.get(package.id, {"rows": []})["rows"],
+            currency=package_currency[package.id],
+        )
+        for package in packages
+    }
+    package_costs = [
+        PackageCostsByPackage(
+            package_id=package_id,
+            currency=costs.get(package_id, {}).get("currency") or "",
+            **_cost_fields(summary),
+        )
+        for package_id, summary in summaries.items()
+    ]
+    # El roll-up por nodo se agrupa por el código del nodo en texto y vuelve a UUID al montar la vista.
+    # Cada paquete entra con su moneda: un nodo que mezcla monedas no suma, se queda «sin dato».
+    by_node: dict[str, list[tuple[str | None, PackageCosts]]] = {}
+    node_currency: dict[str, str | None] = {}
+    for package in packages:
+        key = str(package.wbs.node_id)
+        by_node.setdefault(key, []).append((package_currency[package.id], summaries[package.id]))
+        node_currency.setdefault(key, package_currency[package.id])
+    node_costs = [
+        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
+        for node_id, summary in rollup_by_node(by_node).items()
+    ]
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
         deadlines=[PurchaseDeadlineView(
@@ -266,6 +345,7 @@ def _project_plan(snapshot: dict[str, Any], *, project_id: UUID, as_of: date) ->
             outstanding_package_ids=[row.package.id for row in branch.coverage.outstanding],
             first_open_package_id=branch.coverage.first_open_limit.package.id if branch.coverage.first_open_limit else None,
         ) for branch in branches],
+        package_costs=package_costs, node_costs=node_costs,
     )
 
 
@@ -395,3 +475,125 @@ async def record_procurement_package_status(
             raise HTTPException(422, "A package milestone cannot be dated in the future") from exc
         raise
     return event
+
+
+Money = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
+Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+ItemCode = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+class PackageCostsView(_Strict):
+    """Contracted, approved cost baseline, purchased and the two comparisons; None is «sin dato»."""
+
+    currency: str
+    contracted: Decimal | None = None
+    forecast: Decimal | None = None
+    purchased: Decimal | None = None
+    variance_vs_forecast: Decimal | None = None
+    margin_vs_contracted: Decimal | None = None
+    unbudgeted_cost: Decimal | None = None
+
+
+class PackageCostLineView(_Strict):
+    item_code: str
+    parent_item_code: str | None = None
+    amount: Decimal
+
+
+class PackageCostsDetail(PackageCostsView):
+    lines: list[PackageCostLineView]
+
+
+class SetPackageAmount(_Strict):
+    amount: Money | None = None
+    currency: Currency = "EUR"
+
+
+class LinkPackageCostLine(_Strict):
+    item_code: ItemCode
+    parent_item_code: ItemCode | None = None
+
+
+def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
+    data = entry or {"amount": None, "currency": None, "rows": []}
+    # La moneda del paquete se acredita o no se pone: nada de suponer EUR.
+    currency = data["currency"] or ""
+    summary = from_budget_rows(purchased=data["amount"], rows=data["rows"], currency=currency)
+    return PackageCostsDetail(
+        currency=currency,
+        contracted=summary.contracted, forecast=summary.forecast, purchased=summary.purchased,
+        variance_vs_forecast=summary.variance_vs_forecast,
+        margin_vs_contracted=summary.margin_vs_contracted, unbudgeted_cost=summary.unbudgeted_cost,
+        lines=[PackageCostLineView(item_code=code, parent_item_code=parent, amount=amount)
+               for role, code, amount, parent, _currency in data["rows"] if role == COST_BASELINE],
+    )
+
+
+@router.get("/packages/{package_id}/costs", response_model=PackageCostsDetail,
+            responses={404: {"description": "Package not found"}})
+async def read_package_costs(
+    package_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> PackageCostsDetail:
+    costs = await repo.read_cost_rows(package_id)
+    if package_id not in costs:
+        raise HTTPException(404, "Package not found")
+    return _costs_detail(costs[package_id])
+
+
+@router.put("/packages/{package_id}/amount", response_model=PackageCostsDetail,
+            dependencies=[Depends(require_package_plan_editor)],
+            responses={404: {"description": "Package not found"}})
+async def set_package_amount(
+    package_id: UUID, body: SetPackageAmount, repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> PackageCostsDetail:
+    if await repo.set_amount(package_id, amount=body.amount, currency=body.currency) is None:
+        raise HTTPException(404, "Package not found")
+    result = _costs_detail((await repo.read_cost_rows(package_id)).get(package_id))
+    await repo.db.commit()
+    return result
+
+
+@router.post("/packages/{package_id}/costs", status_code=status.HTTP_201_CREATED,
+             response_model=PackageCostsDetail, dependencies=[Depends(require_package_plan_editor)],
+             responses={404: {"description": "Package not found"},
+                        409: {"description": "That cost line is already linked"},
+                        422: {"description": "The code has no approved cost line or the parent is not contracted"}})
+async def link_package_cost_line(
+    package_id: UUID, body: LinkPackageCostLine, actor: User = Depends(get_current_user),
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> PackageCostsDetail:
+    if package_id not in await repo.read_cost_rows(package_id):
+        raise HTTPException(404, "Package not found")
+    outcome = await repo.link_cost_line(
+        package_id, item_code=body.item_code, parent_item_code=body.parent_item_code, actor_id=actor.id,
+    )
+    if outcome == "unknown_line":
+        raise HTTPException(422, "No approved cost line carries that code")
+    if outcome == "parent_not_contracted":
+        raise HTTPException(422, "The parent must be a contracted part of this package")
+    if outcome == "already_linked":
+        raise HTTPException(409, "That cost line is already linked to this package")
+    result = _costs_detail((await repo.read_cost_rows(package_id)).get(package_id))
+    await repo.db.commit()
+    return result
+
+
+@router.delete("/packages/{package_id}/costs/{item_code}", status_code=status.HTTP_204_NO_CONTENT,
+               dependencies=[Depends(require_package_plan_editor)],
+               responses={404: {"description": "That cost line is not linked to this package"}})
+async def unlink_package_cost_line(
+    package_id: UUID, item_code: str,
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> Response:
+    if not await repo.unlink_cost_line(package_id, item_code):
+        raise HTTPException(404, "That cost line is not linked to this package")
+    await repo.db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class PackageCostsByPackage(PackageCostsView):
+    package_id: UUID
+
+
+class PackageCostsByNode(PackageCostsView):
+    node_id: UUID

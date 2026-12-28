@@ -31,6 +31,9 @@ def test_operational_procurement_contract_matches_checked_in_schema():
         f"{package}/status-events": {"post"},
         f"{package}/need-activities": {"get"},
         f"{package}/need-date-preview": {"get"},
+        f"{package}/amount": {"put"},
+        f"{package}/costs": {"get", "post"},
+        f"{package}/costs/{{item_code}}": {"delete"},
     }
     paths = {path: ops for path, ops in live["paths"].items() if "/procurement-plan" in path}
     assert {path: set(ops) for path, ops in paths.items()} == expected_routes
