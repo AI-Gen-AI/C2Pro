@@ -15,7 +15,7 @@ from src.budget_forecast.source import BudgetSourceError, BudgetWorkbook, extrac
 from src.budget_forecast.summary import (
     BudgetForecastSummary,
     BudgetFormat,
-    BudgetRole,
+    BudgetSelectionRole,
     BudgetSnapshot,
     BudgetSourceExclusion,
     BudgetSourceRef,
@@ -143,7 +143,7 @@ async def get_project_budget_forecast_summary(
 )
 async def select_project_budget_forecast_source(
     project_id: UUID,
-    role: BudgetRole,
+    role: BudgetSelectionRole,
     selection: BudgetSourceSelection,
     tenant_id: CurrentTenantId,
     session: Session,
