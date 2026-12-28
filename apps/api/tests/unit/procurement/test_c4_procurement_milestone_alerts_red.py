@@ -138,7 +138,6 @@ def _evaluate(api: Any, milestones: tuple[PackageMilestone, ...], **kwargs: Any)
     return api.evaluate_package_milestone_alerts(milestones, as_of=AS_OF, **kwargs)
 
 
-@pending_c4
 def test_each_milestone_alert_uses_its_own_due_limit() -> None:
     api = require_c4_api()
     milestones = (
@@ -184,7 +183,6 @@ def test_each_milestone_alert_uses_its_own_due_limit() -> None:
     assert by_id[THIRD_ID].severity is AlertSeverity.HIGH
 
 
-@pending_c4
 def test_fair_window_uses_maximum_of_minimum_days_and_percentage() -> None:
     api = require_c4_api()
     # plazo 100 -> 25 % = 25 días de ventana; min_days 3 no manda.
@@ -214,7 +212,6 @@ def test_fair_window_uses_maximum_of_minimum_days_and_percentage() -> None:
             assert len(alerts) == 0, (lead_time_days, remaining_days)
 
 
-@pending_c4
 def test_equality_with_the_window_is_not_fair() -> None:
     api = require_c4_api()
     # plazo 40 -> ventana 10 días con 25 %. Igualdad: a tiempo, sin alerta.
@@ -223,7 +220,6 @@ def test_equality_with_the_window_is_not_fair() -> None:
     assert len(_evaluate(api, (milestone,))) == 0
 
 
-@pending_c4
 def test_the_day_of_the_limit_is_fair_and_the_next_day_is_late() -> None:
     api = require_c4_api()
     limit_day = _milestone(api, id=FIRST_ID, due_date=AS_OF, lead_time_days=40)
@@ -240,7 +236,6 @@ def test_the_day_of_the_limit_is_fair_and_the_next_day_is_late() -> None:
     assert by_id[SECOND_ID].closed is False
 
 
-@pending_c4
 def test_project_configuration_changes_the_window() -> None:
     api = require_c4_api()
     milestone = _milestone(api, due_date=AS_OF + timedelta(days=30), lead_time_days=100)
@@ -253,7 +248,6 @@ def test_project_configuration_changes_the_window() -> None:
     assert with_project_policy.severity is AlertSeverity.HIGH
 
 
-@pending_c4
 def test_critical_packages_use_the_wider_percentage() -> None:
     api = require_c4_api()
     milestone = _milestone(api, due_date=AS_OF + timedelta(days=15), lead_time_days=40)
@@ -264,7 +258,6 @@ def test_critical_packages_use_the_wider_percentage() -> None:
     assert critical.severity is AlertSeverity.HIGH
 
 
-@pending_c4
 def test_purchased_package_does_not_fire_the_late_alert() -> None:
     api = require_c4_api()
     purchased = _milestone(
@@ -287,7 +280,6 @@ def test_purchased_package_does_not_fire_the_late_alert() -> None:
     assert by_id[SECOND_ID].severity is AlertSeverity.CRITICAL
 
 
-@pending_c4
 def test_missing_evidence_is_not_labelled_on_time() -> None:
     api = require_c4_api()
     without_lead_time = _milestone(api, id=FIRST_ID, lead_time_days=None)
@@ -302,7 +294,6 @@ def test_missing_evidence_is_not_labelled_on_time() -> None:
         assert by_id[milestone_id].missing_evidence_reason
 
 
-@pending_c4
 def test_contract_bands_are_not_applied_to_every_milestone() -> None:
     api = require_c4_api()
     # 20 días restantes con plazo 120: las bandas contractuales dirían MEDIUM
@@ -316,7 +307,6 @@ def test_contract_bands_are_not_applied_to_every_milestone() -> None:
     assert alert.severity is not AlertSeverity.MEDIUM
 
 
-@pending_c4
 def test_fulfilled_milestone_with_real_date_and_comment_closes_only_its_alert() -> None:
     api = require_c4_api()
     fulfilled = _milestone(
@@ -352,7 +342,6 @@ def test_fulfilled_milestone_with_real_date_and_comment_closes_only_its_alert() 
     assert by_id[SECOND_ID].completion_comment is None
 
 
-@pending_c4
 def test_recalculating_twice_reuses_stable_alert_identity_without_duplicates() -> None:
     api = require_c4_api()
     milestones = (
@@ -376,7 +365,6 @@ def test_recalculating_twice_reuses_stable_alert_identity_without_duplicates() -
     assert [alert.id for alert in second] == [FIRST_ID, SECOND_ID]
 
 
-@pending_c4
 def test_procurement_milestone_alerts_do_not_change_health_scoring() -> None:
     api = require_c4_api()
     cutoff = datetime(2027, 2, 10, 12, 0, tzinfo=UTC)
@@ -391,7 +379,6 @@ def test_procurement_milestone_alerts_do_not_change_health_scoring() -> None:
     assert after == before
 
 
-@pending_c4
 def test_manual_status_never_lowers_milestone_severity() -> None:
     api = require_c4_api()
     milestones = (

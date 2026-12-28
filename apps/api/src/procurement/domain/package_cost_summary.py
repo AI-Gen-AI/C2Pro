@@ -19,7 +19,9 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+
+CENTS = Decimal("0.01")
 
 CONTRACTED = "contracted"
 COST_BASELINE = "cost_baseline"
@@ -45,7 +47,8 @@ def _clean_amount(value: Decimal) -> Decimal:
         raise CostLineError("amounts require Decimal, never float")
     if not value.is_finite() or value < 0:
         raise CostLineError("amounts require a finite non-negative Decimal")
-    return value
+    # El dinero sale siempre con dos decimales, aunque la base guarde seis.
+    return value.quantize(CENTS, rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +61,8 @@ class CostLine:
 
     def __post_init__(self) -> None:
         code = _clean_code(self.item_code, "item_code")
-        _clean_amount(self.amount)
+        # El importe se guarda ya en céntimos: así ninguna suma aguas abajo arrastra seis decimales.
+        object.__setattr__(self, "amount", _clean_amount(self.amount))
         if self.parent_item_code is not None:
             parent = _clean_code(self.parent_item_code, "parent_item_code")
             if parent == code:
@@ -225,6 +229,70 @@ def combine(summaries: Iterable[PackageCosts]) -> PackageCosts:
         margin_vs_contracted=margin,
         unbudgeted_cost=_total([row.unbudgeted_cost for row in rows]),
     )
+
+
+def from_budget_rows(
+    *,
+    purchased: Decimal | None,
+    rows: Iterable[tuple[str, str, Decimal, str | None, str | None]],
+    currency: str | None = None,
+) -> PackageCosts:
+    """Read the three amounts straight from the package's budget rows.
+
+    Each row is (role, item_code, amount, parent_item_code, line_currency). The contracted
+    rows are the parts of the package; the cost_baseline rows are the approved cost, each
+    hanging from one of those parts or from another cost line.
+
+    Money is never added across currencies: when a role's lines do not share one currency,
+    or that currency is not the package's, the amounts that depend on them stay «sin dato»
+    instead of becoming a number with the wrong label.
+    """
+
+    contracted_rows: list[CostLine] = []
+    cost_rows: list[CostLine] = []
+    contracted_currencies: set[str | None] = set()
+    cost_currencies: set[str | None] = set()
+    for role, item_code, amount, parent_item_code, line_currency in rows:
+        if role == CONTRACTED:
+            contracted_rows.append(CostLine(item_code, amount))
+            contracted_currencies.add(line_currency)
+        elif role == COST_BASELINE:
+            cost_rows.append(CostLine(item_code, amount, parent_item_code))
+            cost_currencies.add(line_currency)
+    if not _one_currency(contracted_currencies, currency) or not _one_currency(cost_currencies, currency):
+        return PackageCosts(purchased=purchased)
+    return summarise_package(
+        contracted=contracted_amount(contracted_rows),
+        purchased=purchased,
+        contracted_codes=[line.item_code for line in contracted_rows],
+        cost_lines=cost_rows,
+    )
+
+
+def _one_currency(currencies: set[str | None], package_currency: str | None) -> bool:
+    """True when every line shares one currency and it is the package's (unknown counts as same)."""
+
+    known = {value for value in currencies if value}
+    if len(known) > 1:
+        return False
+    return not (package_currency and known and package_currency not in known)
+
+
+def rollup_by_node(
+    node_packages: Mapping[str, Iterable[tuple[str | None, PackageCosts]]]
+) -> dict[str, PackageCosts]:
+    """Per WBS node: the roll-up of its packages, never across different currencies.
+
+    A node whose packages do not share one currency has no honest total, so every amount
+    stays «sin dato». The caller keeps the node visible and says why.
+    """
+
+    rolled: dict[str, PackageCosts] = {}
+    for node, entries in node_packages.items():
+        pairs = list(entries)
+        currencies = {currency for currency, _ in pairs if currency}
+        rolled[node] = combine(costs for _, costs in pairs) if len(currencies) <= 1 else PackageCosts()
+    return rolled
 
 
 def summarise_by_node(node_packages: Mapping[str, Iterable[PackageCosts]]) -> dict[str, PackageCosts]:

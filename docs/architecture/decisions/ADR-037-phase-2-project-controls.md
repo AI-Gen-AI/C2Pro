@@ -120,6 +120,24 @@ Las ofertas y la adjudicación no cuentan como compra. **Pedido emitido**, **en 
 
 **Punto abierto pospiloto:** con datos reales del piloto se valorará si el seguimiento de Compras debe afectar a Salud, mediante el mismo proceso de revisión y calibración de [ADR-036](ADR-036-full-health-b10.md). Hasta que exista esa decisión, **no cambia la fórmula, las dimensiones, los topes ni la compuesta de Salud**. El piloto no añade el indicador a Entregables ni cambia puntuaciones.
 
+## D8 · Tres importes por paquete y coste previsto aprobado (decisión del 27/12)
+
+Cada paquete y cada nodo de la WBS aprobada muestran tres importes que **nunca se mezclan**:
+
+| Importe | Origen |
+| --- | --- |
+| **Contratado** | Línea del presupuesto contratado del proyecto (`contracted`), la misma que ya se usa en el plan. |
+| **Coste previsto aprobado** | Rol nuevo `cost_baseline` del presupuesto, elegido por **selección de documento** y registrando quién y cuándo. No se usa el rol `forecast`: ese mezcla el coste del parser con la previsión actualizada. |
+| **Comprado** | Importe del pedido o contrato emitido del paquete. |
+
+De los tres salen dos comparaciones: **desviación vs previsto** (comprado − coste previsto) y **margen vs contratado** (contratado − comprado). Lo que no se pueda calcular se muestra como «sin dato», nunca como cero. Nada se suma ni se compara entre monedas distintas.
+
+**Partidas.** Cada línea de coste cuelga de una partida del contratado por un **padre explícito**, nunca por el prefijo del código: con prefijos, `3.2.10` caería bajo `3.2.1` y un código repetido entre documentos se llevaría el coste de otro. El coste puede ir más desglosado que el contrato (`3.2.1` y `3.2.2` suman en `3.2`), el coste previsto de una partida es la suma de sus hijas `cost_baseline`, y el paquete se enlaza a la partida contratada. Todo queda alineado con la WBS a través del nodo de esa partida. El coste que no cuelga de ninguna partida se muestra como **coste sin partida contratada**, dentro del previsto como desglose y sin margen.
+
+**Aprobación del piloto.** Basta la selección del documento como «presupuesto de coste aprobado», con quién y cuándo. No hay flujo de aprobación aparte.
+
+**Fuera de alcance.** Contradictorios y modificados.
+
 ## Decisiones para Jesús: versión final para revisión
 
 | Decisión | Qué queda en el ADR |
