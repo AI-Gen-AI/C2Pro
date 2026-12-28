@@ -179,7 +179,7 @@ export function PackageCostsEditor({
   onSaveAmount: (amount: Money | null, currency: string) => void;
   onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
   onUnlinkCostLine: (itemCode: string) => void;
-}) {
+}>) {
   const ids = useId();
   const [amount, setAmount] = useState(costs.purchased ?? "");
   const [currency, setCurrency] = useState(costs.currency);
