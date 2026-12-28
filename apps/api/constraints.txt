@@ -120,7 +120,7 @@ pytest==9.1.1
 pytest-asyncio==1.4.0
 pytest-benchmark==5.2.3
 pytest-cov==7.1.0
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
 python-docx==1.2.0
 python-dotenv==1.2.2
 python-multipart==0.0.32
