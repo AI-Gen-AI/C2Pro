@@ -95,10 +95,9 @@ def test_passing_case_fails_strictly_until_the_marker_is_removed() -> None:
 
 
 @pytest.mark.parametrize("case_name", _red_case_names())
-def test_each_red_case_stops_only_at_the_pending_guard(case_name: str) -> None:
+def test_no_red_case_hides_behind_the_pending_marker(case_name: str) -> None:
+    """C4 está implementado: ningún caso puede seguir detrás del marcador."""
+
     case: Any = getattr(RED, case_name)
 
-    with pytest.raises(XFailed) as raised:
-        case()
-
-    assert str(raised.value).startswith("C4 pendiente")
+    assert not hasattr(case, "__wrapped__"), f"{case_name} sigue con pending_c4"
