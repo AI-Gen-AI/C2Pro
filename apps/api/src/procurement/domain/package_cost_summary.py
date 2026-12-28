@@ -248,6 +248,10 @@ def from_budget_rows(
     instead of becoming a number with the wrong label.
     """
 
+    if not currency:
+        # Sin moneda del paquete no hay unidad acreditada: no se calcula ningún importe.
+        return PackageCosts(purchased=None)
+
     contracted_rows: list[CostLine] = []
     cost_rows: list[CostLine] = []
     contracted_currencies: set[str | None] = set()
@@ -270,12 +274,18 @@ def from_budget_rows(
 
 
 def _one_currency(currencies: set[str | None], package_currency: str | None) -> bool:
-    """True when every line shares one currency and it is the package's (unknown counts as same)."""
+    """True only when every line states the same currency and it is the package's.
 
-    known = {value for value in currencies if value}
-    if len(known) > 1:
+    A line with no currency leaves the set unaccredited: it is not assumed to be the
+    package's. Without that, a line of unknown unit would be added to another one and the
+    total would carry a currency nobody stated.
+    """
+
+    if any(not value for value in currencies):
         return False
-    return not (package_currency and known and package_currency not in known)
+    if len(currencies) > 1:
+        return False
+    return not (package_currency and currencies and package_currency not in currencies)
 
 
 def rollup_by_node(
@@ -290,8 +300,13 @@ def rollup_by_node(
     rolled: dict[str, PackageCosts] = {}
     for node, entries in node_packages.items():
         pairs = list(entries)
-        currencies = {currency for currency, _ in pairs if currency}
-        rolled[node] = combine(costs for _, costs in pairs) if len(currencies) <= 1 else PackageCosts()
+        currencies = {currency for currency, _ in pairs}
+        # Una moneda ausente deja el nodo sin unidad acreditada: no hay total honesto.
+        rolled[node] = (
+            combine(costs for _, costs in pairs)
+            if len(currencies) == 1 and None not in currencies
+            else PackageCosts()
+        )
     return rolled
 
 

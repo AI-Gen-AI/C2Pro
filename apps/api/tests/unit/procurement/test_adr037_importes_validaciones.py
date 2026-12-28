@@ -52,19 +52,19 @@ class TestCostLineCodes:
     def test_un_codigo_que_no_es_texto_se_rechaza(self):
         with pytest.raises(CostLineError):
             from_budget_rows(
-                purchased=None, rows=[("contracted", 321, Decimal("10.00"), None, "EUR")]
+                purchased=None, rows=[("contracted", 321, Decimal("10.00"), None, "EUR")], currency="EUR"
             )
 
     def test_un_codigo_con_espacios_alrededor_se_rechaza(self):
         with pytest.raises(CostLineError):
             from_budget_rows(
-                purchased=None, rows=[("contracted", " 3.2.1", Decimal("10.00"), None, "EUR")]
+                purchased=None, rows=[("contracted", " 3.2.1", Decimal("10.00"), None, "EUR")], currency="EUR"
             )
 
     def test_un_codigo_vacio_se_rechaza(self):
         with pytest.raises(CostLineError):
             from_budget_rows(
-                purchased=None, rows=[("contracted", "   ", Decimal("10.00"), None, "EUR")]
+                purchased=None, rows=[("contracted", "   ", Decimal("10.00"), None, "EUR")], currency="EUR"
             )
 
 

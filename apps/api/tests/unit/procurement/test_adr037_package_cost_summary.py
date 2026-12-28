@@ -152,6 +152,89 @@ def test_a_node_that_mixes_currencies_keeps_its_amounts_without_data():
     # El orden de los paquetes no cambia el resultado: no hay total honesto en ninguno de los dos.
     assert rollup_by_node({"N1": [("EUR", eur), ("USD", usd)]}) == {"N1": PackageCosts()}
     assert rollup_by_node({"N1": [("USD", usd), ("EUR", eur)]}) == {"N1": PackageCosts()}
-    # Con una sola moneda sí suma, y una moneda desconocida no estorba.
+    # Con una sola moneda sí suma.
     assert rollup_by_node({"N1": [("EUR", eur), ("EUR", usd)]})["N1"].contracted == D("300")
-    assert rollup_by_node({"N1": [("EUR", eur), (None, usd)]})["N1"].contracted == D("300")
+    # Una moneda ausente deja el nodo sin unidad acreditada: se abstiene, no supone EUR.
+    assert rollup_by_node({"N1": [("EUR", eur), (None, usd)]}) == {"N1": PackageCosts()}
+    assert rollup_by_node({"N1": [(None, usd), ("EUR", eur)]}) == {"N1": PackageCosts()}
+
+
+def test_una_linea_sin_moneda_deja_los_tres_importes_sin_dato():
+    """G5: una moneda ausente no se supone. Se acredita o se abstiene."""
+
+    # Una línea con moneda y otra sin ella: no hay unidad acreditada para sumar.
+    mixto = from_budget_rows(
+        purchased=D("90.00"),
+        rows=[
+            ("contracted", "3.2", D("100.00"), None, "EUR"),
+            ("contracted", "3.3", D("50.00"), None, None),
+            ("cost_baseline", "3.2.1", D("70.00"), "3.2", "EUR"),
+            ("cost_baseline", "3.3.1", D("20.00"), "3.3", None),
+        ],
+        currency="EUR",
+    )
+    assert mixto.contracted is None
+    assert mixto.forecast is None
+    assert mixto.margin_vs_contracted is None
+    assert mixto.variance_vs_forecast is None
+    # El comprado es el importe que el paquete ya tiene registrado, en su moneda, que aquí
+    # sí está acreditada (EUR): no depende de las líneas del presupuesto.
+    assert mixto.purchased == D("90.00")
+
+    # El orden de las líneas no cambia nada.
+    invertido = from_budget_rows(
+        purchased=D("90.00"),
+        rows=[
+            ("cost_baseline", "3.3.1", D("20.00"), "3.3", None),
+            ("contracted", "3.3", D("50.00"), None, None),
+            ("contracted", "3.2", D("100.00"), None, "EUR"),
+        ],
+        currency="EUR",
+    )
+    assert invertido.contracted is None
+    assert invertido.forecast is None
+
+
+def test_un_paquete_sin_moneda_no_calcula_importes_aunque_las_lineas_coincidan():
+    """La moneda del paquete también se acredita: sin ella, nada de suponer EUR."""
+
+    for package_currency in (None, ""):
+        costs = from_budget_rows(
+            purchased=D("90.00"),
+            rows=[
+                ("contracted", "3.2", D("100.00"), None, "EUR"),
+                ("cost_baseline", "3.2.1", D("70.00"), "3.2", "EUR"),
+            ],
+            currency=package_currency,
+        )
+        assert costs.contracted is None
+        assert costs.forecast is None
+        assert costs.purchased is None
+
+
+def test_dos_monedas_conocidas_no_se_suman_en_ningun_orden():
+    """EUR y USD a la vez: sin total, en los dos sentidos."""
+
+    for rows in (
+        [("contracted", "3.2", D("100.00"), None, "EUR"), ("contracted", "3.3", D("50.00"), None, "USD")],
+        [("contracted", "3.3", D("50.00"), None, "USD"), ("contracted", "3.2", D("100.00"), None, "EUR")],
+    ):
+        costs = from_budget_rows(purchased=D("90.00"), rows=rows, currency="EUR")
+        assert costs.contracted is None
+        assert costs.forecast is None
+
+
+def test_con_todo_acreditado_en_la_misma_moneda_si_se_calcula():
+    """Control: cuando la moneda está acreditada en las dos partes, los importes salen."""
+
+    costs = from_budget_rows(
+        purchased=D("90.00"),
+        rows=[
+            ("contracted", "3.2", D("100.00"), None, "EUR"),
+            ("cost_baseline", "3.2.1", D("70.00"), "3.2", "EUR"),
+        ],
+        currency="EUR",
+    )
+    assert costs.contracted == D("100.00")
+    assert costs.forecast == D("70.00")
+    assert costs.purchased == D("90.00")

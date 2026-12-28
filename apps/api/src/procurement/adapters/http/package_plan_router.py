@@ -39,6 +39,7 @@ from src.procurement.adapters.persistence.approved_need_date import (
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
 from src.procurement.domain.package_cost_summary import (
     COST_BASELINE,
+    PackageCosts,
     from_budget_rows,
     rollup_by_node,
 )
@@ -299,8 +300,9 @@ def _project_plan(
         code=item["code"], name=item["name"], sort_order=item["sort_order"],
     ) for item in snapshot["nodes"]), links={package.id: package.wbs.node_id for package in packages})
     costs = costs or {}
+    # Sin moneda en el paquete no hay unidad acreditada: no se supone EUR.
     package_currency = {
-        package.id: (costs.get(package.id, {}).get("currency") or "EUR") for package in packages
+        package.id: (costs.get(package.id, {}).get("currency") or None) for package in packages
     }
     summaries = {
         package.id: from_budget_rows(
@@ -313,21 +315,21 @@ def _project_plan(
     package_costs = [
         PackageCostsByPackage(
             package_id=package_id,
-            currency=costs.get(package_id, {}).get("currency") or "EUR",
+            currency=costs.get(package_id, {}).get("currency") or "",
             **_cost_fields(summary),
         )
         for package_id, summary in summaries.items()
     ]
     # El roll-up por nodo se agrupa por el código del nodo en texto y vuelve a UUID al montar la vista.
     # Cada paquete entra con su moneda: un nodo que mezcla monedas no suma, se queda «sin dato».
-    by_node: dict[str, list[tuple[str, Any]]] = {}
-    node_currency: dict[str, str] = {}
+    by_node: dict[str, list[tuple[str | None, PackageCosts]]] = {}
+    node_currency: dict[str, str | None] = {}
     for package in packages:
         key = str(package.wbs.node_id)
         by_node.setdefault(key, []).append((package_currency[package.id], summaries[package.id]))
         node_currency.setdefault(key, package_currency[package.id])
     node_costs = [
-        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id], **_cost_fields(summary))
+        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
         for node_id, summary in rollup_by_node(by_node).items()
     ]
     return ProcurementPlanView(
@@ -513,8 +515,9 @@ class LinkPackageCostLine(_Strict):
 
 
 def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
-    data = entry or {"amount": None, "currency": "EUR", "rows": []}
-    currency = data["currency"] or "EUR"
+    data = entry or {"amount": None, "currency": None, "rows": []}
+    # La moneda del paquete se acredita o no se pone: nada de suponer EUR.
+    currency = data["currency"] or ""
     summary = from_budget_rows(purchased=data["amount"], rows=data["rows"], currency=currency)
     return PackageCostsDetail(
         currency=currency,
