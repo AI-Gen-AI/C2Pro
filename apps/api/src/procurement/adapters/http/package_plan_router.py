@@ -282,14 +282,15 @@ def _project_plan(
 ) -> ProcurementPlanView:
     packages = [_package(item) for item in snapshot["packages"]]
     by_id = {package.id: package for package in packages}
-    by_package_id = {item["id"]: item for item in snapshot["packages"]}
+    # El snapshot llega del jsonb con los identificadores en texto; la vista los tiene como UUID.
+    by_package_id = {str(item["id"]): item for item in snapshot["packages"]}
     rows = project_purchase_plan((PlanPackage(
         id=package.id, reference=package.reference,
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
-        buy_by=_confirmed_limit(by_package_id[package.id]),
-        lead_days=by_package_id[package.id]["lead_days"],
+        buy_by=_confirmed_limit(by_package_id[str(package.id)]),
+        lead_days=by_package_id[str(package.id)]["lead_days"],
         # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
         # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())

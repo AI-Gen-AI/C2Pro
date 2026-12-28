@@ -61,7 +61,8 @@ class CostLine:
 
     def __post_init__(self) -> None:
         code = _clean_code(self.item_code, "item_code")
-        _clean_amount(self.amount)
+        # El importe se guarda ya en céntimos: así ninguna suma aguas abajo arrastra seis decimales.
+        object.__setattr__(self, "amount", _clean_amount(self.amount))
         if self.parent_item_code is not None:
             parent = _clean_code(self.parent_item_code, "parent_item_code")
             if parent == code:
