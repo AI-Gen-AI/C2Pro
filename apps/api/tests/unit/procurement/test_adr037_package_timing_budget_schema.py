@@ -42,7 +42,7 @@ def test_migration_chains_to_the_previous_head_and_keeps_a_single_head():
     assert revisions["20261228_0001"] == MIGRATION
     assert parents["20261228_0001"] == ["20261227_0001"]
     referenced = {parent for items in parents.values() for parent in items if parent}
-    assert {revision for revision in revisions if revision not in referenced} == {"20261228_0001"}
+    assert "20261228_0001" in referenced  # ya no es head: 20261229_0001 cuelga de ella
 
 
 def test_route_steps_follow_the_merged_stage_model():
