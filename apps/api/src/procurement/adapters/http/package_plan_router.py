@@ -40,7 +40,7 @@ from src.procurement.adapters.persistence.package_plan_repository import Package
 from src.procurement.domain.package_cost_summary import (
     COST_BASELINE,
     from_budget_rows,
-    summarise_by_node,
+    rollup_by_node,
 )
 from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
 from src.procurement.domain.package_status_risk import PackageStatus
@@ -298,10 +298,14 @@ def _project_plan(
         code=item["code"], name=item["name"], sort_order=item["sort_order"],
     ) for item in snapshot["nodes"]), links={package.id: package.wbs.node_id for package in packages})
     costs = costs or {}
+    package_currency = {
+        package.id: (costs.get(package.id, {}).get("currency") or "EUR") for package in packages
+    }
     summaries = {
         package.id: from_budget_rows(
             purchased=costs.get(package.id, {"amount": None})["amount"],
             rows=costs.get(package.id, {"rows": []})["rows"],
+            currency=package_currency[package.id],
         )
         for package in packages
     }
@@ -313,16 +317,17 @@ def _project_plan(
         )
         for package_id, summary in summaries.items()
     ]
-    by_node: dict[UUID, list[Any]] = {}
-    node_currency: dict[UUID, str] = {}
+    # El roll-up por nodo se agrupa por el código del nodo en texto y vuelve a UUID al montar la vista.
+    # Cada paquete entra con su moneda: un nodo que mezcla monedas no suma, se queda «sin dato».
+    by_node: dict[str, list[tuple[str, Any]]] = {}
+    node_currency: dict[str, str] = {}
     for package in packages:
-        by_node.setdefault(package.wbs.node_id, []).append(summaries[package.id])
-        node_currency.setdefault(
-            package.wbs.node_id, costs.get(package.id, {}).get("currency") or "EUR"
-        )
+        key = str(package.wbs.node_id)
+        by_node.setdefault(key, []).append((package_currency[package.id], summaries[package.id]))
+        node_currency.setdefault(key, package_currency[package.id])
     node_costs = [
-        PackageCostsByNode(node_id=node_id, currency=node_currency[node_id], **_cost_fields(summary))
-        for node_id, summary in summarise_by_node(by_node).items()
+        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id], **_cost_fields(summary))
+        for node_id, summary in rollup_by_node(by_node).items()
     ]
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
@@ -508,14 +513,15 @@ class LinkPackageCostLine(_Strict):
 
 def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
     data = entry or {"amount": None, "currency": "EUR", "rows": []}
-    summary = from_budget_rows(purchased=data["amount"], rows=data["rows"])
+    currency = data["currency"] or "EUR"
+    summary = from_budget_rows(purchased=data["amount"], rows=data["rows"], currency=currency)
     return PackageCostsDetail(
-        currency=data["currency"] or "EUR",
+        currency=currency,
         contracted=summary.contracted, forecast=summary.forecast, purchased=summary.purchased,
         variance_vs_forecast=summary.variance_vs_forecast,
         margin_vs_contracted=summary.margin_vs_contracted, unbudgeted_cost=summary.unbudgeted_cost,
         lines=[PackageCostLineView(item_code=code, parent_item_code=parent, amount=amount)
-               for role, code, amount, parent in data["rows"] if role == COST_BASELINE],
+               for role, code, amount, parent, _currency in data["rows"] if role == COST_BASELINE],
     )
 
 

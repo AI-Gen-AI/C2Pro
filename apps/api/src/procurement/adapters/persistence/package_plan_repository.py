@@ -70,7 +70,8 @@ _READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.i
 
 _COST_ROWS = text("""
 SELECT p.id AS package_id, p.amount AS package_amount, p.amount_currency AS package_currency,
-       l.role, l.item_code, f.amount AS line_amount, parent.item_code AS parent_item_code
+       l.role, l.item_code, f.amount AS line_amount, parent.item_code AS parent_item_code,
+       f.currency AS line_currency
 FROM procurement_packages p
 LEFT JOIN procurement_package_budget_lines l
        ON l.tenant_id = p.tenant_id AND l.project_id = p.project_id AND l.package_id = p.id
@@ -161,7 +162,10 @@ class PackagePlanRepository:
             )
             if row["role"] is not None:
                 entry["rows"].append(
-                    (row["role"], row["item_code"], row["line_amount"], row["parent_item_code"])
+                    (
+                        row["role"], row["item_code"], row["line_amount"],
+                        row["parent_item_code"], row["line_currency"],
+                    )
                 )
         return costs
 
