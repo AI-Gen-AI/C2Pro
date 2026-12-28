@@ -10,6 +10,7 @@ from src.procurement.domain.package_cost_summary import (
     PackageCosts,
     combine,
     contracted_amount,
+    from_budget_rows,
     item_forecast,
     summarise_by_node,
     summarise_package,
@@ -105,3 +106,20 @@ def test_wbs_node_rolls_up_its_packages_and_keeps_without_data_where_nothing_is_
     assert node.margin_vs_contracted is None
     assert combine([PackageCosts(), PackageCosts()]) == PackageCosts()
     assert summarise_by_node({"N1": [one], "N2": [two]})["N1"].contracted == D("100")
+
+
+def test_rows_from_the_package_read_the_three_amounts_without_mixing_them():
+    rows = [
+        ("contracted", "3.2", D("1000.00"), None),
+        ("cost_baseline", "3.2.1", D("400.00"), "3.2"),
+        ("cost_baseline", "3.2.2", D("150.00"), "3.2"),
+        ("cost_baseline", "9.9", D("50.00"), None),
+    ]
+    costs = from_budget_rows(purchased=D("1200.00"), rows=rows)
+    assert costs.contracted == D("1000.00")
+    assert costs.forecast == D("600.00")
+    assert costs.purchased == D("1200.00")
+    assert costs.unbudgeted_cost == D("50.00")
+    assert costs.variance_vs_forecast == D("600.00")
+    assert costs.margin_vs_contracted == D("-200.00")
+    assert from_budget_rows(purchased=None, rows=[]) == PackageCosts()

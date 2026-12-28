@@ -227,6 +227,31 @@ def combine(summaries: Iterable[PackageCosts]) -> PackageCosts:
     )
 
 
+def from_budget_rows(
+    *, purchased: Decimal | None, rows: Iterable[tuple[str, str, Decimal, str | None]]
+) -> PackageCosts:
+    """Read the three amounts straight from the package's budget rows.
+
+    Each row is (role, item_code, amount, parent_item_code). The contracted rows are the
+    parts of the package; the cost_baseline rows are the approved cost, each hanging from
+    one of those parts or from another cost line.
+    """
+
+    contracted_rows: list[CostLine] = []
+    cost_rows: list[CostLine] = []
+    for role, item_code, amount, parent_item_code in rows:
+        if role == CONTRACTED:
+            contracted_rows.append(CostLine(item_code, amount))
+        elif role == COST_BASELINE:
+            cost_rows.append(CostLine(item_code, amount, parent_item_code))
+    return summarise_package(
+        contracted=contracted_amount(contracted_rows),
+        purchased=purchased,
+        contracted_codes=[line.item_code for line in contracted_rows],
+        cost_lines=cost_rows,
+    )
+
+
 def summarise_by_node(node_packages: Mapping[str, Iterable[PackageCosts]]) -> dict[str, PackageCosts]:
     """Per WBS node: the roll-up of its packages, aligned through the contracted part."""
 

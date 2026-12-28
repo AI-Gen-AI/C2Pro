@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,6 +62,23 @@ _TREE_AND_PACKAGES = text(f"""
                 WHERE n.tenant_id=:tenant AND n.project_id=:project), '[]'::jsonb) AS nodes
 """)
 _READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.id")
+
+_COST_ROWS = text("""
+SELECT p.id AS package_id, p.amount AS package_amount, p.amount_currency AS package_currency,
+       l.role, l.item_code, f.amount AS line_amount, parent.item_code AS parent_item_code
+FROM procurement_packages p
+LEFT JOIN procurement_package_budget_lines l
+       ON l.tenant_id = p.tenant_id AND l.project_id = p.project_id AND l.package_id = p.id
+LEFT JOIN procurement_package_budget_lines parent
+       ON parent.tenant_id = l.tenant_id AND parent.project_id = l.project_id
+      AND parent.package_id = l.package_id AND parent.id = l.parent_budget_line_id
+LEFT JOIN budget_forecast_lines f
+       ON f.tenant_id = l.tenant_id AND f.project_id = l.project_id
+      AND f.role = l.role AND f.item_code = l.item_code
+WHERE p.tenant_id = :tenant AND p.project_id = :project
+  AND (CAST(:package AS uuid) IS NULL OR p.id = :package)
+ORDER BY p.id, l.role, l.item_code
+""")
 
 
 class PackagePlanRepository:
@@ -126,3 +143,83 @@ class PackagePlanRepository:
                "effective_on": effective_on, "actor": actor_id})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    # --- Approved cost baseline and purchased amount (C2 entrega 2b) -------------------
+
+    async def read_cost_rows(self, package_id: UUID | None = None) -> dict[UUID, dict[str, Any]]:
+        result = await self.db.execute(_COST_ROWS, {**self.scope, "package": package_id})
+        costs: dict[UUID, dict[str, Any]] = {}
+        for row in result.mappings():
+            entry = costs.setdefault(
+                row["package_id"],
+                {"amount": row["package_amount"], "currency": row["package_currency"], "rows": []},
+            )
+            if row["role"] is not None:
+                entry["rows"].append(
+                    (row["role"], row["item_code"], row["line_amount"], row["parent_item_code"])
+                )
+        return costs
+
+    async def set_amount(
+        self, package_id: UUID, *, amount: Any, currency: str
+    ) -> dict[str, Any] | None:
+        result = await self.db.execute(text("""
+            UPDATE procurement_packages SET amount = :amount, amount_currency = :currency
+            WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+            RETURNING amount, amount_currency
+        """), {**self.scope, "package": package_id, "amount": amount, "currency": currency})
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def link_cost_line(
+        self, package_id: UUID, *, item_code: str, parent_item_code: str | None, actor_id: UUID,
+    ) -> str:
+        """Link an approved cost_baseline line to its contracted part.
+
+        Returns "linked", "already_linked", "unknown_line" (no approved cost_baseline line
+        carries that code) or "parent_not_contracted" (the part is not in this package's
+        contracted lines, so the cost would hang from nothing).
+        """
+
+        if parent_item_code is not None and not await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM procurement_package_budget_lines l
+                WHERE l.tenant_id = :tenant AND l.project_id = :project AND l.package_id = :package
+                  AND l.role = 'contracted' AND l.item_code = :parent
+            )
+        """), {**self.scope, "package": package_id, "parent": parent_item_code}):
+            return "parent_not_contracted"
+        linked = await self.db.scalar(text("""
+            INSERT INTO procurement_package_budget_lines
+                (id, tenant_id, project_id, package_id, role, item_code, parent_budget_line_id, created_by)
+            SELECT :id, l.tenant_id, l.project_id, :package, 'cost_baseline', l.item_code, parent.id, :actor
+            FROM budget_forecast_lines l
+            LEFT JOIN procurement_package_budget_lines parent
+                   ON parent.tenant_id = l.tenant_id AND parent.project_id = l.project_id
+                  AND parent.package_id = :package AND parent.role = 'contracted'
+                  AND parent.item_code = :parent
+            WHERE l.tenant_id = :tenant AND l.project_id = :project
+              AND l.role = 'cost_baseline' AND l.item_code = :code
+            ON CONFLICT (tenant_id, project_id, package_id, role, item_code) DO NOTHING
+            RETURNING id
+        """), {**self.scope, "package": package_id, "id": uuid4(), "actor": actor_id,
+               "code": item_code, "parent": parent_item_code})
+        if linked is not None:
+            return "linked"
+        known = await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM budget_forecast_lines l
+                WHERE l.tenant_id = :tenant AND l.project_id = :project
+                  AND l.role = 'cost_baseline' AND l.item_code = :code
+            )
+        """), {**self.scope, "code": item_code})
+        return "already_linked" if known else "unknown_line"
+
+    async def unlink_cost_line(self, package_id: UUID, item_code: str) -> bool:
+        removed = await self.db.scalar(text("""
+            DELETE FROM procurement_package_budget_lines
+            WHERE tenant_id = :tenant AND project_id = :project AND package_id = :package
+              AND role = 'cost_baseline' AND item_code = :code
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code})
+        return removed is not None
