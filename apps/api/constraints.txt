@@ -136,7 +136,7 @@ rich==15.0.0
 ruff==0.16.1
 s3transfer==0.19.2
 schemathesis==4.28.0
-sentry-sdk==2.70.0
+sentry-sdk==3.1.0
 setuptools==84.0.0
 six==1.17.0
 smart-open==6.4.0

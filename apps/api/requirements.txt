@@ -64,7 +64,7 @@ spacy==3.7.2
 # anonymization silently.
 
 # Observability
-sentry-sdk[fastapi]>=2.0.0
+sentry-sdk[fastapi]>=3.1.0
 structlog==24.1.0
 prometheus-client==0.26.0
 
