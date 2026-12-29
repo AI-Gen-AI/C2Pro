@@ -72,12 +72,12 @@ def test_langsmith_client_start_span_supplies_default_inputs(monkeypatch: pytest
     assert isinstance(span.id, UUID)
     assert fake_native_client.calls == [{
         "id": span.id,
-        "name": "coherence_node:prepare_context",
+        "name": "c2pro.chain",
         "run_type": "chain",
         "inputs": {},
         "metadata": {},
         "project_name": "c2pro-test",
-        "parent_run": None,
+        "parent_run_id": None,
     }]
 
 

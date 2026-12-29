@@ -39,6 +39,7 @@
  */
 import type { ImpactLevel } from "./impactLevel";
 import type { ReviewItemResponseCandidateBinding } from "./reviewItemResponseCandidateBinding";
+import type { ReviewItemResponseHealthUse } from "./reviewItemResponseHealthUse";
 import type { ReviewItemResponseItemData } from "./reviewItemResponseItemData";
 import type { ReviewStatus } from "./reviewStatus";
 
@@ -59,4 +60,5 @@ export interface ReviewItemResponse {
   approvable?: boolean | null;
   trust_kind?: "structured_source" | null;
   candidate_binding?: ReviewItemResponseCandidateBinding;
+  health_use?: ReviewItemResponseHealthUse;
 }

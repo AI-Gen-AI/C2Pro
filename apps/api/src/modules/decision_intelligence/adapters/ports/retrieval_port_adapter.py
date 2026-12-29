@@ -27,6 +27,8 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.ai.document_egress_policy import EgressBlocked
+from src.documents.adapters.rag.rag_service import EMBEDDING_MODEL, _embedding_model
 from src.temporal.adapters.persistence.current_revision_sql import (
     chunk_in_current_scope,
     current_chunk_join,
@@ -38,6 +40,7 @@ _TOP_K = 5
 
 SessionProvider = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 EmbedFn = Callable[[list[str]], Awaitable[list[list[float]]]]
+ScopedEmbedFn = Callable[[list[str], UUID, UUID], Awaitable[list[list[float]]]]
 
 
 class RetrievalPortAdapter:
@@ -47,13 +50,17 @@ class RetrievalPortAdapter:
         self,
         *,
         session_provider: SessionProvider,
-        embed_fn: EmbedFn,
+        embed_fn: EmbedFn | None = None,
+        scoped_embed_fn: ScopedEmbedFn | None = None,
         top_k: int = _TOP_K,
     ) -> None:
         if top_k <= 0:
             raise ValueError("top_k must be positive")
         self._session_provider = session_provider
+        if (embed_fn is None) == (scoped_embed_fn is None):
+            raise ValueError("provide exactly one embedding backend")
         self._embed_fn = embed_fn
+        self._scoped_embed_fn = scoped_embed_fn
         self._top_k = top_k
 
     async def retrieve(
@@ -67,9 +74,16 @@ class RetrievalPortAdapter:
             return self._fallback_evidence()
 
         try:
-            embeddings = await self._embed_fn([query])
+            if self._scoped_embed_fn is not None:
+                embeddings = await self._scoped_embed_fn([query], tenant_id, project_id)
+            elif self._embed_fn is not None:
+                embeddings = await self._embed_fn([query])
+            else:
+                return []
+        except EgressBlocked:
+            return []
         except Exception as exc:
-            logger.warning("di_retrieval_embed_failed", error=str(exc))
+            logger.warning("di_retrieval_embed_failed", error_type=type(exc).__name__)
             return self._fallback_evidence()
 
         if not embeddings or not embeddings[0]:
@@ -80,7 +94,7 @@ class RetrievalPortAdapter:
             async with self._session_provider() as session:
                 rows = await self._fetch_chunks(session, vector_literal, tenant_id, project_id)
         except Exception as exc:
-            logger.warning("di_retrieval_db_failed", error=str(exc))
+            logger.warning("di_retrieval_db_failed", error_type=type(exc).__name__)
             return self._fallback_evidence()
 
         if not rows:
@@ -113,6 +127,7 @@ class RetrievalPortAdapter:
             WHERE dc.tenant_id = CAST(:tenant_id AS uuid)
               AND dc.project_id = CAST(:project_id AS uuid)
               AND {chunk_in_current_scope("dc", "cur")}
+              AND COALESCE(dc.metadata->>'embedding_model', :default_embedding_model) = :embedding_model
             ORDER BY distance ASC
             LIMIT :top_k
             """
@@ -124,6 +139,8 @@ class RetrievalPortAdapter:
                 "top_k": self._top_k,
                 "tenant_id": str(tenant_id),
                 "project_id": str(project_id),
+                "embedding_model": _embedding_model() if self._scoped_embed_fn else EMBEDDING_MODEL,
+                "default_embedding_model": EMBEDDING_MODEL,
             },
         )
         return list(result.fetchall())

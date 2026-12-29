@@ -91,14 +91,22 @@ describe("AuthSync", () => {
     setActiveMock.mockReset();
     useOrganizationListMock.mockReset();
     useOrganizationMock.mockReset();
-    useOrganizationMock.mockImplementation(() => ({
-      organization: organizationId
-        ? {
-            id: organizationId,
-            publicMetadata: organizationTenantId ? { tenant_id: organizationTenantId } : {},
-          }
-        : null,
-    }));
+    // Keep the same Clerk organization across renders until its identity or metadata changes.
+    let organization: { id: string; publicMetadata: { tenant_id?: string } } | null = null;
+    useOrganizationMock.mockImplementation(() => {
+      if (organizationId === null) {
+        organization = null;
+      } else if (
+        organization?.id !== organizationId ||
+        organization.publicMetadata.tenant_id !== (organizationTenantId ?? undefined)
+      ) {
+        organization = {
+          id: organizationId,
+          publicMetadata: organizationTenantId ? { tenant_id: organizationTenantId } : {},
+        };
+      }
+      return { organization };
+    });
     useOrganizationListMock.mockImplementation(() => ({
       isLoaded,
       setActive: setActiveMock,
@@ -160,18 +168,45 @@ describe("AuthSync", () => {
     );
   });
 
-  it("clears the query cache on org switch", async () => {
-    tenantIdInStore = "tenant-uuid-1";
+  it("clears the query cache on org switch and discards a late token from the previous org", async () => {
+    let resolveOldToken: (token: string) => void;
+    const oldToken = new Promise<string>((resolve) => {
+      resolveOldToken = resolve;
+    });
+    getTokenMock.mockReturnValueOnce(oldToken).mockResolvedValue("new-org-token");
+
+    const view = renderWithProviders(
+      <AuthSync>
+        <div>Child</div>
+      </AuthSync>,
+    );
+    expect(getTokenMock).toHaveBeenCalledWith({
+      organizationId: "org-1",
+      skipCache: true,
+    });
+    expect(setAuth).not.toHaveBeenCalled();
+
     organizationId = "org-2";
     organizationTenantId = "tenant-uuid-2";
-
-    renderWithProviders(
+    view.rerender(
       <AuthSync>
         <div>Child</div>
       </AuthSync>,
     );
 
     await waitFor(() => expect(clearCache).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(setAuth).toHaveBeenCalledWith({
+        token: "new-org-token",
+        tenantId: "tenant-uuid-2",
+      }),
+    );
+
+    await act(async () => {
+      resolveOldToken!("old-org-token");
+    });
+    expect(setAuth).toHaveBeenCalledTimes(1);
+    expect(handleAuthErrorStatus).not.toHaveBeenCalled();
   });
 
   it("treats missing Clerk tokens as auth failures instead of leaving protected views ambiguous", async () => {
@@ -431,21 +466,33 @@ describe("AuthSync", () => {
     });
 
     it("does not sign the user out when a background refresh fails", async () => {
-      renderWithProviders(
-        <AuthSync>
-          <div>Child</div>
-        </AuthSync>,
-      );
-      await waitFor(() => expect(setAuth).toHaveBeenCalledTimes(1));
-      getTokenMock.mockRejectedValue(new Error("offline"));
-      vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-      await act(async () => {
-        window.dispatchEvent(new Event("focus"));
+      const offline = new Error("offline");
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      // Go offline as soon as the initial token is committed, before the protected UI renders.
+      setAuth.mockImplementationOnce(() => {
+        getTokenMock.mockRejectedValue(offline);
       });
 
-      await waitFor(() => expect(getTokenMock).toHaveBeenCalled());
-      expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+      try {
+        renderWithProviders(
+          <AuthSync>
+            <div>Child</div>
+          </AuthSync>,
+        );
+        expect(await screen.findByText("Child")).toBeInTheDocument();
+        expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+        expect(getTokenMock).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          window.dispatchEvent(new Event("focus"));
+        });
+
+        expect(getTokenMock).toHaveBeenCalledTimes(2);
+        expect(consoleError).toHaveBeenCalledWith("AuthSync: Failed to get token", offline);
+        expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
     });
 
     it("registers a refresher the HTTP layer can use after a 401, and unregisters on unmount", async () => {

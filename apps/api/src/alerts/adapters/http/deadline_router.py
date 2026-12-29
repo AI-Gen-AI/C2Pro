@@ -45,6 +45,7 @@ class DeadlineEvidence(BaseModel):
     revision_id: UUID
     document_id: UUID
     clause_id: UUID
+    clause: str | None = None
     quote: str
     page: int
     page_end: int
@@ -128,6 +129,7 @@ def _response(row: DeadlineRow, today: date) -> ContractDeadlineResponse:
             revision_id=row["revision_id"],
             document_id=row["document_id"],
             clause_id=row["clause_id"],
+            clause=row.get("verified_clause"),
             quote=row["quote"],
             page=row["page"],
             page_end=row["page_end"],
@@ -145,7 +147,8 @@ async def get_project_deadlines(
     today = current_date()
     return ContractDeadlineListResponse(
         items=[
-            _response(row, today) for row in await list_deadlines(session, tenant_id, project_id)
+            _response(row, today)
+            for row in await list_deadlines(session, tenant_id, project_id, include_verified_clause=True)
         ]
     )
 
@@ -170,7 +173,9 @@ async def patch_deadline_status(
     if row is None:
         raise HTTPException(404, "Plazo no encontrado")
     today = current_date()
-    updated = await change_status(session, row, payload.status, payload.comment, user_id, today)
+    updated = await change_status(
+        session, row, payload.status, payload.comment, user_id, today, include_verified_clause=True
+    )
     if updated is None:
         raise HTTPException(409, "La revisión contractual ha cambiado")
     response = _response(updated, today)

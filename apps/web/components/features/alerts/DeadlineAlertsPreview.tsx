@@ -13,7 +13,6 @@ const AS_OF = "2026-12-20";
 const FIXTURES: readonly DeadlineAlert[] = [
   {
     id: "mock-plan",
-    title: "Entrega del plan de obra",
     dueDate: "2026-12-23",
     severity: "high",
     status: { source: "schedule" },
@@ -30,7 +29,6 @@ const FIXTURES: readonly DeadlineAlert[] = [
   },
   {
     id: "mock-acta",
-    title: "Acta de replanteo",
     dueDate: "2026-12-18",
     severity: "critical",
     status: { source: "c2pro" },
@@ -46,7 +44,6 @@ const FIXTURES: readonly DeadlineAlert[] = [
   },
   {
     id: "mock-calidad",
-    title: "Entrega del plan de calidad",
     dueDate: "2027-01-05",
     severity: "low",
     status: { source: "unvalidated" },
@@ -59,7 +56,6 @@ const FIXTURES: readonly DeadlineAlert[] = [
   },
   {
     id: "mock-seguridad",
-    title: "Entrega del plan de seguridad",
     dueDate: "2026-12-15",
     severity: "low",
     status: {
@@ -76,7 +72,6 @@ const FIXTURES: readonly DeadlineAlert[] = [
   },
   {
     id: "mock-relativo",
-    title: "Entrega del programa de pruebas",
     dueDate: null,
     severity: null,
     status: { source: "unvalidated" },

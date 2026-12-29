@@ -46,6 +46,18 @@ async def test_selector_is_exact_and_opt_in(monkeypatch, selector):
         run_global.assert_not_awaited()
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 def test_global_proposals_survive_artifact_without_promoting_severity():
     result = _process(_output([
         _finding("RIESGO", quotes=[_quote(_P1, 1)], severity="ALTA"),

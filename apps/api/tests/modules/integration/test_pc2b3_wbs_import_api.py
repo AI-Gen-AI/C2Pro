@@ -7,6 +7,8 @@ of any AI review / generate / auto-apply / schedule-as-WBS route.
 
 from __future__ import annotations
 
+import io
+import zipfile
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -15,6 +17,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.auth.dependencies import get_current_user
@@ -107,3 +110,40 @@ async def test_no_ai_generate_auto_apply_or_schedule_import_route() -> None:
                      "/projects/{project_id}/wbs-imports/{import_id}/comparison"}
     for forbidden in ("generate", "review", "optimize", "apply", "approve", "schedule", "model"):
         assert not any(forbidden in path for path in paths), forbidden
+
+
+def _macro_workbook() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("xl/vbaProject.bin", b"\x00" * 10)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("data", "suffix", "code"),
+    [
+        (b"code,name,parent_code\n1,A,3\n2,B,1\n3,C,2\n", ".csv", "PARENT_CYCLE"),
+        (b"code,name,parent_code\n1,A,9\n", ".csv", "PARENT_UNRESOLVED"),
+        (b"code,name,level\n1,A,1\n1.1.1,C,3\n", ".csv", "LEVEL_JUMP"),
+        (b'{"format": "wbs-import/v1", "nodes": [', ".json", "JSON_INVALID"),
+        (b"PK\x03\x04 this is not a workbook", ".xlsx", "XLSX_UNREADABLE"),
+        (_macro_workbook(), ".xlsx", "XLSX_MACROS_NOT_SUPPORTED"),
+    ],
+)
+async def test_an_invalid_source_is_rejected_and_never_becomes_a_draft_through_the_api(
+    db: AsyncSession, data: bytes, suffix: str, code: str
+) -> None:
+    """G5-01: an invalid CSV hierarchy, malformed JSON or corrupt XLSX is INVALID; a direct call cannot make a draft."""
+    s = await _scope(db)
+    document_id, _ = await _wbs_document(db, s, data, suffix)
+    created = await _call(db, s, s.author, "POST", "", {"document_id": str(document_id)})
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["status"] == "INVALID" and body["blocking_count"] >= 1
+    assert code in {d["code"] for d in body["diagnostics"] if d["severity"] == "BLOCKING_ERROR"}
+    for actor in (s.author, s.admin):
+        refused = await _call(db, s, actor, "POST", f"/{body['id']}/candidates", {"title": "Direct call"})
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error_code"] == "WBS_IMPORT_INVALID_SOURCE"
+    drafts = await db.scalar(text("SELECT count(*) FROM wbs_change_sets WHERE project_id = :p"), {"p": s.project})
+    assert drafts == 0

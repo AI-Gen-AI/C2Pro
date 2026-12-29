@@ -35,6 +35,19 @@ class RetryContext:
     outcome: str | None = None
     failed_at: datetime | None = None
     unavailable: bool = False
+    # Live consent for this project's document-AI egress. Last on purpose: this dataclass is built
+    # positionally elsewhere, so a new field in the middle would silently shift every value.
+    # None means "not evaluated": the stored blocker is then the only evidence and the retry stays
+    # denied.
+    ai_consent_granted: bool | None = None
+
+
+# A budget only produces comparable rows from Excel. A PDF or Word budget is accepted at upload
+# (upload_policy) but parses as free text, so its analysis can never complete: retrying the same
+# file is a guaranteed failure, not a transient one.
+UNSTRUCTURED_BUDGET_FORMATS = frozenset({".pdf", ".docx"})
+
+_BLOCKER_ALIASES = {"DOCUMENT_AI_EGRESS_BLOCKED": FailureCode.AI_AUTHORIZATION_REQUIRED}
 
 
 class RetryDocument(Protocol):
@@ -67,23 +80,50 @@ def retry_lifecycle(
     )
 
 
+def structured_budget_format(document: RetryDocument) -> str | None:
+    """The unsupported file format of a budget document, or None when it is not one."""
+    if document.document_type is not DocumentType.BUDGET:
+        return None
+    name = str(getattr(document, "filename", "") or "").lower()
+    dot = name.rfind(".")
+    suffix = name[dot:] if dot >= 0 else ""
+    return suffix if suffix in UNSTRUCTURED_BUDGET_FORMATS else None
+
+
 def retry_policy_blocker(
-    document: RetryDocument, *, blocker_code: object = None
+    document: RetryDocument,
+    *,
+    blocker_code: object = None,
+    consent_granted: bool | None = None,
 ) -> RetryDenial | None:
     """State-independent exclusions; check before acquiring retry locks."""
     if is_analysis_excluded(document.document_type):
         return RetryDenial(FailureCode.RETRY_UNAVAILABLE, WBS_ANALYSIS_EXCLUDED_DETAIL)
+    if structured_budget_format(document) is not None:
+        return RetryDenial(
+            FailureCode.STRUCTURED_SOURCE_FORMAT,
+            "A PDF/Word budget cannot produce structured rows; upload the Excel version.",
+        )
     metadata = document.document_metadata or {}
     if blocker_code is None:
         blocker_code = metadata.get("analysis_blocker_code")
+    # The persisted blocker code names the transport gate; the buyer-facing failure is the missing
+    # project AI authorization it implies.
+    blocker_code = _BLOCKER_ALIASES.get(str(blocker_code), blocker_code)
     for code in (
+        FailureCode.AI_AUTHORIZATION_REQUIRED,
         FailureCode.N4_PARTIAL_RESULTS,
         FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED,
         FailureCode.N4_BUDGET_NOT_CONFIGURED,
         FailureCode.N4_BUDGET_EXCEEDED,
     ):
-        if code == blocker_code:
-            return RetryDenial(code, "Resolve the analysis blocker before retrying this document.")
+        if code != blocker_code:
+            continue
+        if code is FailureCode.AI_AUTHORIZATION_REQUIRED and consent_granted is True:
+            # The marker is stale: consent exists now, so this attempt may run. The new result
+            # replaces the marker; if it blocks again, the blocker comes back on its own.
+            continue
+        return RetryDenial(code, "Resolve the analysis blocker before retrying this document.")
     if isinstance(metadata.get("n4_only_pilot"), dict):
         return RetryDenial(
             FailureCode.MANUAL_REVIEW_REQUIRED,
@@ -111,7 +151,9 @@ def retry_denial(
     blocker_code: object = None,
 ) -> RetryDenial | None:
     """Decide from persisted inputs. A write must still recheck current state under lock."""
-    blocker = retry_policy_blocker(document, blocker_code=blocker_code)
+    blocker = retry_policy_blocker(
+        document, blocker_code=blocker_code, consent_granted=context.ai_consent_granted
+    )
     if blocker:
         return blocker
     if context.unavailable:

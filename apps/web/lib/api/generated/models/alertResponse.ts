@@ -37,7 +37,10 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { AlertResponseAcceptanceSource } from "./alertResponseAcceptanceSource";
 import type { AlertResponseAffectedEntities } from "./alertResponseAffectedEntities";
+import type { AlertResponseAlertMetadata } from "./alertResponseAlertMetadata";
+import type { AlertResponseApprovalStatus } from "./alertResponseApprovalStatus";
 import type { AlertResponseCoherenceFacts } from "./alertResponseCoherenceFacts";
 import type { AlertResponseEvidenceStatus } from "./alertResponseEvidenceStatus";
 import type { AlertResponseSeverityProposed } from "./alertResponseSeverityProposed";
@@ -54,6 +57,9 @@ export interface AlertResponse {
   severity: string;
   severity_status?: AlertResponseSeverityStatus;
   severity_proposed?: AlertResponseSeverityProposed;
+  approval_status?: AlertResponseApprovalStatus;
+  acceptance_source?: AlertResponseAcceptanceSource;
+  alert_metadata?: AlertResponseAlertMetadata;
   finding_source?: FindingSourceResponse | null;
   message: string;
   status: string;
