@@ -1472,6 +1472,10 @@ jobs:
           # and the next step uploads the screenshots pq-hitl-03.1 leaves there.
           ./node_modules/.bin/playwright test src/tests/e2e/pilot-review-surface.spec.ts --project=chromium
           ./node_modules/.bin/playwright test src/tests/e2e/pq-hitl-03.1-revision-readonly.spec.ts --project=pq-hitl-03.1-revision-readonly
+          # Capturas de la pantalla de importes del plan de compras. Salida propia
+          # (--output) para no borrar ni mezclar el test-results/ que sube el paso
+          # anterior de PQ-HITL-03.1.
+          ./node_modules/.bin/playwright test src/tests/e2e/procurement-plan-costs-screenshots.spec.ts --project=chromium --output=test-results-importes
 
       - name: Skip E2E smoke tests when full-stack harness is unavailable
         if: ${{ vars.RUN_FULL_E2E != 'true' || env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY == '' || env.CLERK_SECRET_KEY == '' }}
@@ -1483,6 +1487,15 @@ jobs:
         with:
           name: pq-hitl-03-1-qa-screenshots
           path: apps/web/test-results/**/pq-hitl-031-rev-*.png
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload importes (plan de compras) screenshots
+        if: ${{ success() && vars.RUN_FULL_E2E == 'true' && env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' && env.CLERK_SECRET_KEY != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: importes-plan-compras-screenshots
+          path: apps/web/test-results-importes/**/importes-*.png
           if-no-files-found: error
           retention-days: 3
 
