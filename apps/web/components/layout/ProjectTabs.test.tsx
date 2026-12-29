@@ -19,10 +19,10 @@ beforeEach(() => {
 });
 
 describe("ProjectTabs", () => {
-  it("puts the ten sidebar links in order and keeps the settings icon outside the list", () => {
+  it("puts the project sidebar links in order and keeps the settings icon outside the list", () => {
     render(<ProjectTabs projectId="proj_demo_001" />);
     expect(within(sidebar()).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "Resumen", "Alertas", "Revisión", "Coherencia", "Salud", "Presupuesto", "Plazos y cambios", "WBS", "Documentos", "Informes",
+      "Resumen", "Alertas", "Revisión", "Coherencia", "Salud", "Presupuesto", "Plazos y cambios", "WBS", "Compras", "Documentos", "Informes",
     ]);
     expect(within(sidebar()).getByRole("link", { name: "Salud" })).toHaveAttribute("href", `${BASE}/analysis`);
     expect(within(sidebar()).getByRole("link", { name: "Plazos y cambios" })).toHaveAttribute("href", `${BASE}/schedule/changes`);
@@ -35,6 +35,7 @@ describe("ProjectTabs", () => {
     ["/alerts", "Alertas"],
     ["/analysis", "Salud"],
     ["/budget", "Presupuesto"],
+    ["/procurement-plan", "Compras"],
     ["/documents/doc/n4-findings", "Documentos"],
     ["/evidence", "Documentos"],
     ["/schedule/changes/doc/rev", "Plazos y cambios"],

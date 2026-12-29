@@ -74,6 +74,10 @@ from src.modules.hitl.adapters.http.notification_settings_router import (
     router as notification_settings_router,  # TASK-BCK-025
 )
 from src.modules.hitl.adapters.http.router import router as hitl_router
+from src.procurement.adapters.http.package_plan_router import router as package_plan_router
+from src.projects.adapters.http.project_ai_authorization_router import (
+    router as project_ai_authorization_router,
+)
 from src.projects.adapters.http.router import router as projects_router
 from src.reporting.adapters.http.router import router as project_reports_router
 from src.temporal.adapters.http.router import router as temporal_router
@@ -82,6 +86,7 @@ from src.wbs.adapters.http.governed_change_router import router as wbs_governed_
 from src.wbs.adapters.http.import_router import router as wbs_import_router
 from src.wbs.adapters.http.intelligence_router import router as wbs_intelligence_router
 from src.wbs.adapters.http.profile_catalog_router import router as wbs_profile_catalog_router
+from src.wbs.adapters.http.proposal_router import router as wbs_proposal_router
 
 configure_logging()
 logger = structlog.get_logger()
@@ -161,12 +166,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             app.state.decision_hitl_service = di_services.hitl
             logger.info("decision_intelligence_services_initialized")
 
-        sentry_enabled = bool(settings.sentry_dsn)
-        app.state.sentry_enabled = sentry_enabled
-        if sentry_enabled:
+        sentry_dsn = settings.sentry_dsn
+        app.state.sentry_enabled = bool(sentry_dsn)
+        if sentry_dsn:
             try:
-                sentry_sdk.init(
-                    dsn=settings.sentry_dsn,
+                from src.core.observability.monitoring import init_sentry
+
+                init_sentry(
+                    dsn=sentry_dsn,
                     environment=settings.sentry_environment or settings.environment,
                     traces_sample_rate=settings.sentry_traces_sample_rate,
                 )
@@ -320,6 +327,7 @@ def create_application() -> FastAPI:
     app.include_router(health_router, prefix=api_v1_prefix)  # prefixed: /api/v1/health/... (gateway, deploy workflow)
     app.include_router(auth_router, prefix=api_v1_prefix)
     app.include_router(projects_router, prefix=api_v1_prefix)
+    app.include_router(project_ai_authorization_router, prefix=api_v1_prefix)
     app.include_router(project_health_router, prefix=api_v1_prefix)
     app.include_router(project_reports_router, prefix=api_v1_prefix)
     app.include_router(documents_router, prefix=api_v1_prefix)
@@ -329,6 +337,7 @@ def create_application() -> FastAPI:
     app.include_router(wbs_profile_catalog_router, prefix=api_v1_prefix)  # PC-2b.1 read-only profile catalog
     app.include_router(wbs_intelligence_router, prefix=api_v1_prefix)  # PC-2b.2 intelligence store + human decisions
     app.include_router(wbs_import_router, prefix=api_v1_prefix)  # PC-2b.3 WBS import + explicit human candidate
+    app.include_router(wbs_proposal_router, prefix=api_v1_prefix)  # ADR-037 approved-source initial proposals
     app.include_router(alerts_router, prefix=api_v1_prefix)
     app.include_router(deadline_router, prefix=api_v1_prefix)
     app.include_router(project_alerts_router, prefix=api_v1_prefix)
@@ -429,6 +438,9 @@ def create_application() -> FastAPI:
         logger.info("router_registered", feature="budget")
     except ImportError:
         logger.warning("router_unavailable", feature="budget", reason="module_not_ready")
+
+    # Operational plan is not the RFQ sample adapter.
+    app.include_router(package_plan_router, prefix=api_v1_prefix)
 
     # RFQ / Procurement (feature_rfq_generation)
     if settings.feature_rfq_generation:

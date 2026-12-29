@@ -32,7 +32,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID, uuid4
 
 import structlog
@@ -669,12 +669,13 @@ class WBSGovernedChangeService:
         actor: Actor,
         expected_revision: int,
         steps: Sequence[Callable[[Sequence[UUID]], tuple[AddNode, Mapping[str, Any]]]],
+        provenance_key: Literal["import", "proposal"] = "import",
     ) -> CommandResult:
         """An ordered sequence of governed ADD_NODE commands as ONE revision of a DRAFT (all or nothing).
 
-        PC-2b.3 materializes an import through the same command dispatch as a single ADD_NODE: each
+        A human materializes an import or a proposal through the same dispatch as a single ADD_NODE: each
         ``step`` receives the ids minted so far (in step order) and returns its ``AddNode`` and the
-        provenance entry recorded on the minted node under ``provenance["import"]`` (never content,
+        provenance entry recorded on the minted node under the requested provenance key (never content,
         excluded from every digest). Any invalid step raises and the caller's transaction rolls back.
         """
         if not can_author(actor.kind, actor.role):
@@ -696,7 +697,7 @@ class WBSGovernedChangeService:
                 if not isinstance(command, AddNode):
                     raise GovernanceRuleError("an add sequence contains ADD_NODE commands only")
                 [node_id] = await self._dispatch(change_set, command, preloaded=nodes)
-                nodes[node_id].provenance = {**nodes[node_id].provenance, "import": dict(provenance)}
+                nodes[node_id].provenance = {**nodes[node_id].provenance, provenance_key: dict(provenance)}
                 minted.append(node_id)
             await self.session.flush()
         except (GovernanceRuleError, TypeError, ValueError) as exc:

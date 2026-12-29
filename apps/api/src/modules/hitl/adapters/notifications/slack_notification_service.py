@@ -88,11 +88,10 @@ class SlackNotificationService:
                     logger.error(
                         "slack_webhook_error",
                         status_code=response.status_code,
-                        response=response.text,
                         attempt=attempt + 1,
                     )
                     raise Exception(
-                        f"Slack webhook failed: {response.status_code} {response.text}"
+                        f"Slack webhook failed: {response.status_code}"
                     )
 
             except httpx.TimeoutException as e:
@@ -100,7 +99,7 @@ class SlackNotificationService:
                     "slack_timeout",
                     attempt=attempt + 1,
                     timeout=self.timeout,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
                 if attempt >= self.max_retries:
                     raise
@@ -110,14 +109,14 @@ class SlackNotificationService:
                     "slack_send_failed",
                     attempt=attempt + 1,
                     max_retries=self.max_retries,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
 
                 if attempt >= self.max_retries:
                     logger.error(
                         "slack_send_failed_permanently",
                         attempts=attempt + 1,
-                        error=str(e),
+                        error_type=type(e).__name__,
                     )
                     raise
 
@@ -126,14 +125,13 @@ class SlackNotificationService:
                 await asyncio.sleep(2**attempt)
 
     def _format_notification_payload(
-        self, _recipient_id: UUID, message: str, item: ReviewItem
+        self, _recipient_id: UUID, _message: str, item: ReviewItem
     ) -> dict[str, Any]:
         """Format Slack message payload with blocks."""
-        document_name = item.item_data.get("document_name", "N/A")
 
         # Slack Block Kit format for rich messages
         payload = {
-            "text": f"HITL Review Required: {item.item_type}",  # Fallback text
+            "text": "HITL Review Required",  # Fallback text
             "blocks": [
                 {
                     "type": "header",
@@ -146,14 +144,13 @@ class SlackNotificationService:
                     "type": "section",
                     "text": {
                         "type": "mrkdwn",
-                        "text": f"*{message}*",
+                        "text": "Review required. Open the C2Pro dashboard.",
                     },
                 },
                 {
                     "type": "section",
                     "fields": [
                         {"type": "mrkdwn", "text": f"*Item ID:*\n{item.item_id}"},
-                        {"type": "mrkdwn", "text": f"*Type:*\n{item.item_type}"},
                         {
                             "type": "mrkdwn",
                             "text": f"*Confidence:*\n{item.confidence:.2f}",
@@ -162,7 +159,6 @@ class SlackNotificationService:
                             "type": "mrkdwn",
                             "text": f"*Impact:*\n{item.impact_level.value}",
                         },
-                        {"type": "mrkdwn", "text": f"*Document:*\n{document_name}"},
                         {
                             "type": "mrkdwn",
                             "text": f"*Status:*\n{item.current_status.value}",
@@ -187,10 +183,9 @@ class SlackNotificationService:
 
     def _format_escalation_payload(self, item: ReviewItem) -> dict[str, Any]:
         """Format urgent escalation payload with @channel mention."""
-        document_name = item.item_data.get("document_name", "N/A")
 
         payload = {
-            "text": f"<!channel> URGENT ESCALATION: {item.item_type}",  # @channel mention
+            "text": "<!channel> URGENT ESCALATION",  # @channel mention
             "blocks": [
                 {
                     "type": "header",
@@ -211,7 +206,6 @@ class SlackNotificationService:
                     "type": "section",
                     "fields": [
                         {"type": "mrkdwn", "text": f"*Item ID:*\n{item.item_id}"},
-                        {"type": "mrkdwn", "text": f"*Type:*\n{item.item_type}"},
                         {
                             "type": "mrkdwn",
                             "text": f"*Impact:*\n:warning: *{item.impact_level.value}*",
@@ -220,7 +214,6 @@ class SlackNotificationService:
                             "type": "mrkdwn",
                             "text": f"*Confidence:*\n{item.confidence:.2f}",
                         },
-                        {"type": "mrkdwn", "text": f"*Document:*\n{document_name}"},
                         {
                             "type": "mrkdwn",
                             "text": f"*SLA Due:*\n{item.sla_due_date.isoformat() if item.sla_due_date else 'N/A'}",
