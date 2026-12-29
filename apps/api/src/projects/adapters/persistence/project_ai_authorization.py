@@ -36,6 +36,7 @@ class ProjectAiAuthorization:
         actor: UUID,
         customer_authorization_ref: UUID | None = None,
         revoked_for: RevocationReason | None = None,
+        operator_identity: str | None = None,
     ) -> None:
         if (
             not self.session.in_transaction()
@@ -54,8 +55,9 @@ class ProjectAiAuthorization:
             await self.session.execute(
                 text("""
                 INSERT INTO public.project_ai_authorization_events
-                    (tenant_id,project_id,actor_id,kind,reason,customer_authorization_ref)
-                VALUES (:tenant,:project,:actor,:kind,:reason,:reference)
+                    (tenant_id,project_id,actor_id,kind,reason,customer_authorization_ref,
+                     operator_identity)
+                VALUES (:tenant,:project,:actor,:kind,:reason,:reference,:operator)
             """),
                 {
                     "tenant": tenant,
@@ -64,6 +66,7 @@ class ProjectAiAuthorization:
                     "kind": "grant" if revoked_for is None else "revoke",
                     "reason": "customer_authorized" if revoked_for is None else revoked_for.value,
                     "reference": customer_authorization_ref,
+                    "operator": operator_identity,
                 },
             )
         except DBAPIError as exc:
