@@ -40,7 +40,9 @@ test.describe("capturas del plan de compras", () => {
 
   test("captura la pantalla de importes del proyecto sembrado", async ({ page }) => {
     await page.goto(`/projects/${SEEDED_PROJECT_ID}/procurement-plan`);
-    await expect(page.getByRole("heading", { name: "Plan de compras" })).toBeVisible({ timeout: 60_000 });
+    // El nombre «Plan de compras» aparece mas de una vez en la pantalla: se pide el titulo
+    // por su identificador, que es unico.
+    await expect(page.locator("#procurement-title")).toBeVisible({ timeout: 60_000 });
 
     // Los tres paquetes del fixture, con su importe comprado: si el sembrado no llegó,
     // esto falla en vez de dejar una captura vacía por buena.
