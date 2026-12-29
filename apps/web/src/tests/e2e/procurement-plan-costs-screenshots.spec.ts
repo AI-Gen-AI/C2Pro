@@ -16,7 +16,17 @@ test.describe("capturas del plan de compras", () => {
   test.describe.configure({ timeout: 120_000 });
 
   test.beforeEach(async ({ page }) => {
-    await establishAuthenticatedSession(page);
+    // El proyecto `chromium` puede traer ya una sesion iniciada en el estado
+    // guardado: en ese caso Clerk rechaza un segundo inicio ("You're already
+    // signed in"). Se comprueba primero si la shell de proyectos ya responde y
+    // solo se inicia sesion cuando hace falta.
+    await page.goto("/projects");
+    const shell = page.locator('#main-content h1:has-text("Proyectos")');
+    const alreadyIn = await shell
+      .waitFor({ state: "visible", timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!alreadyIn) await establishAuthenticatedSession(page);
   });
 
   test("captura la pantalla de importes del primer proyecto", async ({ page }) => {
