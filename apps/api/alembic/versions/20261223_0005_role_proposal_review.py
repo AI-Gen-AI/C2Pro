@@ -7,7 +7,7 @@ down_revision = "20261229_0001"
 branch_labels = None
 depends_on = None
 
-SUPABASE_MIRROR = "20261223000500_role_proposal_review.sql"
+SUPABASE_MIRROR = "20261229000200_role_proposal_review.sql"
 _SCOPE = "tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid"
 _PROPOSALS = "project_role_proposals"
 _ADMISSIONS = "project_role_proposal_admissions"
