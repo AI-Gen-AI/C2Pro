@@ -205,3 +205,47 @@ describe("edición de los importes del paquete", () => {
     expect(screen.queryByText(/[0-9a-f]{8}-[0-9a-f]{4}/)).toBeNull();
   });
 });
+
+describe("moneda de cada línea de coste", () => {
+  it("pinta cada línea con su moneda, no con la del paquete", () => {
+    const mixed: PackageCosts = {
+      ...COSTS,
+      currency: "EUR",
+      lines: [
+        { item_code: "3.2.1", parent_item_code: "3.2", amount: "800.00", currency: "EUR" },
+        { item_code: "3.2.2", parent_item_code: "3.2", amount: "70.00", currency: "USD" },
+      ],
+    };
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={mixed}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/800,00 EUR/)).toBeInTheDocument();
+    expect(screen.getByText(/70,00 USD/)).toBeInTheDocument();
+    expect(screen.queryByText(/70,00 EUR/)).toBeNull();
+  });
+
+  it("una línea sin moneda sale como «sin dato», nunca con la del paquete", () => {
+    const withoutCurrency: PackageCosts = {
+      ...COSTS,
+      currency: "EUR",
+      lines: [{ item_code: "3.2.3", parent_item_code: null, amount: "50.00", currency: null }],
+    };
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={withoutCurrency}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/50,00 EUR/)).toBeNull();
+    expect(screen.getByText(/sin dato/)).toBeInTheDocument();
+  });
+});

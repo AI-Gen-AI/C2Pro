@@ -13,6 +13,8 @@ export interface CostLine {
   item_code: string;
   parent_item_code: string | null;
   amount: Money;
+  /** La moneda de la propia linea; null o ausente es «sin dato», nunca la del paquete. */
+  currency?: string | null;
 }
 
 export interface PackageCosts {
@@ -63,8 +65,10 @@ function groupThousands(digits: string): string {
   return grouped;
 }
 
-export function formatMoney(value: Money | null, currency: string): string {
+export function formatMoney(value: Money | null, currency: string | null | undefined): string {
   if (value === null) return SIN_DATO;
+  // Sin moneda acreditada no hay importe que enseñar: «sin dato», nunca la del paquete.
+  if (!currency) return SIN_DATO;
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
   if (match === null) return SIN_DATO;
   const [, sign, whole, decimals = ""] = match;
@@ -289,7 +293,7 @@ export function PackageCostsEditor({
               <span className="text-muted-foreground">
                 {" "}
                 · {line.parent_item_code ?? "sin partida contratada"} ·{" "}
-                {formatMoney(line.amount, costs.currency)}
+                {formatMoney(line.amount, line.currency ?? null)}
               </span>
             </span>
             <Button
