@@ -260,7 +260,7 @@ export function useGetProjectBudgetForecastSummary<
  */
 export const selectProjectBudgetForecastSource = (
   projectId: string,
-  role: "contracted" | "forecast",
+  role: "contracted" | "forecast" | "cost_baseline",
   budgetSourceSelection: BudgetSourceSelection,
   signal?: AbortSignal,
 ) => {
@@ -282,7 +282,7 @@ export const getSelectProjectBudgetForecastSourceMutationOptions = <
     TError,
     {
       projectId: string;
-      role: "contracted" | "forecast";
+      role: "contracted" | "forecast" | "cost_baseline";
       data: BudgetSourceSelection;
     },
     TContext
@@ -292,7 +292,7 @@ export const getSelectProjectBudgetForecastSourceMutationOptions = <
   TError,
   {
     projectId: string;
-    role: "contracted" | "forecast";
+    role: "contracted" | "forecast" | "cost_baseline";
     data: BudgetSourceSelection;
   },
   TContext
@@ -310,7 +310,7 @@ export const getSelectProjectBudgetForecastSourceMutationOptions = <
     Awaited<ReturnType<typeof selectProjectBudgetForecastSource>>,
     {
       projectId: string;
-      role: "contracted" | "forecast";
+      role: "contracted" | "forecast" | "cost_baseline";
       data: BudgetSourceSelection;
     }
   > = (props) => {
@@ -343,7 +343,7 @@ export const useSelectProjectBudgetForecastSource = <
       TError,
       {
         projectId: string;
-        role: "contracted" | "forecast";
+        role: "contracted" | "forecast" | "cost_baseline";
         data: BudgetSourceSelection;
       },
       TContext
@@ -355,7 +355,7 @@ export const useSelectProjectBudgetForecastSource = <
   TError,
   {
     projectId: string;
-    role: "contracted" | "forecast";
+    role: "contracted" | "forecast" | "cost_baseline";
     data: BudgetSourceSelection;
   },
   TContext
