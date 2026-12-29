@@ -20,6 +20,8 @@ const { api, authState, sessionState } = vi.hoisted(() => ({
     withdraw: vi.fn(),
     reject: vi.fn(),
     approve: vi.fn(),
+    proposalPreview: vi.fn(),
+    proposalCreate: vi.fn(),
     rebase: vi.fn(),
   },
   authState: {
@@ -63,6 +65,11 @@ vi.mock("@/lib/api/generated/wbs-governance/wbs-governance", () => ({
     "wbs-authority",
     projectId,
   ],
+}));
+
+vi.mock("@/lib/api/generated/wbs-proposals/wbs-proposals", () => ({
+  previewInitialWbsApiV1ProjectsProjectIdWbsProposalsPreviewPost: api.proposalPreview,
+  createWbsFromDeterministicProposalApiV1ProjectsProjectIdWbsProposalsCandidatesPost: api.proposalCreate,
 }));
 
 const digest = `sha256:${"a".repeat(64)}`;
@@ -158,6 +165,30 @@ describe("GovernedWBSChangeSetsPanel", () => {
     api.reopen.mockResolvedValue({ status: "DRAFT" });
     api.withdraw.mockResolvedValue({ status: "WITHDRAWN" });
     api.rebase.mockResolvedValue(draft);
+  });
+
+  it("selects an explicitly created proposal draft without submitting or approving it", async () => {
+    const selected = { ...draft, id: "proposal-draft", title: "Propuesta inicial · EPC" };
+    api.proposalPreview.mockResolvedValue({ digest, proposal: { provider: "deterministic", profile: "epc", nodes: [
+      { ref: "parent", name: "Obra y montaje", rationale: "Grupo sintético", work_package: false, origins: [] },
+      { ref: "leaf", parent_ref: "parent", name: "Montaje de estructura", rationale: "Alcance sintético", work_package: true, origins: [] },
+    ] } });
+    api.proposalCreate.mockImplementation(async () => {
+      api.list.mockResolvedValue([draft, selected]);
+      api.detail.mockResolvedValue(detailFor(selected));
+      return { change_set_id: selected.id, revision: 2, status: "DRAFT" };
+    });
+    renderPanel();
+    fireEvent.change(await screen.findByLabelText("Tipo de proyecto"), { target: { value: "epc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generar propuesta" }));
+    await screen.findByText("Montaje de estructura");
+    expect(api.proposalCreate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Crear borrador para editar" }));
+    await screen.findByText("Borrador creado para editar. La WBS aprobada no ha cambiado.");
+    await waitFor(() => expect(api.detail).toHaveBeenCalledWith("project-a", selected.id));
+    expect(api.proposalCreate).toHaveBeenCalledWith("project-a", { profile: "epc", title: selected.title, expected_digest: digest });
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(api.approve).not.toHaveBeenCalled();
   });
 
   it("creates a session-authored draft and edits only its separate candidate with a CAS revision", async () => {

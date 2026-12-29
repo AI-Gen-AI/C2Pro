@@ -172,13 +172,19 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
     # PC-2b.3: the import router stores immutable WBS import sources -- never WBS rows -- and creates an
     # IMPORT_REVIEW DRAFT only through the governed commands, on an explicit human action.
     imports = "src.wbs.adapters.http.import_router"
+    # ADR-037 preview and explicit staging into the existing governed candidate tree.
+    proposals = "src.wbs.adapters.http.proposal_router"
     # Technical S7 audit, explicit canonical approval and readback share one bounded router.
     technical_reviews = "src.analysis.adapters.http.technical_wbs_review_router"
     # S7 Budget/Schedule links use the approved canonical WBS, explicit human decisions,
     # and durable project events; they cannot create or mutate a parallel hierarchy.
     structured_links = "src.analysis.adapters.http.structured_wbs_link_router"
+    # ADR-037: the purchasing plan may change a package's link to an already approved WBS node.
+    # This does not give the purchasing router authority to change WBS nodes or baselines.
+    procurement_links = "src.procurement.adapters.http.package_plan_router"
     allowed_handlers = {"src.projects.adapters.http.router", "src.procurement.adapters.http.router", governance,
-                        governed, profiles, intelligence, imports, technical_reviews, structured_links}
+                        governed, profiles, intelligence, imports, proposals, technical_reviews, structured_links,
+                        procurement_links}
     wbs_routes = {}
     for context in iter_route_contexts(create_application().routes):
         route = context.original_route
@@ -186,6 +192,9 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
             wbs_routes[(tuple(sorted(context.methods or ())), context.path_format)] = route.endpoint.__module__
     assert wbs_routes, "the canonical WBS must be served"
     assert set(wbs_routes.values()) <= allowed_handlers
+    assert {(methods, path) for (methods, path), module in wbs_routes.items() if module == procurement_links} == {
+        (("PUT",), "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/wbs-link"),
+    }
     assert all(methods == ("GET",) for (methods, _), module in wbs_routes.items() if module in {governance, profiles})
     assert {path for (_, path), module in wbs_routes.items() if module == profiles} == {"/api/v1/wbs/profiles"}
     governed_routes = {path for (_, path), module in wbs_routes.items() if module == governed}
@@ -201,6 +210,10 @@ def test_every_mounted_wbs_route_persists_through_the_canonical_store() -> None:
                                        for path in intelligence_routes)
     import_routes = {path for (_, path), module in wbs_routes.items() if module == imports}
     assert import_routes and all(path.startswith("/api/v1/projects/{project_id}/wbs-imports") for path in import_routes)
+    assert {(methods, path) for (methods, path), module in wbs_routes.items() if module == proposals} == {
+        (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/preview"),
+        (("POST",), "/api/v1/projects/{project_id}/wbs-proposals/candidates"),
+    }
     # Review remains audit-only. Canonical approval is a separate explicit POST;
     # its GET only reads persisted approvals and must never grant authority itself.
     technical_routes = {(methods, path) for (methods, path), module in wbs_routes.items()
@@ -308,3 +321,33 @@ def test_the_governed_apply_is_the_only_new_canonical_wbs_writer() -> None:
     assert "apply_governed_tree" in source
     assert "insert(WBSNodeORM" not in source and "delete(WBSNodeORM" not in source
     assert "update(WBSNodeORM" not in source and "INSERT INTO wbs_nodes" not in source
+
+
+@pytest.mark.asyncio
+async def test_procurement_reassign_changes_only_the_package_link_to_the_approved_wbs() -> None:
+    from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
+
+    class RecordingSession:
+        def __init__(self) -> None:
+            self.commands: list[tuple[str, dict]] = []
+
+        async def execute(self, statement, params):
+            self.commands.append((str(statement), params))
+
+        async def scalar(self, statement, params):
+            self.commands.append((str(statement), params))
+            return params["package"]
+
+    session = RecordingSession()
+    tenant, project, package, old_node, new_node, baseline = (uuid4() for _ in range(6))
+    repo = PackagePlanRepository(session, tenant, project)  # type: ignore[arg-type]
+    assert await repo.reassign(package, expected_node_id=old_node, expected_baseline_id=baseline, new_node_id=new_node)
+    assert len(session.commands) == 2
+    lock, command = session.commands
+    assert "FOR KEY SHARE" in lock[0] and lock[1] == {"tenant": tenant, "project": project}
+    sql, params = command
+    assert re.findall(r"\b(?:UPDATE|INSERT INTO|DELETE FROM)\s+(\w+)", sql, re.IGNORECASE) == ["procurement_packages"]
+    assert "FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project" in sql
+    assert "wbs_node_id=:expected" in sql and "tenant_id=:tenant AND project_id=:project" in sql
+    assert params == {"tenant": tenant, "project": project, "package": package, "target": new_node,
+                      "expected": old_node, "baseline": baseline}

@@ -47,4 +47,6 @@ export interface ReviewFindingResponse {
   risk: ReviewFindingResponseRisk;
   current?: FindingDecisionEntry | null;
   history: FindingDecisionEntry[];
+  alert_id?: string | null;
+  finding_hash?: string | null;
 }

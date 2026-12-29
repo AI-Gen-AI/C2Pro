@@ -384,7 +384,7 @@ describe('ReviewPage', () => {
     });
   });
 
-  it('refreshes the project documents after a decision so the row does not stay "Review required"', async () => {
+  it('refreshes documents and contractual deadlines after approval without a page reload', async () => {
     setupMock();
     mockApproveMutate.mockResolvedValue({});
     render(<ReviewPage />);
@@ -395,6 +395,9 @@ describe('ReviewPage', () => {
     await waitFor(() => {
       expect(mockInvalidateQueries).toHaveBeenCalledWith({
         queryKey: ['project-documents', 'test-project-id'],
+      });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ['/api/v1/projects/test-project-id/deadlines'],
       });
     });
   });

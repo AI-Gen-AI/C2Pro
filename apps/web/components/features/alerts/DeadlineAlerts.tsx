@@ -16,6 +16,7 @@ import {
   DateLabel,
   daysLabel,
   daysRemainingFor,
+  deadlineHeading,
   FILTER_LABELS,
   FORECAST_LABELS,
   SEVERITY_LABELS,
@@ -68,6 +69,7 @@ function DeadlineAlertCard({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const { status, evidence } = alert;
+  const { title, citation } = deadlineHeading(evidence);
   const required = value === "atRisk" || value === "fulfilled";
   const days = daysRemainingFor(alert, today);
   const displayStatus = statusKey(alert, days);
@@ -132,7 +134,7 @@ function DeadlineAlertCard({
               id={`${uid}-title`}
               className="min-w-0 break-words text-base font-semibold"
             >
-              {alert.title}
+              {title}
             </Heading>
             {fixed && alert.severity ? (
               <Badge
@@ -339,10 +341,7 @@ function DeadlineAlertCard({
               className="scroll-mt-4 space-y-1 border-l-2 border-primary/30 pl-3 target:rounded-sm target:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
             >
               <figcaption className="text-xs font-semibold">
-                {evidence.clause
-                  ? `Cláusula ${evidence.clause}`
-                  : "Cláusula contractual"}{" "}
-                ·{" "}
+                {citation ?? "Cláusula contractual"} ·{" "}
                 {evidence.pageEnd && evidence.pageEnd > evidence.page
                   ? `Páginas ${evidence.page} a ${evidence.pageEnd}`
                   : `Página ${evidence.page}`}
@@ -387,7 +386,10 @@ export function DeadlineAlerts({
     fixed.sort(
       (a, b) =>
         a.dueDate!.localeCompare(b.dueDate!) ||
-        a.title.localeCompare(b.title, "es"),
+        deadlineHeading(a.evidence).title.localeCompare(
+          deadlineHeading(b.evidence).title,
+          "es",
+        ),
     );
   const unresolved = visible.filter((alert) => alert.dueDate === null);
   const card = (alert: DeadlineAlert) => (

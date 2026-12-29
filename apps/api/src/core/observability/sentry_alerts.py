@@ -9,11 +9,11 @@ from src.config import settings
 
 
 def record_auth_failure(
-    reason_code: str,
+    reason_code: str,  # noqa: ARG001
     *,
-    tenant_id: UUID | None,
-    path: str,
-    ip: str | None,
+    tenant_id: UUID | None,  # noqa: ARG001
+    path: str,  # noqa: ARG001
+    ip: str | None,  # noqa: ARG001
 ) -> None:
     """
     Records a structured authentication failure event to Sentry.
@@ -29,17 +29,10 @@ def record_auth_failure(
     if not settings.sentry_dsn:
         return
 
-    with sentry_sdk.new_scope() as scope:
-        scope.set_tag("auth.reason", reason_code)
-        scope.set_tag("tenant.id", str(tenant_id) if tenant_id else "anonymous")
-        scope.set_tag("http.path", path)
-        if ip:
-            scope.set_user({"ip_address": ip})
-
-        sentry_sdk.capture_event(
-            {
-                "message": f"Authentication failure: {reason_code}",
-                "level": "warning",
-            },
-            hint={"fingerprint": [reason_code, path]},
-        )
+    sentry_sdk.capture_event(
+        {
+            "message": "C2Pro authentication failure",
+            "level": "warning",
+            "tags": {"c2pro.event": "auth_failure"},
+        },
+    )

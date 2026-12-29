@@ -8,13 +8,19 @@ document with no revision lineage at all falls back to its legacy ``{id}{ext}`` 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import os
 from contextlib import suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any, TypedDict
 from uuid import UUID
 
+from src.core.ai.document_egress_policy import CORPUS, is_corpus_revision
 from src.documents.domain.models import Document
 from src.documents.domain.storage_keys import legacy_document_object_key
+from src.documents.ports.file_parser_service import IFileParserService
 from src.documents.ports.storage_service import IStorageService
 from src.temporal.domain.document_revision import DocumentRevision
 from src.temporal.ports.document_revision_repository import IDocumentRevisionRepository
@@ -89,11 +95,53 @@ async def fetch_source_file(
     return file_path
 
 
+def _copy_verified_snapshot(source: Path, target: Path, expected_hash: str) -> None:
+    digest = hashlib.sha256()
+    with source.open("rb") as input_file, target.open("xb") as output_file:
+        for chunk in iter(lambda: input_file.read(1024 * 1024), b""):
+            digest.update(chunk)
+            output_file.write(chunk)
+    if digest.hexdigest() != expected_hash:
+        raise RevisionSourceError(REVISION_HASH_MISMATCH)
+
+
+async def parse_rag_source(
+    *, parser: IFileParserService, document: Document, file_path: Path,
+    revision: DocumentRevision | None,
+) -> tuple[dict[str, Any], bool]:
+    """For the corpus exception, parse only the exact checked bytes in a private copy."""
+    if revision is None or not is_corpus_revision(
+        blob_hash=revision.blob_hash, operator_json=os.getenv(CORPUS),
+    ):
+        return await parser.parse_document_file(document, file_path), False
+
+    with TemporaryDirectory(prefix="c2pro-rag-verified-") as directory:
+        snapshot = Path(directory) / ("source" + Path(file_path).suffix)
+        await asyncio.to_thread(_copy_verified_snapshot, Path(file_path), snapshot, revision.blob_hash)
+        return await parser.parse_document_file(document, snapshot), True
+
+
+class _RagSourceProof(TypedDict, total=False):
+    verified_blob_sha: str
+    parsed_from_verified_corpus: bool
+
+
+def rag_source_proof(revision: DocumentRevision | None, corpus_snapshot: bool) -> _RagSourceProof:
+    proof: _RagSourceProof = {}
+    if revision is not None:
+        proof["verified_blob_sha"] = revision.blob_hash
+        if corpus_snapshot:
+            proof["parsed_from_verified_corpus"] = True
+    return proof
+
+
 __all__ = [
     "REVISION_HASH_MISMATCH",
     "REVISION_NOT_FOUND",
     "RevisionSourceError",
     "fetch_source_file",
+    "parse_rag_source",
+    "rag_source_proof",
     "read_verified_revision_file",
     "resolve_source_revision",
     "verify_revision_file_hash",

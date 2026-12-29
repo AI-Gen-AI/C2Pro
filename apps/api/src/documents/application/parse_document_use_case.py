@@ -15,7 +15,12 @@ from src.documents.application.document_coverage import (
     record_revision_document_coverage,
     record_revision_parsed_text_digest,
 )
-from src.documents.application.document_source import fetch_source_file, resolve_source_revision
+from src.documents.application.document_source import (
+    fetch_source_file,
+    parse_rag_source,
+    rag_source_proof,
+    resolve_source_revision,
+)
 from src.documents.application.page_span_lineage import record_revision_page_spans
 from src.documents.domain.models import DocumentStatus, DocumentType
 from src.documents.domain.upload_policy import (
@@ -193,7 +198,9 @@ class ParseDocumentUseCase:
             )
 
             # 4. Parse the document file
-            parsed_payload = await self.file_parser_service.parse_document_file(document, file_path)
+            parsed_payload, corpus_snapshot = await parse_rag_source(
+                parser=self.file_parser_service, document=document, file_path=file_path, revision=revision,
+            )
 
             # 5. Extract entities (Stakeholders, WBS, BOM)
             await self.entity_extraction_service.extract_entities_from_document(
@@ -210,6 +217,7 @@ class ParseDocumentUseCase:
                 # Lane C / C3a: stamped with the revision just parsed, so this
                 # replaces only that revision's chunks and readers can scope them.
                 revision_id=revision.revision_id if revision is not None else None,
+                **rag_source_proof(revision, corpus_snapshot),
             )
 
             # 7. Extract parsed_text and store in document_metadata

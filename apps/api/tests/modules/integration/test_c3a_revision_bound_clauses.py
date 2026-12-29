@@ -644,6 +644,7 @@ async def test_rag_chunks_of_a_proposed_revision_are_excluded(
     async def _embed(texts: list[str]) -> list[list[float]]:
         return [[0.001] * rag_service.EMBEDDING_DIMENSION for _ in texts]
 
+    monkeypatch.setattr(rag_service.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service, "_embed_texts", _embed)
     world = await _World(db, tmp_path).setup()
     document = await world.upload()
@@ -697,6 +698,7 @@ async def test_rag_readiness_never_borrows_another_revisions_chunks(
     async def _embed(texts: list[str]) -> list[list[float]]:
         return [[0.001] * rag_service.EMBEDDING_DIMENSION for _ in texts]
 
+    monkeypatch.setattr(rag_service.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service, "_embed_texts", _embed)
     world = await _World(db, tmp_path).setup()
     document = await world.upload()

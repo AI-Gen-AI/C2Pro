@@ -6,7 +6,12 @@ from typing import Protocol
 from src.core.json_types import JsonDict
 from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_CODE, PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.application.dtos import DocumentLifecycleStatus, FailureCode, ProcessingFailure
-from src.documents.application.retry_policy import RetryContext, RetryDocument, retry_denial
+from src.documents.application.retry_policy import (
+    RetryContext,
+    RetryDocument,
+    retry_denial,
+    structured_budget_format,
+)
 
 
 class DocumentDiagnostics(RetryDocument, Protocol):
@@ -18,10 +23,34 @@ class DocumentDiagnostics(RetryDocument, Protocol):
 
 
 BLOCKER_MESSAGES = {
-    FailureCode.N4_BUDGET_NOT_CONFIGURED: "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.",
-    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
+    FailureCode.AI_AUTHORIZATION_REQUIRED: (
+        "Bloqueado: falta autorización de IA. Este proyecto no envía documentos al proveedor de IA "
+        "hasta que un administrador del proyecto lo autorice, así que no se ha analizado nada. "
+        "Pide a un administrador que active la autorización de IA del proyecto."
+    ),
+    FailureCode.N4_BUDGET_NOT_CONFIGURED: (
+        "Bloqueado: falta configurar el tope de gasto de IA del proyecto. Sin tope aprobado no se "
+        "analiza nada, y reintentar no lo cambia. Un administrador del proyecto tiene que fijarlo "
+        "antes de volver a analizar."
+    ),
+    FailureCode.N4_BUDGET_EXCEEDED: "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.",
     FailureCode.N4_PARTIAL_RESULTS: "El análisis dejó resultados parciales sin aprobar. Revisa los hallazgos disponibles antes de continuar.",
     FailureCode.N4_PRIOR_RUN_RECONCILIATION_REQUIRED: "Hay que comprobar una ejecución anterior antes de repetir el análisis. Contacta con la persona responsable del proyecto.",
+}
+
+STRUCTURED_SOURCE_FORMAT_MESSAGES = {
+    ".pdf": (
+        "El presupuesto tiene que estar en Excel (.xlsx). Este archivo es PDF y C2Pro no puede "
+        "extraer las partidas, así que no hay nada que comparar con el contrato. Convierte el "
+        "presupuesto a Excel y súbelo como nueva versión; si no tienes el Excel, pídelo a quien "
+        "emitió la oferta."
+    ),
+    ".docx": (
+        "El presupuesto tiene que estar en Excel (.xlsx). Este archivo es Word y C2Pro no puede "
+        "extraer las partidas, así que no hay nada que comparar con el contrato. Convierte el "
+        "presupuesto a Excel y súbelo como nueva versión; si no tienes el Excel, pídelo a quien "
+        "emitió la oferta."
+    ),
 }
 
 _MESSAGES = {
@@ -34,6 +63,13 @@ _MESSAGES = {
     FailureCode.RETRY_UNAVAILABLE: "No se pudo completar el procesamiento. Contacta con la persona responsable del proyecto antes de intentarlo de nuevo.",
     **BLOCKER_MESSAGES,
 }
+
+def _is_ai_authorization_blocker(blocker_code: object) -> bool:
+    return blocker_code in (
+        "DOCUMENT_AI_EGRESS_BLOCKED",
+        FailureCode.AI_AUTHORIZATION_REQUIRED,
+    )
+
 
 _FAILED_STATES = frozenset(
     {DocumentLifecycleStatus.ERROR, DocumentLifecycleStatus.FAILED_RETRYABLE}
@@ -62,12 +98,35 @@ def public_processing_failure(
     if not is_processing_failure(lifecycle):
         return None
     metadata = document.document_metadata or {}
+    # A budget in a format that cannot yield structured rows has a specific, actionable reason.
+    # Retrying the same file can never work, so the retry is not offered.
+    unsupported_format = structured_budget_format(document)
+    if unsupported_format is not None:
+        failed_at = context.failed_at or document.updated_at
+        if failed_at is not None:
+            failed_at = (
+                failed_at.replace(tzinfo=UTC)
+                if failed_at.tzinfo is None
+                else failed_at.astimezone(UTC)
+            )
+        return ProcessingFailure(
+            code=FailureCode.STRUCTURED_SOURCE_FORMAT,
+            message=STRUCTURED_SOURCE_FORMAT_MESSAGES[unsupported_format],
+            retryable=False,
+            failed_at=failed_at,
+        )
     recovery = metadata.get("processing_recovery")
     recovery_reason = (
         recovery.get("reason")
         if isinstance(recovery, dict) and recovery.get("outcome") == "fail_retryable"
         else None
     )
+    # The stored blocker is evidence of the last attempt, not of the project's current consent. If
+    # consent exists now, the document is no longer blocked: it is a failure that can be retried, and
+    # the next attempt replaces the marker with its own result. Without this, the buyer would keep
+    # reading "Bloqueado" while the retry already works.
+    if _is_ai_authorization_blocker(blocker_code) and context.ai_consent_granted is True:
+        blocker_code = None
     denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
     retryable = denial is None
     if denial is not None:

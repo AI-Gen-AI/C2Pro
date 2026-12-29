@@ -28,12 +28,16 @@ class RagIngestionOutcome(StrEnum):
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     """Transient upstream failure. Retrying may succeed."""
 
+    EGRESS_BLOCKED = "egress_blocked"
+    """External indexing was denied by the document egress policy."""
+
     MISCONFIGURED = "misconfigured"
     """The provider is unusable as configured. Retrying will not help."""
 
 
 _ATTENTION_OUTCOMES = frozenset(
-    {RagIngestionOutcome.PROVIDER_UNAVAILABLE, RagIngestionOutcome.MISCONFIGURED}
+    {RagIngestionOutcome.PROVIDER_UNAVAILABLE, RagIngestionOutcome.MISCONFIGURED,
+     RagIngestionOutcome.EGRESS_BLOCKED}
 )
 
 
@@ -68,6 +72,8 @@ class IRagIngestionService(ABC):
         parsed_payload: JsonDict,
         tenant_id: UUID,
         revision_id: UUID | None = None,
+        verified_blob_sha: str | None = None,
+        parsed_from_verified_corpus: bool = False,
     ) -> RagIngestionResult:
         """
         Ingests parsed document content into the RAG system.
@@ -77,6 +83,8 @@ class IRagIngestionService(ABC):
         :param revision_id: The pinned revision the content was parsed from (C3a);
             stamped on every chunk so readers can serve only the trusted-current
             revision's chunks.
+        :param verified_blob_sha: The storage-verified hash of the parsed revision, never upload metadata.
+        :param parsed_from_verified_corpus: Set only by the server when parsing an exact verified snapshot.
         :returns: What happened, in a form the caller can branch on.
         """
         pass

@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { B10Report } from "./b10Report";
 import type { ContractClarityFinding } from "./contractClarityFinding";
 import type { EvidenceGranularity } from "./evidenceGranularity";
 import type { HealthBand } from "./healthBand";
@@ -62,4 +63,5 @@ export interface HealthVector {
   single_document_evidence_granularity?: EvidenceGranularity | null;
   single_document_classification_method_version?: HealthVectorSingleDocumentClassificationMethodVersion;
   risk_coverage?: RiskCoverage | null;
+  b10?: B10Report | null;
 }

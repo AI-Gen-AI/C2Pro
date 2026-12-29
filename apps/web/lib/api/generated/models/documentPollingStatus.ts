@@ -46,6 +46,7 @@ export type DocumentPollingStatus =
 
 export const DocumentPollingStatus = {
   queued: "queued",
+  stored_for_review: "stored_for_review",
   processing: "processing",
   parsed: "parsed",
   error: "error",

@@ -36,7 +36,8 @@ def api(monkeypatch):
         "revision_id": uuid4(),
         "document_id": uuid4(),
         "clause_id": uuid4(),
-        "quote": "Completion date: 30 June 2027.",
+        "verified_clause": "3.2",
+        "quote": "3.1 Completion date: 30 June 2027.",
         "page": 2,
         "page_end": 2,
     }
@@ -71,7 +72,8 @@ async def test_list_deadlines_and_empty_results(api, monkeypatch):
     assert result["severity"] == "critical"
     assert result["forecast_status"] is None
     assert result["evidence"]["quote"] == row["quote"]
-    list_deadlines.assert_called_with(session, row["tenant_id"], row["project_id"])
+    assert result["evidence"]["clause"] == "3.2"
+    list_deadlines.assert_called_with(session, row["tenant_id"], row["project_id"], include_verified_clause=True)
 
 
 async def test_patch_validation_conflict_and_completion(api, monkeypatch):
@@ -94,10 +96,12 @@ async def test_patch_validation_conflict_and_completion(api, monkeypatch):
     assert response.status_code == 200
     assert response.json()["display_status"] == "completed"
     assert response.json()["severity"] == "critical"
+    assert response.json()["evidence"]["clause"] == "3.2"
     assert response.json()["forecast_status"] is None
     assert response.json()["schedule_match"] is None
     update.assert_called_with(
-        session, row, "completed", "Acta aprobada", actor, row["due_date"] + timedelta(days=1)
+        session, row, "completed", "Acta aprobada", actor, row["due_date"] + timedelta(days=1),
+        include_verified_clause=True,
     )
     session.commit.assert_awaited_once_with()
 
