@@ -5,6 +5,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -161,6 +162,21 @@ export default function ProjectSettingsPage() {
         <p className="text-sm text-muted-foreground">
           Configure {projectName} con los datos actuales del proyecto.
         </p>
+      </div>
+
+      <div className="rounded-2xl border border-border/80 bg-card/85 p-6 shadow-sm">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Autorización de IA</h2>
+            <p className="text-sm text-muted-foreground">
+              Permite enviar los documentos de este proyecto al proveedor externo de IA para
+              analizarlos. Se decide una vez por proyecto.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" asChild data-testid="settings-ai-consent-link">
+            <Link href={`/projects/${params.id}/settings/ai-consent`}>Gestionar autorización</Link>
+          </Button>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-border/80 bg-card/85 p-6 shadow-sm">

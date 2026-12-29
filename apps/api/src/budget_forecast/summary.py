@@ -8,7 +8,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
+# Los dos lados de la comparación del presupuesto. No crece: la comparación es
+# contratado contra previsión actualizada y sigue igual.
 BudgetRole = Literal["contracted", "forecast"]
+# PROVISIONAL (decisión de producto pendiente): el rol que la ruta de selección acepta.
+# `cost_baseline` es el presupuesto de coste aprobado del plan de compras; se guarda con
+# su documento y su revisor, y queda **fuera** del resumen contratado/previsión, que no
+# cambia. Se lee donde se usa: el plan de compras.
+BudgetSelectionRole = Literal["contracted", "forecast", "cost_baseline"]
 BudgetFormat = Literal["xlsx", "bc3"]
 ComparisonReason = Literal[
     "missing_contracted",
