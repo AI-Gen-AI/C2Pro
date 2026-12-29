@@ -175,3 +175,9 @@ Una versión propuesta no es una recomendación automática. «Reconciliar» sig
 | `wrapt` | 2.4.1 | 2.5.2 | 2.4.1 | Reconciliar |
 | `xxhash` | 4.0.1 | 4.1.0 | 4.0.1 | Reconciliar |
 | `zstandard` | 0.25.0 | 0.26.0 | 0.25.0 | Reconciliar |
+
+## Seguimiento de avisos sin arreglo publicado
+
+- **Pillow 13.1.0.** [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) (desbordamiento entero en los operadores `DIV_I` y `MOD_I` de `ImageMath`, que hace caer el proceso) afecta a todo lo anterior a la 13.1.0, y esa versión aún no está publicada: PyPI sigue con la 13.0.0 como última (16/10/2026). La subida a 13.0.0 retira los avisos que sí afectaban a la 12.3.0 y no empeora este. En el uso actual no es alcanzable: no hay llamadas a `ImageMath` en `apps/api` ni en `scripts`, y los formatos admitidos (.pdf, .docx, .xlsx, .bc3, .csv, .json) no incluyen imágenes ni TIFF; Pillow solo recibe el PNG que genera PyMuPDF al rasterizar y lo que usa ReportLab. Cuando se publique la 13.1.0, subir el rango con el mismo procedimiento y repetir las pruebas benignas de OCR e informe.
+- **orjson.** PYSEC-2026-4403, -4404, -4405 y -4406 no tienen versión corregida. El lock fija la 3.12.0; pip-audit, que audita `requirements.txt` sin constraints, resuelve la 3.13.0 y por eso los muestra. No hay uso directo de orjson en el código: llega como dependencia. Esperar a una versión corregida antes de mover el pin.
+- **langgraph-checkpoint-postgres.** CVE-2026-115883, corregido en la 3.1.3; ya figura en el orden propuesto como cambio separado, por el reencadenado del checkpointer.
