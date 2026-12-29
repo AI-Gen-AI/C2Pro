@@ -63,7 +63,8 @@ def test_projection_preserves_received_order_and_absence_without_assessment() ->
         }
     )
     plan = ProcurementPlanView.model_validate(
-        {"project_id": uuid4(), "as_of": "2026-12-23", "packages": [primary, pending]}
+        {"project_id": uuid4(), "as_of": "2026-12-23", "packages": [primary, pending],
+         "deadlines": [], "coverage": []}
     )
     rows = map_purchase_plan_catalog(plan)
     assert rows.as_of == date(2026, 12, 23)
@@ -105,6 +106,6 @@ def test_projection_preserves_received_order_and_absence_without_assessment() ->
 
 def test_empty_actual_plan_has_no_catalog_rows() -> None:
     rows = map_purchase_plan_catalog(
-        ProcurementPlanView(project_id=uuid4(), as_of=date(2026, 12, 23), packages=[])
+        ProcurementPlanView(project_id=uuid4(), as_of=date(2026, 12, 23), packages=[], deadlines=[], coverage=[])
     )
     assert rows.packages == rows.components == rows.history == ()
