@@ -41,7 +41,6 @@ import type { BudgetLineItem } from "./budgetLineItem";
 
 export interface BudgetData {
   item_count: number;
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   total_budget: string;
   /** Null when real spend is UNKNOWN; it is never substituted with planned budget or zero. */
   spent_amount?: string | null;

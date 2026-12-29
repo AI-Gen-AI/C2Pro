@@ -47,7 +47,8 @@ _FAILURE_CONTEXT = text("""
     op.phase, COALESCE(op.lease_expires_at > clock_timestamp() AT TIME ZONE 'UTC', FALSE),
     op.outcome,
     CASE WHEN op.outcome IN :failure_outcomes AND op.phase IN ('PENDING', 'FAILED')
-         THEN op.updated_at END AS failed_at
+         THEN op.updated_at END AS failed_at,
+    d.document_metadata ->> 'analysis_blocker_code' AS blocker_code
       FROM public.documents d
       LEFT JOIN public.document_processing_operations op
         ON op.document_id = d.id AND op.tenant_id = d.tenant_id
@@ -65,7 +66,10 @@ async def read_failure_contexts(
 ) -> dict[UUID, RetryContext]:
     if not document_ids:
         return {}
-    rows = await session.execute(
+    # Materialised on purpose: the rows are read twice (the consent check and the loop), and a
+    # CursorResult is a single-pass iterator -- a second pass would silently skip the row that
+    # matched.
+    result = await session.execute(
         _FAILURE_CONTEXT,
         {
             "tenant_id": tenant_id,
@@ -74,9 +78,30 @@ async def read_failure_contexts(
             "failure_outcomes": _DURABLE_FAILURE_OUTCOMES,
         },
     )
+    # Materialised on purpose: the rows are read twice (the consent check and the loop), and a
+    # CursorResult is a single-pass iterator -- a second pass would silently skip the row that
+    # matched. ``list`` keeps the plain sequences some tests use as a result working.
+    rows = result.all() if hasattr(result, "all") else list(result)
+    # The stored blocker says why the last attempt stopped, not whether the project is blocked now.
+    # Re-evaluate the live consent once for the project, and only when a document in this response
+    # carries the AI-egress marker: no extra query otherwise.
+    consent_now: bool | None = None
+    if any(row[-1] == "DOCUMENT_AI_EGRESS_BLOCKED" for row in rows):
+        from src.documents.adapters.persistence.project_ai_consent_reader import (
+            read_ai_consent_granted,
+        )
+
+        consent_now = await read_ai_consent_granted(session, tenant_id, project_id)
     contexts = {}
-    for doc_id, prior_usage, phase, lease_valid, outcome, failed_at in rows:
-        contexts[doc_id] = RetryContext(prior_usage, phase, lease_valid, outcome, failed_at)
+    for doc_id, prior_usage, phase, lease_valid, outcome, failed_at, _blocker in rows:
+        contexts[doc_id] = RetryContext(
+            prior_usage=prior_usage,
+            phase=phase,
+            lease_valid=lease_valid,
+            outcome=outcome,
+            failed_at=failed_at,
+            ai_consent_granted=consent_now,
+        )
     return contexts
 
 

@@ -37,21 +37,296 @@
  *
  * OpenAPI spec version: 1.0.0
  */
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
   QueryClient,
+  QueryFunction,
+  QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
+  UseQueryOptions,
+  UseQueryResult,
 } from "@tanstack/react-query";
 
 import type {
   GrantProjectAi,
   HTTPValidationError,
+  ProjectAiAuthorizationView,
   RevokeProjectAi,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
+
+const withQueryKey = <T extends object, K>(
+  query: T,
+  queryKey: K,
+): T & { queryKey: K } => {
+  const result = { queryKey } as T & { queryKey: K };
+  for (const key of Object.keys(query)) {
+    // The explicit queryKey always wins, matching the previous
+    // `{ ...query, queryKey }` spread where it was set last.
+    if (key === "queryKey") continue;
+    Object.defineProperty(result, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => (query as Record<string, unknown>)[key],
+    });
+  }
+  return result;
+};
+
+/**
+ * The project's AI consent state, as the administration screen needs it.
+ *
+ * ``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the
+ * last decision is a grant whose customer authorization is still valid, ``revoked`` after a
+ * revocation, and ``expired`` when the grant's authorization is no longer valid. An unknown
+ * project answers 404 rather than disclosing whether it exists in another tenant.
+ * @summary Read Project Ai Authorization
+ */
+export const readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<ProjectAiAuthorizationView>({
+      url: `/api/v1/projects/${projectId}/document-ai-authorization`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/document-ai-authorization`] as const;
+  };
+
+export const getReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+        >
+      >
+    > = ({ signal }) =>
+      readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+      >
+    >
+  >;
+export type ReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryError =
+  HTTPValidationError;
+
+export function useReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read Project Ai Authorization
+ */
+
+export function useReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 /**
  * @summary Grant Project Ai
