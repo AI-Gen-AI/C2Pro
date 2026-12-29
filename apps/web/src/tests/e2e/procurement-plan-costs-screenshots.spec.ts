@@ -14,9 +14,14 @@ import { establishAuthenticatedSession, openProjects } from "./support/p0b-auth"
  * carril tiene una sola identidad. Por eso el fixture carga la baseline fuera de banda, como ya
  * hace el soporte de pruebas del repositorio.
  *
- * Lo que la captura no acredita: «Partida contratada» y el calendario de compras salen en «sin
- * dato», porque piden una línea de coste aprobada del presupuesto y una fecha de necesidad
- * verificada contra una actividad aprobada. No se fabrican.
+ * Lo que la captura sí acredita: el plan de compras con tres paquetes reales del producto, sus
+ * referencias y sus nodos de la WBS aprobada.
+ *
+ * Lo que NO acredita, y por qué: la pantalla de importes (`ProcurementCostsPanel`) existe como
+ * componente pero **no está montada en ninguna página** de esta base, así que la tabla de
+ * importes solo se captura si aparece; no se inventa. Y aunque estuviera montada, «Partida
+ * contratada» y el calendario seguirían en «sin dato», porque piden una línea de coste aprobada
+ * del presupuesto y una fecha de necesidad verificada contra una actividad aprobada.
  */
 const SEEDED_PROJECT_ID = "00000000-0000-0000-0000-00000000c311";
 
@@ -38,30 +43,32 @@ test.describe("capturas del plan de compras", () => {
     await openProjects(page);
   });
 
-  test("captura la pantalla de importes del proyecto sembrado", async ({ page }) => {
+  test("captura el plan de compras del proyecto sembrado", async ({ page }) => {
     await page.goto(`/projects/${SEEDED_PROJECT_ID}/procurement-plan`);
     // El nombre «Plan de compras» aparece mas de una vez en la pantalla: se pide el titulo
     // por su identificador, que es unico.
     await expect(page.locator("#procurement-title")).toBeVisible({ timeout: 60_000 });
 
-    // Los tres paquetes del fixture, con su importe comprado: si el sembrado no llegó,
-    // esto falla en vez de dejar una captura vacía por buena.
-    const packageTable = page.getByRole("table", { name: "Importes de los paquetes de compra" });
-    await expect(packageTable).toBeVisible({ timeout: 60_000 });
+    // Los tres paquetes del fixture: si el sembrado no llego, esto falla en vez de dejar
+    // una captura vacia por buena.
+    const packageList = page.getByRole("list", { name: "Paquetes de compra" });
+    await expect(packageList).toBeVisible({ timeout: 60_000 });
     for (const reference of ["PC-001", "PC-002", "PC-003"]) {
-      await expect(packageTable).toContainText(reference);
+      await expect(packageList).toContainText(reference);
     }
-
-    const firstRow = packageTable.getByRole("row", { name: /PC-001/ });
-    await expect(firstRow).toBeVisible();
-    await expect(firstRow.locator("td").nth(2)).not.toHaveText(/sin dato/i);
-
-    await expect(page.getByRole("table", { name: /Importes acumulados por nodo/ })).toBeVisible();
+    await expect(packageList).toContainText("1.1"); // el nodo de la WBS sembrada
 
     await page.screenshot({
       path: test.info().outputPath("importes-plan-compras.png"),
       fullPage: true,
     });
-    await packageTable.screenshot({ path: test.info().outputPath("importes-tabla-costes.png") });
+
+    // La tabla de importes solo existe cuando la pantalla de importes esta montada en una
+    // pagina del producto. Hoy no lo esta en esta base, asi que la captura es condicional:
+    // si aparece, se guarda; si no, no se inventa.
+    const costs = page.getByRole("table", { name: "Importes de los paquetes de compra" });
+    if (await costs.count()) {
+      await costs.first().screenshot({ path: test.info().outputPath("importes-tabla-costes.png") });
+    }
   });
 });
