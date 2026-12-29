@@ -234,7 +234,7 @@ describe("moneda de cada línea de coste", () => {
     const withoutCurrency: PackageCosts = {
       ...COSTS,
       currency: "EUR",
-      lines: [{ item_code: "3.2.3", parent_item_code: null, amount: "50.00", currency: null }],
+      lines: [{ item_code: "3.2.3", parent_item_code: null, amount: "42.00", currency: null }],
     };
     render(
       <PackageCostsEditor
@@ -245,7 +245,7 @@ describe("moneda de cada línea de coste", () => {
         onUnlinkCostLine={vi.fn()}
       />,
     );
-    expect(screen.queryByText(/50,00 EUR/)).toBeNull();
-    expect(screen.getByText(/sin dato/)).toBeInTheDocument();
+    expect(screen.queryByText(/42,00/)).toBeNull();
+    expect(screen.getByText(/sin partida contratada · sin dato/)).toBeInTheDocument();
   });
 });
