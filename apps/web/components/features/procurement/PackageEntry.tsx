@@ -9,7 +9,7 @@ import type {
   ProcurementComponentInput,
   ProcurementIncotermCode,
 } from "@/lib/api/generated/models";
-import { SOURCING_LABELS } from "./ProcurementPackageCards";
+import { SOURCING_LABELS } from "./procurement-labels";
 
 const CONTROL = "min-h-10 w-full rounded-md border bg-background px-3 text-sm";
 const INCOTERMS: ProcurementIncotermCode[] = [
