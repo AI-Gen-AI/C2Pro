@@ -88,6 +88,8 @@ async def seed_procurement_plan_costs(db: AsyncSession) -> None:
         return
 
     now = datetime.now(UTC)
+    # wbs_nodes.created_at/updated_at son TIMESTAMP SIN zona; el resto, timestamptz.
+    now_naive = now.replace(tzinfo=None)
     scope = {"t": TENANT_ID, "p": PROJECT_ID, "u": USER_ID}
 
     async with legacy_wbs_writes(db):
@@ -134,7 +136,7 @@ async def seed_procurement_plan_costs(db: AsyncSession) -> None:
                     "lft": lft,
                     "rgt": rgt,
                     "depth": depth,
-                    "now": now,
+                    "now": now_naive,
                 },
             )
             await db.execute(
