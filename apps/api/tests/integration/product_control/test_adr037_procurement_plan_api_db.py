@@ -1,6 +1,7 @@
 """Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import asyncpg
@@ -33,7 +34,7 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
     sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        _alembic("upgrade", "20261223_0003")
+        _alembic("upgrade", "head")
         async with sessionmaker() as db:
             owner, outsider = await _scope(db), await _scope(db)
             empty = await _project(db, owner.tenant)
@@ -65,7 +66,8 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             foreign_url = f"/projects/{outsider.project}/procurement-plan"
             empty_url = f"/projects/{empty}/procurement-plan"
             assert (await http.get(path)).json()["packages"] == []
-            assert (await http.get(empty_url)).json()["packages"] == []
+            empty_plan = (await http.get(empty_url)).json()
+            assert empty_plan["packages"] == empty_plan["coverage"] == empty_plan["deadlines"] == []
             assert (await http.get(foreign_url)).status_code == 404
             payload = {
                 "reference": " BUY-01 ", "name": "Piping", "wbs_node_id": str(nodes["2"]),
@@ -93,7 +95,16 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert [(c["reference"], c["strategy"]) for c in saved["components"]] == [
                 ("A", "own_supply"), ("B", "subcontract_installation_only"), ("C", "subcontract_with_supply"),
             ]
-            assert (await http.get(path)).json()["packages"] == [saved]
+            projected = (await http.get(path)).json()
+            assert projected["packages"] == [saved]
+            assert projected["deadlines"] == [{
+                "package_id": saved["id"], "buy_by": None, "days_remaining": None, "band": None,
+                "purchased": False, "missing_reason": "timing_not_confirmed",
+            }]
+            coverage = {node["code"]: node for node in projected["coverage"]}
+            assert coverage["2"]["package_ids"] == [saved["id"]]
+            assert coverage["2"]["state"] is None  # no status is not an unstarted status
+            assert coverage["1"]["state"] == "no_purchases"
             assert (await http.post(path + "/packages", json=payload)).status_code == 409
             link_url = f"{path}/packages/{saved['id']}/wbs-link"
             reassign = {"expected_node_id": str(nodes["2"]), "new_node_id": str(nodes["1.1"]),
@@ -111,7 +122,37 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert result.json()["wbs"]["node_id"] == reassign["new_node_id"]
             assert [v["node_id"] for v in result.json()["wbs_history"]] == [reassign["expected_node_id"], reassign["new_node_id"]]
             assert (await http.put(link_url, json=reassign)).status_code == 409
+            status_url = f"{path}/packages/{saved['id']}/status-events"
+            today = datetime.now(UTC).date()
+            update = {"status": "in_transit", "effective_on": today.isoformat()}
+            assert saved["current_status"] is None and saved["status_history"] == []
+            assert (await http.post(status_url, json={**update, "actor_id": str(uuid4())})).status_code == 422
+            tomorrow = (today + timedelta(days=1)).isoformat()
+            assert (await http.post(status_url, json={**update, "effective_on": tomorrow})).status_code == 422
+            assert (await http.post(status_url, json={**update, "status": "unknown"})).status_code == 422
+            read_only = True
+            assert (await http.post(status_url, json=update)).status_code == 403
+            read_only = False
+            assert (await http.post(f"{foreign_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            assert (await http.post(f"{empty_url}/packages/{saved['id']}/status-events", json=update)).status_code == 404
+            result = await http.post(status_url, json=update)
+            assert result.status_code == 201, result.text
+            first = result.json()
+            assert first["actor_id"] == str(owner.author.user_id)
+            assert datetime.fromisoformat(first["recorded_at"]).astimezone(UTC).date() == today
+            result = await http.post(status_url, json={"status": "awarded",
+                "effective_on": (today - timedelta(days=1)).isoformat()})
+            assert result.status_code == 201, result.text
+            projected = (await http.get(path)).json()
+            current = projected["packages"][0]
+            # Transit without a documented issuance is not enough to claim the package was purchased.
+            assert projected["deadlines"][0]["purchased"] is False
+            assert next(n for n in projected["coverage"] if n["code"] == "1.1")["package_ids"] == [saved["id"]]
+            assert current["current_status"] == first
+            assert [v["status"] for v in current["status_history"]] == ["in_transit", "awarded"]
         await _component_rls_probe(owner.tenant, outsider.tenant)
+        await _status_ledger_probe(owner.tenant, outsider.tenant, owner.author.user_id, saved["id"])
+
     finally:
         await engine.dispose()
         await _drop_scratch_database()
@@ -139,3 +180,107 @@ async def _component_rls_probe(owner, outsider):
             await tx.rollback()
     finally:
         await conn.close()
+
+
+async def _status_ledger_probe(owner, outsider, actor, package):
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    try:
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            rel = "procurement_package_status_history"
+            assert tuple(await conn.fetchrow("SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                                             "WHERE oid='public.procurement_package_status_history'::regclass")) == (True, True)
+            for command in (f"UPDATE {rel} SET status='awarded'", f"DELETE FROM {rel}"):
+                with pytest.raises(asyncpg.RestrictViolationError, match="append-only"):
+                    async with conn.transaction():
+                        await conn.execute(command)
+            await conn.execute("CREATE ROLE procurement_status_probe NOLOGIN NOBYPASSRLS")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO procurement_status_probe")
+            await conn.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {rel} TO procurement_status_probe")
+            await conn.execute("GRANT SELECT ON public.users TO procurement_status_probe")
+            await conn.execute("SET LOCAL ROLE procurement_status_probe")
+            for tenant, count in ((str(owner), 2), (str(outsider), 0), ("", 0)):
+                await conn.execute("SELECT set_config('app.current_tenant',$1,true)", tenant)
+                assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == count
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(owner))
+            assert await conn.execute(f"UPDATE {rel} SET status='awarded'") == "UPDATE 0"
+            assert await conn.execute(f"DELETE FROM {rel}") == "DELETE 0"
+            with pytest.raises(asyncpg.ForeignKeyViolationError):
+                async with conn.transaction():
+                    await conn.execute(f"INSERT INTO {rel} (id,tenant_id,project_id,package_id,status,effective_on,actor_id) "
+                                       "VALUES ($1,$2,$3,$4,'awarded',(now() AT TIME ZONE 'UTC')::date,$5)",
+                                       uuid4(), owner, uuid4(), package, actor)
+            await conn.execute("RESET ROLE")
+            assert await conn.execute("DELETE FROM procurement_packages WHERE id=$1", package) == "DELETE 1"
+            assert await conn.fetchval(f"SELECT count(*) FROM {rel}") == 0  # governed cleanup cascade only
+        finally:
+            await tx.rollback()
+    finally:
+        await conn.close()
+
+
+async def test_need_date_preview_requires_exact_link_on_existing_package(monkeypatch, tmp_path):
+    from tests.modules.integration.test_adr037_approved_need_date_pg import _schedule_world
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "head")
+        async with sessions() as db:
+            owner, _, _, _, _, _, reader, link = await _schedule_world(db, sessions, tmp_path)
+            foreign, _, _, _, _, _, _, foreign_link = await _schedule_world(db, sessions, tmp_path)
+
+        @asynccontextmanager
+        async def scoped_session(tenant_id):
+            async with sessions() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"), {"tenant": str(tenant_id)})
+                try:
+                    yield db
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        async def actor():
+            return plan.User(id=owner["actor"], tenant_id=owner["tenant"], role=UserRole.USER, is_active=True)
+
+        monkeypatch.setattr(plan, "get_session_with_tenant", scoped_session)
+        app = FastAPI()
+        app.include_router(plan.router)
+        app.dependency_overrides[plan.get_current_user] = actor
+        app.dependency_overrides[plan.get_need_date_reader] = lambda: reader
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            path = f"/projects/{owner['project']}/procurement-plan/packages"
+            created = await http.post(path, json={
+                "reference": "BUY-NEED-1", "name": "Synthetic package", "wbs_node_id": str(owner["node"]),
+            })
+            assert created.status_code == 201, created.text
+            package = created.json()["id"]
+            activities = await http.get(f"{path}/{package}/need-activities")
+            assert activities.status_code == 200
+            assert activities.headers["Cache-Control"] == "private, no-store"
+            assert activities.json() == {"activities": [{
+                "link_event_id": str(link.event_id), "activity_name": "Foundations",
+                "activity": "ACT-100", "row_locator": "Sheet!2",
+            }], "list_may_be_incomplete": False}
+            url = f"{path}/{package}/need-date-preview"
+            assert (await http.get(url)).status_code == 422
+            preview = await http.get(url, params={"link_event_id": str(link.event_id)})
+            assert preview.status_code == 200
+            assert preview.headers["Cache-Control"] == "private, no-store"
+            assert preview.json() == {"needed_on_site": "2026-11-01", "activity": "ACT-100",
+                                      "row_locator": "Sheet!2", "missing_reason": None}
+            for rejected in (foreign_link.event_id, uuid4()):
+                result = await http.get(url, params={"link_event_id": str(rejected)})
+                assert result.json() == {"needed_on_site": None, "activity": None, "row_locator": None,
+                                         "missing_reason": "need_milestone_link_not_current_or_not_authorized"}
+            assert (await http.get(
+                f"/projects/{foreign['project']}/procurement-plan/packages/{package}/need-activities",
+            )).status_code == 404
+            assert (await http.get(f"{path}/{uuid4()}/need-activities")).status_code == 404
+            assert (await http.get(path.removesuffix("/packages"))).json()["packages"] == [created.json()]
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()

@@ -42,7 +42,15 @@ def test_legacy_direct_tool_invocation_without_n2_still_works():
 
 @pytest.mark.asyncio
 async def test_n3_router_ai_receives_only_anonymized_projection(monkeypatch):
+    from contextlib import asynccontextmanager
+
     from src.analysis.adapters.graph import nodes
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
 
     class FakeAI:
         def __init__(self) -> None:

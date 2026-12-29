@@ -14,6 +14,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph._node import StateNode
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Checkpointer
+from langsmith import tracing_context
 
 from src.analysis.adapters.graph.nodes import (
     budget_parser_node,
@@ -911,18 +912,16 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
     Returns:
         Dictionary containing the final state after workflow execution
 
-    Note:
-        Traces are automatically sent to LangSmith when LANGCHAIN_TRACING_V2=true
     """
     await ensure_checkpointer_ready()
     app = get_graph_app()
 
-    # Build run name from state for better LangSmith trace identification
+    # Build run name from state for checkpoint identification
     project_id = initial_state.get("project_id", "unknown")
     doc_type = initial_state.get("doc_type", "document")
     run_name = f"C2Pro_Orchestration_{doc_type}_{project_id[:8] if project_id != 'unknown' else 'new'}"
 
-    # Configure the thread for checkpointing + LangSmith tracing
+    # Configure the thread for checkpointing
     config: RunnableConfig = {
         "configurable": {
             "thread_id": thread_id
@@ -939,12 +938,14 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
     # A budgeted N12 call is permitted only if its predecessor checkpoint
     # has been COMMITTED before N12 executes. LangGraph's async durability
     # mode can otherwise leave the N12 parent state not yet visible in PG.
-    if os.getenv("C2PRO_N12_CHECKPOINT_ESCROW") == "1":
-        result = await app.ainvoke(
-            cast(ProjectState, initial_state), config, durability="sync"
-        )
-    else:
-        result = await app.ainvoke(cast(ProjectState, initial_state), config)
+    # Graph state may contain original document text. Never export it to tracing.
+    with tracing_context(enabled=False, parent=False):
+        if os.getenv("C2PRO_N12_CHECKPOINT_ESCROW") == "1":
+            result = await app.ainvoke(
+                cast(ProjectState, initial_state), config, durability="sync"
+            )
+        else:
+            result = await app.ainvoke(cast(ProjectState, initial_state), config)
 
     logger.info(
         "orchestration_completed",
