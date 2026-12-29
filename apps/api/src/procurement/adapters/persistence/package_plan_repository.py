@@ -4,31 +4,25 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
-class PackagePlanRepository:
-    def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
-        self.db = db
-        self.scope = {"tenant": tenant_id, "project": project_id}
-
-    async def project_exists(self) -> bool:
-        return bool(await self.db.scalar(text(
-            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = :project AND tenant_id = :tenant)"
-        ), self.scope))
-
-    async def read(self, package_id: UUID | None = None) -> list[dict[str, Any]]:
-        # One statement so package, components, history and baseline are from the same snapshot.
-        result = await self.db.execute(text("""
-            WITH current_wbs AS (
+_CURRENT_WBS = """
+WITH current_wbs AS (
                 SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
                 ORDER BY baseline_no DESC LIMIT 1
             )
-            SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
+"""
+_PACKAGE_ROWS = """
+SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
+                   p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
+                    WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
+                       AS lead_days,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p
@@ -53,12 +47,64 @@ class PackagePlanRepository:
                     ORDER BY e.effective_on DESC, e.recorded_at DESC, e.id DESC) AS items
                 FROM procurement_package_status_history e
                 WHERE e.tenant_id=p.tenant_id AND e.project_id=p.project_id AND e.package_id=p.id
+                    AND (CAST(:as_of AS date) IS NULL OR (
+                        e.effective_on <= CAST(:as_of AS date)
+                        AND e.recorded_at < ((CAST(:as_of AS date) + 1)::timestamp AT TIME ZONE 'UTC')
+                    ))
             ) e ON true
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
-            ORDER BY p.reference, p.id
-        """), {**self.scope, "package": package_id})
+"""
+_TREE_AND_PACKAGES = text(f"""
+    {_CURRENT_WBS}, package_rows AS ({_PACKAGE_ROWS})
+    SELECT COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.reference, p.id) FROM package_rows p),
+                    '[]'::jsonb) AS packages,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                    'node_id', n.node_id, 'parent_id', n.parent_id, 'code', n.code,
+                    'name', n.name, 'sort_order', n.sort_order
+                ) ORDER BY n.sort_order, n.node_id)
+                FROM wbs_baseline_nodes n JOIN current_wbs b ON b.id=n.baseline_id
+                WHERE n.tenant_id=:tenant AND n.project_id=:project), '[]'::jsonb) AS nodes
+""")
+_READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.id")
+
+_COST_ROWS = text("""
+SELECT p.id AS package_id, p.amount AS package_amount, p.amount_currency AS package_currency,
+       l.role, l.item_code, f.amount AS line_amount, parent.item_code AS parent_item_code,
+       f.currency AS line_currency
+FROM procurement_packages p
+LEFT JOIN procurement_package_budget_lines l
+       ON l.tenant_id = p.tenant_id AND l.project_id = p.project_id AND l.package_id = p.id
+LEFT JOIN procurement_package_budget_lines parent
+       ON parent.tenant_id = l.tenant_id AND parent.project_id = l.project_id
+      AND parent.package_id = l.package_id AND parent.id = l.parent_budget_line_id
+LEFT JOIN budget_forecast_lines f
+       ON f.tenant_id = l.tenant_id AND f.project_id = l.project_id
+      AND f.role = l.role AND f.item_code = l.item_code
+WHERE p.tenant_id = :tenant AND p.project_id = :project
+  AND (CAST(:package AS uuid) IS NULL OR p.id = :package)
+ORDER BY p.id, l.role, l.item_code
+""")
+
+
+class PackagePlanRepository:
+    def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
+        self.db = db
+        self.scope = {"tenant": tenant_id, "project": project_id}
+
+    async def project_exists(self) -> bool:
+        return bool(await self.db.scalar(text(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE id = :project AND tenant_id = :tenant)"
+        ), self.scope))
+
+    async def read(self, package_id: UUID | None = None) -> list[dict[str, Any]]:
+        # One statement so package, components, history and baseline are from the same snapshot.
+        result = await self.db.execute(_READ_PACKAGES, {**self.scope, "package": package_id, "as_of": None})
         return [dict(row) for row in result.mappings()]
+
+    async def read_plan_snapshot(self, *, as_of: date) -> dict[str, Any]:
+        result = await self.db.execute(_TREE_AND_PACKAGES, {**self.scope, "package": None, "as_of": as_of})
+        return dict(result.mappings().one())
 
     async def create(self, package_id: UUID, values: dict[str, Any], components: list[dict[str, Any]]) -> None:
         await self.db.execute(text("""
@@ -103,3 +149,86 @@ class PackagePlanRepository:
                "effective_on": effective_on, "actor": actor_id})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    # --- Approved cost baseline and purchased amount (C2 entrega 2b) -------------------
+
+    async def read_cost_rows(self, package_id: UUID | None = None) -> dict[UUID, dict[str, Any]]:
+        result = await self.db.execute(_COST_ROWS, {**self.scope, "package": package_id})
+        costs: dict[UUID, dict[str, Any]] = {}
+        for row in result.mappings():
+            entry = costs.setdefault(
+                row["package_id"],
+                {"amount": row["package_amount"], "currency": row["package_currency"], "rows": []},
+            )
+            if row["role"] is not None:
+                entry["rows"].append(
+                    (
+                        row["role"], row["item_code"], row["line_amount"],
+                        row["parent_item_code"], row["line_currency"],
+                    )
+                )
+        return costs
+
+    async def set_amount(
+        self, package_id: UUID, *, amount: Any, currency: str
+    ) -> dict[str, Any] | None:
+        result = await self.db.execute(text("""
+            UPDATE procurement_packages SET amount = :amount, amount_currency = :currency
+            WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+            RETURNING amount, amount_currency
+        """), {**self.scope, "package": package_id, "amount": amount, "currency": currency})
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def link_cost_line(
+        self, package_id: UUID, *, item_code: str, parent_item_code: str | None, actor_id: UUID,
+    ) -> str:
+        """Link an approved cost_baseline line to its contracted part.
+
+        Returns "linked", "already_linked", "unknown_line" (no approved cost_baseline line
+        carries that code) or "parent_not_contracted" (the part is not in this package's
+        contracted lines, so the cost would hang from nothing).
+        """
+
+        if parent_item_code is not None and not await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM procurement_package_budget_lines l
+                WHERE l.tenant_id = :tenant AND l.project_id = :project AND l.package_id = :package
+                  AND l.role = 'contracted' AND l.item_code = :parent
+            )
+        """), {**self.scope, "package": package_id, "parent": parent_item_code}):
+            return "parent_not_contracted"
+        linked = await self.db.scalar(text("""
+            INSERT INTO procurement_package_budget_lines
+                (id, tenant_id, project_id, package_id, role, item_code, parent_budget_line_id, created_by)
+            SELECT :id, l.tenant_id, l.project_id, :package, 'cost_baseline', l.item_code, parent.id, :actor
+            FROM budget_forecast_lines l
+            LEFT JOIN procurement_package_budget_lines parent
+                   ON parent.tenant_id = l.tenant_id AND parent.project_id = l.project_id
+                  AND parent.package_id = :package AND parent.role = 'contracted'
+                  AND parent.item_code = :parent
+            WHERE l.tenant_id = :tenant AND l.project_id = :project
+              AND l.role = 'cost_baseline' AND l.item_code = :code
+            ON CONFLICT (tenant_id, project_id, package_id, role, item_code) DO NOTHING
+            RETURNING id
+        """), {**self.scope, "package": package_id, "id": uuid4(), "actor": actor_id,
+               "code": item_code, "parent": parent_item_code})
+        if linked is not None:
+            return "linked"
+        known = await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM budget_forecast_lines l
+                WHERE l.tenant_id = :tenant AND l.project_id = :project
+                  AND l.role = 'cost_baseline' AND l.item_code = :code
+            )
+        """), {**self.scope, "code": item_code})
+        return "already_linked" if known else "unknown_line"
+
+    async def unlink_cost_line(self, package_id: UUID, item_code: str) -> bool:
+        removed = await self.db.scalar(text("""
+            DELETE FROM procurement_package_budget_lines
+            WHERE tenant_id = :tenant AND project_id = :project AND package_id = :package
+              AND role = 'cost_baseline' AND item_code = :code
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code})
+        return removed is not None

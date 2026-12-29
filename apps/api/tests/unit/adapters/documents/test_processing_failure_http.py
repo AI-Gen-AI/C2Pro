@@ -199,9 +199,10 @@ def test_only_a_reached_spending_limit_uses_the_approved_message():
         doc, DocumentLifecycleStatus.ERROR, blocker_code="N4_BUDGET_NOT_CONFIGURED"
     )
     assert reached is not None and reached.message == (
-        "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe"
+        "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar."
     )
-    assert missing is not None and "que lo configure" in missing.message
+    assert missing is not None and "falta configurar el tope de gasto de IA" in missing.message
+    assert "tiene que fijarlo" in missing.message
     assert not reached.retryable and not missing.retryable
 
 
@@ -217,7 +218,7 @@ def route_client(monkeypatch):
     doc = make_document()
     stmt_results = SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: doc))
     project_session = AsyncMock()
-    project_session.execute.side_effect = [stmt_results, [(DOC, True, None, False, None, None)]]
+    project_session.execute.side_effect = [stmt_results, [(DOC, True, None, False, None, None, None)]]
     project = SimpleNamespace(
         id=PROJECT,
         tenant_id=TENANT,
@@ -250,7 +251,7 @@ def route_client(monkeypatch):
     app.dependency_overrides[get_current_user_id_with_bearer] = lambda: USER
     app.dependency_overrides[get_current_tenant_id] = lambda: TENANT
     app.dependency_overrides[get_session] = lambda: AsyncMock(
-        execute=AsyncMock(return_value=[(DOC, True, None, False, None, None)])
+        execute=AsyncMock(return_value=[(DOC, True, None, False, None, None, None)])
     )
     app.dependency_overrides[documents.get_get_document_with_clauses_use_case] = lambda: (
         SimpleNamespace(execute=AsyncMock(return_value=doc))
@@ -331,7 +332,9 @@ def test_rejected_document_only_offers_retry_when_post_can_queue(monkeypatch, pr
     doc = make_document(status=DocumentStatus.NEEDS_CHANGES, parsing_error=None)
     app = FastAPI()
     app.include_router(documents.router)
-    session = AsyncMock(execute=AsyncMock(return_value=[(DOC, prior_usage, None, False, None, None)]))
+    session = AsyncMock(
+        execute=AsyncMock(return_value=[(DOC, prior_usage, None, False, None, None, None)])
+    )
     repo = SimpleNamespace(
         session=session,
         get_by_id=AsyncMock(return_value=doc),
