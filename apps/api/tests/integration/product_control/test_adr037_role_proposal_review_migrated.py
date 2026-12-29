@@ -49,7 +49,8 @@ def test_supabase_mirror_matches_frozen_migration() -> None:
     file = repo / "apps/api/alembic/versions/20261223_0005_role_proposal_review.py"
     migration = run_path(str(file))
     mirror = repo / "supabase/migrations" / migration["SUPABASE_MIRROR"]
-    assert migration["down_revision"] == "20261223_0004"
+    # La migracion se apoya ahora en la cabeza de la integracion, no en 20261223_0004.
+    assert migration["down_revision"] == "20261229_0001"
     assert mirror.read_text() == migration["supabase_sql"]()
 
 
