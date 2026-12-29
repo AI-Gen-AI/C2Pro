@@ -7,7 +7,7 @@ down_revision = "20261229_0001"
 branch_labels = None
 depends_on = None
 
-SUPABASE_MIRROR = "20261225000100_role_contract_source.sql"
+SUPABASE_MIRROR = "20261229000300_role_contract_source.sql"
 _TABLES = ("project_role_contract_administrators", "project_role_contract_activations")
 _TENANT = "tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid"
 
