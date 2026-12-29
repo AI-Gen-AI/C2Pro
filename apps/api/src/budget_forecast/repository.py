@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.budget_forecast.summary import (
     BudgetFormat,
     BudgetRole,
+    BudgetSelectionRole,
     BudgetSnapshot,
     BudgetSourceExclusion,
     BudgetSourceRef,
@@ -102,7 +103,7 @@ class BudgetForecastRepository:
         )
         return RevisionInput(row["blob_key"], row["blob_hash"], row["filename"]) if row else None
 
-    async def replace(self, role: BudgetRole, snapshot: BudgetSnapshot, actor: UUID) -> None:
+    async def replace(self, role: BudgetSelectionRole, snapshot: BudgetSnapshot, actor: UUID) -> None:
         # Serialize updates to either role for this project; validation/parsing
         # has already succeeded, and transaction rollback restores prior rows.
         await self.session.execute(_LOCK_PROJECT, self.scope)
@@ -151,6 +152,10 @@ class BudgetForecastRepository:
         # selections newer than the cutoff are withheld, not reconstructed.
         bindings = {**self.scope, "selected_by_cutoff": selected_by_cutoff}
         for row in (await self.session.execute(_READ, bindings)).mappings():
+            # PROVISIONAL: el presupuesto de coste aprobado (`cost_baseline`) se guarda,
+            # pero no entra en la comparación contratado/previsión.
+            if row["role"] not in ("contracted", "forecast"):
+                continue
             role = cast(BudgetRole, row["role"])
             if role not in snapshots:
                 source = BudgetSourceRef(

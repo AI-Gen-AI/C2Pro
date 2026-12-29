@@ -9,7 +9,7 @@ import type {
 } from "@/lib/api/generated/models";
 import { recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost as recordStatus } from "@/lib/api/generated/procurement-plan/procurement-plan";
 
-const LABELS: Record<PackageStatus, string> = {
+export const PROCUREMENT_STATUS_LABELS: Record<PackageStatus, string> = {
   pending_offers: "Pendiente de pedir ofertas",
   in_offers: "En ofertas",
   awarded: "Adjudicado",
@@ -18,7 +18,10 @@ const LABELS: Record<PackageStatus, string> = {
   in_transit: "En tránsito",
   received_on_site: "Recibido en obra",
 };
-const OPTIONS = Object.entries(LABELS) as [PackageStatus, string][];
+const OPTIONS = Object.entries(PROCUREMENT_STATUS_LABELS) as [
+  PackageStatus,
+  string,
+][];
 const DATE = new Intl.DateTimeFormat("es-ES", {
   dateStyle: "medium",
   timeZone: "UTC",
@@ -87,7 +90,7 @@ export function ProcurementPackageStatus({
       </h4>
       {item.current_status ? (
         <p className="break-words">
-          {LABELS[item.current_status.status]} ·{" "}
+          {PROCUREMENT_STATUS_LABELS[item.current_status.status]} ·{" "}
           <time dateTime={item.current_status.effective_on}>
             {DATE.format(new Date(item.current_status.effective_on))}
           </time>
@@ -106,7 +109,7 @@ export function ProcurementPackageStatus({
                 key={event.id}
                 className="flex flex-wrap justify-between gap-x-3 py-2"
               >
-                <span>{LABELS[event.status]}</span>
+                <span>{PROCUREMENT_STATUS_LABELS[event.status]}</span>
                 <time
                   dateTime={event.effective_on}
                   className="text-muted-foreground"

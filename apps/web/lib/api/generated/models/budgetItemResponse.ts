@@ -46,6 +46,5 @@ export interface BudgetItemResponse {
   project_id: string;
   name: string;
   code: string;
-  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string;
 }
