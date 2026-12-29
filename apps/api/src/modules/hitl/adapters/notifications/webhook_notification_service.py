@@ -96,22 +96,20 @@ class WebhookNotificationService:
                         logger.error(
                             "webhook_client_error",
                             status_code=response.status_code,
-                            response=response.text,
                             attempt=attempt + 1,
                         )
                         raise Exception(
-                            f"Webhook client error: {response.status_code} {response.text}"
+                            f"Webhook client error: {response.status_code}"
                         )
 
                     # 5xx errors - server errors, retry
                     logger.warning(
                         "webhook_server_error",
                         status_code=response.status_code,
-                        response=response.text,
                         attempt=attempt + 1,
                     )
                     raise Exception(
-                        f"Webhook server error: {response.status_code} {response.text}"
+                        f"Webhook server error: {response.status_code}"
                     )
 
             except httpx.TimeoutException as e:
@@ -119,7 +117,7 @@ class WebhookNotificationService:
                     "webhook_timeout",
                     attempt=attempt + 1,
                     timeout=self.timeout,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
                 if attempt >= self.max_retries:
                     raise
@@ -129,14 +127,14 @@ class WebhookNotificationService:
                     "webhook_send_failed",
                     attempt=attempt + 1,
                     max_retries=self.max_retries,
-                    error=str(e),
+                    error_type=type(e).__name__,
                 )
 
                 if attempt >= self.max_retries:
                     logger.error(
                         "webhook_send_failed_permanently",
                         attempts=attempt + 1,
-                        error=str(e),
+                        error_type=type(e).__name__,
                     )
                     raise
 
@@ -174,20 +172,18 @@ class WebhookNotificationService:
         return f"sha256={signature}"
 
     def _format_notification_payload(
-        self, recipient_id: UUID, message: str, item: ReviewItem
+        self, recipient_id: UUID, _message: str, item: ReviewItem
     ) -> dict[str, Any]:
         """Format webhook notification payload."""
         return {
             "event_type": "hitl.notification",
             "recipient_id": str(recipient_id),
-            "message": message,
+            "message": "Review required. Open the C2Pro dashboard.",
             "review_item": {
                 "item_id": str(item.item_id),
-                "item_type": item.item_type,
                 "current_status": item.current_status.value,
                 "confidence": item.confidence,
                 "impact_level": item.impact_level.value,
-                "item_data": item.item_data,
                 "sla_due_date": (
                     item.sla_due_date.isoformat() if item.sla_due_date else None
                 ),
@@ -200,11 +196,9 @@ class WebhookNotificationService:
             "event_type": "hitl.escalation",
             "review_item": {
                 "item_id": str(item.item_id),
-                "item_type": item.item_type,
                 "current_status": item.current_status.value,
                 "confidence": item.confidence,
                 "impact_level": item.impact_level.value,
-                "item_data": item.item_data,
                 "sla_due_date": (
                     item.sla_due_date.isoformat() if item.sla_due_date else None
                 ),

@@ -39,6 +39,8 @@
  */
 import type { ReviewCapabilitiesSummary } from "./reviewCapabilitiesSummary";
 import type { ReviewFindingResponse } from "./reviewFindingResponse";
+import type { ReviewFindingsResponseDecisionScope } from "./reviewFindingsResponseDecisionScope";
+import type { ReviewFindingsResponseFinalApproval } from "./reviewFindingsResponseFinalApproval";
 
 export interface ReviewFindingsResponse {
   review_row_id: string;
@@ -51,6 +53,6 @@ export interface ReviewFindingsResponse {
   ledger_revision: number;
   findings: ReviewFindingResponse[];
   capabilities?: ReviewCapabilitiesSummary | null;
-  decision_scope?: "PROVISIONAL_REVIEWER_INTENT";
-  final_approval?: "SEPARATE_ACT";
+  decision_scope?: ReviewFindingsResponseDecisionScope;
+  final_approval?: ReviewFindingsResponseFinalApproval;
 }

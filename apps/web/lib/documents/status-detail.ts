@@ -55,10 +55,11 @@ export function localizeStatusDetail(
     return "Una ejecución anterior de N4 requiere conciliación financiera. Puede haber hallazgos ya guardados. El reintento automático está desactivado para evitar cobros duplicados.";
   }
   if (text.startsWith("AI budget authorization required:")) {
-    return "No hay un límite de gasto de IA autorizado para el proyecto. Pide a la persona responsable que lo configure.";
+    return "Bloqueado: falta configurar el tope de gasto de IA del proyecto. Sin tope aprobado no se analiza nada, "
+      + "y reintentar no lo cambia. Un administrador del proyecto tiene que fijarlo antes de volver a analizar.";
   }
   if (text.startsWith("AI budget limit reached.")) {
-    return "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe";
+    return "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.";
   }
   const pending = /^(\d+) reviews are pending for this document\. Open the project review queue to act on them\.$/.exec(text);
   if (pending) return `Hay ${pending[1]} revisiones pendientes para este documento. Abre la cola de revisión del proyecto para resolverlas.`;

@@ -68,7 +68,6 @@ function toDeadlineAlert(
   return {
     id: row.id,
     alertId: row.alert_id,
-    title: row.title,
     dueDate: row.due_date,
     daysRemaining: row.days_remaining,
     severity: row.severity,
@@ -79,6 +78,7 @@ function toDeadlineAlert(
     evidence: {
       page: evidence.page,
       pageEnd: evidence.page_end,
+      clause: evidence.clause ?? undefined,
       quote: evidence.quote,
       href: `/projects/${encodeURIComponent(projectId)}/evidence?${params.toString()}`,
     },
