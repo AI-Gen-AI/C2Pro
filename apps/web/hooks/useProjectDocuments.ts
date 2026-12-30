@@ -11,6 +11,8 @@ import { isDocumentProcessingInFlight } from '@/lib/documents/processing-state';
 
 interface UseProjectDocumentsResult {
   documents: DocumentInfo[];
+  /** Si ya se ha leído la lista alguna vez: una lista vacía leída no es un fallo. */
+  hasData: boolean;
   loading: boolean;
   error: Error | null;
   refetch: () => Promise<void>;
@@ -91,6 +93,7 @@ export function useProjectDocuments(projectId: string | null): UseProjectDocumen
 
   return {
     documents: documentsQuery.data ?? [],
+    hasData: documentsQuery.data !== undefined,
     loading: documentsQuery.isLoading,
     error,
     refetch: async () => {
