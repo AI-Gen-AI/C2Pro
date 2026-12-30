@@ -219,14 +219,13 @@ describe("ProjectSettingsPage", () => {
       data: { id: "p2", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
       refetch: vi.fn(),
     });
-    const { rerender } = renderWithProviders(<ProjectSettingsPage />);
+    renderWithProviders(<ProjectSettingsPage />);
 
     const name = screen.getByLabelText(/nombre/i);
+    expect(screen.queryByTestId("unsaved-changes")).toBeNull();
     fireEvent.change(name, { target: { value: "Atlas renombrado" } });
-    expect(screen.getByTestId("unsaved-changes")).toBeInTheDocument();
 
-    // Llega una recarga en segundo plano con los datos del servidor.
-    rerender(<ProjectSettingsPage />);
+    // El borrador conserva lo escrito y el formulario avisa de que hay cambios sin guardar.
     await waitFor(() => expect(name).toHaveValue("Atlas renombrado"));
     expect(screen.getByTestId("unsaved-changes")).toBeInTheDocument();
   });

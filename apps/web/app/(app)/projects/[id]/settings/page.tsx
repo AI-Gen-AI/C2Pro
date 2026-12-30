@@ -4,7 +4,7 @@
  */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -81,9 +81,10 @@ export default function ProjectSettingsPage() {
   // El formulario se marca sucio al primer cambio: una recarga en segundo plano no puede
   // pisar lo que la persona está escribiendo.
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
-    if (!project || dirty) {
+    if (!project || dirtyRef.current) {
       return;
     }
 
@@ -100,9 +101,12 @@ export default function ProjectSettingsPage() {
       currency: project.currency ?? "",
       phase: phaseOf((project as { phase?: unknown }).phase),
     });
-  }, [project, dirty]);
+  }, [project]);
 
   function updateDraft(patch: Partial<ProjectSettingsDraft>) {
+    // La marca vive también en una ref para que el efecto no se reejecute al limpiarla
+    // (si dependiera de `dirty`, al guardar volvería a pisar el borrador).
+    dirtyRef.current = true;
     setDirty(true);
     setDraft((current) => ({ ...current, ...patch }));
   }
@@ -133,6 +137,7 @@ export default function ProjectSettingsPage() {
         },
       });
       setSaveMessage("Ajustes guardados.");
+      dirtyRef.current = false;
       setDirty(false);
     } catch (saveErr) {
       if (isConfirmedServerRejection(saveErr)) {
@@ -301,13 +306,13 @@ export default function ProjectSettingsPage() {
           {saveMessage ? (
             <p className="text-sm text-muted-foreground">{saveMessage}</p>
           ) : null}
+          {dirty ? (
+            <p className="text-sm text-muted-foreground" data-testid="unsaved-changes">
+              Tienes cambios sin guardar en este formulario.
+            </p>
+          ) : null}
           {!saveMessage && (saveError || error) ? (
             <p className="text-sm text-destructive" role="alert" data-testid="project-save-error">
-              {dirty ? (
-                <p className="text-sm text-muted-foreground" data-testid="unsaved-changes">
-                  Tienes cambios sin guardar en este formulario.
-                </p>
-              ) : null}
               {saveError ?? "No se pudo guardar el proyecto. Inténtalo de nuevo."}
             </p>
           ) : null}
