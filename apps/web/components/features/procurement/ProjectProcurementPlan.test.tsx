@@ -23,6 +23,24 @@ vi.mock("@/lib/api/generated/authentication/authentication", () => ({
   useGetMeApiV1AuthMeGet: () => mock.profile,
 }));
 vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
+  // La pantalla de importes vive dentro de esta página: sus enganches también se simulan.
+  getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey: (projectId: string) => [
+    "procurement-plan",
+    projectId,
+  ],
+  useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: () => ({
+    data: { packages: [], package_costs: [], node_costs: [] },
+    isLoading: false,
+    isError: false,
+  }),
+  useSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut: () => ({
+    mutate: () => undefined,
+  }),
+  useLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost: () => ({
+    mutate: () => undefined,
+  }),
+  useUnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete:
+    () => ({ mutate: () => undefined }),
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: mock.load,
   listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet:
     mock.needActivities,
