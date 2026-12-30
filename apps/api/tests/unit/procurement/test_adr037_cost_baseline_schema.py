@@ -43,7 +43,7 @@ def test_migration_chains_to_the_previous_head_and_keeps_a_single_head():
     assert parents["20261229_0001"] == [PREVIOUS_HEAD]
     referenced = {parent for values in parents.values() for parent in values}
     heads = sorted(revision for revision in revisions if revision not in referenced)
-    # La cabeza la mueve la migracion de D5, que ahora se apoya en 20261229_0001.
+    # La cabeza la mueve la migracion de D5, que se apoya en la de propuestas de rol.
     assert heads == ["20261225_0001"]
 
 

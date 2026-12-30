@@ -1,0 +1,5 @@
+# Preflight local de conjuntos de evaluación
+
+`infrastructure/scripts/langsmith_dataset_manager.py` no crea, borra ni actualiza datasets o ejemplos. `upload` y `sync-metrics` producen un aviso de simulación sin leer los archivos ni inicializar el SDK. `create-run` sugiere un nombre local. `list` y `download` son operaciones remotas de solo lectura y requieren `--remote-read`; una clave o las variables de trazado no son autorización.
+
+Para habilitar una operación de escritura en el futuro, utilizar un flujo separado y revisado. Antes de conectarse al proveedor, deberá comprobar un manifiesto inmutable y permitido que identifique origen sintético, artefacto y huella, entorno de destino y operación exacta. Se requiere simulación no destructiva offline y aprobación humana para ese artefacto, destino y operación. Una carga nueva no autoriza reescribir o borrar registros existentes ni sincronizar métricas; cada operación requiere aprobación distinta. No se debe usar información de clientes ni credenciales reales en las pruebas. Validar con un SDK simulado; si falta cualquiera de esos requisitos, mantener el bloqueo de escritura.
