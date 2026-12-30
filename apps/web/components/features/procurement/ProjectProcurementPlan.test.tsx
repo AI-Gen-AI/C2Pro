@@ -191,6 +191,68 @@ describe("Plan de compras", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("marks an estimated limit and never leaves empty parentheses", async () => {
+    const savedEvent = {
+      id: "event",
+      status: "in_offers",
+      effective_on: "2026-12-01",
+      recorded_at: "2026-12-01T10:00:00+00:00",
+      actor_id: "actor",
+    };
+    const estimated = {
+      ...saved,
+      id: "estimated",
+      reference: "COM-10",
+      current_status: savedEvent,
+    };
+    const undated = {
+      ...saved,
+      id: "undated-2",
+      reference: "COM-11",
+      current_status: savedEvent,
+    };
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [estimated, undated],
+      deadlines: [
+        {
+          package_id: "estimated",
+          buy_by: "2027-02-20",
+          is_estimate: true,
+          days_remaining: 12,
+          band: "tight",
+          purchased: false,
+          missing_reason: null,
+        },
+        {
+          // Límite sin días calculados: la fila no puede quedar con «()» vacío.
+          package_id: "undated-2",
+          buy_by: "2027-03-15",
+          is_estimate: false,
+          days_remaining: null,
+          band: null,
+          purchased: false,
+          missing_reason: null,
+        },
+      ],
+      coverage: [],
+    });
+    start();
+    const list = within(
+      await screen.findByRole("list", { name: "Paquetes de compra" }),
+    );
+
+    const withEstimate = within(list.getByRole("article", { name: /^COM-10/ }));
+    expect(withEstimate.getByText("Estimado")).toBeVisible();
+    expect(
+      withEstimate.getByText(/Fecha estimada por C2Pro, sin confirmar/),
+    ).toBeVisible();
+
+    const withoutDays = within(list.getByRole("article", { name: /^COM-11/ }));
+    expect(withoutDays.getByText(/2027/)).toBeVisible();
+    expect(withoutDays.queryByText(/\(\)/)).toBeNull();
+  });
+
   it("uses shared order and separates purchase state from urgency when filtering the WBS", async () => {
     const event = {
       id: "event",
