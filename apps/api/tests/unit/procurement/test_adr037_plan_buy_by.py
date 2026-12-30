@@ -184,3 +184,17 @@ def test_an_anchor_too_early_for_the_lead_time_fails_closed():
     path = replace(SUPPLY, needed_on_site=OnSiteDate(_date.min, SITE))
     result = supply_buy_by(path)
     assert result.limit is None and result.missing_inputs == ("buy_by_out_of_range",)
+
+
+def test_an_unknown_predecessor_abstains_instead_of_breaking_the_plan():
+    """Un orden guardado con una etapa que no existe deja el paquete sin plazo, y nada más.
+
+    Antes lanzaba `ValueError` fuera del `try` y tumbaba la lectura del plan entero con un 500.
+    """
+
+    broken = replace(SUPPLY, predecessors={**PREDECESSORS, "transport": ("packing",)})
+
+    buy_by = supply_buy_by(broken)
+
+    assert buy_by.limit is None
+    assert "transport.predecessors" in buy_by.missing_inputs
