@@ -55,10 +55,10 @@ describe("ProjectStakeholdersPage", () => {
 
     expect(screen.getByText("Interesados")).toBeInTheDocument();
     expect(
-      screen.getByText(/live stakeholder matrix for atlas ridge/i),
+      screen.getByText(/matriz de interesados de atlas ridge/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/live stakeholder matrix for proj-real-42/i),
+      screen.queryByText(/matriz de interesados de proj-real-42/i),
     ).not.toBeInTheDocument();
     expect(screen.getByText(/stakeholder matrix for proj-real-42/i)).toBeInTheDocument();
     expect(stakeholderMatrixMock).toHaveBeenLastCalledWith("proj-real-42");
