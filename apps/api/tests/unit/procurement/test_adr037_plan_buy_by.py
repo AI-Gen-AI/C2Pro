@@ -27,7 +27,16 @@ RELATIONSHIP = TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "mixed-pat
 ESTIMATE = TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:1")
 NOT_APPLICABLE = NotApplicable(TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "stage:no-aplica"))
 
-# Las cuatro etapas guardadas más el ciclo de compra de D4: 5 + 3 + 3 + 2 + 2 = 15 días.
+ORDER = TimingEvidence(ProcurementTimingOrigin.APPROVED_SOURCE, "route:order:1")
+# Orden guardado: la inspección va en paralelo con la fabricación, el transporte tras
+# fabricar y las aduanas tras el transporte. El ciclo de compra de D4 va delante de todo.
+PREDECESSORS = {
+    "fabrication": (),
+    "inspection_or_fat": (),
+    "transport": ("fabrication",),
+    "customs": ("transport",),
+}
+# Cadena más larga: ciclo 2 + fabricación 5 + transporte 3 + aduanas 2 = 12 días.
 SUPPLY = SupplyPath(
     OnSiteDate(date(2027, 1, 20), SITE),
     ProcurementDuration(5, DURATION),
@@ -35,55 +44,84 @@ SUPPLY = SupplyPath(
     ProcurementDuration(3, DURATION),
     ProcurementDuration(2, DURATION),
     ProcurementDuration(2, DURATION),
+    PREDECESSORS,
+    ORDER,
 )
 SUBCONTRACT = SubcontractPath(
     OnSiteDate(date(2027, 1, 22), SCHEDULE), ProcurementDuration(3, DURATION), ProcurementDuration(2, DURATION),
 )
 
 
-def test_each_package_uses_its_own_anchor_and_cycle_without_modifying_sources():
+def test_cada_paquete_usa_su_ancla_y_su_ciclo_sin_tocar_las_fuentes():
     supply = supply_buy_by(SUPPLY)
     subcontract = subcontract_buy_by(SUBCONTRACT)
-    assert (supply.limit.value, supply.lead_days) == (date(2027, 1, 5), 15)
+    assert (supply.limit.value, supply.lead_days) == (date(2027, 1, 8), 12)
     assert (subcontract.limit.value, subcontract.lead_days) == (date(2027, 1, 17), 5)
-    assert supply.limit.sources == (SITE, DURATION)
+    assert supply.limit.sources == (SITE, ORDER, DURATION)
     assert subcontract.limit.sources == (SCHEDULE, DURATION)
 
 
-def test_every_stored_stage_and_the_purchase_cycle_are_summed():
-    # Quitar cualquier etapa guardada acorta el plazo: por eso se exige que consten todas.
+def test_la_cadena_mas_larga_manda_y_lo_paralelo_no_se_suma():
+    # La inspección de 3 días va en paralelo: no alarga la cadena de 12.
+    assert supply_buy_by(replace(SUPPLY, inspection_or_fat=ProcurementDuration(3, DURATION))).lead_days == 12
+    # Con una inspección de 20 días sí manda ella: ciclo 2 + 20.
+    assert supply_buy_by(replace(SUPPLY, inspection_or_fat=ProcurementDuration(20, DURATION))).lead_days == 22
+
+
+def test_el_caso_del_orquestador_da_once_de_febrero():
+    # En obra 01/06/2027, fabricación 60, inspección 10 en paralelo, transporte 20 tras
+    # fabricar y ciclo 30: la cadena es 30+60+20 = 110 días, no la suma de todo (120).
+    caso = SupplyPath(
+        OnSiteDate(date(2027, 6, 1), SITE),
+        ProcurementDuration(60, DURATION),
+        ProcurementDuration(10, DURATION),
+        ProcurementDuration(20, DURATION),
+        NOT_APPLICABLE,
+        ProcurementDuration(30, DURATION),
+        {"fabrication": (), "inspection_or_fat": (), "transport": ("fabrication",)},
+        ORDER,
+    )
+    result = supply_buy_by(caso)
+    assert (result.limit.value, result.lead_days) == (date(2027, 2, 11), 110)
+
+
+def test_sin_etapa_o_sin_orden_no_hay_plazo():
     for field in ("fabrication", "inspection_or_fat", "transport", "customs", "purchase_cycle"):
         assert supply_buy_by(replace(SUPPLY, **{field: None})).missing_inputs == (field,)
-    sin_aduanas = supply_buy_by(replace(SUPPLY, customs=NOT_APPLICABLE))
-    assert sin_aduanas.lead_days == 13 and sin_aduanas.limit.value == date(2027, 1, 7)
-    assert sin_aduanas.limit.sources == (SITE, DURATION, NOT_APPLICABLE.evidence)
+    # Sin predecesores guardados el orden se desconoce: se abstiene en vez de sumar en serie.
+    sin_orden = supply_buy_by(replace(SUPPLY, predecessors=None))
+    assert sin_orden.limit is None and "fabrication.predecessors" in sin_orden.missing_inputs
+    assert supply_buy_by(replace(SUPPLY, order_evidence=None)).missing_inputs == ("delivery_order_evidence",)
+    # Un ciclo en bucle se rechaza, no se cuelga.
+    assert supply_buy_by(replace(SUPPLY, predecessors={"fabrication": ("transport",), "transport": ("fabrication",),
+                                                      "inspection_or_fat": (), "customs": ()})).limit is None
 
 
-def test_missing_or_estimated_terms_do_not_produce_a_verified_limit_and_zero_is_valid():
-    assert supply_buy_by(replace(SUPPLY, transport=None)).missing_inputs == ("transport",)
-    assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(1, ESTIMATE))).limit is None
-    # Un transporte a cero sigue siendo un dato, no un hueco: la suma baja a 12 (5+3+0+2+2).
-    assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(0, DURATION))).lead_days == 12
+def test_una_estimacion_da_plazo_pero_marcado_nunca_firme():
+    estimado = supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(1, ESTIMATE)))
+    assert estimado.limit is not None and estimado.limit.is_estimate
+    assert estimado.lead_days == 2 + 5 + 1 + 2
+    # Una etapa «no aplica» con evidencia estimada tampoco acredita: sale marcada igual.
+    estimada_sin_aplicar = supply_buy_by(
+        replace(SUPPLY, customs=NotApplicable(TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:9")))
+    )
+    assert estimada_sin_aplicar.limit is not None and estimada_sin_aplicar.limit.is_estimate
+    # Y con evidencia acreditada el mismo cálculo sale firme.
+    firme = supply_buy_by(replace(SUPPLY, customs=NOT_APPLICABLE))
+    assert firme.limit is not None and not firme.limit.is_estimate
+
+
+def test_una_etapa_a_cero_es_un_dato_y_una_fecha_imposible_no_revienta():
+    assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(0, DURATION))).lead_days == 2 + 5 + 0 + 2
     assert supply_buy_by(replace(SUPPLY, needed_on_site=OnSiteDate(date.min, SITE))).missing_inputs == (
         "buy_by_out_of_range",
     )
 
 
-def test_a_skipped_stage_with_estimated_evidence_is_not_verified():
-    # «No aplica» no suma días, pero si su evidencia es una estimación de C2Pro no es un dato:
-    # la etapa no puede viajar como fuente del límite.
-    estimated_skip = NotApplicable(TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:9"))
-    result = supply_buy_by(replace(SUPPLY, customs=estimated_skip))
-    assert result.limit is None and result.missing_inputs == ("customs",)
-    # Con evidencia acreditada, la misma etapa se acepta y no cambia el plazo.
-    result = supply_buy_by(replace(SUPPLY, customs=NOT_APPLICABLE))
-    assert result.limit is not None and result.lead_days == 13  # 5+3+3+0+2
-
-
-def test_independent_mixed_uses_earlier_limit_not_sum_but_requires_both_paths():
+def test_mezcla_independiente_usa_el_limite_mas_temprano_y_exige_los_dos_caminos():
     result = mixed_buy_by(SUPPLY, SUBCONTRACT, relationship=MixedRelationship.INDEPENDENT, relationship_evidence=RELATIONSHIP)
-    assert (result.limit.value, result.lead_days) == (date(2027, 1, 5), 15)
-    assert result.limit.sources == (SITE, DURATION, SCHEDULE, RELATIONSHIP)
+    assert (result.limit.value, result.lead_days) == (date(2027, 1, 8), 12)
+    assert result.limit.sources == (SITE, ORDER, DURATION, SCHEDULE, RELATIONSHIP)
     missing = mixed_buy_by(
         SUPPLY, replace(SUBCONTRACT, mobilization=None), relationship=MixedRelationship.INDEPENDENT,
         relationship_evidence=RELATIONSHIP,
@@ -91,14 +129,14 @@ def test_independent_mixed_uses_earlier_limit_not_sum_but_requires_both_paths():
     assert missing.limit is None and missing.missing_inputs == ("mobilization",)
 
 
-def test_tied_limits_keep_the_date_but_not_an_invented_duration():
-    tie = replace(SUBCONTRACT, execution_start=OnSiteDate(date(2027, 1, 10), SCHEDULE))
+def test_empates_conservan_la_fecha_y_no_inventan_plazo():
+    tie = replace(SUBCONTRACT, execution_start=OnSiteDate(date(2027, 1, 13), SCHEDULE))
     result = mixed_buy_by(SUPPLY, tie, relationship=MixedRelationship.INDEPENDENT, relationship_evidence=RELATIONSHIP)
-    assert result.limit.value == date(2027, 1, 5)
+    assert result.limit.value == date(2027, 1, 8)
     assert result.lead_days is None and result.missing_inputs == ("unique_controlling_path_duration",)
 
 
-def test_unknown_relationship_or_dependent_without_sequence_is_not_guessed():
+def test_sin_relacion_o_sin_secuencia_no_se_adivina():
     assert mixed_buy_by(SUPPLY, SUBCONTRACT, relationship=None, relationship_evidence=None).missing_inputs == (
         "verified_mixed_relationship",
     )

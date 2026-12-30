@@ -1,5 +1,6 @@
 """C2 launch limit for verified supply and subcontract paths (ADR-037 D4)."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -8,11 +9,15 @@ from uuid import UUID
 from src.procurement.domain.package_deadlines import (
     BuyBy,
     DeadlineValue,
+    FulfillmentStage,
     NotApplicable,
     OnSiteDate,
     ProcurementDuration,
     ProcurementTimingOrigin,
+    Route,
+    RouteStep,
     TimingEvidence,
+    _delivery_days,
 )
 from src.procurement.domain.plan_mixed_sequence import VerifiedMixedSequence, dependent_mixed_buy_by
 from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, TimingScope
@@ -77,7 +82,12 @@ def persisted_purchase_anchors(
 
 @dataclass(frozen=True, slots=True)
 class SupplyPath:
-    """Etapas guardadas del recorrido más el ciclo de compra de D4."""
+    """Etapas guardadas del recorrido más el ciclo de compra de D4.
+
+    ``predecessors`` es el orden guardado de cada etapa: ``()`` significa que puede
+    arrancar en adjudicación y ``None`` que el orden se desconoce. Sin orden no se
+    calcula plazo: sumar en serie etapas que van en paralelo alarga el plazo de más.
+    """
 
     needed_on_site: OnSiteDate | None = None
     fabrication: ProcurementDuration | NotApplicable | None = None
@@ -85,6 +95,8 @@ class SupplyPath:
     transport: ProcurementDuration | NotApplicable | None = None
     customs: ProcurementDuration | NotApplicable | None = None
     purchase_cycle: ProcurementDuration | NotApplicable | None = None
+    predecessors: Mapping[str, tuple[str, ...]] | None = None
+    order_evidence: TimingEvidence | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,63 +104,123 @@ class SubcontractPath:
     execution_start: OnSiteDate | None = None
     mobilization: ProcurementDuration | NotApplicable | None = None
     contracting_cycle: ProcurementDuration | NotApplicable | None = None
+    order_evidence: TimingEvidence | None = None
 
 
 
-def _verified(evidence: TimingEvidence) -> bool:
-    return evidence.origin is not ProcurementTimingOrigin.C2PRO_ESTIMATE
+def _stage_steps(
+    terms: tuple[tuple[FulfillmentStage, ProcurementDuration | NotApplicable | None], ...],
+    predecessors: Mapping[str, tuple[str, ...]] | None,
+) -> tuple[dict[FulfillmentStage, RouteStep | NotApplicable], tuple[str, ...]]:
+    """Etapas aplicables con su orden guardado; los huecos se nombran, no se rellenan."""
+
+    missing: list[str] = []
+    stages: dict[FulfillmentStage, RouteStep | NotApplicable] = {}
+    for stage, item in terms:
+        if item is None:
+            missing.append(stage.value)
+        elif isinstance(item, NotApplicable):
+            stages[stage] = item
+        else:
+            order = predecessors.get(stage.value) if predecessors is not None else None
+            if order is None:
+                missing.append(f"{stage.value}.predecessors")
+                continue
+            stages[stage] = RouteStep(item, tuple(FulfillmentStage(name) for name in order))
+    return stages, tuple(missing)
 
 
 def _path(
     anchor_name: str,
     anchor: OnSiteDate | None,
-    terms: tuple[tuple[str, ProcurementDuration | NotApplicable | None], ...],
+    terms: tuple[tuple[FulfillmentStage, ProcurementDuration | NotApplicable | None], ...],
+    *,
+    predecessors: Mapping[str, tuple[str, ...]] | None,
+    order_evidence: TimingEvidence | None,
+    leading: ProcurementDuration | NotApplicable | None = None,
+    leading_name: str = "purchase_cycle",
 ) -> BuyBy:
-    # «No aplica» no suma días pero deja su evidencia; «sin dato» no calcula nada.
-    missing = tuple(name for name, item in terms if item is None)
+    """«Comprar antes de»: la fecha ancla menos la cadena más larga del recorrido.
+
+    ``leading`` es lo que va delante de todo el recorrido (el ciclo de compra de D4).
+    Una etapa estimada no invalida el cálculo: el límite sale marcado como estimado
+    (``DeadlineValue.is_estimate``) y nunca se presenta como firme.
+    """
+
+    stages, missing = _stage_steps(terms, predecessors)
     if anchor is None:
         return BuyBy(missing_inputs=tuple(dict.fromkeys((anchor_name, *missing))))
+    if leading is None:
+        return BuyBy(missing_inputs=tuple(dict.fromkeys((*missing, leading_name))))
     if missing:
         return BuyBy(missing_inputs=missing)
-    active = tuple(
-        (name, item) for name, item in terms if isinstance(item, ProcurementDuration)
-    )
-    # «No aplica» también tiene que estar acreditado: una etapa que se salta con evidencia
-    # estimada no es un dato verificado, y su evidencia no puede viajar como fuente.
-    estimated = tuple(
-        name for name, item in terms
-        if isinstance(item, (ProcurementDuration, NotApplicable)) and not _verified(item.evidence)
-    )
-    if estimated:
-        return BuyBy(missing_inputs=estimated)
-    if not _verified(anchor.evidence):
-        return BuyBy(missing_inputs=(anchor_name,))
-    days = sum(item.calendar_days for _, item in active)
+    if order_evidence is None:
+        return BuyBy(missing_inputs=("delivery_order_evidence",))
+    try:
+        route_days, route_gaps = _delivery_days(Route(stages=stages, order_evidence=order_evidence))
+    except ValueError as error:
+        return BuyBy(missing_inputs=(str(error),))
+    if route_days is None:
+        return BuyBy(missing_inputs=route_gaps)
+    leading_days = leading.calendar_days if isinstance(leading, ProcurementDuration) else 0
+    days = leading_days + route_days
     try:
         limit = anchor.value - timedelta(days=days)
     except OverflowError:
         return BuyBy(missing_inputs=("buy_by_out_of_range",))
-    evidence = [anchor.evidence]
-    for _, item in terms:
-        if isinstance(item, (ProcurementDuration, NotApplicable)):
-            evidence.append(item.evidence)
+    evidence = [anchor.evidence, order_evidence]
+    if isinstance(leading, (ProcurementDuration, NotApplicable)):
+        evidence.append(leading.evidence)
+    for item in stages.values():
+        evidence.append(item.duration.evidence if isinstance(item, RouteStep) else item.evidence)
     return BuyBy(DeadlineValue(limit, tuple(dict.fromkeys(evidence))), days)
 
 
 def supply_buy_by(path: SupplyPath) -> BuyBy:
-    return _path("needed_on_site", path.needed_on_site, (
-        ("fabrication", path.fabrication),
-        ("inspection_or_fat", path.inspection_or_fat),
-        ("transport", path.transport),
-        ("customs", path.customs),
-        ("purchase_cycle", path.purchase_cycle),
-    ))
+    return _path(
+        "needed_on_site",
+        path.needed_on_site,
+        (
+            (FulfillmentStage.FABRICATION, path.fabrication),
+            (FulfillmentStage.INSPECTION_OR_FAT, path.inspection_or_fat),
+            (FulfillmentStage.TRANSPORT, path.transport),
+            (FulfillmentStage.CUSTOMS, path.customs),
+        ),
+        predecessors=path.predecessors,
+        order_evidence=path.order_evidence,
+        leading=path.purchase_cycle,
+    )
 
 
 def subcontract_buy_by(path: SubcontractPath) -> BuyBy:
-    return _path("execution_start", path.execution_start, (
-        ("mobilization", path.mobilization), ("contracting_cycle", path.contracting_cycle),
-    ))
+    """Contratar y luego movilizar: dos pasos en serie, sin etapas paralelas."""
+
+    missing = tuple(
+        name for name, item in (("mobilization", path.mobilization), ("contracting_cycle", path.contracting_cycle))
+        if item is None
+    )
+    if path.execution_start is None:
+        return BuyBy(missing_inputs=tuple(dict.fromkeys(("execution_start", *missing))))
+    if missing:
+        return BuyBy(missing_inputs=missing)
+    mobilization = path.mobilization
+    cycle = path.contracting_cycle
+    assert mobilization is not None and cycle is not None
+    days = sum(
+        item.calendar_days
+        for item in (mobilization, cycle)
+        if isinstance(item, ProcurementDuration)
+    )
+    try:
+        limit = path.execution_start.value - timedelta(days=days)
+    except OverflowError:
+        return BuyBy(missing_inputs=("buy_by_out_of_range",))
+    evidence = [path.execution_start.evidence]
+    for item in (mobilization, cycle):
+        evidence.append(item.evidence)
+    if path.order_evidence is not None:
+        evidence.append(path.order_evidence)
+    return BuyBy(DeadlineValue(limit, tuple(dict.fromkeys(evidence))), days)
 
 
 def mixed_buy_by(
@@ -156,7 +228,7 @@ def mixed_buy_by(
     relationship: MixedRelationship | None, relationship_evidence: TimingEvidence | None,
     sequence: VerifiedMixedSequence | None = None,
 ) -> BuyBy:
-    if relationship is None or relationship_evidence is None or not _verified(relationship_evidence):
+    if relationship is None or relationship_evidence is None:
         return BuyBy(missing_inputs=("verified_mixed_relationship",))
     if relationship is MixedRelationship.DEPENDENT:
         result = dependent_mixed_buy_by(

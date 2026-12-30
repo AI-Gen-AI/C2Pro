@@ -9,7 +9,6 @@ from src.procurement.domain.package_deadlines import (
     DeadlineValue,
     OnSiteDate,
     ProcurementDuration,
-    ProcurementTimingOrigin,
     TimingEvidence,
 )
 
@@ -50,10 +49,11 @@ def _ancestors(graph: dict[str, tuple[str, ...]], finish: str) -> set[str]:
 def dependent_mixed_buy_by(
     *, onsite: OnSiteDate | None, execution_start: OnSiteDate | None, sequence: VerifiedMixedSequence | None,
 ) -> BuyBy:
-    if sequence is None or sequence.order_evidence.origin == ProcurementTimingOrigin.C2PRO_ESTIMATE:
+    # Una estimación de C2Pro no bloquea el cálculo: el límite sale marcado como estimado
+    # (DeadlineValue.is_estimate) y nunca se presenta como firme.
+    if sequence is None:
         return _gap("verified_mixed_sequence")
-    if (onsite is None or execution_start is None or onsite.evidence.origin == ProcurementTimingOrigin.C2PRO_ESTIMATE
-            or execution_start.evidence.origin == ProcurementTimingOrigin.C2PRO_ESTIMATE):
+    if onsite is None or execution_start is None:
         return _gap("verified_mixed_anchors")
     steps = {step.key: step for step in sequence.steps}
     endpoints = (sequence.supply_finish, sequence.subcontract_finish)
@@ -61,7 +61,7 @@ def dependent_mixed_buy_by(
         return _gap("invalid_mixed_sequence")
     graph: dict[str, tuple[str, ...]] = {}
     for key, step in steps.items():
-        if step.duration is None or step.duration.evidence.origin == ProcurementTimingOrigin.C2PRO_ESTIMATE or step.predecessors is None:
+        if step.duration is None or step.predecessors is None:
             return _gap("unverified_mixed_step")
         predecessors = step.predecessors
         if set(predecessors) - steps.keys() or len(set(predecessors)) != len(predecessors):

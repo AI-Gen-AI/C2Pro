@@ -54,8 +54,13 @@ def test_shared_cycle_is_counted_once_in_the_longest_verified_path():
 def test_sequence_gaps_and_unverified_dates_fail_closed():
     assert _resolve(sequence=None).missing_inputs == ("verified_mixed_sequence",)
     assert _resolve(onsite=None).missing_inputs == ("verified_mixed_anchors",)
+    # Una etapa estimada no bloquea: da plazo marcado como estimado, nunca firme.
     estimate = replace(SEQUENCE.steps[0], duration=ProcurementDuration(5, ESTIMATE))
-    assert _resolve(replace(SEQUENCE, steps=(estimate, *SEQUENCE.steps[1:]))).missing_inputs == ("unverified_mixed_step",)
+    estimado = _resolve(replace(SEQUENCE, steps=(estimate, *SEQUENCE.steps[1:])))
+    assert estimado.limit is not None and estimado.limit.is_estimate
+    # Sin orden guardado de la etapa sí se abstiene.
+    sin_orden = replace(SEQUENCE.steps[0], predecessors=None)
+    assert _resolve(replace(SEQUENCE, steps=(sin_orden, *SEQUENCE.steps[1:]))).missing_inputs == ("unverified_mixed_step",)
     assert _resolve(replace(SEQUENCE, steps=(*SEQUENCE.steps, _step("loose", 1)))).missing_inputs == ("unanchored_mixed_step",)
 
 
