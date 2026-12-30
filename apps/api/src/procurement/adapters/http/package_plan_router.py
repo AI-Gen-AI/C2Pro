@@ -51,6 +51,7 @@ from src.procurement.domain.package_deadlines import (
     TimingEvidence,
 )
 from src.procurement.domain.package_status_risk import PackageStatus
+from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_projection import (
     Coverage,
     PlanPackage,
@@ -58,7 +59,6 @@ from src.procurement.domain.plan_projection import (
     PurchasePolicy,
     project_purchase_plan,
 )
-from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])

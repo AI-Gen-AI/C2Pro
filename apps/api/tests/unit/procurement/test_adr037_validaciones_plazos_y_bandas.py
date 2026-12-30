@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from src.procurement.domain.package_milestone_alerts import PackageMilestone, ProcurementBandConfig
 from src.procurement.domain.package_deadlines import (
     ProcurementDuration,
     ProcurementTimingOrigin,
     TimingEvidence,
 )
+from src.procurement.domain.package_milestone_alerts import PackageMilestone, ProcurementBandConfig
 from src.procurement.domain.plan_buy_by import persisted_purchase_anchors
 from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, TimingScope
 

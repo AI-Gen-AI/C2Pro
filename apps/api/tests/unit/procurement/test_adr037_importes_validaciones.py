@@ -11,15 +11,16 @@ from uuid import uuid4
 import pytest
 
 from src.procurement.domain.package_cost_summary import CostLineError, from_budget_rows
-from src.procurement.domain.package_milestone_alerts import (
-    PackageMilestone,
-    ProcurementBandConfig,
-)
 from src.procurement.domain.package_deadlines import (
+    NotApplicable,
     OnSiteDate,
     ProcurementDuration,
     ProcurementTimingOrigin,
     TimingEvidence,
+)
+from src.procurement.domain.package_milestone_alerts import (
+    PackageMilestone,
+    ProcurementBandConfig,
 )
 from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_timing_confirmation import ApprovedActivity
@@ -111,6 +112,9 @@ class TestApprovedActivity:
             _activity(locator="")
 
 
+NOT_APPLICABLE = NotApplicable(TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "etapa:no-aplica"))
+
+
 def _limite(*, on_site: date | None, days: int) -> object:
     return supply_buy_by(
         SupplyPath(
@@ -119,9 +123,12 @@ def _limite(*, on_site: date | None, days: int) -> object:
                 if on_site is not None
                 else None
             ),
+            fabrication=NOT_APPLICABLE,
+            inspection_or_fat=NOT_APPLICABLE,
             transport=ProcurementDuration(days, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+            customs=NOT_APPLICABLE,
             purchase_cycle=ProcurementDuration(0, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1")),
-            predecessors={"transport": ()},
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
             order_evidence=TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
         )
     )

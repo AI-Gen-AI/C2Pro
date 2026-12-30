@@ -95,7 +95,7 @@ class SupplyPath:
     transport: ProcurementDuration | NotApplicable | None = None
     customs: ProcurementDuration | NotApplicable | None = None
     purchase_cycle: ProcurementDuration | NotApplicable | None = None
-    predecessors: Mapping[str, tuple[str, ...]] | None = None
+    predecessors: Mapping[str, tuple[str, ...] | None] | None = None
     order_evidence: TimingEvidence | None = None
 
 
@@ -110,7 +110,7 @@ class SubcontractPath:
 
 def _stage_steps(
     terms: tuple[tuple[FulfillmentStage, ProcurementDuration | NotApplicable | None], ...],
-    predecessors: Mapping[str, tuple[str, ...]] | None,
+    predecessors: Mapping[str, tuple[str, ...] | None] | None,
 ) -> tuple[dict[FulfillmentStage, RouteStep | NotApplicable], tuple[str, ...]]:
     """Etapas aplicables con su orden guardado; los huecos se nombran, no se rellenan."""
 

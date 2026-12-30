@@ -5,6 +5,7 @@ from uuid import UUID
 
 from src.procurement.adapters.http import package_plan_router as plan
 from src.procurement.domain.package_deadlines import (
+    NotApplicable,
     OnSiteDate,
     ProcurementDuration,
     ProcurementTimingOrigin,
@@ -18,6 +19,7 @@ NODE = UUID(int=20)
 BASELINE = UUID(int=30)
 EDITOR = UUID(int=7)
 CONFIRMED_AT = datetime(2026, 12, 28, 3, 0, tzinfo=UTC)
+NOT_APPLICABLE = NotApplicable(TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "etapa:no-aplica"))
 
 
 def _snapshot(**package: object) -> dict[str, object]:
@@ -61,6 +63,27 @@ ROUTE_STEPS = [
         "evidence_ref": "plazo confirmado",
         "predecessors": [],
     },
+    {
+        "stage": "inspection_or_fat",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
+    {
+        "stage": "transport",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
+    {
+        "stage": "customs",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
 ]
 
 
@@ -70,8 +93,11 @@ def test_el_limite_es_la_fecha_en_obra_menos_la_cadena_mas_larga():
         SupplyPath(
             needed_on_site=OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
             fabrication=ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+            inspection_or_fat=NOT_APPLICABLE,
+            transport=NOT_APPLICABLE,
+            customs=NOT_APPLICABLE,
             purchase_cycle=ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1")),
-            predecessors={"fabrication": ()},
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
             order_evidence=TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
         )
     )
@@ -84,14 +110,18 @@ def test_sin_fecha_sin_ciclo_o_sin_orden_no_hay_limite():
     base = {
         "needed_on_site": OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
         "fabrication": ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+        "inspection_or_fat": NOT_APPLICABLE,
+        "transport": NOT_APPLICABLE,
+        "customs": NOT_APPLICABLE,
         "order_evidence": TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
     }
+    orden = {"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()}
     ciclo = ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1"))
-    assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors={"fabrication": ()})).limit is not None
+    assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors=orden)).limit is not None
     assert supply_buy_by(SupplyPath(**{**base, "needed_on_site": None}, purchase_cycle=ciclo,
-                                    predecessors={"fabrication": ()})).missing_inputs == ("needed_on_site",)
+                                    predecessors=orden)).missing_inputs == ("needed_on_site",)
     assert supply_buy_by(SupplyPath(**base, purchase_cycle=None,
-                                    predecessors={"fabrication": ()})).missing_inputs == ("purchase_cycle",)
+                                    predecessors=orden)).missing_inputs == ("purchase_cycle",)
     assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors=None)).missing_inputs == (
         "fabrication.predecessors",
     )
@@ -102,8 +132,11 @@ def test_una_estimacion_de_c2pro_se_marca_y_no_cuenta_como_limite_firme():
         SupplyPath(
             needed_on_site=OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:1")),
             fabrication=ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:2")),
+            inspection_or_fat=NOT_APPLICABLE,
+            transport=NOT_APPLICABLE,
+            customs=NOT_APPLICABLE,
             purchase_cycle=ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:3")),
-            predecessors={"fabrication": ()},
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
             order_evidence=TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:4"),
         )
     )
