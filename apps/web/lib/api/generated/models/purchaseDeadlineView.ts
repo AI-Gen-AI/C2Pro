@@ -42,6 +42,7 @@ import type { PurchaseBand } from "./purchaseBand";
 export interface PurchaseDeadlineView {
   package_id: string;
   buy_by: string | null;
+  is_estimate: boolean;
   days_remaining: number | null;
   band: PurchaseBand | null;
   purchased: boolean;
