@@ -69,6 +69,17 @@ def test_missing_or_estimated_terms_do_not_produce_a_verified_limit_and_zero_is_
     )
 
 
+def test_a_skipped_stage_with_estimated_evidence_is_not_verified():
+    # «No aplica» no suma días, pero si su evidencia es una estimación de C2Pro no es un dato:
+    # la etapa no puede viajar como fuente del límite.
+    estimated_skip = NotApplicable(TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:9"))
+    result = supply_buy_by(replace(SUPPLY, customs=estimated_skip))
+    assert result.limit is None and result.missing_inputs == ("customs",)
+    # Con evidencia acreditada, la misma etapa se acepta y no cambia el plazo.
+    result = supply_buy_by(replace(SUPPLY, customs=NOT_APPLICABLE))
+    assert result.limit is not None and result.lead_days == 13  # 5+3+3+0+2
+
+
 def test_independent_mixed_uses_earlier_limit_not_sum_but_requires_both_paths():
     result = mixed_buy_by(SUPPLY, SUBCONTRACT, relationship=MixedRelationship.INDEPENDENT, relationship_evidence=RELATIONSHIP)
     assert (result.limit.value, result.lead_days) == (date(2027, 1, 5), 15)
