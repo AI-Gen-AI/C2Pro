@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.ai_feedback.schemas import AIFeedbackCreate, FEEDBACK_KEYS
+from src.ai_feedback.schemas import FEEDBACK_KEYS, AIFeedbackCreate
 
 
 @pytest.mark.parametrize("key", sorted(FEEDBACK_KEYS))
