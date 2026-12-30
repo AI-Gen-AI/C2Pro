@@ -36,6 +36,7 @@ def _snapshot(**package: object) -> dict[str, object]:
         "route_order_evidence_origin": None,
         "route_order_evidence_ref": None,
         "lead_days": None,
+        "critical": False,
     }
     values.update(package)
     return {
@@ -141,3 +142,36 @@ def test_un_paquete_comprado_no_entra_en_el_calendario_ni_lleva_banda():
     [deadline] = view.deadlines
     assert deadline.purchased is True
     assert deadline.band is None
+
+
+def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
+    """El plan lee el snapshot de jsonb: la fecha y la marca llegan como texto, no como tipos."""
+
+    snapshot = _snapshot(
+        required_on_site="2027-03-01",
+        timing_confirmed_at="2026-12-28T03:00:00+00:00",
+        timing_confirmed_by=str(EDITOR),
+        route_order_evidence_origin="user_confirmed",
+        route_order_evidence_ref="confirmado por el jefe de proyecto",
+        lead_days=40,
+        critical=True,
+    )
+    view = plan._project_plan(snapshot, project_id=PROJECT, as_of=date(2027, 1, 5))
+    [deadline] = view.deadlines
+    assert deadline.buy_by == date(2027, 1, 20)
+    assert deadline.days_remaining == 15
+    assert deadline.band is not None and deadline.band.value == "tight"  # 15 de 40 días: por debajo del 50 %
+
+    standard = _snapshot(
+        required_on_site="2027-03-01",
+        timing_confirmed_at="2026-12-28T03:00:00+00:00",
+        timing_confirmed_by=str(EDITOR),
+        route_order_evidence_origin="user_confirmed",
+        route_order_evidence_ref="confirmado por el jefe de proyecto",
+        lead_days=40,
+        critical=False,
+    )
+    [standard_deadline] = plan._project_plan(
+        standard, project_id=PROJECT, as_of=date(2027, 1, 5),
+    ).deadlines
+    assert standard_deadline.band is not None and standard_deadline.band.value == "on_time"
