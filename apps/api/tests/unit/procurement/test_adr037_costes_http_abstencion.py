@@ -66,7 +66,7 @@ async def test_fijar_importe_sin_paquete_da_404_y_no_confirma():
     repo = _repo(set_amount=None)
     with pytest.raises(HTTPException) as exc:
         await plan.set_package_amount(
-            package_id=uuid4(), body=plan.SetPackageAmount(amount=D("10.00")), repo=repo
+            package_id=uuid4(), body=plan.SetPackageAmount(amount=D("10.00"), currency="EUR"), repo=repo
         )
     assert exc.value.status_code == 404
     repo.db.commit.assert_not_awaited()

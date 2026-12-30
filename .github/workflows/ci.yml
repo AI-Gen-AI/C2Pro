@@ -642,12 +642,13 @@ jobs:
           set -euo pipefail
           python -m pytest tests/integration/product_control/test_adr037_procurement_wbs_migration_db.py \
             tests/integration/product_control/test_adr037_procurement_plan_api_db.py \
-            tests/integration/product_control/test_adr037_procurement_multi_wbs_nodes_db.py -q -ra \
+            tests/integration/product_control/test_adr037_procurement_multi_wbs_nodes_db.py \
+            tests/integration/procurement/test_adr037_procurement_rls_isolation_db.py -q -ra \
             --junit-xml=procurement-plan-pg.xml --cov=src --cov-append --cov-report=
           python - <<'PYTHON'
           import xml.etree.ElementTree as ET
           suite = ET.parse("procurement-plan-pg.xml").getroot().find("testsuite")
-          if (suite is None or int(suite.attrib["tests"]) < 5
+          if (suite is None or int(suite.attrib["tests"]) < 9
                   or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
               raise SystemExit("Procurement plan PostgreSQL regression failed or skipped")
           PYTHON
