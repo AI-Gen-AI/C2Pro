@@ -43,8 +43,11 @@ class PlanMilestoneSource:
     # «Comprar antes de» confirmado y persistido; None cuando el plan no lo acredita.
     limit: date | None
     lead_days: int | None
-    # None es «sin estado de compra registrado»: no se afirma ni comprado ni no comprado.
+    # None es «sin estado de compra registrado»: para Dirección eso es no comprado, así que
+    # cuenta para el plazo y puede alertar. Lo comprado no alerta nunca.
     purchased: bool | None
+    # Criticidad del paquete: ensancha la ventana de «Justo» sin cambiar la regla.
+    critical: bool = False
 
     def __post_init__(self) -> None:
         if not self.reference.strip() or not self.name.strip():
@@ -104,8 +107,8 @@ def plan_milestone_alerts(
 ) -> tuple[PlanMilestoneAlert, ...]:
     """Alerts of every milestone the plan evidences, ordered by severity and date.
 
-    ``critical=False`` is provisional: no source of package criticality exists yet, so no
-    window is widened and no package is claimed to be critical.
+    Lo comprado no alerta nunca. Sin estado de compra registrado se evalúa como no comprado.
+    «Sin evidencia» queda solo para el límite que no se puede calcular.
     """
 
     by_id: dict[UUID, PlanMilestoneSource] = {}
@@ -117,6 +120,9 @@ def plan_milestone_alerts(
                 raise ValueError("conflicting versions of a package in a single alert projection")
             continue
         by_id[source.package_id] = source
+        if source.purchased is True:
+            # Comprado no alerta nunca, tenga límite o no.
+            continue
         if source.limit is None:
             missing.append(PlanMilestoneAlert(
                 package_id=source.package_id, package_reference=source.reference,
@@ -129,10 +135,17 @@ def plan_milestone_alerts(
             # La identidad del hito es el paquete: recalcular reutiliza la misma alerta.
             id=source.package_id, package_id=source.package_id, kind=PURCHASE_LIMIT,
             title=PURCHASE_LIMIT_TITLE, due_date=source.limit,
-            lead_time_days=source.lead_days, purchased=source.purchased,
+            lead_time_days=source.lead_days,
+            # Sin estado registrado se evalúa como no comprado (regla de Dirección).
+            purchased=bool(source.purchased),
         ))
-    evaluated = evaluate_package_milestone_alerts(
-        evidence, as_of=as_of, config=band_config(policy or PurchasePolicy()), critical=False,
+    config = band_config(policy or PurchasePolicy())
+    evaluated = tuple(
+        alert
+        for milestone in evidence
+        for alert in evaluate_package_milestone_alerts(
+            [milestone], as_of=as_of, config=config, critical=by_id[milestone.package_id].critical,
+        )
     )
     alerts = [
         PlanMilestoneAlert(

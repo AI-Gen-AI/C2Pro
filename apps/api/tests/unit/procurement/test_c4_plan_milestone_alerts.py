@@ -16,7 +16,6 @@ import pytest
 from src.alerts.domain.enums import AlertSeverity
 from src.procurement.domain.package_milestone_alerts import (
     MISSING_LEAD_TIME,
-    MISSING_PURCHASE_STATE,
     MilestoneBand,
     ProcurementBandConfig,
 )
@@ -40,11 +39,12 @@ BOUGHT_PACKAGE = UUID(int=604)
 def source(
     package_id: UUID, *, reference: str = "PKG-001", name: str = "Bombas",
     days: int | None = 30, lead_days: int | None = 40, purchased: bool | None = False,
+    critical: bool = False,
 ) -> PlanMilestoneSource:
     return PlanMilestoneSource(
         package_id=package_id, reference=reference, name=name,
         limit=None if days is None else AS_OF + timedelta(days=days),
-        lead_days=lead_days, purchased=purchased,
+        lead_days=lead_days, purchased=purchased, critical=critical,
     )
 
 
@@ -92,16 +92,41 @@ def test_a_package_without_confirmed_limit_reports_the_missing_datum() -> None:
     assert alert.missing_reason == MISSING_CONFIRMED_LIMIT
 
 
-def test_a_package_without_lead_time_or_purchase_state_reports_its_own_gap() -> None:
+def test_a_package_without_lead_time_reports_its_own_gap() -> None:
     without_lead = plan_milestone_alerts((source(OPEN_PACKAGE, lead_days=None),), as_of=AS_OF)
-    without_state = plan_milestone_alerts((source(FAIR_PACKAGE, purchased=None),), as_of=AS_OF)
 
     assert [(alert.severity, alert.band, alert.missing_reason) for alert in without_lead] == [
         (AlertSeverity.MEDIUM, MilestoneBand.NO_EVIDENCE, MISSING_LEAD_TIME)
     ]
-    assert [(alert.severity, alert.band, alert.missing_reason) for alert in without_state] == [
-        (AlertSeverity.MEDIUM, MilestoneBand.NO_EVIDENCE, MISSING_PURCHASE_STATE)
+
+
+def test_without_a_registered_purchase_state_the_package_is_not_purchased() -> None:
+    """Regla de Dirección: sin estado registrado = no comprado, así que el plazo alerta igual."""
+
+    without_state = plan_milestone_alerts((source(FAIR_PACKAGE, days=8, purchased=None),), as_of=AS_OF)
+
+    assert [(alert.severity, alert.band) for alert in without_state] == [
+        (AlertSeverity.HIGH, MilestoneBand.FAIR)
     ]
+    assert without_state[0].missing_reason is None
+
+
+def test_a_purchased_package_never_alerts_even_without_a_limit() -> None:
+    for days in (None, -5, 2):
+        alerts = plan_milestone_alerts((source(BOUGHT_PACKAGE, days=days, purchased=True),), as_of=AS_OF)
+        assert alerts == (), days
+
+
+def test_a_critical_package_widens_the_window_of_fair() -> None:
+    """El mismo plazo es «Justo» en un paquete normal y «A tiempo» en uno crítico."""
+
+    standard = plan_milestone_alerts((source(FAIR_PACKAGE, days=20, lead_days=40),), as_of=AS_OF)
+    critical = plan_milestone_alerts(
+        (source(FAIR_PACKAGE, days=20, lead_days=40, critical=True),), as_of=AS_OF,
+    )
+
+    assert [alert.severity for alert in standard] == [AlertSeverity.HIGH]
+    assert critical == ()
 
 
 def test_the_panel_orders_by_severity_then_closest_date() -> None:

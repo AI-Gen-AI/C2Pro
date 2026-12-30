@@ -317,8 +317,8 @@ def _project_plan(
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
         buy_by=_confirmed_limit(by_package_id[str(package.id)]),
         lead_days=by_package_id[str(package.id)]["lead_days"],
-        # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
-        # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
+        # La criticidad la publica el plan por paquete (#1555); sin el dato no se ensancha nada.
+        critical=by_package_id[str(package.id)].get("critical"),
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
         node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
@@ -357,17 +357,17 @@ def _project_plan(
         PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
         for node_id, summary in rollup_by_node(by_node).items()
     ]
-    # C4: cada paquete aporta el hito que el plan acredita. Sin estado registrado no se
-    # afirma compra ni ausencia de compra, y el motor lo marca como «sin evidencia».
+    # C4: cada paquete aporta el hito que el plan acredita. Regla de Dirección: lo comprado no
+    # alerta nunca y sin estado registrado se evalúa como no comprado. La criticidad del paquete
+    # ensancha la ventana de «Justo» y viaja con su hito.
     alerts = plan_milestone_alerts(
         (PlanMilestoneSource(
             package_id=row.package.id, reference=row.package.reference,
             name=by_id[row.package.id].name,
             limit=row.package.confirmed_limit,
             lead_days=row.package.lead_days,
-            purchased=(
-                None if by_id[row.package.id].current_status is None else row.package.purchased
-            ),
+            purchased=row.package.purchased,
+            critical=row.package.critical is True,
         ) for row in rows),
         as_of=as_of, policy=PurchasePolicy(),
     )

@@ -150,14 +150,6 @@ def _evaluate_one(
             band=MilestoneBand.NO_EVIDENCE,
             missing_evidence_reason=MISSING_LEAD_TIME,
         )
-    if milestone.purchased is None:
-        return alert(
-            severity=AlertSeverity.MEDIUM,
-            display_status=DeadlineDisplayStatus.AT_RISK,
-            band=MilestoneBand.NO_EVIDENCE,
-            missing_evidence_reason=MISSING_PURCHASE_STATE,
-        )
-
     remaining = Decimal((milestone.due_date - as_of).days)
     if remaining < 0:
         return alert(
