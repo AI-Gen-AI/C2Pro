@@ -12,6 +12,20 @@
 #   workflow that exists on the default branch, and this one lives on
 #   integration/journey-v1.
 #
+# VERCEL: WHY A TOKEN DEPLOY AND NOT THE GIT TRIGGER
+#   The pilot's Vercel project does not deploy integration/journey-v1 from Git
+#   (git.deploymentEnabled in apps/web/vercel.json) and its Ignored Build Step
+#   (apps/web/scripts/vercel-ignore-build.sh) exits 0, which cancels the build,
+#   for that branch and for any branch when apps/web did not change. That step
+#   also runs for deployments created on request, not only for Git pushes. So
+#   the web is deployed here with the token and, for this one deployment, the
+#   ignore command is overridden with "exit 1" (Vercel: exit 1 = continue the
+#   build), which is the same intent the script itself documents for
+#   operator-requested deployments. A preview/* branch would not do: the script
+#   lets the branch through but still cancels when apps/web did not change, so
+#   the pilot web would not be at the deployed commit. Consequence: every pilot
+#   deploy builds the web once, even when apps/web did not change.
+#
 # SAFE BY DEFAULT
 #   It is OFF until someone turns it on: every run starts with the gate job,
 #   which does nothing unless the repository variable PILOT_CD_ENABLED is
@@ -363,7 +377,8 @@ jobs:
             --arg sha "$TARGET_SHA" \
             --argjson repoId "$PILOT_VERCEL_GIT_REPO_ID" \
             '{name: $name, project: $project, target: "production",
-              gitSource: {type: "github", repoId: $repoId, ref: $ref, sha: $sha}}')"
+              gitSource: {type: "github", repoId: $repoId, ref: $ref, sha: $sha},
+              projectSettings: {commandForIgnoringBuildStep: "exit 1"}}')"
 
           created="$(curl -sS -X POST \
             "${api}/v13/deployments?forceNew=1&skipAutoDetectionConfirmation=1${team_amp}" \
@@ -383,7 +398,11 @@ jobs:
             state="$(jq -r '.readyState // ""' <<<"$resp")"
             case "$state" in
               READY) ;;
-              ERROR|CANCELED)
+              CANCELED)
+                echo "::error::Vercel deployment $dep_id was CANCELED: the pilot project's Ignored Build Step skipped it even though this deployment overrides it with \"exit 1\". Check Settings > Build and Deployment in the pilot project."
+                exit 1
+                ;;
+              ERROR)
                 echo "::error::Vercel deployment $dep_id ended $state: $(jq -c '.errorMessage // .errorCode // empty' <<<"$resp")"
                 exit 1
                 ;;
