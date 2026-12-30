@@ -706,14 +706,15 @@ jobs:
           def module_name(path: str) -> str:
               return path[: -len(".py")].replace("/", ".")
 
-          missing = [
-              path
-              for path in expected
-              if not any(
-                  name == module_name(path) or name.startswith(module_name(path) + ".")
-                  for name in classnames
+          def executed(path: str) -> int:
+              module = module_name(path)
+              return sum(
+                  1 for name in classnames if name == module or name.startswith(module + ".")
               )
-          ]
+
+          missing = [path for path in expected if executed(path) == 0]
+          for path in expected:
+              print(f"*_db.py suite ran: {path} tests={executed(path)}")
           print(
               f"*_db.py evidence: suites={len(expected)} tests={tests} "
               f"skipped={skipped} failures={failures} errors={errors}"
