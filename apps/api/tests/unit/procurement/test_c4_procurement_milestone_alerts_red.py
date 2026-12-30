@@ -283,15 +283,25 @@ def test_purchased_package_does_not_fire_the_late_alert() -> None:
 def test_missing_evidence_is_not_labelled_on_time() -> None:
     api = require_c4_api()
     without_lead_time = _milestone(api, id=FIRST_ID, lead_time_days=None)
+
+    alerts = _evaluate(api, (without_lead_time,))
+
+    assert len(alerts) == 1
+    assert alerts[0].severity is AlertSeverity.MEDIUM
+    assert alerts[0].missing_evidence_reason
+
+
+def test_without_a_registered_purchase_state_the_milestone_is_evaluated_by_date() -> None:
+    """Regla de Dirección: sin estado registrado se cuenta como no comprado, no como sin evidencia."""
+
+    api = require_c4_api()
     without_purchase_state = _milestone(api, id=SECOND_ID, purchased=None)
 
-    alerts = _evaluate(api, (without_lead_time, without_purchase_state))
-    by_id = {alert.id: alert for alert in alerts}
+    alerts = _evaluate(api, (without_purchase_state,))
 
-    assert len(alerts) == 2
-    for milestone_id in (FIRST_ID, SECOND_ID):
-        assert by_id[milestone_id].severity is AlertSeverity.MEDIUM
-        assert by_id[milestone_id].missing_evidence_reason
+    assert len(alerts) == 1
+    assert alerts[0].missing_evidence_reason is None
+    assert alerts[0].band is not None
 
 
 def test_contract_bands_are_not_applied_to_every_milestone() -> None:
