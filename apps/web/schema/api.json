@@ -24803,9 +24803,7 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "currency"
-        ],
+        "required": ["currency"],
         "title": "SetPackageAmount"
       },
       "Severity": {
