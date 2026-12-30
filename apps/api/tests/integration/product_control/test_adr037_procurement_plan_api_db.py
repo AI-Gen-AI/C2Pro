@@ -2,7 +2,8 @@
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from decimal import Decimal
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -12,12 +13,18 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.core.auth.models import UserRole
+from src.documents.adapters.storage.local_file_storage_service import LocalFileStorageService
 from src.procurement.adapters.http import package_plan_router as plan
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
     _drop_scratch_database,
     _recreate_scratch_database,
+)
+from tests.integration.product_control.test_adr037_package_costs_api_db import (
+    CONTRACTED,
+    _link_contracted_part,
+    _seed_budget,
 )
 from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _project, _scope, _user
 from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
@@ -281,6 +288,113 @@ async def test_need_date_preview_requires_exact_link_on_existing_package(monkeyp
             )).status_code == 404
             assert (await http.get(f"{path}/{uuid4()}/need-activities")).status_code == 404
             assert (await http.get(path.removesuffix("/packages"))).json()["packages"] == [created.json()]
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()
+
+
+async def _commit_concurrent_amount_write(owner, package_id: UUID) -> None:
+    """Confirma en otra conexión un cambio de referencia e importes, a mitad de la lectura."""
+
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    try:
+        async with conn.transaction():
+            await conn.execute("SELECT set_config('app.current_tenant',$1,true)", str(owner.tenant))
+            assert await conn.execute(
+                "UPDATE procurement_packages SET reference=$2, amount=$3, amount_currency='EUR' "
+                "WHERE id=$1 AND tenant_id=$4", package_id, "BUY-01-B", Decimal("200.00"), owner.tenant,
+            ) == "UPDATE 1"
+            assert await conn.execute(
+                "UPDATE budget_forecast_lines SET amount=$4 WHERE tenant_id=$1 AND project_id=$2 "
+                "AND role='contracted' AND item_code=$3", owner.tenant, owner.project, CONTRACTED,
+                Decimal("1200.00"),
+            ) == "UPDATE 1"
+    finally:
+        await conn.close()
+
+
+async def test_plan_reads_packages_and_amounts_from_one_snapshot(monkeypatch, tmp_path):
+    """Una escritura ya confirmada a mitad de la lectura no deja una vista mixta."""
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    storage = LocalFileStorageService(base_dir=tmp_path)
+    try:
+        _alembic("upgrade", "head")
+        async with sessions() as db:
+            owner = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, owner)
+            await _seed_budget(db, storage, owner, owner.author.user_id)
+
+        interleave: dict[str, object] = {"write": None, "fired": False}
+
+        class _SessionWithInterleavedWrite:
+            """Cuela una escritura confirmada justo después de la primera consulta del plan."""
+
+            def __init__(self, session):
+                self._session = session
+
+            async def execute(self, statement, *args, **kwargs):
+                result = await self._session.execute(statement, *args, **kwargs)
+                write = interleave["write"]
+                if write is not None and not interleave["fired"] and "procurement_packages" in str(statement):
+                    interleave["fired"] = True
+                    await write()
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self._session, name)
+
+        @asynccontextmanager
+        async def scoped_session(tenant_id):
+            async with sessions() as db:
+                await db.execute(
+                    text("SELECT set_config('app.current_tenant', :tenant, true)"), {"tenant": str(tenant_id)}
+                )
+                try:
+                    yield _SessionWithInterleavedWrite(db)
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        async def actor():
+            return plan.User(id=owner.author.user_id, tenant_id=owner.tenant, role=UserRole.USER, is_active=True)
+
+        monkeypatch.setattr(plan, "get_session_with_tenant", scoped_session)
+        app = FastAPI()
+        app.include_router(plan.router)
+        app.dependency_overrides[plan.get_current_user] = actor
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            path = f"/projects/{owner.project}/procurement-plan"
+            created = await http.post(path + "/packages", json={
+                "reference": "BUY-01", "name": "Piping", "wbs_node_id": str(nodes["2"]),
+            })
+            assert created.status_code == 201, created.text
+            package = created.json()["id"]
+            async with sessions() as db:
+                await _link_contracted_part(db, owner, UUID(package), owner.author.user_id)
+            bought = await http.put(f"{path}/packages/{package}/amount", json={"amount": "100.00"})
+            assert bought.status_code == 200, bought.text
+            assert (bought.json()["purchased"], bought.json()["contracted"]) == ("100.00", "1000.00")
+
+            interleave["write"] = lambda: _commit_concurrent_amount_write(owner, UUID(package))
+            mixed = (await http.get(path)).json()
+            assert interleave["fired"] is True
+            row = next(item for item in mixed["package_costs"] if item["package_id"] == package)
+            # Paquete e importes son del mismo instante: o todo antes de la escritura, o todo después.
+            if mixed["packages"][0]["reference"] == "BUY-01":
+                assert (row["purchased"], row["contracted"]) == ("100.00", "1000.00")
+            else:
+                assert mixed["packages"][0]["reference"] == "BUY-01-B"
+                assert (row["purchased"], row["contracted"]) == ("200.00", "1200.00")
+
+            interleave["write"] = None
+            after = (await http.get(path)).json()
+            assert after["packages"][0]["reference"] == "BUY-01-B"
+            after_row = next(item for item in after["package_costs"] if item["package_id"] == package)
+            assert (after_row["purchased"], after_row["contracted"]) == ("200.00", "1200.00")
     finally:
         await engine.dispose()
         await _drop_scratch_database()

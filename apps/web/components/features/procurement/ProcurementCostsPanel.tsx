@@ -9,8 +9,10 @@
  */
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey,
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions,
   getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey,
   useLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost,
   useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet,
@@ -20,6 +22,7 @@ import {
 import {
   PackageCostsEditor,
   ProcurementCostsTable,
+  type CostLine,
   type CostsByNode,
   type CostsByPackage,
   type Money,
@@ -36,8 +39,16 @@ type GeneratedCosts = {
   unbudgeted_cost?: string | null;
 };
 
+/** Una línea del detalle del paquete, tal como la devuelve el generado. */
+type GeneratedLine = {
+  item_code: string;
+  parent_item_code?: string | null;
+  amount: string;
+  currency?: string | null;
+};
+
 /** El cliente generado deja los importes opcionales; la pantalla los quiere con `null`. */
-function toCosts(row: GeneratedCosts): PackageCosts {
+function toCosts(row: GeneratedCosts, lines?: readonly GeneratedLine[]): PackageCosts {
   const money = (value: string | null | undefined): Money | null => value ?? null;
   return {
     currency: row.currency,
@@ -47,10 +58,81 @@ function toCosts(row: GeneratedCosts): PackageCosts {
     variance_vs_forecast: money(row.variance_vs_forecast),
     margin_vs_contracted: money(row.margin_vs_contracted),
     unbudgeted_cost: money(row.unbudgeted_cost),
+    // Las líneas solo llegan del detalle del paquete abierto; el plan no las trae.
+    lines: lines?.map(
+      (line): CostLine => ({
+        item_code: line.item_code,
+        parent_item_code: line.parent_item_code ?? null,
+        amount: line.amount,
+        currency: line.currency ?? null,
+      }),
+    ),
   };
 }
 
-export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: string }>) {
+function OpenPackageCosts({
+  projectId,
+  packageId,
+  reference,
+  costs,
+  canEdit,
+  pending,
+  failed,
+  onSaveAmount,
+  onLinkCostLine,
+  onUnlinkCostLine,
+}: Readonly<{
+  projectId: string;
+  packageId: string;
+  reference: string;
+  costs: PackageCosts;
+  canEdit: boolean;
+  pending: boolean;
+  failed: boolean;
+  onSaveAmount: (amount: Money | null, currency: string) => void;
+  onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
+  onUnlinkCostLine: (itemCode: string) => void;
+}>) {
+  // Cada paquete abierto pide sus líneas por su cuenta: el plan no las trae y una consulta
+  // dentro de un map rompería las reglas de hooks.
+  const lines = useQuery(
+    getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions(
+      projectId,
+      packageId,
+      { query: { enabled: Boolean(projectId && packageId) } },
+    ),
+  );
+  return (
+    <PackageCostsEditor
+      reference={reference}
+      costs={{
+        ...costs,
+        lines: lines.data?.lines?.map(
+          (line): CostLine => ({
+            item_code: line.item_code,
+            parent_item_code: line.parent_item_code ?? null,
+            amount: line.amount,
+            currency: line.currency ?? null,
+          }),
+        ),
+      }}
+      pending={pending}
+      failed={failed}
+      canEdit={canEdit}
+      linesError={lines.isError}
+      onSaveAmount={onSaveAmount}
+      onLinkCostLine={onLinkCostLine}
+      onUnlinkCostLine={onUnlinkCostLine}
+    />
+  );
+}
+
+
+export function ProcurementCostsPanel({
+  projectId,
+  openPackageIds = [],
+  canEdit = true,
+}: Readonly<{ projectId: string; openPackageIds?: string[]; canEdit?: boolean }>) {
   const queryClient = useQueryClient();
   const plan = useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet(projectId, {
     query: { enabled: Boolean(projectId) },
@@ -58,10 +140,20 @@ export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: strin
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const refresh = () =>
-    queryClient.invalidateQueries({
+  const refresh = async () => {
+    await queryClient.invalidateQueries({
       queryKey: getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey(projectId),
     });
+    for (const packageId of openPackageIds) {
+      await queryClient.invalidateQueries({
+        queryKey:
+          getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey(
+            projectId,
+            packageId,
+          ),
+      });
+    }
+  };
 
   // Los avisos de «guardando» y «falló» van como opciones de la mutación, no dentro de
   // las variables: dentro viajarían al cuerpo de la petición y no se ejecutarían nunca.
@@ -112,37 +204,44 @@ export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: strin
   return (
     <div className="space-y-8">
       <ProcurementCostsTable packages={packages} nodes={nodes} />
-      {packages.map((row) => (
-        <PackageCostsEditor
-          key={row.package_id}
-          reference={row.reference}
-          costs={row.costs}
-          pending={pending === row.package_id}
-          failed={failed === row.package_id}
-          onSaveAmount={(amount, currency) =>
-            saveAmount.mutate(
-              { projectId, packageId: row.package_id, data: { amount, currency } },
-              settle(row.package_id),
-            )
-          }
-          onLinkCostLine={(itemCode, parentItemCode) =>
-            linkLine.mutate(
-              {
-                projectId,
-                packageId: row.package_id,
-                data: { item_code: itemCode, parent_item_code: parentItemCode },
-              },
-              settle(row.package_id),
-            )
-          }
-          onUnlinkCostLine={(itemCode) =>
-            unlinkLine.mutate(
-              { projectId, packageId: row.package_id, itemCode },
-              settle(row.package_id),
-            )
-          }
-        />
-      ))}
+      {/* Sólo se pinta editor de los paquetes abiertos: sin ninguno abierto, ninguno. */}
+      {openPackageIds
+        .map((id) => packages.find((row) => row.package_id === id))
+        .filter((row): row is CostsByPackage => Boolean(row))
+        .map((row) => (
+          <OpenPackageCosts
+            key={row.package_id}
+            projectId={projectId}
+            packageId={row.package_id}
+            reference={row.reference}
+            costs={row.costs}
+            canEdit={canEdit}
+            pending={pending === row.package_id}
+            failed={failed === row.package_id}
+            onSaveAmount={(amount, currency) =>
+              saveAmount.mutate(
+                { projectId, packageId: row.package_id, data: { amount, currency } },
+                settle(row.package_id),
+              )
+            }
+            onLinkCostLine={(itemCode, parentItemCode) =>
+              linkLine.mutate(
+                {
+                  projectId,
+                  packageId: row.package_id,
+                  data: { item_code: itemCode, parent_item_code: parentItemCode },
+                },
+                settle(row.package_id),
+              )
+            }
+            onUnlinkCostLine={(itemCode) =>
+              unlinkLine.mutate(
+                { projectId, packageId: row.package_id, itemCode },
+                settle(row.package_id),
+              )
+            }
+          />
+        ))}
     </div>
   );
 }

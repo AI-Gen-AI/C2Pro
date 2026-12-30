@@ -546,7 +546,10 @@ jobs:
   backend-integration:
     name: Backend Integration Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 -> 30 minutes: the every-*_db.py-suite step below adds the migration
+    # suites that used to skip here. The budget covers the added runtime, it
+    # does not change what any step runs.
+    timeout-minutes: 30
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     env:
@@ -638,14 +641,93 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest tests/integration/product_control/test_adr037_procurement_wbs_migration_db.py \
-            tests/integration/product_control/test_adr037_procurement_plan_api_db.py -q -ra \
+            tests/integration/product_control/test_adr037_procurement_plan_api_db.py \
+            tests/integration/product_control/test_adr037_procurement_multi_wbs_nodes_db.py -q -ra \
             --junit-xml=procurement-plan-pg.xml --cov=src --cov-append --cov-report=
           python - <<'PYTHON'
           import xml.etree.ElementTree as ET
           suite = ET.parse("procurement-plan-pg.xml").getroot().find("testsuite")
-          if (suite is None or int(suite.attrib["tests"]) < 2
+          if (suite is None or int(suite.attrib["tests"]) < 5
                   or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
               raise SystemExit("Procurement plan PostgreSQL regression failed or skipped")
+          PYTHON
+
+      # Every *_db.py suite under tests/integration must actually run against a
+      # real PostgreSQL. Until now only the product_control and persistence
+      # directories carried a DSN in CI (backend-migrations), so a *_db.py suite
+      # anywhere else -- and the same suites inside this job -- reported SKIPPED
+      # and the job stayed green without proving anything. The file list is
+      # discovered, never hardcoded: a new *_db.py suite is gated the moment it
+      # lands, and any skip fails the step.
+      - name: Every *_db.py integration suite on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          # Two disposable databases of their own. The migration suites DROP and
+          # recreate the scratch one; the structural probes read the migrated one.
+          # Neither is TEST_DATABASE_URL, which the pytest fixtures rebuild.
+          C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_db_suites_ci_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_db_suites_migrated_test
+          # A missing DSN becomes a failure instead of a skip.
+          C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
+          DB_SUITES_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+        run: |
+          set -euo pipefail
+          psql "$DB_SUITES_ADMIN_DSN" -v ON_ERROR_STOP=1 -q \
+            -c 'DROP DATABASE IF EXISTS c2pro_db_suites_migrated_test'
+          psql "$DB_SUITES_ADMIN_DSN" -v ON_ERROR_STOP=1 -q \
+            -c 'CREATE DATABASE c2pro_db_suites_migrated_test'
+          DATABASE_URL="$C2PRO_MIGRATED_TEST_DSN" TEST_DATABASE_URL="$C2PRO_MIGRATED_TEST_DSN" \
+            python -m alembic upgrade head
+          mapfile -t DB_SUITES < <(find tests/integration -type f -name '*_db.py' | sort)
+          if [ "${#DB_SUITES[@]}" -eq 0 ]; then
+            echo "::error::No *_db.py suite found under tests/integration"
+            exit 1
+          fi
+          printf 'Discovered %d *_db.py suites:\n' "${#DB_SUITES[@]}"
+          printf '  %s\n' "${DB_SUITES[@]}"
+          python -m pytest "${DB_SUITES[@]}" -q -ra --tb=short \
+            --junit-xml=db-suites-pg.xml
+          DB_SUITES_FOUND="$(printf '%s\n' "${DB_SUITES[@]}")" python - <<'PYTHON'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("db-suites-pg.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall(".//testsuite")
+          cases = list(root.iter("testcase"))
+          tests = sum(int(s.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.get("skipped", 0)) for s in suites)
+          failures = sum(int(s.get("failures", 0)) for s in suites)
+          errors = sum(int(s.get("errors", 0)) for s in suites)
+          classnames = [case.get("classname", "") for case in cases]
+          expected = [
+              line.strip()
+              for line in os.environ["DB_SUITES_FOUND"].splitlines()
+              if line.strip()
+          ]
+          def module_name(path: str) -> str:
+              return path[: -len(".py")].replace("/", ".")
+
+          def executed(path: str) -> int:
+              module = module_name(path)
+              return sum(
+                  1 for name in classnames if name == module or name.startswith(module + ".")
+              )
+
+          missing = [path for path in expected if executed(path) == 0]
+          for path in expected:
+              print(f"*_db.py suite ran: {path} tests={executed(path)}")
+          print(
+              f"*_db.py evidence: suites={len(expected)} tests={tests} "
+              f"skipped={skipped} failures={failures} errors={errors}"
+          )
+          if skipped:
+              raise SystemExit(
+                  "*_db.py suites skipped: a database suite that skips proves nothing"
+              )
+          if failures or errors:
+              raise SystemExit("*_db.py suites failed")
+          if tests == 0 or missing:
+              raise SystemExit(f"*_db.py suites collected no tests or never ran: {missing}")
           PYTHON
 
       - name: Upload deadline and purchasing PostgreSQL coverage data

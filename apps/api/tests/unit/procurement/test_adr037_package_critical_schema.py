@@ -8,7 +8,7 @@ from runpy import run_path
 ROOT = Path(__file__).resolve().parents[5]
 MIGRATION = "20261230_0003_procurement_package_critical.py"
 # Se recolgará cuando entren las otras migraciones del 30/12, en el orden de fusión.
-PREVIOUS_HEAD = "20261225_0001"
+PREVIOUS_HEAD = "20261230_0001"
 
 
 def _graph() -> tuple[dict[str, str], dict[str, list[str]]]:

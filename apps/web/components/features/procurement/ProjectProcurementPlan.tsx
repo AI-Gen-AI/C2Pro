@@ -10,9 +10,11 @@ import { useGetMeApiV1AuthMeGet } from "@/lib/api/generated/authentication/authe
 import type { CreateProcurementPackage } from "@/lib/api/generated/models";
 import {
   createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost as savePackage,
+  getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey as planQueryKey,
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet as readPlan,
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
+import { ProcurementCostsPanel } from "./ProcurementCostsPanel";
 import { ProcurementCalendar } from "./ProcurementCalendar";
 import { ProcurementPlanList } from "./ProcurementPlanList";
 
@@ -58,13 +60,19 @@ function ScopedPlan({
   });
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
+  // Qué paquete tiene abierto su detalle: su editor de importes se pinta dentro.
+  // Varios detalles pueden estar abiertos a la vez: cerrar uno no cierra los demás.
+  const [openPackageIds, setOpenPackageIds] = useState<string[]>([]);
   const mutation = useMutation({
     mutationFn: (body: CreateProcurementPackage) =>
       savePackage(projectId, body),
     onSuccess: async () => {
       setShowForm(false);
       setNotice("Paquete registrado.");
+      // El plan se lee con dos claves distintas (la local y la del cliente generado):
+      // se invalidan las dos o la lista sigue con el paquete de antes.
       await client.invalidateQueries({ queryKey });
+      await client.invalidateQueries({ queryKey: planQueryKey(projectId) });
     },
   });
   const wbsHref = `/projects/${encodeURIComponent(projectId)}/wbs`;
@@ -152,6 +160,11 @@ function ScopedPlan({
           ) : null}
           <ProcurementPlanList
             plan={result.data}
+            onOpenPackage={(packageId, open) =>
+              setOpenPackageIds((current) =>
+                open ? [...new Set([...current, packageId])] : current.filter((id) => id !== packageId),
+              )
+            }
             statusContext={{
               projectId,
               asOf: result.data.as_of,
@@ -161,6 +174,16 @@ function ScopedPlan({
             }}
           />
           <ProcurementCalendar plan={result.data} />
+          <section className="min-w-0 space-y-5" aria-labelledby="procurement-costs-section">
+            <h2 id="procurement-costs-section" className="text-lg font-semibold">
+              Importes
+            </h2>
+            <ProcurementCostsPanel
+              projectId={projectId}
+              openPackageIds={openPackageIds}
+              canEdit={canEdit}
+            />
+          </section>
         </>
       ) : null}
     </section>
