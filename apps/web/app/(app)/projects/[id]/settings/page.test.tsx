@@ -197,8 +197,10 @@ describe("ProjectSettingsPage", () => {
       data: { id: "p1", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
       refetch: refetchMock,
     });
+    // Un 4xx que no es conflicto de versión: el 409 tiene su propio mensaje desde que el
+    // formulario viaja con `expected_version`.
     updateProjectMutateAsyncMock.mockClear().mockRejectedValue({
-      response: { status: 409, data: { detail: "Version conflict" } },
+      response: { status: 422, data: { detail: "Invalid payload" } },
     });
 
     renderWithProviders(<ProjectSettingsPage />);
