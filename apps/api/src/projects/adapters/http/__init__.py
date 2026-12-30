@@ -1,1 +1,0 @@
-"""Projects HTTP adapters."""

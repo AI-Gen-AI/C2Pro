@@ -104,26 +104,27 @@ def _path(
     terms: tuple[tuple[str, ProcurementDuration | NotApplicable | None], ...],
 ) -> BuyBy:
     # «No aplica» no suma días pero deja su evidencia; «sin dato» no calcula nada.
-    gaps = tuple(name for name, item in terms if item is None)
+    missing = tuple(name for name, item in terms if item is None)
     if anchor is None:
-        gaps = (anchor_name, *gaps)
-    if gaps:
-        return BuyBy(missing_inputs=tuple(dict.fromkeys(gaps)))
-    active = tuple(item for _, item in terms if isinstance(item, ProcurementDuration))
-    if any(not _verified(item.evidence) for item in active) or not _verified(anchor.evidence):
-        return BuyBy(missing_inputs=tuple(name for name, item in terms
-                                          if isinstance(item, ProcurementDuration) and not _verified(item.evidence))
-                     or (anchor_name,))
-    days = sum(item.calendar_days for item in active)
+        return BuyBy(missing_inputs=tuple(dict.fromkeys((anchor_name, *missing))))
+    if missing:
+        return BuyBy(missing_inputs=missing)
+    active = tuple(
+        (name, item) for name, item in terms if isinstance(item, ProcurementDuration)
+    )
+    estimated = tuple(name for name, item in active if not _verified(item.evidence))
+    if estimated:
+        return BuyBy(missing_inputs=estimated)
+    if not _verified(anchor.evidence):
+        return BuyBy(missing_inputs=(anchor_name,))
+    days = sum(item.calendar_days for _, item in active)
     try:
         limit = anchor.value - timedelta(days=days)
     except OverflowError:
         return BuyBy(missing_inputs=("buy_by_out_of_range",))
     evidence = [anchor.evidence]
     for _, item in terms:
-        if isinstance(item, ProcurementDuration):
-            evidence.append(item.evidence)
-        elif isinstance(item, NotApplicable):
+        if isinstance(item, (ProcurementDuration, NotApplicable)):
             evidence.append(item.evidence)
     return BuyBy(DeadlineValue(limit, tuple(dict.fromkeys(evidence))), days)
 

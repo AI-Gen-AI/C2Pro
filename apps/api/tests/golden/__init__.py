@@ -1,1 +1,0 @@
-"""Golden dataset test package."""

@@ -1,1 +1,0 @@
-"""Coherence domain package."""

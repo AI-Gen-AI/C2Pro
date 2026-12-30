@@ -1,2 +1,0 @@
-"""MCP adapters tests package."""
-

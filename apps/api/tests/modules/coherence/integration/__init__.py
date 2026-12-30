@@ -1,1 +1,0 @@
-"""Coherence integration tests."""
