@@ -375,7 +375,7 @@ async def test_plan_reads_packages_and_amounts_from_one_snapshot(monkeypatch, tm
             package = created.json()["id"]
             async with sessions() as db:
                 await _link_contracted_part(db, owner, UUID(package), owner.author.user_id)
-            bought = await http.put(f"{path}/packages/{package}/amount", json={"amount": "100.00"})
+            bought = await http.put(f"{path}/packages/{package}/amount", json={"amount": "100.00", "currency": "EUR"})
             assert bought.status_code == 200, bought.text
             assert (bought.json()["purchased"], bought.json()["contracted"]) == ("100.00", "1000.00")
 
