@@ -2,6 +2,7 @@
 
 from uuid import uuid4
 
+import asyncpg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -12,9 +13,6 @@ from tests.integration.product_control.test_adr025_wbs_legacy_data_migration imp
     _alembic,
     _drop_scratch_database,
     _recreate_scratch_database,
-)
-from tests.integration.product_control.test_adr037_procurement_wbs_migration_db import (
-    _probe_rls,
 )
 from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
     _project,
@@ -105,12 +103,11 @@ async def test_package_keeps_an_ordered_set_of_approved_wbs_nodes() -> None:
                 text("SELECT count(*) FROM procurement_package_wbs_history WHERE package_id = :id"), params
             ) == 2
 
+            await _probe_links_rls(scope.tenant, other.tenant, expected=2)
             # The set disappears with its package.
             await db.execute(text("DELETE FROM procurement_packages WHERE id = :id"), params)
             await db.commit()
             assert (await db.execute(text(_SET), params)).all() == []
-            await db.rollback()
-            await _probe_rls(scope.tenant, other.tenant)
     finally:
         await engine.dispose()
         await _drop_scratch_database()
@@ -144,3 +141,30 @@ async def test_downgrade_refuses_to_drop_extra_links() -> None:
     finally:
         await engine.dispose()
         await _drop_scratch_database()
+
+
+async def _probe_links_rls(owner, outsider, *, expected: int) -> None:
+    assert SCRATCH_DSN
+    conn = await asyncpg.connect(SCRATCH_DSN)
+    table = "procurement_package_wbs_nodes"
+    try:
+        async with conn.transaction():
+            await conn.execute("CREATE ROLE procurement_links_rls_probe NOLOGIN NOBYPASSRLS")
+            await conn.execute("GRANT USAGE ON SCHEMA public TO procurement_links_rls_probe")
+            flags = await conn.fetchrow(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = $1::regclass", table
+            )
+            assert tuple(flags) == (True, True)
+            await conn.execute(f"GRANT SELECT, UPDATE ON public.{table} TO procurement_links_rls_probe")
+            await conn.execute("SET LOCAL ROLE procurement_links_rls_probe")
+            for tenant, rows in (("", 0), (str(outsider), 0), (str(owner), expected)):
+                await conn.execute("SELECT set_config('app.current_tenant', $1, true)", tenant)
+                assert await conn.fetchval(f"SELECT count(*) FROM public.{table}") == rows
+            await conn.execute("SELECT set_config('app.current_tenant', $1, true)", str(outsider))
+            assert await conn.execute(f"UPDATE public.{table} SET position = position") == "UPDATE 0"
+            await conn.execute("RESET ROLE")
+            await conn.execute(f"REVOKE ALL ON public.{table} FROM procurement_links_rls_probe")
+            await conn.execute("REVOKE USAGE ON SCHEMA public FROM procurement_links_rls_probe")
+            await conn.execute("DROP ROLE procurement_links_rls_probe")
+    finally:
+        await conn.close()
