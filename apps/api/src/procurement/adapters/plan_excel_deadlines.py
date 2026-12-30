@@ -16,6 +16,7 @@ _SOURCE_LABELS = {
     ProcurementTimingOrigin.USER_CONFIRMED: "Confirmación del usuario",
     ProcurementTimingOrigin.SUPPLIER_CONFIRMED: "Confirmación del proveedor",
     ProcurementTimingOrigin.PROJECT_DEFAULT: "Valor por defecto del proyecto",
+    ProcurementTimingOrigin.C2PRO_ESTIMATE: "Estimación de C2Pro",
 }
 
 
