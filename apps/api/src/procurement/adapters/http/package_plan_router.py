@@ -533,6 +533,26 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
     )
 
 
+class ContractedPart(_Strict):
+    item_code: str
+    description: str | None = None
+    amount: str
+    currency: str
+
+
+class ContractedParts(_Strict):
+    parts: list[ContractedPart] = []
+
+
+@router.get("/contracted-parts", response_model=ContractedParts)
+async def read_contracted_parts(
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ContractedParts:
+    """Partidas contratadas del proyecto, para elegir de dónde cuelga una línea de coste."""
+
+    return ContractedParts(parts=[ContractedPart(**part) for part in await repo.read_contracted_parts()])
+
+
 @router.get("/packages/{package_id}/costs", response_model=PackageCostsDetail,
             responses={404: {"description": "Package not found"}})
 async def read_package_costs(

@@ -87,6 +87,14 @@ ORDER BY p.id, l.role, l.item_code
 """)
 
 
+_CONTRACTED_PARTS = text("""
+SELECT item_code, description, amount, currency
+FROM budget_forecast_lines
+WHERE tenant_id = :tenant AND project_id = :project AND role = 'contracted'
+ORDER BY item_code
+""")
+
+
 class PackagePlanRepository:
     def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
         self.db = db
@@ -101,6 +109,20 @@ class PackagePlanRepository:
         # One statement so package, components, history and baseline are from the same snapshot.
         result = await self.db.execute(_READ_PACKAGES, {**self.scope, "package": package_id, "as_of": None})
         return [dict(row) for row in result.mappings()]
+
+    async def read_contracted_parts(self) -> list[dict[str, Any]]:
+        """Partidas contratadas del proyecto: la lista de la que cuelga cada línea de coste."""
+
+        result = await self.db.execute(_CONTRACTED_PARTS, self.scope)
+        return [
+            {
+                "item_code": row["item_code"],
+                "description": row["description"],
+                "amount": str(row["amount"]),
+                "currency": row["currency"],
+            }
+            for row in result.mappings()
+        ]
 
     async def read_plan_snapshot(self, *, as_of: date) -> dict[str, Any]:
         result = await self.db.execute(_TREE_AND_PACKAGES, {**self.scope, "package": None, "as_of": as_of})
