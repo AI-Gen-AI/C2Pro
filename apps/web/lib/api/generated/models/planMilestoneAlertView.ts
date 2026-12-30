@@ -50,4 +50,5 @@ export interface PlanMilestoneAlertView {
   severity: AlertSeverity;
   band: MilestoneBand;
   missing_reason: string | null;
+  is_estimate?: boolean;
 }

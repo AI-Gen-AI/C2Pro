@@ -14721,6 +14721,10 @@ components:
           - type: string
           - type: 'null'
           title: Missing Reason
+        is_estimate:
+          type: boolean
+          title: Is Estimate
+          default: false
       additionalProperties: false
       type: object
       required:
@@ -15888,6 +15892,9 @@ components:
             format: date
           - type: 'null'
           title: Buy By
+        is_estimate:
+          type: boolean
+          title: Is Estimate
         days_remaining:
           anyOf:
           - type: integer
@@ -15911,6 +15918,7 @@ components:
       required:
       - package_id
       - buy_by
+      - is_estimate
       - days_remaining
       - band
       - purchased

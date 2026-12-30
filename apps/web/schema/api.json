@@ -21419,6 +21419,11 @@
               }
             ],
             "title": "Missing Reason"
+          },
+          "is_estimate": {
+            "type": "boolean",
+            "title": "Is Estimate",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -23122,6 +23127,10 @@
             ],
             "title": "Buy By"
           },
+          "is_estimate": {
+            "type": "boolean",
+            "title": "Is Estimate"
+          },
           "days_remaining": {
             "anyOf": [
               {
@@ -23165,6 +23174,7 @@
         "required": [
           "package_id",
           "buy_by",
+          "is_estimate",
           "days_remaining",
           "band",
           "purchased",
@@ -24991,12 +25001,12 @@
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "default": "EUR"
+            "title": "Currency"
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "required": ["currency"],
         "title": "SetPackageAmount"
       },
       "SetPackageCritical": {
