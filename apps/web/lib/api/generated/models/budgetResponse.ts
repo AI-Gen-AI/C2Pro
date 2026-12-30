@@ -49,6 +49,7 @@ export interface BudgetResponse {
   items: BudgetItemResponse[];
   source_line_items?: BudgetSourceLineItemResponse[];
   declared_totals?: BudgetDeclaredTotalResponse[];
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   total_budget?: string;
   spent_amount?: string | null;
   remaining_budget?: string | null;

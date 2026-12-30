@@ -175,6 +175,8 @@ export function PackageCostsEditor({
   onSaveAmount,
   onLinkCostLine,
   onUnlinkCostLine,
+  canEdit = true,
+  linesError = false,
 }: Readonly<{
   reference: string;
   costs: PackageCosts;
@@ -183,6 +185,10 @@ export function PackageCostsEditor({
   onSaveAmount: (amount: Money | null, currency: string) => void;
   onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
   onUnlinkCostLine: (itemCode: string) => void;
+  /** Sin permiso de edición no se pintan los formularios ni el botón de desenlazar. */
+  canEdit?: boolean;
+  /** La lectura de las líneas del paquete falló: se dice, no se pinta una lista vacía. */
+  linesError?: boolean;
 }>) {
   const ids = useId();
   const [amount, setAmount] = useState(costs.purchased ?? "");
@@ -192,7 +198,8 @@ export function PackageCostsEditor({
 
   function saveAmount(event: FormEvent) {
     event.preventDefault();
-    onSaveAmount(amount.trim() === "" ? null : amount.trim(), currency);
+    // Se acepta la coma decimal (1250,50): el servidor espera punto.
+    onSaveAmount(amount.trim() === "" ? null : amount.trim().replace(",", "."), currency);
   }
 
   function linkLine(event: FormEvent) {
@@ -221,6 +228,7 @@ export function PackageCostsEditor({
         )}
       </header>
 
+      {canEdit ? (
       <form className="flex flex-wrap items-end gap-3" onSubmit={saveAmount}>
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor={`${ids}-amount`}>
@@ -246,11 +254,18 @@ export function PackageCostsEditor({
             onChange={(event) => setCurrency(event.target.value.toUpperCase())}
           />
         </div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || currency.trim() === ""}>
           Guardar importe
         </Button>
+        {currency.trim() === "" ? (
+          <p className="text-sm text-muted-foreground">
+            Sin moneda no se guarda un importe: la lectura no la supone, así que la escritura la pide.
+          </p>
+        ) : null}
       </form>
+      ) : null}
 
+      {canEdit ? (
       <form className="flex flex-wrap items-end gap-3" onSubmit={linkLine}>
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor={`${ids}-item`}>
@@ -278,6 +293,13 @@ export function PackageCostsEditor({
           Enlazar línea
         </Button>
       </form>
+      ) : null}
+
+      {linesError ? (
+        <p role="alert" className="text-sm text-destructive">
+          No se pudieron leer las líneas de coste de este paquete. Vuelve a intentarlo.
+        </p>
+      ) : null}
 
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
@@ -296,14 +318,16 @@ export function PackageCostsEditor({
                 {formatMoney(line.amount, line.currency ?? null)}
               </span>
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending}
-              onClick={() => onUnlinkCostLine(line.item_code)}
-            >
-              Desenlazar
-            </Button>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => onUnlinkCostLine(line.item_code)}
+              >
+                Desenlazar
+              </Button>
+            ) : null}
           </li>
         ))}
       </ul>

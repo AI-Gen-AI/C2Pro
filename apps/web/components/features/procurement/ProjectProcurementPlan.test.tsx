@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   needActivities: vi.fn(),
   needPreview: vi.fn(),
   save: vi.fn(),
+  setCritical: vi.fn(),
   wbs: vi.fn(),
   auth: { isLoaded: true, userId: "actor-1", orgId: "org-1" },
   profile: {
@@ -23,6 +24,35 @@ vi.mock("@/lib/api/generated/authentication/authentication", () => ({
   useGetMeApiV1AuthMeGet: () => mock.profile,
 }));
 vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
+  // La pantalla de importes vive dentro de esta página: sus enganches también se simulan.
+  getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey: (projectId: string) => [
+    "procurement-plan",
+    projectId,
+  ],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey: (
+    projectId: string,
+    packageId: string,
+  ) => ["package-costs", projectId, packageId],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions: (
+    projectId: string,
+    packageId: string,
+  ) => ({
+    queryKey: ["package-costs", projectId, packageId],
+    queryFn: async () => ({ currency: "EUR", lines: [] }),
+  }),
+  useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: () => ({
+    data: { packages: [], package_costs: [], node_costs: [] },
+    isLoading: false,
+    isError: false,
+  }),
+  useSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut: () => ({
+    mutate: () => undefined,
+  }),
+  useLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost: () => ({
+    mutate: () => undefined,
+  }),
+  useUnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete:
+    () => ({ mutate: () => undefined }),
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: mock.load,
   listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet:
     mock.needActivities,
@@ -30,6 +60,8 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
     mock.needPreview,
   createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost:
     mock.save,
+  setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut:
+    mock.setCritical,
 }));
 const approved = { approved: true, baseline_id: "wbs-1" };
 const nodes = [
@@ -71,6 +103,7 @@ const saved = {
   wbs_history: [],
   current_status: null,
   status_history: [],
+  critical: false,
 };
 
 beforeEach(() => {
@@ -288,6 +321,7 @@ describe("Plan de compras", () => {
     mock.load
       .mockResolvedValueOnce({ ...project, packages: [] })
       .mockResolvedValue({ ...project, packages: [saved] });
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     const user = start();
     const form = await fill(user);
     await user.selectOptions(form.getByLabelText("Incoterm 2020"), "FCA");
@@ -305,6 +339,10 @@ describe("Plan de compras", () => {
     );
     await user.click(form.getByRole("button", { name: "Guardar paquete" }));
     expect(await screen.findByText("Paquete registrado.")).toBeVisible();
+    // El plan se lee con dos claves distintas: al registrar un paquete se invalidan las dos.
+    const invalidated = invalidateSpy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(invalidated).toContain(JSON.stringify(["procurement-plan", "org-1", "actor-1", "project-1"]));
+    expect(invalidated).toContain(JSON.stringify(["procurement-plan", "project-1"]));
     expect(mock.save).toHaveBeenCalledWith("project-1", {
       reference: "BUY-10",
       name: "Paquete de montaje",

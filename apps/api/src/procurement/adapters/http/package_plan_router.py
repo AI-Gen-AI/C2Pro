@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import (
@@ -147,6 +148,8 @@ class ProcurementPackageView(_Strict):
     wbs_history: list[ProcurementWBSLinkHistory]
     current_status: ProcurementPackageStatusEvent | None
     status_history: list[ProcurementPackageStatusEvent]
+    # Criticidad introducida a mano; no se deriva del camino crítico. Falso por defecto.
+    critical: bool
 
 
 class PurchaseDeadlineView(_Strict):
@@ -229,6 +232,7 @@ def _package(row: Mapping[str, Any]) -> ProcurementPackageView:
         incoterm=ProcurementIncoterm(code=row["incoterm_code"], place=row["incoterm_place"]) if row["incoterm_code"] else None,
         components=row["components"], wbs_history=row["wbs_history"],
         current_status=history[0] if history else None, status_history=history,
+        critical=row["critical"],
     )
 
 
@@ -248,11 +252,11 @@ def _integrity_error(exc: IntegrityError) -> HTTPException | None:
 async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
-    as_of = datetime.now(UTC).date()
+    # Paquetes, WBS e importes salen del mismo snapshot: una sola consulta, no dos lecturas.
+    # El día del proyecto es el de Madrid, que es lo que fecha el plan y la restricción de la base.
+    as_of = _project_today()
     snapshot = await repo.read_plan_snapshot(as_of=as_of)
-    return _project_plan(
-        snapshot, project_id=project_id, as_of=as_of, costs=await repo.read_cost_rows(),
-    )
+    return _project_plan(snapshot, project_id=project_id, as_of=as_of, costs=snapshot["costs"])
 
 
 def _cost_fields(summary: Any) -> dict[str, Any]:
@@ -263,14 +267,20 @@ def _cost_fields(summary: Any) -> dict[str, Any]:
         "unbudgeted_cost": summary.unbudgeted_cost,
     }
 
+def _jsonb_value(value: Any, parse: Callable[[str], Any]) -> Any:
+    """El snapshot del plan llega del jsonb: fechas y marcas de tiempo vuelven como texto."""
+
+    return parse(value) if isinstance(value, str) else value
+
+
 def _confirmed_limit(row: Mapping[str, Any]) -> Any:
     """«Comprar antes de» del paquete, solo con la confirmación persistida."""
 
     origin = row["route_order_evidence_origin"]
     return purchase_limit(
-        required_on_site=row["required_on_site"],
+        required_on_site=_jsonb_value(row["required_on_site"], date.fromisoformat),
         lead_days=row["lead_days"],
-        confirmed_at=row["timing_confirmed_at"],
+        confirmed_at=_jsonb_value(row["timing_confirmed_at"], datetime.fromisoformat),
         confirmed_by=row["timing_confirmed_by"],
         evidence_origin=ProcurementTimingOrigin(origin) if origin else None,
         evidence_ref=row["route_order_evidence_ref"],
@@ -292,8 +302,9 @@ def _project_plan(
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
         buy_by=_confirmed_limit(by_package_id[str(package.id)]),
         lead_days=by_package_id[str(package.id)]["lead_days"],
-        # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
-        # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
+        # Criticidad persistida del paquete: sin ella el proyector no puede distinguir el
+        # umbral estándar del crítico y no pinta banda «Justo».
+        critical=by_package_id[str(package.id)]["critical"],
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
         node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
@@ -323,13 +334,17 @@ def _project_plan(
     # El roll-up por nodo se agrupa por el código del nodo en texto y vuelve a UUID al montar la vista.
     # Cada paquete entra con su moneda: un nodo que mezcla monedas no suma, se queda «sin dato».
     by_node: dict[str, list[tuple[str | None, PackageCosts]]] = {}
-    node_currency: dict[str, str | None] = {}
     for package in packages:
         key = str(package.wbs.node_id)
         by_node.setdefault(key, []).append((package_currency[package.id], summaries[package.id]))
-        node_currency.setdefault(key, package_currency[package.id])
+    # La moneda del nodo es la que comparten sus paquetes; si mezclan o falta en alguno,
+    # el nodo no muestra moneda ni importes (no se hereda la del primero que llegue).
     node_costs = [
-        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
+        PackageCostsByNode(
+            node_id=UUID(node_id),
+            currency=_shared_currency(by_node[node_id]) or "",
+            **_cost_fields(summary),
+        )
         for node_id, summary in rollup_by_node(by_node).items()
     ]
     return ProcurementPlanView(
@@ -452,6 +467,26 @@ async def reassign_procurement_package(
     return result
 
 
+class SetPackageCritical(_Strict):
+    critical: bool
+
+
+@router.put("/packages/{package_id}/critical", response_model=ProcurementPackageView,
+            dependencies=[Depends(require_package_plan_editor)],
+            responses={404: {"description": "Package not found"}})
+async def set_package_critical(
+    package_id: UUID, body: SetPackageCritical, repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ProcurementPackageView:
+    """Marca o desmarca el paquete como crítico; es un dato de entrada, no un cálculo."""
+
+    if not await repo.set_critical(package_id, critical=body.critical):
+        raise HTTPException(404, "Package not found")
+    (row,) = await repo.read(package_id)
+    result = _package(row)
+    await repo.db.commit()
+    return result
+
+
 @router.post("/packages/{package_id}/status-events", status_code=status.HTTP_201_CREATED,
              response_model=ProcurementPackageStatusEvent, dependencies=[Depends(require_package_plan_editor)],
              responses={404: {"description": "Package not found"}})
@@ -459,7 +494,7 @@ async def record_procurement_package_status(
     package_id: UUID, body: RecordProcurementPackageStatus, actor: User = Depends(get_current_user),
     repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPackageStatusEvent:
-    if body.effective_on > datetime.now(UTC).date():
+    if body.effective_on > _project_today():
         raise HTTPException(422, "A package milestone cannot be dated in the future")
     try:
         row = await repo.record_status(package_id, event_id=uuid4(), actor_id=actor.id,
@@ -509,12 +544,27 @@ class PackageCostsDetail(PackageCostsView):
 
 class SetPackageAmount(_Strict):
     amount: Money | None = None
-    currency: Currency = "EUR"
+    # Sin moneda no se escribe: la lectura no la supone, así que la escritura la exige.
+    currency: Currency
 
 
 class LinkPackageCostLine(_Strict):
     item_code: ItemCode
     parent_item_code: ItemCode | None = None
+
+
+PROJECT_TIMEZONE = ZoneInfo("Europe/Madrid")
+
+
+def _project_today(now: datetime | None = None) -> date:
+    """El día del proyecto, no el de Greenwich: a primera hora UTC va un día por detrás."""
+    return (now or datetime.now(UTC)).astimezone(PROJECT_TIMEZONE).date()
+
+
+def _shared_currency(entries: Sequence[tuple[str | None, PackageCosts]]) -> str | None:
+    """La única moneda del nodo, o None si mezcla o le falta a alguno."""
+    currencies = {currency for currency, _ in entries}
+    return currencies.pop() if len(currencies) == 1 and None not in currencies else None
 
 
 def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:

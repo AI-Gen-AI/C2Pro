@@ -250,7 +250,7 @@ class LangSmithClient:
             return
         self._client.create_feedback(
             run_id=run_uuid,
-            key="c2pro_feedback",
+            key=key,
             score=safe_telemetry({"value": score}).get("value"),
         )
 
