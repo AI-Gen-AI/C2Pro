@@ -54,8 +54,17 @@ _ROLE = re.compile(
 # For legal entities this first pass recognizes an explicit corporate designation in a narrow
 # Spanish form. The literal name is never returned (even a company name may include a person).
 # A name containing a redaction, an identifier or a second sentence is not a safe designation.
+# Un condicional dentro del nombre de la sociedad no designa a nadie: puede designar a una
+# sociedad u otra según el caso, y leerlo como firme sería atribuir un rol que el contrato no da.
+_CONDITIONAL = re.compile(
+    r"\b(?:si|cuando|salvo|siempre que|en su caso|si procede|si aplica|cuando proceda|"
+    r"eventualmente|podr[íi]a|podr[íi]an|se propone|se propondr[áa]|alternativamente|o bien|"
+    r"en su defecto|sujeto a|condicionad[oa]|previa|una vez)\b",
+    re.IGNORECASE,
+)
 _ENTITY = re.compile(
-    rf"se designa a la sociedad [^\[\]<>@.?!;:]{{2,120}}\bs[.]\s*(?:l|a)[.] como (?P<role>{_TERMS})[.]?",
+    rf"se designa a la sociedad (?P<entity>[^\[\]<>@.?!;:]{{2,120}})\bs[.]\s*(?:l|a)[.] "
+    rf"como (?P<role>{_TERMS})[.]?",
     re.IGNORECASE,
 )
 
@@ -71,6 +80,8 @@ def recognize_contract_designation(sanitized_clause: str) -> ContractDesignation
         key, label = _ROLE_TERMS[match["role"].casefold()]
         return ContractDesignation(ContractDesignationKind.ROLE, key, label)
     if match := _ENTITY.fullmatch(clause):
+        if _CONDITIONAL.search(match["entity"]):
+            return None
         key, label = _ROLE_TERMS[match["role"].casefold()]
         return ContractDesignation(
             ContractDesignationKind.LEGAL_ENTITY, key, f"Entidad designada: {label.lower()}"

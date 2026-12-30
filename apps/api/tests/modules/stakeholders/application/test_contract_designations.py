@@ -80,6 +80,11 @@ async def test_company_designation_is_distinguished_from_a_role_without_exposing
         "Se designa a [PERSON_001] como persona responsable del correo electrónico.",
         "Se designa a la sociedad [PERSON_001] S.L. como contratista.",
         "Se designa a la sociedad Entidad Sintética como contratista.",
+        # Un condicional dentro del nombre de la sociedad tampoco designa: no se sabe a quién.
+        "Se designa a la sociedad Entidad Sintética, en su caso, S.L. como contratista.",
+        "Se designa a la sociedad Entidad Sintética, si procede, S.L. como contratista.",
+        "Se designa a la sociedad Entidad Sintética, cuando proceda, S.L. como contratista.",
+        "Se designa a la sociedad Entidad Sintética o bien Entidad Alternativa, S.L. como contratista.",
         "Se designa como responsable de calidad. El párrafo siguiente indica que es un ejemplo.",
     ],
 )
