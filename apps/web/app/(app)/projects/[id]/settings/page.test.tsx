@@ -210,4 +210,24 @@ describe("ProjectSettingsPage", () => {
     expect(refetchMock).not.toHaveBeenCalled();
     expect(screen.queryByText("Ajustes guardados.")).toBeNull();
   });
+
+  it("una recarga en segundo plano no pisa lo que se está escribiendo y avisa de cambios sin guardar", async () => {
+    useParamsMock.mockReturnValue({ id: "p2" });
+    // El proyecto llega, se escribe en el formulario y después llega otra lectura del
+    // servidor con el mismo id: el borrador no puede volver al valor del servidor.
+    useProjectMock.mockReturnValue({
+      data: { id: "p2", name: "Atlas", status: "active", phase: "OFERTA", version: 2 },
+      refetch: vi.fn(),
+    });
+    const { rerender } = renderWithProviders(<ProjectSettingsPage />);
+
+    const name = screen.getByLabelText(/nombre/i);
+    fireEvent.change(name, { target: { value: "Atlas renombrado" } });
+    expect(screen.getByTestId("unsaved-changes")).toBeInTheDocument();
+
+    // Llega una recarga en segundo plano con los datos del servidor.
+    rerender(<ProjectSettingsPage />);
+    await waitFor(() => expect(name).toHaveValue("Atlas renombrado"));
+    expect(screen.getByTestId("unsaved-changes")).toBeInTheDocument();
+  });
 });

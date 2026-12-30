@@ -78,9 +78,12 @@ export default function ProjectSettingsPage() {
   const [draft, setDraft] = useState<ProjectSettingsDraft>(EMPTY_DRAFT);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // El formulario se marca sucio al primer cambio: una recarga en segundo plano no puede
+  // pisar lo que la persona está escribiendo.
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    if (!project) {
+    if (!project || dirty) {
       return;
     }
 
@@ -97,7 +100,12 @@ export default function ProjectSettingsPage() {
       currency: project.currency ?? "",
       phase: phaseOf((project as { phase?: unknown }).phase),
     });
-  }, [project]);
+  }, [project, dirty]);
+
+  function updateDraft(patch: Partial<ProjectSettingsDraft>) {
+    setDirty(true);
+    setDraft((current) => ({ ...current, ...patch }));
+  }
 
   const projectName = project?.name?.trim() || projectId;
 
@@ -125,6 +133,7 @@ export default function ProjectSettingsPage() {
         },
       });
       setSaveMessage("Ajustes guardados.");
+      setDirty(false);
     } catch (saveErr) {
       if (isConfirmedServerRejection(saveErr)) {
         setSaveError(
@@ -187,7 +196,7 @@ export default function ProjectSettingsPage() {
               id="project-name"
               value={draft.name}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, name: event.target.value }))
+                updateDraft({ name: event.target.value })
               }
             />
           </div>
@@ -197,7 +206,7 @@ export default function ProjectSettingsPage() {
               id="project-code"
               value={draft.code}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, code: event.target.value }))
+                updateDraft({ code: event.target.value })
               }
             />
           </div>
@@ -207,10 +216,7 @@ export default function ProjectSettingsPage() {
               id="project-description"
               value={draft.description}
               onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  description: event.target.value,
-                }))
+                updateDraft({ description: event.target.value })
               }
               rows={4}
             />
@@ -221,10 +227,7 @@ export default function ProjectSettingsPage() {
               id="project-type"
               value={draft.project_type}
               onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  project_type: event.target.value,
-                }))
+                updateDraft({ project_type: event.target.value })
               }
             />
           </div>
@@ -233,7 +236,7 @@ export default function ProjectSettingsPage() {
             <Select
               value={draft.status}
               onValueChange={(value) =>
-                setDraft((current) => ({ ...current, status: value }))
+                updateDraft({ status: value })
               }
             >
               <SelectTrigger id="project-status">
@@ -254,7 +257,7 @@ export default function ProjectSettingsPage() {
               className="h-10 rounded-md border bg-background px-3 text-sm"
               value={draft.phase}
               onChange={(event) =>
-                setDraft((current) => ({ ...current, phase: phaseOf(event.target.value) }))
+                updateDraft({ phase: phaseOf(event.target.value) })
               }
             >
               <option value="">Sin indicar</option>
@@ -270,10 +273,7 @@ export default function ProjectSettingsPage() {
               inputMode="numeric"
               value={draft.estimated_budget}
               onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  estimated_budget: event.target.value,
-                }))
+                updateDraft({ estimated_budget: event.target.value })
               }
             />
           </div>
@@ -283,10 +283,7 @@ export default function ProjectSettingsPage() {
               id="project-currency"
               value={draft.currency}
               onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  currency: event.target.value,
-                }))
+                updateDraft({ currency: event.target.value })
               }
             />
           </div>
@@ -306,6 +303,11 @@ export default function ProjectSettingsPage() {
           ) : null}
           {!saveMessage && (saveError || error) ? (
             <p className="text-sm text-destructive" role="alert" data-testid="project-save-error">
+              {dirty ? (
+                <p className="text-sm text-muted-foreground" data-testid="unsaved-changes">
+                  Tienes cambios sin guardar en este formulario.
+                </p>
+              ) : null}
               {saveError ?? "No se pudo guardar el proyecto. Inténtalo de nuevo."}
             </p>
           ) : null}
