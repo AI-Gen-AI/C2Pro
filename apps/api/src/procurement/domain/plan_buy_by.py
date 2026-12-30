@@ -1,17 +1,19 @@
 """C2 launch limit for verified supply and subcontract paths (ADR-037 D4)."""
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from uuid import UUID
 
 from src.procurement.domain.package_deadlines import (
     DeadlineValue,
+    NotApplicable,
     OnSiteDate,
     ProcurementDuration,
     ProcurementTimingOrigin,
     TimingEvidence,
 )
-from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, PackageTimingRevision
+from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, TimingScope
 
 
 class MixedRelationship(StrEnum):
@@ -25,40 +27,69 @@ class PurchaseAnchors:
     execution_start: OnSiteDate | None = None
 
 
-def confirmed_purchase_anchors(
-    revision: PackageTimingRevision | None, *, verified_current_activity: ApprovedActivity | None,
+def persisted_purchase_anchors(
+    *,
+    scope: TimingScope,
+    required_on_site: date | None,
+    timing_confirmed_at: datetime | None,
+    timing_confirmed_by: UUID | None,
+    verified_current_activity: ApprovedActivity | None,
+    evidence_ref: str | None = None,
 ) -> PurchaseAnchors:
-    """No current authority or saved confirmation means no operative dates."""
-    if (revision is None or not revision.confirmed or revision.confirmed_at is None
-            or verified_current_activity is None or revision.activity != verified_current_activity):
+    """Anchors come from the confirmation the plan already stores (ADR-037 D4).
+
+    Nada de borradores: sin fecha y autor de confirmación persistidos, o sin actividad aprobada
+    vigente que la respalde, no hay fechas operativas. La pantalla dirá «sin fecha confirmada» en
+    vez de inventar una.
+    """
+
+    if timing_confirmed_at is None or timing_confirmed_by is None or verified_current_activity is None:
         return PurchaseAnchors()
+    if timing_confirmed_at.tzinfo is None or timing_confirmed_at.utcoffset() is None:
+        raise ValueError("confirmation time requires a timezone")
     activity = verified_current_activity
-    if (revision.scope.tenant_id, revision.scope.project_id) != (activity.tenant_id, activity.project_id):
+    if (scope.tenant_id, scope.project_id) != (activity.tenant_id, activity.project_id):
         return PurchaseAnchors()
-    needed = revision.values.required_on_site
+    reference = (evidence_ref or "").strip() or (
+        f"purchase-plan:{scope.package_id}:{timing_confirmed_at.astimezone(UTC).isoformat()}"
+    )
+    needed = (
+        OnSiteDate(
+            required_on_site,
+            TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, reference),
+        )
+        if required_on_site is not None
+        else None
+    )
     return PurchaseAnchors(
-        OnSiteDate(needed, TimingEvidence(
-            ProcurementTimingOrigin.USER_CONFIRMED, f"purchase-plan:{revision.scope.package_id}:{revision.version}",
-        )) if needed is not None else None,
-        OnSiteDate(activity.approved_start, TimingEvidence(
-            ProcurementTimingOrigin.APPROVED_SOURCE, f"{activity.schedule_revision_id}:{activity.locator}",
-        )),
+        needed,
+        OnSiteDate(
+            activity.approved_start,
+            TimingEvidence(
+                ProcurementTimingOrigin.APPROVED_SOURCE,
+                f"{activity.schedule_revision_id}:{activity.locator}",
+            ),
+        ),
     )
 
 
 @dataclass(frozen=True, slots=True)
 class SupplyPath:
+    """Etapas guardadas del recorrido más el ciclo de compra de D4."""
+
     needed_on_site: OnSiteDate | None = None
-    fabrication: ProcurementDuration | None = None
-    transport: ProcurementDuration | None = None
-    purchase_cycle: ProcurementDuration | None = None
+    fabrication: ProcurementDuration | NotApplicable | None = None
+    inspection_or_fat: ProcurementDuration | NotApplicable | None = None
+    transport: ProcurementDuration | NotApplicable | None = None
+    customs: ProcurementDuration | NotApplicable | None = None
+    purchase_cycle: ProcurementDuration | NotApplicable | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SubcontractPath:
     execution_start: OnSiteDate | None = None
-    mobilization: ProcurementDuration | None = None
-    contracting_cycle: ProcurementDuration | None = None
+    mobilization: ProcurementDuration | NotApplicable | None = None
+    contracting_cycle: ProcurementDuration | NotApplicable | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,25 +106,40 @@ def _verified(evidence: TimingEvidence) -> bool:
 def _path(
     anchor_name: str,
     anchor: OnSiteDate | None,
-    terms: tuple[tuple[str, ProcurementDuration | None], ...],
+    terms: tuple[tuple[str, ProcurementDuration | NotApplicable | None], ...],
 ) -> BuyBy:
-    dates = ((anchor_name, anchor),)
-    gaps = tuple(name for name, item in (*dates, *terms) if item is None or not _verified(item.evidence))
-    if anchor is None or gaps:
-        return BuyBy(missing_inputs=gaps)
-    active = tuple(duration for _, duration in terms if duration is not None)
-    days = sum(duration.calendar_days for duration in active)
+    # «No aplica» no suma días pero deja su evidencia; «sin dato» no calcula nada.
+    gaps = tuple(name for name, item in terms if item is None)
+    if anchor is None:
+        gaps = (anchor_name, *gaps)
+    if gaps:
+        return BuyBy(missing_inputs=tuple(dict.fromkeys(gaps)))
+    active = tuple(item for _, item in terms if isinstance(item, ProcurementDuration))
+    if any(not _verified(item.evidence) for item in active) or not _verified(anchor.evidence):
+        return BuyBy(missing_inputs=tuple(name for name, item in terms
+                                          if isinstance(item, ProcurementDuration) and not _verified(item.evidence))
+                     or (anchor_name,))
+    days = sum(item.calendar_days for item in active)
     try:
         limit = anchor.value - timedelta(days=days)
     except OverflowError:
         return BuyBy(missing_inputs=("buy_by_out_of_range",))
-    sources = tuple(dict.fromkeys((anchor.evidence, *(duration.evidence for duration in active))))
-    return BuyBy(DeadlineValue(limit, sources), days)
+    evidence = [anchor.evidence]
+    for _, item in terms:
+        if isinstance(item, ProcurementDuration):
+            evidence.append(item.evidence)
+        elif isinstance(item, NotApplicable):
+            evidence.append(item.evidence)
+    return BuyBy(DeadlineValue(limit, tuple(dict.fromkeys(evidence))), days)
 
 
 def supply_buy_by(path: SupplyPath) -> BuyBy:
     return _path("needed_on_site", path.needed_on_site, (
-        ("fabrication", path.fabrication), ("transport", path.transport), ("purchase_cycle", path.purchase_cycle),
+        ("fabrication", path.fabrication),
+        ("inspection_or_fat", path.inspection_or_fat),
+        ("transport", path.transport),
+        ("customs", path.customs),
+        ("purchase_cycle", path.purchase_cycle),
     ))
 
 
