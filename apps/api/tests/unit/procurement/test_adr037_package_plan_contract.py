@@ -34,6 +34,9 @@ def test_operational_procurement_contract_matches_checked_in_schema():
         f"{package}/amount": {"put"},
         f"{package}/costs": {"get", "post"},
         f"{package}/costs/{{item_code}}": {"delete"},
+        # La ruta de partidas contratadas es de la tarea «contratado» y viaja con su PR (#1552);
+        # se declara aquí porque la rama la expone y el contrato tiene que decir la verdad.
+        f"{root}/contracted-parts": {"get"},
     }
     paths = {path: ops for path, ops in live["paths"].items() if "/procurement-plan" in path}
     assert {path: set(ops) for path, ops in paths.items()} == expected_routes

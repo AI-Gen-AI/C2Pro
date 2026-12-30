@@ -102,7 +102,9 @@ _PRIORITY = {PurchaseBand.LATE: 0, PurchaseBand.TIGHT: 1, PurchaseBand.ON_TIME: 
 
 
 def _project_row(package: PlanPackage, *, as_of: date, policy: PurchasePolicy) -> PlanRow:
-    limit = package.confirmed_limit
+    # El estimado también da días y banda: se enseña marcado, no se esconde. Si no, el
+    # calendario no puede incluirlo y el paquete parece no tener plazo.
+    limit = package.shown_limit
     days = (limit - as_of).days if limit is not None else None
     band = None
     if not package.purchased and days is not None:

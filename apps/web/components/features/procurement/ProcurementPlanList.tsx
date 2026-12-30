@@ -188,8 +188,10 @@ function CoverageRow({
                   {item.reference} · {item.name}{" "}
                   {date ? (
                     <>
-                      <TimeStamp date={date} /> (
-                      {remaining(deadlines.get(id)?.days_remaining)})
+                      <TimeStamp date={date} />
+                      {remaining(deadlines.get(id)?.days_remaining)
+                        ? ` (${remaining(deadlines.get(id)?.days_remaining)})`
+                        : null}
                     </>
                   ) : (
                     "· Sin fecha confirmada"

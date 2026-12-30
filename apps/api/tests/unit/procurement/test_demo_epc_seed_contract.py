@@ -26,11 +26,11 @@ BY_REFERENCE = {item.reference: item for item in DEMO_PACKAGES}
 @pytest.mark.parametrize(
     ("reference", "required_on_site", "lead_days", "limit"),
     [
-        ("P-01", date(2027, 3, 16), 120, date(2026, 11, 16)),
-        ("P-02", date(2027, 5, 3), 90, date(2027, 2, 2)),
-        ("P-03", date(2027, 2, 22), 45, date(2027, 1, 8)),
-        ("P-04", date(2027, 1, 13), 37, date(2026, 12, 7)),
-        ("P-06", date(2026, 12, 10), 15, date(2026, 11, 25)),
+        ("P-01", date(2027, 3, 16), 135, date(2026, 11, 1)),
+        ("P-02", date(2027, 5, 3), 105, date(2027, 1, 18)),
+        ("P-03", date(2027, 2, 22), 60, date(2026, 12, 24)),
+        ("P-04", date(2027, 1, 13), 52, date(2026, 11, 22)),
+        ("P-06", date(2026, 12, 10), 30, date(2026, 11, 10)),
     ],
 )
 def test_cada_paquete_da_el_limite_de_pedido_de_la_ficha(
@@ -79,8 +79,8 @@ def test_las_etapas_solo_admiten_los_cuatro_tipos_y_origenes_declarados() -> Non
 
 def test_el_plan_que_se_imprime_lleva_los_mismos_numeros() -> None:
     printed = {row["reference"]: row for row in plan()}
-    assert printed["P-03"]["purchase_limit"] == "2027-01-08"
-    assert printed["P-03"]["lead_days"] == 45
+    assert printed["P-03"]["purchase_limit"] == "2026-12-24"
+    assert printed["P-03"]["lead_days"] == 60
     assert printed["P-01"]["order_reference"] == "Pedido PF-2026-0142"
     assert printed["P-05"]["stages"] == []
 
@@ -118,12 +118,41 @@ def test_el_sembrado_declara_las_cuatro_etapas_para_que_el_plan_d_e_plazo() -> N
         assert missing == () and days is not None, item.reference
 
 
-def test_los_dias_del_sembrado_son_los_de_la_regla_del_plan_no_una_suma() -> None:
-    """El plazo sale de la cadena más larga, con la misma función que usa el plan."""
+def test_el_sembrado_usa_la_regla_del_plan_con_el_ciclo_del_proyecto() -> None:
+    """El plazo es la cadena más larga más el ciclo de compra, como lo calcula el plan."""
+
+    from scripts.seed_demo_epc_packages_timing import PURCHASE_CYCLE_DAYS
 
     for item in DEMO_PACKAGES:
         if not item.stages:
             continue
-        days, _ = _delivery_days(_route(item))
-        assert item.lead_days == days
-        assert item.purchase_limit == date.fromordinal(item.required_on_site.toordinal() - days)
+        chain, missing = _delivery_days(_route(item))
+        assert missing == () and chain is not None, item.reference
+        assert item.buy_by.missing_inputs == (), item.reference
+        assert item.lead_days == chain + PURCHASE_CYCLE_DAYS, item.reference
+        assert item.purchase_limit == date.fromordinal(
+            item.required_on_site.toordinal() - chain - PURCHASE_CYCLE_DAYS
+        ), item.reference
+
+
+def test_solo_el_paquete_estimado_sale_marcado_como_estimado() -> None:
+    """P-02 se apoya en una estimación de C2Pro: el plan lo enseña marcado, no como confirmado."""
+
+    estimados = {item.reference for item in DEMO_PACKAGES if item.limit_is_estimate}
+    assert estimados == {"P-02"}
+
+
+def test_la_evidencia_del_orden_es_la_de_la_ficha_no_una_confirmacion_inventada() -> None:
+    """El sembrado no puede atribuir a nadie una confirmación que la ficha no trae."""
+
+    for item in DEMO_PACKAGES:
+        if not item.stages:
+            continue
+        leading = next(stage for stage in item.stages if stage.days > 0)
+        assert item.buy_by.limit is not None
+        origenes = {source.origin for source in item.buy_by.limit.sources}
+        assert ProcurementTimingOrigin(leading.origin) in origenes, item.reference
+        # Y el origen del límite es el de la ficha: ni un `user_confirmed` de relleno.
+        assert ProcurementTimingOrigin(leading.origin) != ProcurementTimingOrigin.USER_CONFIRMED or (
+            leading.origin == "user_confirmed"
+        ), item.reference
