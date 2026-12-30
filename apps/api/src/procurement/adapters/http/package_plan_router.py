@@ -278,6 +278,12 @@ _STAGE_FIELDS = {
 }
 
 
+def _jsonb_value(value: Any, parse: Callable[[str], Any]) -> Any:
+    """El snapshot del plan llega del jsonb: fechas y marcas de tiempo vuelven como texto."""
+
+    return parse(value) if isinstance(value, str) else value
+
+
 def _duration(step: Mapping[str, Any]) -> ProcurementDuration:
     return ProcurementDuration(
         int(step["calendar_days"]),
@@ -319,7 +325,8 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
         if cycle_days is not None
         else None
     )
-    required = row["required_on_site"]
+    required = _jsonb_value(row["required_on_site"], date.fromisoformat)
+    confirmed_at = _jsonb_value(row["timing_confirmed_at"], datetime.fromisoformat)
     return supply_buy_by(
         SupplyPath(
             needed_on_site=(
@@ -327,7 +334,7 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
                     required,
                     TimingEvidence(
                         ProcurementTimingOrigin.USER_CONFIRMED,
-                        f"purchase-plan:{row['id']}:{row['timing_confirmed_at'].isoformat()}",
+                        f"purchase-plan:{row['id']}:{confirmed_at.isoformat()}",
                     ),
                 )
                 if required is not None
