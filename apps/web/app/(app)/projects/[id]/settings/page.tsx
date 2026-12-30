@@ -104,6 +104,18 @@ export default function ProjectSettingsPage() {
       return;
     }
 
+    const incomingVersion =
+      typeof (project as { version?: unknown }).version === "number"
+        ? (project as { version: number }).version
+        : 1;
+    // Una lectura del servidor con los mismos datos llega como objeto nuevo y con la misma
+    // versión: si ya está hidratado con esa versión no se vuelve a hidratar. Sin esta guarda,
+    // cada render produce un borrador nuevo, el efecto vuelve a correr y la pantalla no termina
+    // de asentarse nunca.
+    if (hydrated && versionRef.current === incomingVersion) {
+      return;
+    }
+
     const hydratedDraft: ProjectSettingsDraft = {
       name: project.name ?? "",
       code: project.code ?? "",
@@ -119,12 +131,9 @@ export default function ProjectSettingsPage() {
     };
     draftRef.current = hydratedDraft;
     setDraft(hydratedDraft);
-    versionRef.current =
-      typeof (project as { version?: unknown }).version === "number"
-        ? (project as { version: number }).version
-        : 1;
+    versionRef.current = incomingVersion;
     setHydrated(true);
-  }, [project]);
+  }, [project, hydrated]);
 
   function updateDraft(patch: Partial<ProjectSettingsDraft>) {
     // La marca vive también en una ref para que el efecto no se reejecute al limpiarla
