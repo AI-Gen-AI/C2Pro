@@ -123,6 +123,13 @@ jobs:
           asyncio.run(main())
           PY
 
+      # M-5: el proyecto sintético Demo-EPC-01 del que parte el recorrido del comprador
+      # (proyecto, autorización de cliente, administrador de IA, WBS aprobada, paquetes con
+      # fecha en obra y recorrido, y una alerta). Todo ficticio; el contrato lo sube la prueba.
+      - name: Seed synthetic Demo-EPC-01 buyer journey project
+        working-directory: apps/api
+        run: python -m tests.e2e_seed.seed_demo_epc_01 --confirm
+
       - name: Verify Clerk <-> local tenant linkage
         working-directory: apps/api
         run: python scripts/verify_e2e_tenant_link.py
@@ -195,6 +202,17 @@ jobs:
         # wizard; run side by side (Nightly 40224064215) both stalled at project creation, so they run
         # one after the other. This isolates them; it is not a finding about the cause.
         run: ./node_modules/.bin/playwright test --project=triplet-journey --workers=1 --reporter=list,json
+
+      # M-5: el recorrido del comprador, con su propio paso y su propio informe. Con
+      # C2PRO_AI_MOCK=1 la puerta de egreso no llega a evaluarse, así que la etapa del bloqueo
+      # de IA queda PENDIENTE y declarada en el log; el resto se exige.
+      - name: Run buyer journey (Demo-EPC-01, real backend, mock AI)
+        id: buyer_journey
+        if: always()
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-report/buyer-journey-results.json
+        run: ./node_modules/.bin/playwright test --project=buyer-journey --workers=1 --reporter=list,json
 
       # S2: a separate process reads the actual SQL tables of THIS Playwright
       # project, before cleanup destroys the job's migrated PostgreSQL database.

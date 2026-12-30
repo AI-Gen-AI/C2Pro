@@ -1459,6 +1459,14 @@ jobs:
           asyncio.run(main())
           PY
 
+      # M-5: el proyecto sintético Demo-EPC-01 del recorrido del comprador. Todo ficticio; el
+      # contrato lo sube la prueba por la interfaz. Sin este sembrado la prueba falla en vez de
+      # inventarse el proyecto.
+      - name: Seed synthetic Demo-EPC-01 buyer journey project
+        if: ${{ vars.RUN_FULL_E2E == 'true' && env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' && (env.CLERK_SECRET_KEY != '' || env.CLERK_TESTING_TOKEN != '') && env.CLERK_SECRET_KEY != '' }}
+        working-directory: apps/api
+        run: python -m tests.e2e_seed.seed_demo_epc_01 --confirm
+
       - name: Start E2E backend
         if: ${{ vars.RUN_FULL_E2E == 'true' && env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' && (env.CLERK_SECRET_KEY != '' || env.CLERK_TESTING_TOKEN != '') && env.CLERK_SECRET_KEY != '' }}
         run: |
@@ -1507,6 +1515,8 @@ jobs:
         run: |
           ./node_modules/.bin/playwright test src/tests/e2e/coherence-v1.spec.ts --project=chromium
           ./node_modules/.bin/playwright test src/tests/e2e/journeys/journey-3-wedge.spec.ts --grep '@real-backend' --project=chromium
+          # M-5: el recorrido del comprador sobre Demo-EPC-01 (propio proyecto y propio paso).
+          ./node_modules/.bin/playwright test src/tests/e2e/buyer-journey-demo-epc-01.spec.ts --project=buyer-journey
           # The pilot spec runs before pq-hitl-03.1: each Playwright run wipes test-results/,
           # and the next step uploads the screenshots pq-hitl-03.1 leaves there.
           ./node_modules/.bin/playwright test src/tests/e2e/pilot-review-surface.spec.ts --project=chromium
