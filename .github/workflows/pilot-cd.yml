@@ -1,0 +1,452 @@
+# Pilot continuous deployment (C2Pro M-3).
+#
+# WHAT IT DOES
+#   When CI on integration/journey-v1 is green for a commit, deploy API, worker
+#   and scheduler to the Railway pilot and the web app to Vercel from that SAME
+#   commit, then run an automatic smoke test (health, test login, read the plan
+#   of the synthetic project). A failed step stops the chain: nothing after it
+#   runs, and the run is annotated with what failed.
+#
+#   It waits for CI itself (polls the "CI Status" check run of the exact commit)
+#   instead of listening to a workflow_run event: workflow_run only fires from a
+#   workflow that exists on the default branch, and this one lives on
+#   integration/journey-v1.
+#
+# SAFE BY DEFAULT
+#   It is OFF until someone turns it on: every run starts with the gate job,
+#   which does nothing unless the repository variable PILOT_CD_ENABLED is
+#   exactly "true". Turning it off again is setting that variable to anything
+#   else (or deleting it). No code change is needed either way.
+#
+# WHAT TO CREATE (Settings -> Secrets and variables -> Actions)
+#   Secrets
+#     RAILWAY_TOKEN                    Railway *project token* for the pilot
+#                                      project + environment (sent as
+#                                      Project-Access-Token).
+#     VERCEL_TOKEN                     Vercel access token with deploy rights on
+#                                      the pilot web project.
+#     PILOT_CLERK_SECRET_KEY           Pilot Clerk *development* instance secret
+#                                      (sk_test_...). Used only to mint a
+#                                      short-lived session token for the smoke
+#                                      test. The script refuses a live key.
+#   Variables
+#     PILOT_CD_ENABLED                 "true" to activate. Anything else = off.
+#     PILOT_RAILWAY_SERVICE_API_ID     Railway service IDs (not names) of the
+#     PILOT_RAILWAY_SERVICE_WORKER_ID  pilot's three services. Project and
+#     PILOT_RAILWAY_SERVICE_SCHEDULER_ID  environment come from RAILWAY_TOKEN.
+#     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app.
+#     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
+#     PILOT_API_URL                    Pilot API base URL, e.g.
+#                                      https://<pilot-api-host>
+#     PILOT_WEB_URL                    Pilot web URL, e.g.
+#                                      https://<pilot-web-host>
+#     PILOT_CLERK_TEST_EMAIL           Clerk user used for the smoke login.
+#     PILOT_CLERK_TEST_ORG_ID          Optional: organization that carries the
+#                                      pilot tenant. Omitted, the smoke uses the
+#                                      user's only membership and fails if the
+#                                      user has more than one.
+#     PILOT_SMOKE_PROJECT_ID           Synthetic project whose plan is read.
+#     PILOT_ALERT_WEBHOOK_URL          Optional: receives one JSON line when a
+#                                      run fails.
+#
+# WHY THIS FILE CHANGES NOTHING ELSE
+#   It is additive: no existing workflow, trigger, secret or platform setting is
+#   touched, and while PILOT_CD_ENABLED is not "true" it cannot deploy anything.
+
+name: Pilot CD
+
+on:
+  push:
+    branches: ["integration/journey-v1"]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to deploy (default: current integration/journey-v1 tip)"
+        required: false
+        type: string
+
+# One pilot deploy at a time. A running deploy is never cancelled by the next
+# push; the newer run waits its turn.
+concurrency:
+  group: pilot-cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+
+env:
+  PILOT_BRANCH: integration/journey-v1
+  RAILWAY_ENDPOINT: https://backboard.railway.com/graphql/v2
+  # AI-Gen-AI/C2Pro on GitHub, as Vercel's gitSource wants it.
+  PILOT_VERCEL_GIT_REPO_ID: "1006675696"
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    outputs:
+      deploy: ${{ steps.switch.outputs.deploy }}
+      sha: ${{ steps.switch.outputs.sha }}
+    steps:
+      - name: Check the pilot CD switch
+        id: switch
+        env:
+          ENABLED: ${{ vars.PILOT_CD_ENABLED }}
+          REQUESTED_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha="${REQUESTED_SHA:-$GITHUB_SHA}"
+          if [ "${ENABLED:-}" != "true" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Pilot CD is off"
+              echo
+              echo "PILOT_CD_ENABLED is not \"true\", so nothing was deployed."
+              echo "The activation checklist is the header of .github/workflows/pilot-cd.yml."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Pilot CD is on. Target commit: $sha"
+
+      - name: Require the pilot configuration
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          CLERK_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
+          SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
+          SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
+          VERCEL_PROJECT: ${{ vars.PILOT_VERCEL_PROJECT_ID }}
+          API_URL: ${{ vars.PILOT_API_URL }}
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
+          CLERK_EMAIL: ${{ vars.PILOT_CLERK_TEST_EMAIL }}
+          SMOKE_PROJECT: ${{ vars.PILOT_SMOKE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -n "${RAILWAY_TOKEN:-}" ]     || missing="$missing RAILWAY_TOKEN(secret)"
+          [ -n "${VERCEL_TOKEN:-}" ]      || missing="$missing VERCEL_TOKEN(secret)"
+          [ -n "${CLERK_KEY:-}" ]         || missing="$missing PILOT_CLERK_SECRET_KEY(secret)"
+          [ -n "${SERVICE_API:-}" ]       || missing="$missing PILOT_RAILWAY_SERVICE_API_ID"
+          [ -n "${SERVICE_WORKER:-}" ]    || missing="$missing PILOT_RAILWAY_SERVICE_WORKER_ID"
+          [ -n "${SERVICE_SCHEDULER:-}" ] || missing="$missing PILOT_RAILWAY_SERVICE_SCHEDULER_ID"
+          [ -n "${VERCEL_PROJECT:-}" ]    || missing="$missing PILOT_VERCEL_PROJECT_ID"
+          [ -n "${API_URL:-}" ]           || missing="$missing PILOT_API_URL"
+          [ -n "${WEB_URL:-}" ]           || missing="$missing PILOT_WEB_URL"
+          [ -n "${CLERK_EMAIL:-}" ]       || missing="$missing PILOT_CLERK_TEST_EMAIL"
+          [ -n "${SMOKE_PROJECT:-}" ]     || missing="$missing PILOT_SMOKE_PROJECT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Pilot CD is enabled but its configuration is incomplete:$missing"
+            exit 1
+          fi
+
+      - name: Refuse to deploy to production hosts
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          API_URL: ${{ vars.PILOT_API_URL }}
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
+        run: |
+          set -euo pipefail
+          host_of() { local u="${1#*://}"; u="${u%%/*}"; echo "${u%%:*}"; }
+          for url in "$API_URL" "$WEB_URL"; do
+            case "$(host_of "$url")" in
+              c2pro.io|www.c2pro.io|c2pro-production.up.railway.app)
+                echo "::error::$url is a production host. The pilot deploy must point at the pilot, not at production."
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Checkout the target commit
+        if: steps.switch.outputs.deploy == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.switch.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Require the commit to be on integration/journey-v1
+        if: steps.switch.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "$PILOT_BRANCH"
+          if ! git merge-base --is-ancestor HEAD "origin/$PILOT_BRANCH"; then
+            echo "::error::$(git rev-parse HEAD) is not on $PILOT_BRANCH; the pilot only deploys integrated commits."
+            exit 1
+          fi
+          echo "$(git rev-parse HEAD) is on $PILOT_BRANCH."
+
+      - name: Wait for green CI on this exact commit
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ steps.switch.outputs.sha }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 3600))
+          while :; do
+            state="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TARGET_SHA}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "CI Status")]
+                    | if length == 0 then "missing"
+                      else (.[0] | .status + ":" + (.conclusion // "")) end')"
+            case "$state" in
+              completed:success)
+                echo "CI Status is green for $TARGET_SHA."
+                break
+                ;;
+              completed:*)
+                echo "::error::CI Status for $TARGET_SHA is '${state#completed:}'; nothing was deployed."
+                exit 1
+                ;;
+              *)
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  echo "::error::CI Status for $TARGET_SHA never concluded (last: $state); nothing was deployed."
+                  exit 1
+                fi
+                echo "CI Status for $TARGET_SHA: $state. Waiting."
+                sleep 20
+                ;;
+            esac
+          done
+
+  deploy-backend:
+    name: Deploy Railway pilot
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Deploy API, worker and scheduler at the same commit
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          TARGET_SHA: ${{ needs.gate.outputs.sha }}
+          SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
+          SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
+          SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
+        run: |
+          set -euo pipefail
+
+          railway_gql() {
+            local query="$1" vars="${2:-}"
+            [ -n "$vars" ] || vars='{}'
+            curl -sS -X POST "$RAILWAY_ENDPOINT" \
+              -H 'Content-Type: application/json' \
+              -H "Project-Access-Token: ${RAILWAY_TOKEN}" \
+              --data-binary "$(jq -cn --arg q "$query" --argjson v "$vars" '{query: $q, variables: $v}')"
+          }
+
+          railway_data() {
+            local resp
+            resp="$(railway_gql "$1" "${2:-}")"
+            if ! jq -e 'has("data") and (.data != null) and (((.errors // []) | length) == 0)' >/dev/null 2>&1 <<<"$resp"; then
+              echo "::error::Railway API error: $(jq -c '.errors // .' <<<"$resp" 2>/dev/null || echo "$resp")" >&2
+              return 1
+            fi
+            jq -c '.data' <<<"$resp"
+          }
+
+          deploy_service() {
+            local label="$1" service_id="$2" resp
+            resp="$(railway_data \
+              'mutation($serviceId: String!, $environmentId: String!, $commitSha: String!) {
+                 serviceInstanceDeployV2(serviceId: $serviceId, environmentId: $environmentId, commitSha: $commitSha)
+               }' \
+              "$(jq -cn --arg s "$service_id" --arg e "$ENVIRONMENT_ID" --arg c "$TARGET_SHA" \
+                   '{serviceId: $s, environmentId: $e, commitSha: $c}')")" || exit 1
+            DEP_ID="$(jq -r 'if (.serviceInstanceDeployV2 | type) == "object"
+                             then (.serviceInstanceDeployV2.id // .serviceInstanceDeployV2.deploymentId)
+                             else .serviceInstanceDeployV2 end' <<<"$resp")"
+            if [ -z "$DEP_ID" ] || [ "$DEP_ID" = "null" ]; then
+              echo "::error::Railway returned no deployment id for $label."
+              exit 1
+            fi
+            echo "$label: deployment $DEP_ID queued for $TARGET_SHA"
+          }
+
+          wait_service() {
+            local label="$1" dep_id="$2" deadline=$((SECONDS + 1800)) resp status sha
+            while :; do
+              resp="$(railway_data 'query($id: String!) { deployment(id: $id) { id status meta } }' \
+                        "$(jq -cn --arg id "$dep_id" '{id: $id}')")" || exit 1
+              status="$(jq -r '.deployment.status // ""' <<<"$resp")"
+              case "$status" in
+                SUCCESS|SLEEPING) ;;
+                FAILED|CRASHED|REMOVED|SKIPPED|NEEDS_APPROVAL)
+                  echo "::error::$label deployment $dep_id ended $status. Nothing further was deployed."
+                  exit 1
+                  ;;
+                *)
+                  if [ "$SECONDS" -ge "$deadline" ]; then
+                    echo "::error::$label deployment $dep_id did not reach SUCCESS within 30 minutes (last: $status)."
+                    exit 1
+                  fi
+                  echo "$label: $status"
+                  sleep 15
+                  continue
+                  ;;
+              esac
+              sha="$(jq -r '.deployment.meta.commitHash
+                             // ((.deployment.meta | fromjson?) | .commitHash)
+                             // ""' <<<"$resp")"
+              if [ "$sha" != "$TARGET_SHA" ]; then
+                echo "::error::$label is running commit '${sha:-unknown}', expected $TARGET_SHA."
+                exit 1
+              fi
+              echo "$label: SUCCESS at $sha"
+              return 0
+            done
+          }
+
+          # The project token is scoped to one project + environment, so the
+          # deploy reads both from the token instead of duplicating them here.
+          scope="$(railway_data 'query { projectToken { projectId environmentId } }')" || exit 1
+          PROJECT_ID="$(jq -r '.projectToken.projectId // ""' <<<"$scope")"
+          ENVIRONMENT_ID="$(jq -r '.projectToken.environmentId // ""' <<<"$scope")"
+          if [ -z "$PROJECT_ID" ] || [ -z "$ENVIRONMENT_ID" ]; then
+            echo "::error::RAILWAY_TOKEN is not a project token (no project/environment in it)."
+            exit 1
+          fi
+          echo "Pilot project $PROJECT_ID, environment $ENVIRONMENT_ID"
+
+          # API first: start.sh runs `alembic upgrade head` at boot, so the
+          # schema moves before worker and scheduler start on the new code.
+          deploy_service api "$SERVICE_API"
+          wait_service api "$DEP_ID"
+
+          deploy_service worker "$SERVICE_WORKER"
+          worker_dep="$DEP_ID"
+          deploy_service scheduler "$SERVICE_SCHEDULER"
+          scheduler_dep="$DEP_ID"
+          wait_service worker "$worker_dep"
+          wait_service scheduler "$scheduler_dep"
+
+  deploy-web:
+    name: Deploy Vercel pilot web
+    needs: [gate, deploy-backend]
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Deploy the pilot web project at the same commit
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          TARGET_SHA: ${{ needs.gate.outputs.sha }}
+          VERCEL_PROJECT: ${{ vars.PILOT_VERCEL_PROJECT_ID }}
+          VERCEL_TEAM: ${{ vars.PILOT_VERCEL_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          api="https://api.vercel.com"
+          team_q=""
+          team_amp=""
+          if [ -n "${VERCEL_TEAM:-}" ]; then
+            team_q="?teamId=${VERCEL_TEAM}"
+            team_amp="&teamId=${VERCEL_TEAM}"
+          fi
+          vercel_get() { curl -sS -H "Authorization: Bearer ${VERCEL_TOKEN}" "$1"; }
+
+          project="$(vercel_get "${api}/v9/projects/${VERCEL_PROJECT}${team_q}")"
+          project_name="$(jq -r '.name // ""' <<<"$project")"
+          if [ -z "$project_name" ]; then
+            echo "::error::Vercel project ${VERCEL_PROJECT} is not reachable with VERCEL_TOKEN: $(jq -c '.error // .' <<<"$project")"
+            exit 1
+          fi
+
+          body="$(jq -cn \
+            --arg name "$project_name" \
+            --arg project "$VERCEL_PROJECT" \
+            --arg ref "$PILOT_BRANCH" \
+            --arg sha "$TARGET_SHA" \
+            --argjson repoId "$PILOT_VERCEL_GIT_REPO_ID" \
+            '{name: $name, project: $project, target: "production",
+              gitSource: {type: "github", repoId: $repoId, ref: $ref, sha: $sha}}')"
+
+          created="$(curl -sS -X POST \
+            "${api}/v13/deployments?forceNew=1&skipAutoDetectionConfirmation=1${team_amp}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            --data-binary "$body")"
+          dep_id="$(jq -r '.id // ""' <<<"$created")"
+          if [ -z "$dep_id" ]; then
+            echo "::error::Vercel refused the deployment: $(jq -c '.error // .' <<<"$created")"
+            exit 1
+          fi
+          echo "Vercel deployment $dep_id created for $TARGET_SHA"
+
+          deadline=$((SECONDS + 1200))
+          while :; do
+            resp="$(vercel_get "${api}/v13/deployments/${dep_id}${team_q}")"
+            state="$(jq -r '.readyState // ""' <<<"$resp")"
+            case "$state" in
+              READY) ;;
+              ERROR|CANCELED)
+                echo "::error::Vercel deployment $dep_id ended $state: $(jq -c '.errorMessage // .errorCode // empty' <<<"$resp")"
+                exit 1
+                ;;
+              *)
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  echo "::error::Vercel deployment $dep_id did not become READY within 20 minutes (last: ${state:-unknown})."
+                  exit 1
+                fi
+                echo "Vercel deployment $dep_id: ${state:-unknown}"
+                sleep 10
+                continue
+                ;;
+            esac
+            sha="$(jq -r '.meta.githubCommitSha // ""' <<<"$resp")"
+            if [ "$sha" != "$TARGET_SHA" ]; then
+              echo "::error::Vercel deployed commit '${sha:-unknown}', expected $TARGET_SHA."
+              exit 1
+            fi
+            echo "Vercel: READY at $sha ($(jq -r '.url // ""' <<<"$resp"))"
+            break
+          done
+
+  smoke:
+    name: Smoke the pilot
+    needs: [gate, deploy-backend, deploy-web]
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the deployed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+
+      - name: Health, test login and plan read
+        env:
+          PILOT_API_URL: ${{ vars.PILOT_API_URL }}
+          PILOT_WEB_URL: ${{ vars.PILOT_WEB_URL }}
+          PILOT_SMOKE_PROJECT_ID: ${{ vars.PILOT_SMOKE_PROJECT_ID }}
+          PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          PILOT_CLERK_TEST_EMAIL: ${{ vars.PILOT_CLERK_TEST_EMAIL }}
+          PILOT_CLERK_TEST_ORG_ID: ${{ vars.PILOT_CLERK_TEST_ORG_ID }}
+          PILOT_CD_SHA: ${{ needs.gate.outputs.sha }}
+        run: python3 .github/scripts/pilot_cd_smoke.py
+
+  alert:
+    name: Alert on failure
+    needs: [gate, deploy-backend, deploy-web, smoke]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Say what failed
+        env:
+          WEBHOOK: ${{ vars.PILOT_ALERT_WEBHOOK_URL }}
+          TARGET_SHA: ${{ needs.gate.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          message="Pilot CD failed for ${TARGET_SHA}. Nothing after the failing step was deployed. $RUN_URL"
+          echo "::error::$message"
+          echo "### $message" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${WEBHOOK:-}" ]; then
+            jq -cn --arg text "$message" '{text: $text}' \
+              | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK" > /dev/null
+          fi
