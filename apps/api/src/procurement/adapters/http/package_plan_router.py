@@ -498,6 +498,9 @@ class PackageCostLineView(_Strict):
     item_code: str
     parent_item_code: str | None = None
     amount: Decimal
+    # La moneda de la propia linea, la de budget_forecast_lines. None es «sin dato»:
+    # nunca se rellena con la del paquete, que puede ser otra.
+    currency: str | None = None
 
 
 class PackageCostsDetail(PackageCostsView):
@@ -524,8 +527,9 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
         contracted=summary.contracted, forecast=summary.forecast, purchased=summary.purchased,
         variance_vs_forecast=summary.variance_vs_forecast,
         margin_vs_contracted=summary.margin_vs_contracted, unbudgeted_cost=summary.unbudgeted_cost,
-        lines=[PackageCostLineView(item_code=code, parent_item_code=parent, amount=amount)
-               for role, code, amount, parent, _currency in data["rows"] if role == COST_BASELINE],
+        lines=[PackageCostLineView(item_code=code, parent_item_code=parent, amount=amount,
+                                   currency=line_currency or None)
+               for role, code, amount, parent, line_currency in data["rows"] if role == COST_BASELINE],
     )
 
 

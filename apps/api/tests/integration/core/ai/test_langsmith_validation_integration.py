@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from sqlalchemy import select
 
-from src.ai_feedback.service import AIFeedbackService, get_feedback_service
+from src.ai_feedback import service as ai_feedback_service
 from src.core.ai.models import AIUsageLogORM
 from src.core.ai.usage_logger import AIUsageLogger, AIUsageLogRecord
-from src.core.database import get_session
 
 
 @pytest.mark.asyncio
@@ -55,68 +55,42 @@ async def test_usage_logger_persists_row_and_cost_analytics_reads_it(
 
 
 @pytest.mark.asyncio
-async def test_feedback_endpoint_records_metadata_and_uses_mocked_langsmith_client(
-    app,
-    db,
+@pytest.mark.usefixtures("mock_lookup_tenant_by_id")
+async def test_feedback_endpoint_filters_fields_and_checks_trace_ownership(
+    authenticated_client: AsyncClient,
     test_user,
-    generate_token,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    trace_id = "trace-feedback-001"
-    logger = AIUsageLogger()
-    await logger.log_success(
+    trace_id = str(uuid4())
+    await AIUsageLogger().log_success(
         AIUsageLogRecord(
             tenant_id=test_user.tenant_id,
-            project_id=None,
             model="claude-3-5-sonnet",
             operation="coherence",
             input_tokens=10,
             output_tokens=10,
             cost_usd=0.01,
             latency_ms=20,
-            prompt_version="v-feedback",
             trace_id=trace_id,
         )
     )
+    mocked_feedback = Mock(enabled=True)
+    exporter_factory = Mock(return_value=mocked_feedback)
+    monkeypatch.setattr(ai_feedback_service, "LangSmithClient", exporter_factory)
+    payload = {"trace_id": trace_id, "score": 0.9}
 
-    mocked_feedback = MagicMock()
-    mocked_feedback.enabled = True  # must be True or submit_feedback returns early
-
-    mocked_service = AIFeedbackService()
-    mocked_service.langsmith_client = mocked_feedback
-
-    async def override_get_session():
-        yield db
-
-    app.dependency_overrides[get_session] = override_get_session
-    app.dependency_overrides[get_feedback_service] = lambda: mocked_service
-
-    token = generate_token(
-        user_id=test_user.id,
-        tenant_id=test_user.tenant_id,
-        email=test_user.email,
-        role=test_user.role.value,
+    unsupported = await authenticated_client.post(
+        "/api/v1/ai/feedback", json=payload | {"comment": "Example feedback"}
     )
+    assert unsupported.status_code == 422
+    not_found = await authenticated_client.post(
+        "/api/v1/ai/feedback", json=payload | {"trace_id": str(uuid4())}
+    )
+    assert not_found.status_code == 404
+    exporter_factory.assert_not_called()
 
-    transport = ASGITransport(app=app)
-    async with AsyncClient(
-        transport=transport,
-        base_url="http://testserver",
-        headers={"Authorization": f"Bearer {token}"},
-    ) as client:
-        response = await client.post(
-            "/api/v1/ai/feedback",
-            json={"trace_id": trace_id, "score": 0.9, "comment": "accurate"},
-        )
-
-    app.dependency_overrides.clear()
-
-    # The active endpoint (src/ai_feedback/router.py) returns 202 Accepted —
-    # this is the established endpoint contract.
+    response = await authenticated_client.post("/api/v1/ai/feedback", json=payload)
     assert response.status_code == 202
     mocked_feedback.create_feedback.assert_called_once_with(
-        run_id=trace_id, key="user_feedback", score=0.9, comment="accurate"
+        run_id=trace_id, key="user_feedback", score=0.9
     )
-    # The active endpoint (src/ai_feedback/router.py -> AIFeedbackService) records
-    # feedback to LangSmith and does not write back to the AIUsageLog row — that
-    # write-back belonged to the retired core/ai feedback router, so it is not
-    # asserted here.
