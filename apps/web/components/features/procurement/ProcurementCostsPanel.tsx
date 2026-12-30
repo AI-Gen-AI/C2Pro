@@ -50,7 +50,10 @@ function toCosts(row: GeneratedCosts): PackageCosts {
   };
 }
 
-export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: string }>) {
+export function ProcurementCostsPanel({
+  projectId,
+  openPackageId,
+}: Readonly<{ projectId: string; openPackageId?: string | null }>) {
   const queryClient = useQueryClient();
   const plan = useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet(projectId, {
     query: { enabled: Boolean(projectId) },
@@ -112,7 +115,11 @@ export function ProcurementCostsPanel({ projectId }: Readonly<{ projectId: strin
   return (
     <div className="space-y-8">
       <ProcurementCostsTable packages={packages} nodes={nodes} />
-      {packages.map((row) => (
+      {/* El editor va dentro del paquete que se abre: con `openPackageId` solo se pinta ese. */}
+      {(openPackageId
+        ? packages.filter((row) => row.package_id === openPackageId)
+        : packages
+      ).map((row) => (
         <PackageCostsEditor
           key={row.package_id}
           reference={row.reference}

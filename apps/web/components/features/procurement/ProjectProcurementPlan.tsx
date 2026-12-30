@@ -13,6 +13,7 @@ import {
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet as readPlan,
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
+import { ProcurementCostsPanel } from "./ProcurementCostsPanel";
 import { ProcurementCalendar } from "./ProcurementCalendar";
 import { ProcurementPlanList } from "./ProcurementPlanList";
 
@@ -58,6 +59,8 @@ function ScopedPlan({
   });
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
+  // Qué paquete tiene abierto su detalle: su editor de importes se pinta dentro.
+  const [openPackageId, setOpenPackageId] = useState<string | null>(null);
   const mutation = useMutation({
     mutationFn: (body: CreateProcurementPackage) =>
       savePackage(projectId, body),
@@ -152,6 +155,7 @@ function ScopedPlan({
           ) : null}
           <ProcurementPlanList
             plan={result.data}
+            onOpenPackage={setOpenPackageId}
             statusContext={{
               projectId,
               asOf: result.data.as_of,
@@ -161,6 +165,15 @@ function ScopedPlan({
             }}
           />
           <ProcurementCalendar plan={result.data} />
+          <section className="min-w-0 space-y-5" aria-labelledby="procurement-costs-section">
+            <h2 id="procurement-costs-section" className="text-lg font-semibold">
+              Importes
+            </h2>
+            <ProcurementCostsPanel
+              projectId={projectId}
+              openPackageId={openPackageId}
+            />
+          </section>
         </>
       ) : null}
     </section>

@@ -81,6 +81,22 @@ describe("pantalla de importes cableada", () => {
     expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
   });
 
+  it("con el paquete abierto, pinta su editor y las tablas siguen", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+    expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
+    expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
+  });
+
+  it("con otro paquete abierto, no pinta el editor de este", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-2" />);
+    expect(screen.queryByRole("heading", { name: /Importes del paquete C-01/ })).toBeNull();
+    // Las tablas por paquete y por nodo siguen a la vista: el editor es lo que se abre.
+    expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "Importes acumulados por nodo de la WBS aprobada" }),
+    ).toBeTruthy();
+  });
+
   it("manda el importe comprado al paquete con su moneda", async () => {
     const user = userEvent.setup();
     render(<ProcurementCostsPanel projectId="proj-1" />);

@@ -59,9 +59,11 @@ function remaining(days: number | null | undefined) {
 function PackageDetails({
   item,
   context,
+  onOpenPackage,
 }: {
   item: ProcurementPackageView;
   context: StatusContext;
+  onOpenPackage?: (packageId: string | null) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   return (
@@ -69,6 +71,8 @@ function PackageDetails({
       className="mt-2"
       onToggle={(event) => {
         if (event.currentTarget.open) setLoaded(true);
+        // Quien monta el detalle decide qué enseña al abrir el paquete: aquí solo se avisa.
+        onOpenPackage?.(event.currentTarget.open ? item.id : null);
       }}
     >
       <summary className="w-fit cursor-pointer text-sm font-medium underline">
@@ -199,9 +203,11 @@ function CoverageRow({
 export function ProcurementPlanList({
   plan,
   statusContext,
+  onOpenPackage,
 }: {
   plan: ProcurementPlanView;
   statusContext: StatusContext;
+  onOpenPackage?: (packageId: string | null) => void;
 }) {
   const [filter, setFilter] = useState("");
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -337,7 +343,11 @@ export function ProcurementPlanList({
                         </dd>
                       </div>
                     </dl>
-                    <PackageDetails item={item} context={statusContext} />
+                    <PackageDetails
+                      item={item}
+                      context={statusContext}
+                      onOpenPackage={onOpenPackage}
+                    />
                   </article>
                 </li>
               );
