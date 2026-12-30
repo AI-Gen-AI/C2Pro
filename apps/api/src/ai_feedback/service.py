@@ -1,44 +1,54 @@
-"""Service layer for the AI Feedback context."""
+"""Tenant-scoped forwarding of numeric feedback to LangSmith."""
 from __future__ import annotations
 
-from src.core.ai.langsmith_client import LangSmithClient
+from typing import TYPE_CHECKING
 
-from .schemas import AIFeedbackCreate
+from starlette.concurrency import run_in_threadpool
+
+from src.core.ai.langsmith_client import LangSmithClient
+from src.core.ai.usage_logger import AIUsageLogger
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from .schemas import AIFeedbackCreate
+
+
+FEEDBACK_KEYS = frozenset({"user_feedback", "user_rating", "correction"})
+
+
+class InvalidFeedbackError(Exception):
+    """Feedback contains a field not approved for external forwarding."""
+
+
+class TraceNotFoundError(Exception):
+    """No usage record binds this trace to the request tenant."""
 
 
 class AIFeedbackService:
-    """
-    Service for handling AI feedback.
-
-    This service is responsible for taking feedback submissions and sending them
-    to the appropriate observability platform (LangSmith).
-    """
+    """Forward only tenant-owned scores and approved keys, never user text."""
 
     def __init__(self) -> None:
-        self.langsmith_client = LangSmithClient()
+        self.usage_logger = AIUsageLogger()
 
-    def submit_feedback(self, feedback: AIFeedbackCreate) -> None:
-        """
-        Submits feedback to LangSmith.
+    async def submit_feedback(self, feedback: AIFeedbackCreate, *, tenant_id: UUID) -> None:
+        if feedback.key not in FEEDBACK_KEYS or feedback.comment is not None:
+            raise InvalidFeedbackError
+        if not await self.usage_logger.tenant_owns_trace(
+            tenant_id=tenant_id, trace_id=feedback.trace_id
+        ):
+            raise TraceNotFoundError
 
-        Args:
-            feedback: The feedback data to submit.
+        client = LangSmithClient()
+        if client.enabled:
+            await run_in_threadpool(
+                client.create_feedback,
+                run_id=feedback.trace_id,
+                key=feedback.key,
+                score=feedback.score,
+            )
 
-        Raises:
-            ValueError: If the LangSmith client is not enabled.
-        """
-        if not self.langsmith_client.enabled:
-            # In a real-world scenario, we might want to log this or handle it
-            # differently, but for now, we'll just return and do nothing if not enabled.
-            return
-
-        self.langsmith_client.create_feedback(
-            run_id=feedback.trace_id,
-            key=feedback.key,
-            score=feedback.score,
-            comment=feedback.comment,
-        )
 
 def get_feedback_service() -> AIFeedbackService:
-    """Factory function for the feedback service."""
+    """Build the feedback service without initializing an external client."""
     return AIFeedbackService()
