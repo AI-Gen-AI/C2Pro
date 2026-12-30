@@ -138,3 +138,11 @@ def test_only_the_persisted_confirmation_with_current_activity_supplies_anchors(
     assert anchors.needed_on_site.evidence.origin is ProcurementTimingOrigin.USER_CONFIRMED
     assert anchors.execution_start.value == date(2027, 1, 23)
     assert anchors.execution_start.evidence.origin is ProcurementTimingOrigin.APPROVED_SOURCE
+
+
+def test_an_anchor_too_early_for_the_lead_time_fails_closed():
+    from datetime import date as _date
+
+    path = replace(SUPPLY, needed_on_site=OnSiteDate(_date.min, SITE))
+    result = supply_buy_by(path)
+    assert result.limit is None and result.missing_inputs == ("buy_by_out_of_range",)
