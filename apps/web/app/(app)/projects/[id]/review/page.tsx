@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { ReviewFindingsPanel } from '@/components/features/review/ReviewFindingsPanel';
 import { useReviewCapabilities } from '@/components/features/review/useReviewCapabilities';
 import { ReviewItemCard } from '@/components/features/review/ReviewItemCard';
+import { ReviewQueueFeedback } from '@/components/features/review/ReviewQueueFeedback';
 import { REVIEW_COPY, evaluatedReviewConfidence } from '@/components/features/review/review-copy';
 import {
   Dialog,
@@ -263,7 +264,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
     [projectId, pageLimit, statusFilter],
   );
 
-  const { data: queueData, isLoading, error, refetch } =
+  const { data: queueData, isLoading, isFetching, error, refetch } =
     // A new revision of an already-reviewed document opens a NEW review row. The queue is cached for
     // minutes, so opening the page must always ask the server instead of showing the previous
     // (already decided) queue with nothing left to approve.
@@ -495,23 +496,10 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
 
   if (selectiveView && !isLoading && !error && items.length === 0) return null;
 
-  if (isLoading) {
-    if (selectiveView) return null;
-    return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground" data-testid="review-loading">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        Cargando la cola de revisión...
-      </div>
-    );
-  }
+  if (isLoading) return selectiveView ? null : <ReviewQueueFeedback state="loading" />;
 
   if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-24 text-destructive" data-testid="review-error" role="alert">
-        {friendlyError(error, 'No se pudo cargar la cola de revisión')}
-        <TechnicalDetail error={error} />
-      </div>
-    );
+    return <ReviewQueueFeedback state="error" error={error} fetching={isFetching} onRetry={() => void refetch()} />;
   }
 
   return (
@@ -629,9 +617,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
 
       {/* Queue List */}
       {items.length === 0 ? (
-        <div className="rounded-lg border bg-card p-12 text-center text-muted-foreground" data-testid="review-empty">
-          No hay elementos de revisión
-        </div>
+        <ReviewQueueFeedback state="empty" projectId={projectId} filtered={statusFilter !== 'all'} onReset={() => setFilter('all')} />
       ) : (
         <div className="space-y-3" data-testid="review-queue">
           {items.map((item) => (
