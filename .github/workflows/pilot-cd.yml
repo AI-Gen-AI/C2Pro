@@ -43,11 +43,19 @@
 #                                      (sk_test_...). Used only to mint a
 #                                      short-lived session token for the smoke
 #                                      test. The script refuses a live key.
+#     PILOT_VERCEL_BYPASS_SECRET       Optional: the pilot web project's
+#                                      Protection Bypass for Automation secret.
+#                                      The pilot web sits behind Vercel
+#                                      Deployment Protection (SSO), so without it
+#                                      the smoke gets a 401 on the web URL.
 #   Variables
 #     PILOT_CD_ENABLED                 "true" to activate. Anything else = off.
-#     PILOT_RAILWAY_SERVICE_API_ID     Railway service IDs (not names) of the
-#     PILOT_RAILWAY_SERVICE_WORKER_ID  pilot's three services. Project and
-#     PILOT_RAILWAY_SERVICE_SCHEDULER_ID  environment come from RAILWAY_TOKEN.
+#     PILOT_RAILWAY_SERVICE_API_ID     Railway service identifiers of the pilot's
+#     PILOT_RAILWAY_SERVICE_WORKER_ID  three services. Project and environment
+#     PILOT_RAILWAY_SERVICE_SCHEDULER_ID  come from RAILWAY_TOKEN. The full id,
+#                                      a unique id prefix or the exact service
+#                                      name are all accepted; the deploy prints
+#                                      which service each one resolved to.
 #     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app.
 #     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
 #     PILOT_API_URL                    Pilot API base URL, e.g.
@@ -327,14 +335,42 @@ jobs:
           fi
           echo "Pilot project $PROJECT_ID, environment $ENVIRONMENT_ID"
 
+          services_json="$(railway_data 'query($id: String!) { project(id: $id) { services { edges { node { id name } } } } }' \
+                            "$(jq -cn --arg id "$PROJECT_ID" '{id: $id}')")" || exit 1
+
+          # Accepts the full service id, a unique id prefix (what the Railway
+          # dashboard shows) or the exact service name, and refuses anything
+          # that does not identify exactly one service.
+          resolve_service() {
+            local label="$1" wanted="$2" found
+            found="$(jq -r --arg w "$wanted" \
+              '[.project.services.edges[].node | select(.id == $w or .name == $w)]
+               | if length == 1 then .[0].id else empty end' <<<"$services_json")"
+            if [ -z "$found" ]; then
+              found="$(jq -r --arg w "$wanted" \
+                '[.project.services.edges[].node | select(.id | startswith($w))]
+                 | if length == 1 then .[0].id else empty end' <<<"$services_json")"
+            fi
+            if [ -z "$found" ]; then
+              echo "::error::$label: '$wanted' does not identify exactly one service in the pilot project. Services: $(jq -r '[.project.services.edges[].node | .name + "=" + .id] | join(", ")' <<<"$services_json")" >&2
+              exit 1
+            fi
+            echo "$found"
+          }
+
+          SERVICE_API_ID="$(resolve_service api "$SERVICE_API")"
+          SERVICE_WORKER_ID="$(resolve_service worker "$SERVICE_WORKER")"
+          SERVICE_SCHEDULER_ID="$(resolve_service scheduler "$SERVICE_SCHEDULER")"
+          echo "api=$SERVICE_API_ID worker=$SERVICE_WORKER_ID scheduler=$SERVICE_SCHEDULER_ID"
+
           # API first: start.sh runs `alembic upgrade head` at boot, so the
           # schema moves before worker and scheduler start on the new code.
-          deploy_service api "$SERVICE_API"
+          deploy_service api "$SERVICE_API_ID"
           wait_service api "$DEP_ID"
 
-          deploy_service worker "$SERVICE_WORKER"
+          deploy_service worker "$SERVICE_WORKER_ID"
           worker_dep="$DEP_ID"
-          deploy_service scheduler "$SERVICE_SCHEDULER"
+          deploy_service scheduler "$SERVICE_SCHEDULER_ID"
           scheduler_dep="$DEP_ID"
           wait_service worker "$worker_dep"
           wait_service scheduler "$scheduler_dep"
@@ -443,6 +479,7 @@ jobs:
           PILOT_WEB_URL: ${{ vars.PILOT_WEB_URL }}
           PILOT_SMOKE_PROJECT_ID: ${{ vars.PILOT_SMOKE_PROJECT_ID }}
           PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          PILOT_VERCEL_BYPASS_SECRET: ${{ secrets.PILOT_VERCEL_BYPASS_SECRET }}
           PILOT_CLERK_TEST_EMAIL: ${{ vars.PILOT_CLERK_TEST_EMAIL }}
           PILOT_CLERK_TEST_ORG_ID: ${{ vars.PILOT_CLERK_TEST_ORG_ID }}
           PILOT_CD_SHA: ${{ needs.gate.outputs.sha }}

@@ -6,7 +6,9 @@ journey still happen on the pilot we just deployed?
 
   1. The API is alive, ready (PostgreSQL + Redis) and its workers consume the
      queues the app publishes to.
-  2. The web app answers on the pilot URL and is served by Vercel.
+  2. The web app answers on the pilot URL and is served by Vercel (it sits
+     behind Vercel Deployment Protection, so the project's automation bypass
+     secret is sent when it is configured).
   3. Anonymous API reads are refused.
   4. A test user can sign in (Clerk) and the API accepts the session.
   5. That user can read the plan (WBS tree) of the synthetic project.
@@ -135,14 +137,31 @@ def request_with_retries(url: str) -> tuple[int, Any, dict[str, str]]:
 
 def check_web() -> None:
     url = require_env("PILOT_WEB_URL")
-    status, body, headers = request(url, accept=(200,))
+    # The pilot web sits behind Vercel Deployment Protection (SSO). The project's
+    # Protection Bypass for Automation secret is what lets this probe through;
+    # without it Vercel answers 401 and no page is served.
+    bypass = (os.getenv("PILOT_VERCEL_BYPASS_SECRET") or "").strip()
+    headers = {"x-vercel-protection-bypass": bypass} if bypass else {}
+    try:
+        status, body, response_headers = request(url, headers=headers, accept=(200,))
+    except SmokeError as exc:
+        if "HTTP 401" in str(exc) or "HTTP 403" in str(exc):
+            raise SmokeError(
+                f"{url} answered with Deployment Protection (401/403). Set the repository secret "
+                "PILOT_VERCEL_BYPASS_SECRET to the pilot project's Protection Bypass for Automation "
+                "secret, or exempt the pilot domain from Vercel Authentication."
+            ) from exc
+        raise
     text = body if isinstance(body, str) else json.dumps(body)
     if len(text) < 200:
         raise SmokeError(f"{url} answered HTTP {status} with {len(text)} bytes; that is not a page")
-    served_by = headers.get("x-vercel-id", "")
+    served_by = response_headers.get("x-vercel-id", "")
     if not served_by:
         raise SmokeError(f"{url} did not answer with a Vercel header; it may not be the pilot web app")
-    print(f"PASS web {url} HTTP {status} bytes={len(text)} vercel={served_by.split('-')[0]}")
+    print(
+        f"PASS web {url} HTTP {status} bytes={len(text)} vercel={served_by.split('-')[0]}"
+        f" bypass={'yes' if bypass else 'no'}"
+    )
 
 
 # ---------------------------------------------------------------------------
