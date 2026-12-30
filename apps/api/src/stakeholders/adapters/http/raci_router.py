@@ -9,6 +9,8 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User, UserRole
 from src.core.database import get_session
 from src.core.repositories import (
     get_project_repository as get_core_project_repository,
@@ -16,8 +18,6 @@ from src.core.repositories import (
 from src.core.repositories import (
     get_wbs_repository as get_core_wbs_repository,
 )
-from src.core.auth.dependencies import get_current_user
-from src.core.auth.models import User, UserRole
 from src.core.security import CurrentTenantId, CurrentUserId
 from src.procurement.ports.wbs_repository import IWBSRepository
 from src.projects.ports.project_repository import ProjectRepository

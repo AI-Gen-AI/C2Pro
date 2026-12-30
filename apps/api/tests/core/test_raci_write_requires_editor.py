@@ -34,5 +34,5 @@ def test_el_endpoint_de_escritura_declara_la_comprobacion():
     writes = [route for route in router.routes if getattr(route, "path", "") == "/assignments"]
     assert writes, "no se encontró la ruta de asignaciones"
     assert any(
-        dependency.call is require_raci_editor for dependency in writes[0].dependencies
+        dependency.dependency is require_raci_editor for dependency in writes[0].dependencies
     )
