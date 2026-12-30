@@ -455,7 +455,8 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
 
             # El día del proyecto es el de Madrid, el mismo que fecha el plan y la base.
             today = plan._project_today()
-            # Plazo acreditado de 20 días y fecha en obra a 27: «comprar antes de» cae a 7 días.
+            # Plazo acreditado de 20 días más el ciclo de compra del proyecto (15), y fecha en
+            # obra a 42: «comprar antes de» cae a 7 días.
             async with sessionmaker() as db:
                 await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
                                  {"tenant": str(owner.tenant)})
@@ -484,7 +485,7 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                         route_order_evidence_origin = 'user_confirmed',
                         route_order_evidence_ref = 'confirmacion sintetica'
                     WHERE id = :package
-                """), {"on_site": today + timedelta(days=27), "actor": owner.author.user_id,
+                """), {"on_site": today + timedelta(days=42), "actor": owner.author.user_id,
                        "package": package["id"]})
                 await db.commit()
 
