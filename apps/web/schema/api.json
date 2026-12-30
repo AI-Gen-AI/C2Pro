@@ -24910,12 +24910,12 @@
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "default": "EUR"
+            "title": "Currency"
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "required": ["currency"],
         "title": "SetPackageAmount"
       },
       "SetPackageCritical": {

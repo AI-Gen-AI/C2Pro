@@ -8,7 +8,7 @@ cambia de banda al migrar: hasta que alguien lo marque, se le aplica el umbral e
 from alembic import op
 
 revision = "20261230_0003"
-down_revision = "20261230_0001"
+down_revision = "20261230_0002"
 branch_labels = None
 depends_on = None
 

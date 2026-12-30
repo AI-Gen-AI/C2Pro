@@ -1,7 +1,7 @@
 """Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
 
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -375,7 +375,7 @@ async def test_plan_reads_packages_and_amounts_from_one_snapshot(monkeypatch, tm
             package = created.json()["id"]
             async with sessions() as db:
                 await _link_contracted_part(db, owner, UUID(package), owner.author.user_id)
-            bought = await http.put(f"{path}/packages/{package}/amount", json={"amount": "100.00"})
+            bought = await http.put(f"{path}/packages/{package}/amount", json={"amount": "100.00", "currency": "EUR"})
             assert bought.status_code == 200, bought.text
             assert (bought.json()["purchased"], bought.json()["contracted"]) == ("100.00", "1000.00")
 
@@ -452,7 +452,8 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
             assert marked.status_code == 200, marked.text
             assert marked.json()["critical"] is True
 
-            today = datetime.now(UTC).date()
+            # El día del proyecto es el de Madrid, el mismo que fecha el plan y la base.
+            today = plan._project_today()
             # Plazo acreditado de 20 días y fecha en obra a 27: «comprar antes de» cae a 7 días.
             async with sessionmaker() as db:
                 await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
@@ -480,12 +481,15 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
             plan_url = f"/projects/{owner.project}/procurement-plan"
             marked_plan = (await http.get(plan_url)).json()
             assert marked_plan["packages"][0]["critical"] is True
-            assert marked_plan["deadlines"][0]["days_remaining"] == 7
-            assert marked_plan["deadlines"][0]["band"] == "tight"  # 7 de 20 días: por debajo del 50 %
+            # Los días se cuentan contra el «as_of» que devuelve el propio plan, así la aserción
+            # no depende del reloj de la máquina.
+            expected_days = ((today + timedelta(days=7)) - date.fromisoformat(marked_plan["as_of"])).days
+            assert marked_plan["deadlines"][0]["days_remaining"] == expected_days
+            assert marked_plan["deadlines"][0]["band"] == "tight"  # por debajo del 50 % del plazo acreditado
             assert (await http.put(flag_url, json={"critical": False})).status_code == 200
             standard_plan = (await http.get(plan_url)).json()
             assert standard_plan["packages"][0]["critical"] is False
-            assert standard_plan["deadlines"][0]["days_remaining"] == 7
+            assert standard_plan["deadlines"][0]["days_remaining"] == expected_days
             assert standard_plan["deadlines"][0]["band"] == "on_time"  # el mismo plazo, umbral del 25 %
     finally:
         await engine.dispose()

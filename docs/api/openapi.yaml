@@ -17227,9 +17227,10 @@ components:
           type: string
           pattern: ^[A-Z]{3}$
           title: Currency
-          default: EUR
       additionalProperties: false
       type: object
+      required:
+      - currency
       title: SetPackageAmount
     SetPackageCritical:
       properties:
