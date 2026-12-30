@@ -7,7 +7,13 @@ from uuid import UUID, uuid4
 import pytest
 
 from src.procurement.domain.package_milestone_alerts import PackageMilestone, ProcurementBandConfig
-from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, purchase_limit
+from src.procurement.domain.package_deadlines import (
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    TimingEvidence,
+)
+from src.procurement.domain.plan_buy_by import persisted_purchase_anchors
+from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, TimingScope
 
 D = Decimal
 CONFIRMED_AT = datetime(2026, 12, 28, 3, 0, tzinfo=UTC)
@@ -81,22 +87,18 @@ def test_una_actividad_aprobada_sin_clave_o_sin_localizador_se_rechaza():
             _activity(**overrides)
 
 
-def test_un_plazo_aprobado_negativo_o_de_otro_tipo_se_rechaza():
+def test_un_plazo_negativo_o_de_otro_tipo_se_rechaza():
     for bad in (-1, 40.0, "40"):
         with pytest.raises(ValueError, match="nonnegative calendar days"):
-            purchase_limit(
-                required_on_site=date(2027, 3, 1),
-                lead_days=bad,
-                confirmed_at=CONFIRMED_AT,
-                confirmed_by=EDITOR,
-            )
+            ProcurementDuration(bad, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1"))
 
 
 def test_una_confirmacion_sin_zona_horaria_se_rechaza():
     with pytest.raises(ValueError, match="timezone"):
-        purchase_limit(
+        persisted_purchase_anchors(
+            scope=TimingScope(UUID(int=1), UUID(int=2), UUID(int=3)),
             required_on_site=date(2027, 3, 1),
-            lead_days=40,
-            confirmed_at=datetime(2026, 12, 28, 3, 0),
-            confirmed_by=EDITOR,
+            timing_confirmed_at=datetime(2026, 12, 28, 3, 0),
+            timing_confirmed_by=EDITOR,
+            verified_current_activity=None,
         )

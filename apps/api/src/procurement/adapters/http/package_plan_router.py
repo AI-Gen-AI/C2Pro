@@ -43,7 +43,13 @@ from src.procurement.domain.package_cost_summary import (
     from_budget_rows,
     rollup_by_node,
 )
-from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
+from src.procurement.domain.package_deadlines import (
+    BuyBy,
+    OnSiteDate,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    TimingEvidence,
+)
 from src.procurement.domain.package_status_risk import PackageStatus
 from src.procurement.domain.plan_projection import (
     Coverage,
@@ -52,7 +58,7 @@ from src.procurement.domain.plan_projection import (
     PurchasePolicy,
     project_purchase_plan,
 )
-from src.procurement.domain.plan_timing_confirmation import purchase_limit
+from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 
 router = APIRouter(prefix="/projects/{project_id}/procurement-plan", tags=["procurement-plan"])
@@ -263,17 +269,74 @@ def _cost_fields(summary: Any) -> dict[str, Any]:
         "unbudgeted_cost": summary.unbudgeted_cost,
     }
 
-def _confirmed_limit(row: Mapping[str, Any]) -> Any:
-    """«Comprar antes de» del paquete, solo con la confirmación persistida."""
+_STAGE_FIELDS = {
+    "fabrication": "fabrication",
+    "inspection_or_fat": "inspection_or_fat",
+    "transport": "transport",
+    "customs": "customs",
+}
 
+
+def _duration(step: Mapping[str, Any]) -> ProcurementDuration:
+    return ProcurementDuration(
+        int(step["calendar_days"]),
+        TimingEvidence(ProcurementTimingOrigin(step["evidence_origin"]), step["evidence_ref"]),
+    )
+
+
+def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
+    """«Comprar antes de» del paquete: una sola regla, la del dominio.
+
+    La fecha en obra menos la cadena más larga del recorrido guardado, con el ciclo de
+    compra de D4 delante. Sin confirmación persistida no hay límite; sin orden de etapas
+    tampoco, porque sumarlas en serie alargaría el plazo de más.
+    """
+
+    if row["timing_confirmed_at"] is None or row["timing_confirmed_by"] is None:
+        return BuyBy()
     origin = row["route_order_evidence_origin"]
-    return purchase_limit(
-        required_on_site=row["required_on_site"],
-        lead_days=row["lead_days"],
-        confirmed_at=row["timing_confirmed_at"],
-        confirmed_by=row["timing_confirmed_by"],
-        evidence_origin=ProcurementTimingOrigin(origin) if origin else None,
-        evidence_ref=row["route_order_evidence_ref"],
+    order_evidence = (
+        TimingEvidence(ProcurementTimingOrigin(origin), row["route_order_evidence_ref"] or "")
+        if origin and row["route_order_evidence_ref"]
+        else None
+    )
+    steps = {step["stage"]: step for step in (row.get("route_steps") or [])}
+    stages = {
+        field: (_duration(steps[name]) if name in steps else None)
+        for name, field in _STAGE_FIELDS.items()
+    }
+    predecessors = {
+        name: (tuple(step["predecessors"]) if step.get("predecessors") is not None else None)
+        for name, step in steps.items()
+    }
+    cycle_days = row.get("purchase_cycle_days")
+    cycle = (
+        ProcurementDuration(
+            int(cycle_days),
+            TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "purchase-cycle-days"),
+        )
+        if cycle_days is not None
+        else None
+    )
+    required = row["required_on_site"]
+    return supply_buy_by(
+        SupplyPath(
+            needed_on_site=(
+                OnSiteDate(
+                    required,
+                    TimingEvidence(
+                        ProcurementTimingOrigin.USER_CONFIRMED,
+                        f"purchase-plan:{row['id']}:{row['timing_confirmed_at'].isoformat()}",
+                    ),
+                )
+                if required is not None
+                else None
+            ),
+            purchase_cycle=cycle,
+            predecessors=predecessors,
+            order_evidence=order_evidence,
+            **stages,
+        )
     )
 
 
@@ -285,13 +348,14 @@ def _project_plan(
     by_id = {package.id: package for package in packages}
     # El snapshot llega del jsonb con los identificadores en texto; la vista los tiene como UUID.
     by_package_id = {str(item["id"]): item for item in snapshot["packages"]}
+    limits = {key: _confirmed_limit(row) for key, row in by_package_id.items()}
     rows = project_purchase_plan((PlanPackage(
         id=package.id, reference=package.reference,
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
-        buy_by=_confirmed_limit(by_package_id[str(package.id)]),
-        lead_days=by_package_id[str(package.id)]["lead_days"],
+        buy_by=limits[str(package.id)],
+        lead_days=limits[str(package.id)].lead_days,
         # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
         # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
