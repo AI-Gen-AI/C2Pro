@@ -53,7 +53,7 @@ describe("ProjectStakeholdersPage", () => {
 
     renderWithProviders(<ProjectStakeholdersPage />);
 
-    expect(screen.getByText("Stakeholders")).toBeInTheDocument();
+    expect(screen.getByText("Interesados")).toBeInTheDocument();
     expect(
       screen.getByText(/live stakeholder matrix for atlas ridge/i),
     ).toBeInTheDocument();
