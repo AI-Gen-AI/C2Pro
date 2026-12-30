@@ -22,6 +22,7 @@ from pydantic import (
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from src.alerts.domain.enums import AlertSeverity
 from src.analysis.application.canonical_structured_wbs_links import (
     ImmutableXLSXRowReader,
     ReadStructuredWBSLinksService,
@@ -44,7 +45,12 @@ from src.procurement.domain.package_cost_summary import (
     rollup_by_node,
 )
 from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
+from src.procurement.domain.package_milestone_alerts import MilestoneBand
 from src.procurement.domain.package_status_risk import PackageStatus
+from src.procurement.domain.plan_milestone_alerts import (
+    PlanMilestoneSource,
+    plan_milestone_alerts,
+)
 from src.procurement.domain.plan_projection import (
     Coverage,
     PlanPackage,
@@ -169,6 +175,18 @@ class PurchaseCoverageView(_Strict):
     first_open_package_id: UUID | None
 
 
+class PlanMilestoneAlertView(_Strict):
+    package_id: UUID
+    package_reference: str
+    package_name: str
+    kind: str
+    title: str
+    due_date: date | None
+    severity: AlertSeverity
+    band: MilestoneBand
+    missing_reason: str | None
+
+
 class ProcurementPlanView(_Strict):
     project_id: UUID
     as_of: date
@@ -178,6 +196,8 @@ class ProcurementPlanView(_Strict):
     # Los tres importes y sus dos comparaciones, por paquete y por nodo de la WBS aprobada.
     package_costs: list[PackageCostsByPackage] = []
     node_costs: list[PackageCostsByNode] = []
+    # Alertas C4 por hito, calculadas al leer el plan. No tocan Salud ni los plazos contractuales.
+    milestone_alerts: list[PlanMilestoneAlertView] = []
 
 
 class NeedActivityOption(_Strict):
@@ -332,6 +352,20 @@ def _project_plan(
         PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
         for node_id, summary in rollup_by_node(by_node).items()
     ]
+    # C4: cada paquete aporta el hito que el plan acredita. Sin estado registrado no se
+    # afirma compra ni ausencia de compra, y el motor lo marca como «sin evidencia».
+    alerts = plan_milestone_alerts(
+        (PlanMilestoneSource(
+            package_id=row.package.id, reference=row.package.reference,
+            name=by_id[row.package.id].name,
+            limit=row.package.confirmed_limit,
+            lead_days=row.package.lead_days,
+            purchased=(
+                None if by_id[row.package.id].current_status is None else row.package.purchased
+            ),
+        ) for row in rows),
+        as_of=as_of, policy=PurchasePolicy(),
+    )
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
         deadlines=[PurchaseDeadlineView(
@@ -346,6 +380,12 @@ def _project_plan(
             first_open_package_id=branch.coverage.first_open_limit.package.id if branch.coverage.first_open_limit else None,
         ) for branch in branches],
         package_costs=package_costs, node_costs=node_costs,
+        milestone_alerts=[PlanMilestoneAlertView(
+            package_id=alert.package_id, package_reference=alert.package_reference,
+            package_name=alert.package_name, kind=alert.kind, title=alert.title,
+            due_date=alert.due_date, severity=alert.severity, band=alert.band,
+            missing_reason=alert.missing_reason,
+        ) for alert in alerts],
     )
 
 

@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
 import { ProcurementCalendar } from "./ProcurementCalendar";
+import { ProcurementMilestoneAlerts } from "./ProcurementMilestoneAlerts";
 import { ProcurementPlanList } from "./ProcurementPlanList";
 
 function flatten(nodes: WBSTreeItem[]): WBSTreeItem[] {
@@ -105,6 +106,7 @@ function ScopedPlan({
       ) : null}
       {ready && result.isSuccess ? (
         <>
+          <ProcurementMilestoneAlerts plan={result.data} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">Paquetes</h2>
             {canEdit && wbs.authority?.approved && !showForm ? (
