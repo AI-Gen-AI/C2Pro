@@ -43,8 +43,8 @@ def test_migration_chains_to_the_previous_head_and_keeps_a_single_head():
     assert parents["20261229_0001"] == [PREVIOUS_HEAD]
     referenced = {parent for values in parents.values() for parent in values}
     heads = sorted(revision for revision in revisions if revision not in referenced)
-    # La cabeza la mueve la migracion de propuestas de rol, que se apoya en 20261229_0001.
-    assert heads == ["20261223_0005"]
+    # La cabeza la mueve cada migracion nueva que se apoya en 20261229_0001.
+    assert heads == ["20261230_0001"]
 
 
 def test_the_approved_cost_baseline_role_is_the_new_one_and_forecast_is_never_used():

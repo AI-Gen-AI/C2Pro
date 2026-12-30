@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -63,26 +64,26 @@ async def test_package_keeps_an_ordered_set_of_approved_wbs_nodes() -> None:
                 "project": scope.project,
                 "reference": "BUY-MULTI-01",
             }
-            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["2"]})
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["1.2"]})
             await db.commit()
             # The mandatory single link stays the first element of the set.
-            assert (await db.execute(text(_SET), params)).all() == [(nodes["2"], first.baseline_id, 1)]
+            assert (await db.execute(text(_SET), params)).all() == [(nodes["1.2"], first.baseline_id, 1)]
 
             await db.execute(
                 text(_INSERT_LINK),
-                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 2},
+                {**params, "node": nodes["2"], "baseline": first.baseline_id, "position": 2},
             )
             await db.commit()
             assert (await db.execute(text(_SET), params)).all() == [
-                (nodes["2"], first.baseline_id, 1),
-                (nodes["3"], first.baseline_id, 2),
+                (nodes["1.2"], first.baseline_id, 1),
+                (nodes["2"], first.baseline_id, 2),
             ]
 
             # A node outside the package baseline, a foreign project and a repeated position fail closed.
             for bad in (
                 {**params, "node": foreign_nodes["2"], "baseline": foreign_baseline.baseline_id, "position": 3},
                 {**params, "node": nodes["2"], "project": other_project, "baseline": first.baseline_id, "position": 3},
-                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 1},
+                {**params, "node": nodes["1.1"], "baseline": first.baseline_id, "position": 1},
             ):
                 with pytest.raises(DBAPIError):
                     async with db.begin_nested():
@@ -93,12 +94,12 @@ async def test_package_keeps_an_ordered_set_of_approved_wbs_nodes() -> None:
             # Moving the mandatory link replaces the first element and keeps the rest ordered.
             await db.execute(
                 text("UPDATE procurement_packages SET wbs_node_id = :node WHERE id = :id"),
-                {**params, "node": nodes["4"]},
+                {**params, "node": nodes["1.1"]},
             )
             await db.commit()
             assert (await db.execute(text(_SET), params)).all() == [
-                (nodes["4"], first.baseline_id, 1),
-                (nodes["3"], first.baseline_id, 2),
+                (nodes["1.1"], first.baseline_id, 1),
+                (nodes["2"], first.baseline_id, 2),
             ]
             assert await db.scalar(
                 text("SELECT count(*) FROM procurement_package_wbs_history WHERE package_id = :id"), params
@@ -132,10 +133,10 @@ async def test_downgrade_refuses_to_drop_extra_links() -> None:
                 "project": scope.project,
                 "reference": "BUY-MULTI-02",
             }
-            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["2"]})
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["1.2"]})
             await db.execute(
                 text(_INSERT_LINK),
-                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 2},
+                {**params, "node": nodes["2"], "baseline": first.baseline_id, "position": 2},
             )
             await db.commit()
         with pytest.raises(Exception, match="more than one WBS node"):
