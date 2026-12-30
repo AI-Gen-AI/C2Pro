@@ -1,0 +1,312 @@
+"use client";
+
+import { useId, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+
+/**
+ * Los importes viajan como cadena decimal (`"1000.00"`), no como número: son `Decimal` en
+ * el dominio y el navegador no debe redondearlos. Aquí solo se muestran y se envían tal cual.
+ */
+export type Money = string;
+
+export interface CostLine {
+  item_code: string;
+  parent_item_code: string | null;
+  amount: Money;
+  /** La moneda de la propia linea; null o ausente es «sin dato», nunca la del paquete. */
+  currency?: string | null;
+}
+
+export interface PackageCosts {
+  currency: string;
+  contracted: Money | null;
+  forecast: Money | null;
+  purchased: Money | null;
+  variance_vs_forecast: Money | null;
+  margin_vs_contracted: Money | null;
+  unbudgeted_cost: Money | null;
+  lines?: CostLine[];
+}
+
+export interface CostsByPackage {
+  package_id: string;
+  /** Referencia visible del paquete (nunca su identificador). */
+  reference: string;
+  costs: PackageCosts;
+}
+
+export interface CostsByNode {
+  node_id: string;
+  /** Código y nombre del nodo de la WBS aprobada. */
+  label: string;
+  costs: PackageCosts;
+}
+
+const CONTROL = "min-h-10 w-full rounded-md border bg-background px-3 text-sm";
+const CELL = "px-3 py-2 text-right tabular-nums";
+const HEAD = "px-3 py-2 text-right text-xs font-medium uppercase tracking-wide text-muted-foreground";
+
+const SIN_DATO = "sin dato";
+
+/**
+ * Formato español escrito a mano: punto de millares y coma decimal. No se usa
+ * `Intl.NumberFormat` porque su resultado depende de los datos de idioma del entorno y el
+ * mismo importe tiene que verse igual en el navegador, en las pruebas y en el servidor.
+ */
+function groupThousands(digits: string): string {
+  // Sin expresión regular: la de antes tenía retroceso superlineal (Sonar S8786) y aquí
+  // solo hacen falta tres cifras por grupo contadas desde el final.
+  let grouped = "";
+  for (let index = 0; index < digits.length; index += 1) {
+    const remaining = digits.length - index;
+    grouped += digits[index];
+    if (remaining > 1 && remaining % 3 === 1) grouped += ".";
+  }
+  return grouped;
+}
+
+export function formatMoney(value: Money | null, currency: string | null | undefined): string {
+  if (value === null) return SIN_DATO;
+  // Sin moneda acreditada no hay importe que enseñar: «sin dato», nunca la del paquete.
+  if (!currency) return SIN_DATO;
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (match === null) return SIN_DATO;
+  const [, sign, whole, decimals = ""] = match;
+  const fraction = (decimals + "00").slice(0, 2);
+  return `${sign}${groupThousands(whole)},${fraction} ${currency}`;
+}
+
+export function formatSignedMoney(value: Money | null, currency: string): string {
+  if (value === null) return SIN_DATO;
+  const text = formatMoney(value, currency);
+  if (text === SIN_DATO) return SIN_DATO;
+  return value.trim().startsWith("-") || /^0(\.0+)?$/.test(value.trim()) ? text : `+${text}`;
+}
+
+function CostsCells({ costs }: Readonly<{ costs: PackageCosts }>) {
+  return (
+    <>
+      <td className={CELL}>{formatMoney(costs.contracted, costs.currency)}</td>
+      <td className={CELL}>
+        {formatMoney(costs.forecast, costs.currency)}
+        {costs.unbudgeted_cost === null ? null : (
+          <span className="block text-xs text-muted-foreground">
+            incluye {formatMoney(costs.unbudgeted_cost, costs.currency)} sin partida contratada
+          </span>
+        )}
+      </td>
+      <td className={CELL}>{formatMoney(costs.purchased, costs.currency)}</td>
+      <td className={CELL}>{formatSignedMoney(costs.variance_vs_forecast, costs.currency)}</td>
+      <td className={CELL}>{formatSignedMoney(costs.margin_vs_contracted, costs.currency)}</td>
+    </>
+  );
+}
+
+function CostsHeader() {
+  return (
+    <thead>
+      <tr>
+        <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {""}
+        </th>
+        <th className={HEAD}>Contratado</th>
+        <th className={HEAD}>Coste previsto</th>
+        <th className={HEAD}>Comprado</th>
+        <th className={HEAD}>Desviación vs previsto</th>
+        <th className={HEAD}>Margen vs contratado</th>
+      </tr>
+    </thead>
+  );
+}
+
+export function ProcurementCostsTable({
+  packages,
+  nodes,
+}: Readonly<{
+  packages: CostsByPackage[];
+  nodes: CostsByNode[];
+}>) {
+  return (
+    <section className="space-y-6" aria-labelledby="procurement-costs-title">
+      <h2 id="procurement-costs-title" className="text-lg font-semibold">
+        Importes por paquete y por nodo de la WBS
+      </h2>
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Importes de los paquetes de compra</caption>
+          <CostsHeader />
+          <tbody>
+            {packages.map((row) => (
+              <tr key={row.package_id} className="border-t">
+                <th scope="row" className="px-3 py-2 text-left font-medium">
+                  {row.reference}
+                </th>
+                <CostsCells costs={row.costs} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="overflow-x-auto rounded-md border">
+        <table className="w-full text-sm">
+          <caption className="sr-only">Importes acumulados por nodo de la WBS aprobada</caption>
+          <CostsHeader />
+          <tbody>
+            {nodes.map((row) => (
+              <tr key={row.node_id} className="border-t">
+                <th scope="row" className="px-3 py-2 text-left font-medium">
+                  {row.label}
+                </th>
+                <CostsCells costs={row.costs} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function PackageCostsEditor({
+  reference,
+  costs,
+  pending = false,
+  failed = false,
+  onSaveAmount,
+  onLinkCostLine,
+  onUnlinkCostLine,
+}: Readonly<{
+  reference: string;
+  costs: PackageCosts;
+  pending?: boolean;
+  failed?: boolean;
+  onSaveAmount: (amount: Money | null, currency: string) => void;
+  onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
+  onUnlinkCostLine: (itemCode: string) => void;
+}>) {
+  const ids = useId();
+  const [amount, setAmount] = useState(costs.purchased ?? "");
+  const [currency, setCurrency] = useState(costs.currency);
+  const [itemCode, setItemCode] = useState("");
+  const [parentCode, setParentCode] = useState("");
+
+  function saveAmount(event: FormEvent) {
+    event.preventDefault();
+    onSaveAmount(amount.trim() === "" ? null : amount.trim(), currency);
+  }
+
+  function linkLine(event: FormEvent) {
+    event.preventDefault();
+    onLinkCostLine(itemCode.trim(), parentCode.trim() === "" ? null : parentCode.trim());
+  }
+
+  return (
+    <section className="space-y-4" aria-labelledby={`${ids}-title`}>
+      <header className="space-y-1">
+        <h3 id={`${ids}-title`} className="text-base font-semibold">
+          Importes del paquete {reference}
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Contratado {formatMoney(costs.contracted, costs.currency)} · previsto{" "}
+          {formatMoney(costs.forecast, costs.currency)} · comprado{" "}
+          {formatMoney(costs.purchased, costs.currency)} · desviación{" "}
+          {formatSignedMoney(costs.variance_vs_forecast, costs.currency)} · margen{" "}
+          {formatSignedMoney(costs.margin_vs_contracted, costs.currency)}
+        </p>
+        {costs.unbudgeted_cost === null ? null : (
+          <p className="text-sm text-muted-foreground">
+            Dentro del previsto, {formatMoney(costs.unbudgeted_cost, costs.currency)} de coste sin
+            partida contratada.
+          </p>
+        )}
+      </header>
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={saveAmount}>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-amount`}>
+            Importe comprado
+          </label>
+          <input
+            id={`${ids}-amount`}
+            className={CONTROL}
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-currency`}>
+            Moneda
+          </label>
+          <input
+            id={`${ids}-currency`}
+            className={CONTROL}
+            maxLength={3}
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
+          />
+        </div>
+        <Button type="submit" disabled={pending}>
+          Guardar importe
+        </Button>
+      </form>
+
+      <form className="flex flex-wrap items-end gap-3" onSubmit={linkLine}>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-item`}>
+            Código de la línea de coste
+          </label>
+          <input
+            id={`${ids}-item`}
+            className={CONTROL}
+            value={itemCode}
+            onChange={(event) => setItemCode(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-parent`}>
+            Partida contratada
+          </label>
+          <input
+            id={`${ids}-parent`}
+            className={CONTROL}
+            value={parentCode}
+            onChange={(event) => setParentCode(event.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={pending || itemCode.trim() === ""}>
+          Enlazar línea
+        </Button>
+      </form>
+
+      {failed ? (
+        <p role="alert" className="text-sm text-destructive">
+          No se pudo guardar. Revisa el importe y vuelve a intentarlo.
+        </p>
+      ) : null}
+
+      <ul className="divide-y rounded-md border text-sm">
+        {(costs.lines ?? []).map((line) => (
+          <li key={line.item_code} className="flex items-center justify-between gap-3 px-3 py-2">
+            <span>
+              <span className="font-medium">{line.item_code}</span>
+              <span className="text-muted-foreground">
+                {" "}
+                · {line.parent_item_code ?? "sin partida contratada"} ·{" "}
+                {formatMoney(line.amount, line.currency ?? null)}
+              </span>
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => onUnlinkCostLine(line.item_code)}
+            >
+              Desenlazar
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

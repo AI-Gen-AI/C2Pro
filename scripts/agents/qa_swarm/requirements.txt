@@ -13,6 +13,9 @@ langgraph>=1.0.10
 # LangChain Core (message types used in state)
 langchain-core>=0.2.0
 
+# Explicit tracing opt-out around the local graph invocation.
+langsmith>=0.7.31
+
 # Anthropic Python SDK
 anthropic>=0.18.1
 

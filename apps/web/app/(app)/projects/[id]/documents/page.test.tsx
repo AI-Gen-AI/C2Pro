@@ -569,12 +569,12 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Falta configurar el límite de gasto de IA");
+    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de contract-1\.9mb\.pdf/i })).not.toBeInTheDocument();
   });
 
-  it("shows an N4 budget block as Budget required without offering blind Retry", () => {
+  it("shows an N4 budget block as a blocked state without offering blind Retry", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [
         {
@@ -594,8 +594,8 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta configurar el límite de gasto de IA");
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("No hay un límite de gasto de IA autorizado para el proyecto");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Sin tope aprobado no se analiza nada");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });
@@ -1072,7 +1072,7 @@ describe("ProjectDocumentsPage", () => {
         status: "error", lifecycleStatus: "error", retryable: true,
         statusDetail: "Traceback: synthetic private stack",
         processingFailure: {
-          code: "N4_BUDGET_EXCEEDED", message: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
+          code: "N4_BUDGET_EXCEEDED", message: "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.",
           failed_at: "2026-12-21T08:30:00Z", retryable: false,
         },
       }], loading: false, error: null, refetch: vi.fn(),
@@ -1080,7 +1080,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
     const notice = screen.getByTestId("document-processing-failure");
     expect(notice).toHaveTextContent("Límite de gasto de IA alcanzado");
-    expect(notice).toHaveTextContent("Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe");
+    expect(notice).toHaveTextContent("Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.");
     expect(notice.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T08:30:00Z");
     expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento/i })).not.toBeInTheDocument();

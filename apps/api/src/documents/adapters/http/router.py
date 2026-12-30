@@ -11,6 +11,7 @@ import pathlib
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import replace
 from typing import Annotated, Any, cast
 from uuid import UUID
 
@@ -47,6 +48,7 @@ from src.documents.adapters.persistence.processing_failure_reader import (
     read_failure_contexts,
     read_missing_n4_cap_ids,
 )
+from src.documents.adapters.persistence.project_ai_consent_reader import read_ai_consent_granted
 from src.documents.adapters.persistence.sqlalchemy_document_repository import (
     SqlAlchemyDocumentRepository,
 )
@@ -859,7 +861,8 @@ async def get_document_endpoint(
                 if document.id in caps_missing:
                     blocker = "N4_BUDGET_NOT_CONFIGURED"
             failure = public_processing_failure(
-                document, lifecycle, blocker_code=blocker, context=contexts.get(document.id, RetryContext(unavailable=True)),
+                document, lifecycle, blocker_code=blocker,
+                context=contexts.get(document.id, RetryContext(unavailable=True)),
             )
             response_data["processing_failure"] = failure
 
@@ -1238,7 +1241,6 @@ async def list_documents_for_project(
         await read_failure_contexts(failure_session, tenant_id, project_id, retry_candidates)
         if failure_session is not None else {}
     )
-
     items = []
     for doc, review_count, review_item_id, lifecycle in document_states:
         metadata = doc.document_metadata or {}
@@ -1362,7 +1364,12 @@ async def reprocess_document_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found or access denied.",
         )
-    blocker = retry_policy_blocker(document)
+    # A retry re-evaluates the AI gate instead of trusting the stored marker: if the project has
+    # consent now, the attempt runs and its own result replaces the marker.
+    consent_now: bool | None = None
+    if (document.document_metadata or {}).get("analysis_blocker_code") == "DOCUMENT_AI_EGRESS_BLOCKED":
+        consent_now = await read_ai_consent_granted(repo.session, tenant_id, project_id)
+    blocker = retry_policy_blocker(document, consent_granted=consent_now)
     if blocker is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=blocker.detail)
 
@@ -1409,6 +1416,8 @@ async def reprocess_document_endpoint(
         and document_id in await read_missing_n4_cap_ids(repo.session, tenant_id, project_id, [document_id])
     ):
         blocker_code = "N4_BUDGET_NOT_CONFIGURED"
+    if consent_now is not None:
+        context = replace(context, ai_consent_granted=consent_now)
     denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
     if denial is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=denial.detail)
