@@ -8,6 +8,7 @@ escriba la aplicación.
 
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -17,6 +18,8 @@ from tests.integration.budget_forecast.test_budget_forecast_pg import upload_rev
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
+    _drop_scratch_database,
+    _maintenance_dsn,
     _recreate_scratch_database,
 )
 from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope
@@ -29,6 +32,17 @@ pytestmark = [
 
 PROBE = "c2pro_rls_probe"
 TABLES = ("procurement_package_route_steps", "procurement_package_budget_lines")
+
+
+async def _drop_probe_role() -> None:
+    """El rol de la prueba es global y sobrevive a la base: si se queda, la siguiente no puede crearlo."""
+
+    assert SCRATCH_DSN is not None
+    admin = await asyncpg.connect(_maintenance_dsn(SCRATCH_DSN))
+    try:
+        await admin.execute(f"DROP ROLE IF EXISTS {PROBE}")
+    finally:
+        await admin.close()
 
 
 async def _seed_budget(db, storage, owner, actor: UUID) -> None:
@@ -133,3 +147,7 @@ async def test_the_two_new_tables_isolate_tenants(tmp_path):
                 await db.rollback()
     finally:
         await engine.dispose()
+        # La base scratch y el rol se crean aquí: se borran aquí, o la segunda ejecución del
+        # paso de PostgreSQL se encuentra el rol ya creado y la base con conexiones vivas.
+        await _drop_scratch_database()
+        await _drop_probe_role()

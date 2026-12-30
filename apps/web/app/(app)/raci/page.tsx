@@ -362,9 +362,9 @@ export default function RaciPage() {
   if (!env.FEATURE_RACI_GENERATION) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Matriz RACI</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">RACI Matrix</h1>
         <div className="rounded-2xl border border-border/70 bg-muted/20 p-6 text-sm text-muted-foreground">
-          La generación de la RACI todavía no está activada en este entorno.
+          RACI generation is not enabled in this environment yet.
         </div>
       </div>
     );
@@ -373,7 +373,7 @@ export default function RaciPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Cargando la matriz RACI…
+        Loading RACI matrix…
       </div>
     );
   }
@@ -395,9 +395,9 @@ export default function RaciPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Matriz RACI</h1>
+          <h1 className="text-3xl font-bold tracking-tight">RACI Matrix</h1>
           <p className="text-muted-foreground">
-            Define quién responde, aprueba, consulta y es informado en cada actividad
+            Define roles and responsibilities for project activities
           </p>
           {autoAssignSummary ? (
             <p className="mt-2 text-sm text-muted-foreground">{autoAssignSummary}</p>
@@ -405,7 +405,7 @@ export default function RaciPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setTemplateDialogOpen(true)}>
-            Plantillas RACI
+            RACI Templates
           </Button>
           <Button variant="outline" onClick={() => setAutoAssignDialogOpen(true)}>
             <Sparkles className="mr-2 h-4 w-4" />
@@ -682,7 +682,7 @@ export default function RaciPage() {
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Plantillas RACI</DialogTitle>
+            <DialogTitle>RACI Templates</DialogTitle>
             <DialogDescription>
               Start from a project-type responsibility template
             </DialogDescription>
