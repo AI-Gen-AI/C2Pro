@@ -73,7 +73,8 @@ function toCosts(row: GeneratedCosts, lines?: readonly GeneratedLine[]): Package
 export function ProcurementCostsPanel({
   projectId,
   openPackageId,
-}: Readonly<{ projectId: string; openPackageId?: string | null }>) {
+  canEdit = true,
+}: Readonly<{ projectId: string; openPackageId?: string | null; canEdit?: boolean }>) {
   const queryClient = useQueryClient();
   const plan = useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet(projectId, {
     query: { enabled: Boolean(projectId) },
@@ -164,6 +165,8 @@ export function ProcurementCostsPanel({
           costs={row.costs}
           pending={pending === row.package_id}
           failed={failed === row.package_id}
+          canEdit={canEdit}
+          linesError={row.package_id === openPackageId && openCosts.isError}
           onSaveAmount={(amount, currency) =>
             saveAmount.mutate(
               { projectId, packageId: row.package_id, data: { amount, currency } },

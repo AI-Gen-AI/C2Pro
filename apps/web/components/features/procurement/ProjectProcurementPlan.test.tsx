@@ -317,6 +317,7 @@ describe("Plan de compras", () => {
     mock.load
       .mockResolvedValueOnce({ ...project, packages: [] })
       .mockResolvedValue({ ...project, packages: [saved] });
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     const user = start();
     const form = await fill(user);
     await user.selectOptions(form.getByLabelText("Incoterm 2020"), "FCA");
@@ -334,6 +335,10 @@ describe("Plan de compras", () => {
     );
     await user.click(form.getByRole("button", { name: "Guardar paquete" }));
     expect(await screen.findByText("Paquete registrado.")).toBeVisible();
+    // El plan se lee con dos claves distintas: al registrar un paquete se invalidan las dos.
+    const invalidated = invalidateSpy.mock.calls.map(([filters]) => JSON.stringify(filters.queryKey));
+    expect(invalidated).toContain(JSON.stringify(["procurement-plan", "org-1", "actor-1", "project-1"]));
+    expect(invalidated).toContain(JSON.stringify(["procurement-plan", "project-1"]));
     expect(mock.save).toHaveBeenCalledWith("project-1", {
       reference: "BUY-10",
       name: "Paquete de montaje",

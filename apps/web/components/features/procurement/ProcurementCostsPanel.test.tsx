@@ -9,6 +9,8 @@ const spies = vi.hoisted(() => ({
   linkLine: vi.fn(),
   unlinkLine: vi.fn(),
   invalidate: vi.fn(),
+  // Se enciende para simular que la lectura de líneas del paquete falló.
+  costsError: false,
   // Las líneas del detalle del paquete, que llegan aparte del plan.
   lines: [
     { item_code: "1.1", parent_item_code: "1", amount: "400.00", currency: "EUR" },
@@ -88,7 +90,11 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: spies.invalidate }),
   // Las opciones las pone el módulo generado simulado: aquí solo se ejecutan.
-  useQuery: () => ({ data: { currency: "EUR", lines: spies.lines }, isLoading: false, isError: false }),
+  useQuery: () => ({
+    data: spies.costsError ? undefined : { currency: "EUR", lines: spies.lines },
+    isLoading: false,
+    isError: spies.costsError,
+  }),
 }));
 
 describe("pantalla de importes cableada", () => {
@@ -138,5 +144,37 @@ describe("pantalla de importes cableada", () => {
       data: { amount: "1234.56", currency: "EUR" },
     });
     expect(typeof options.onSettled).toBe("function");
+  });
+
+  it("acepta la coma decimal y la manda como punto", async () => {
+    const user = userEvent.setup();
+    render(<ProcurementCostsPanel projectId="proj-1" />);
+    const input = screen.getByLabelText("Importe comprado");
+    await user.clear(input);
+    await user.type(input, "1250,50");
+    await user.click(screen.getByRole("button", { name: "Guardar importe" }));
+    const [variables] = spies.setAmount.mock.calls[0];
+    expect(variables.data.amount).toBe("1250.50");
+  });
+
+  it("sin permiso de edición no pinta formularios ni el botón de desenlazar", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" canEdit={false} />);
+    expect(screen.queryByRole("button", { name: "Guardar importe" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Enlazar línea" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Desenlazar" })).toBeNull();
+    // Los importes se siguen viendo.
+    expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
+  });
+
+  it("si falla la lectura de líneas lo dice, no pinta una lista vacía", () => {
+    spies.costsError = true;
+    try {
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+      expect(
+        screen.getByText(/No se pudieron leer las líneas de coste de este paquete/),
+      ).toBeTruthy();
+    } finally {
+      spies.costsError = false;
+    }
   });
 });

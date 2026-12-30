@@ -10,6 +10,7 @@ import { useGetMeApiV1AuthMeGet } from "@/lib/api/generated/authentication/authe
 import type { CreateProcurementPackage } from "@/lib/api/generated/models";
 import {
   createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost as savePackage,
+  getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey as planQueryKey,
   readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet as readPlan,
 } from "@/lib/api/generated/procurement-plan/procurement-plan";
 import { PackageEntry } from "./PackageEntry";
@@ -67,7 +68,10 @@ function ScopedPlan({
     onSuccess: async () => {
       setShowForm(false);
       setNotice("Paquete registrado.");
+      // El plan se lee con dos claves distintas (la local y la del cliente generado):
+      // se invalidan las dos o la lista sigue con el paquete de antes.
       await client.invalidateQueries({ queryKey });
+      await client.invalidateQueries({ queryKey: planQueryKey(projectId) });
     },
   });
   const wbsHref = `/projects/${encodeURIComponent(projectId)}/wbs`;
@@ -172,6 +176,7 @@ function ScopedPlan({
             <ProcurementCostsPanel
               projectId={projectId}
               openPackageId={openPackageId}
+              canEdit={canEdit}
             />
           </section>
         </>
