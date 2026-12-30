@@ -76,3 +76,21 @@ def test_dependent_dispatch_uses_verified_sequence_and_preserves_relationship_ev
     )
     assert result.limit.value == date(2027, 1, 5)
     assert result.limit.sources == (SOURCE, USER, relationship)
+
+
+def test_parallel_branches_are_resolved_by_the_longest_one_not_the_sum():
+    # Dos ramas hermanas del ciclo compartido: fabricación→transporte (2+5+3) y movilización (2+4).
+    # El plazo lo fija la rama más larga; sumar las dos daría un límite falso.
+    parallel = VerifiedMixedSequence(
+        (_step("shared_cycle", 2), _step("fabrication", 5, ("shared_cycle",)),
+         _step("transport", 3, ("fabrication",)), _step("mobilization", 4, ("shared_cycle",))),
+        "transport", "mobilization", USER,
+    )
+    result = _resolve(sequence=parallel, onsite=OnSiteDate(date(2027, 1, 15), SOURCE),
+                      execution=OnSiteDate(date(2027, 1, 30), SOURCE))
+    assert (result.limit.value, result.lead_days) == (date(2027, 1, 5), 10)
+
+
+def test_a_date_that_would_overflow_fails_closed_instead_of_wrapping():
+    result = _resolve(onsite=OnSiteDate(date.min, SOURCE), execution=OnSiteDate(date.min, SOURCE))
+    assert result.limit is None and result.missing_inputs == ("buy_by_out_of_range",)
