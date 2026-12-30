@@ -228,5 +228,12 @@ describe("ProjectSettingsPage", () => {
     // El borrador conserva lo escrito y el formulario avisa de que hay cambios sin guardar.
     await waitFor(() => expect(name).toHaveValue("Atlas renombrado"));
     expect(screen.getByTestId("unsaved-changes")).toBeInTheDocument();
+
+    // Al guardar, el aviso desaparece y no se reinyecta el borrador.
+    updateProjectMutateAsyncMock.mockClear().mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
+    await waitFor(() => expect(updateProjectMutateAsyncMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("unsaved-changes")).toBeNull());
+    expect(name).toHaveValue("Atlas renombrado");
   });
 });
