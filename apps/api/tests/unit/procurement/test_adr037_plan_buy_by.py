@@ -62,7 +62,8 @@ def test_every_stored_stage_and_the_purchase_cycle_are_summed():
 def test_missing_or_estimated_terms_do_not_produce_a_verified_limit_and_zero_is_valid():
     assert supply_buy_by(replace(SUPPLY, transport=None)).missing_inputs == ("transport",)
     assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(1, ESTIMATE))).limit is None
-    assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(0, DURATION))).lead_days == 15
+    # Un transporte a cero sigue siendo un dato, no un hueco: la suma baja a 12 (5+3+0+2+2).
+    assert supply_buy_by(replace(SUPPLY, transport=ProcurementDuration(0, DURATION))).lead_days == 12
     assert supply_buy_by(replace(SUPPLY, needed_on_site=OnSiteDate(date.min, SITE))).missing_inputs == (
         "buy_by_out_of_range",
     )
