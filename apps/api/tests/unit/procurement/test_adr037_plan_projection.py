@@ -52,12 +52,25 @@ def test_project_policy_can_replace_the_defaults():
         PurchasePolicy(60, 25, 3)
 
 
-@pytest.mark.parametrize("sources", [(), (TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:1"),)])
-def test_missing_or_estimated_evidence_cannot_classify_urgency(sources):
-    package = replace(_package(1), buy_by=DeadlineValue(AS_OF - timedelta(days=1), sources))
+def test_missing_evidence_cannot_classify_urgency():
+    """Sin fuentes no hay límite que enseñar: ni días, ni banda, ni urgencia."""
+
+    package = replace(_package(1), buy_by=DeadlineValue(AS_OF - timedelta(days=1), ()))
     row, = _rows(package)
     assert row.days_remaining is None and row.band is None
     assert summarize_branch([row]).first_open_limit is None
+
+
+def test_an_estimated_limit_does_count_for_the_urgency_but_stays_marked():
+    """Regla del orquestador: si hay límite, aunque sea estimado, se evalúa por fecha."""
+
+    estimated = TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:1")
+    package = replace(_package(1), buy_by=DeadlineValue(AS_OF - timedelta(days=1), (estimated,)))
+    row, = _rows(package)
+    assert row.days_remaining == -1 and row.band is PurchaseBand.LATE
+    assert row.package.limit_is_estimate is True
+    assert row.package.confirmed_limit is None
+    assert summarize_branch([row]).first_open_limit is row
 
 
 def test_wbs_branch_uses_earliest_open_overdue_not_purchased_or_upcoming():
