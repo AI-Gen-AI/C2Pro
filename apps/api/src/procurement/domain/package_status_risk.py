@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 from src.alerts.domain.contract_deadline import DeadlineThresholds, deadline_severity
 from src.alerts.domain.enums import AlertSeverity
 
-
 # El día del proyecto es el de Madrid, no el de Greenwich: a primera hora UTC va un día por
 # detrás, y la restricción de la base ya fecha así.
 PROJECT_TIMEZONE = ZoneInfo("Europe/Madrid")
