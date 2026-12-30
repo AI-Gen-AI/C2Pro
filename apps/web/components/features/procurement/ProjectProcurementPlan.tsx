@@ -61,7 +61,8 @@ function ScopedPlan({
   const [showForm, setShowForm] = useState(false);
   const [notice, setNotice] = useState("");
   // Qué paquete tiene abierto su detalle: su editor de importes se pinta dentro.
-  const [openPackageId, setOpenPackageId] = useState<string | null>(null);
+  // Varios detalles pueden estar abiertos a la vez: cerrar uno no cierra los demás.
+  const [openPackageIds, setOpenPackageIds] = useState<string[]>([]);
   const mutation = useMutation({
     mutationFn: (body: CreateProcurementPackage) =>
       savePackage(projectId, body),
@@ -159,7 +160,11 @@ function ScopedPlan({
           ) : null}
           <ProcurementPlanList
             plan={result.data}
-            onOpenPackage={setOpenPackageId}
+            onOpenPackage={(packageId, open) =>
+              setOpenPackageIds((current) =>
+                open ? [...new Set([...current, packageId])] : current.filter((id) => id !== packageId),
+              )
+            }
             statusContext={{
               projectId,
               asOf: result.data.as_of,
@@ -175,7 +180,7 @@ function ScopedPlan({
             </h2>
             <ProcurementCostsPanel
               projectId={projectId}
-              openPackageId={openPackageId}
+              openPackageIds={openPackageIds}
               canEdit={canEdit}
             />
           </section>

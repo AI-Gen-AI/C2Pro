@@ -98,6 +98,18 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 
 describe("pantalla de importes cableada", () => {
+  it("sin paquete abierto pinta las tablas pero ningún editor", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" />);
+    expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /Importes del paquete C-01/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Guardar importe" })).toBeNull();
+  });
+
+  it("con dos paquetes abiertos pinta los dos editores", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1", "pkg-2"]} />);
+    expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
+  });
+
   it("pinta los importes del plan y la referencia del paquete, no su id", () => {
     render(<ProcurementCostsPanel projectId="proj-1" />);
     const row = screen.getByRole("row", { name: /C-01/ });
@@ -106,13 +118,13 @@ describe("pantalla de importes cableada", () => {
   });
 
   it("con el paquete abierto, pinta su editor y las tablas siguen", () => {
-    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
     expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
   });
 
   it("con el paquete abierto, pide sus líneas de coste y las pinta con su moneda", () => {
-    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     expect(screen.getByText("1.1")).toBeTruthy();
     expect(screen.getByText(/400,00 EUR/)).toBeTruthy();
     // Cada línea lleva su propia moneda: la segunda no es la del paquete.
@@ -120,7 +132,7 @@ describe("pantalla de importes cableada", () => {
   });
 
   it("con otro paquete abierto, no pinta el editor de este", () => {
-    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-2" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-2"]} />);
     expect(screen.queryByRole("heading", { name: /Importes del paquete C-01/ })).toBeNull();
     // Las tablas por paquete y por nodo siguen a la vista: el editor es lo que se abre.
     expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
@@ -159,7 +171,7 @@ describe("pantalla de importes cableada", () => {
   });
 
   it("sin permiso de edición no pinta formularios ni el botón de desenlazar", () => {
-    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" canEdit={false} />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} canEdit={false} />);
     expect(screen.queryByRole("button", { name: "Guardar importe" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Enlazar línea" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Desenlazar" })).toBeNull();
@@ -170,7 +182,7 @@ describe("pantalla de importes cableada", () => {
   it("si falla la lectura de líneas lo dice, no pinta una lista vacía", () => {
     spies.costsError = true;
     try {
-      render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
       expect(
         screen.getByText(/No se pudieron leer las líneas de coste de este paquete/),
       ).toBeTruthy();

@@ -63,7 +63,7 @@ function PackageDetails({
 }: {
   item: ProcurementPackageView;
   context: StatusContext;
-  onOpenPackage?: (packageId: string | null) => void;
+  onOpenPackage?: (packageId: string, open: boolean) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   return (
@@ -72,7 +72,7 @@ function PackageDetails({
       onToggle={(event) => {
         if (event.currentTarget.open) setLoaded(true);
         // Quien monta el detalle decide qué enseña al abrir el paquete: aquí solo se avisa.
-        onOpenPackage?.(event.currentTarget.open ? item.id : null);
+        onOpenPackage?.(item.id, event.currentTarget.open);
       }}
     >
       <summary className="w-fit cursor-pointer text-sm font-medium underline">
@@ -207,7 +207,7 @@ export function ProcurementPlanList({
 }: {
   plan: ProcurementPlanView;
   statusContext: StatusContext;
-  onOpenPackage?: (packageId: string | null) => void;
+  onOpenPackage?: (packageId: string, open: boolean) => void;
 }) {
   const [filter, setFilter] = useState("");
   const [coverageOpen, setCoverageOpen] = useState(false);
