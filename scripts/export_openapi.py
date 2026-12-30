@@ -22,7 +22,7 @@ def export_openapi():
     os.makedirs("apps/web/schema", exist_ok=True)
     
     with open("apps/web/schema/api.json", "w") as f:
-        json.dump(openapi_schema, f, indent=2)
+        json.dump(openapi_schema, f, indent=2, ensure_ascii=False)
     
     print("Successfully exported OpenAPI schema to apps/web/schema/api.json")
 

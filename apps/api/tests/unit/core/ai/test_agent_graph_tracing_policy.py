@@ -11,16 +11,48 @@ from langsmith.run_trees import RunTree
 from typing_extensions import TypedDict
 
 REPO = Path(__file__).resolve().parents[6]
-ENTRIES = [
+METHODS = {"invoke", "ainvoke", "stream", "astream"}
+# Lo que corre solo, sin nadie mirando, no puede exportar trazas a LangSmith.
+KNOWN_ENTRIES = {
     "scripts/agents/auto_fixer_agent.py",
     "scripts/agents/code_auditor_agent.py",
     "scripts/agents/deployment_orchestrator_agent.py",
     "scripts/agents/qa_swarm/qa_swarm_orchestrator.py",
-]
-METHODS = {"invoke", "ainvoke", "stream", "astream"}
+}
+# Excepciones a propósito, con su razón: aquí las trazas son el objetivo de la ejecución
+# y la lanza una persona a mano, no un proceso de fondo.
+EXEMPT = {
+    "apps/api/scripts/v41_contract_real_ai_pilot.py": "piloto manual: sus trazas son el objetivo",
+}
 
 
-@pytest.mark.parametrize("entry", ENTRIES)
+def _graph_callers() -> list[str]:
+    """Todo fichero que monta un grafo de langgraph y lo ejecuta, sin lista fija."""
+    found = []
+    for base in ("scripts", "apps/api/scripts"):
+        for path in sorted((REPO / base).rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            if "langgraph" not in text:
+                continue
+            tree = ast.parse(text)
+            if any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in METHODS
+                for node in ast.walk(tree)
+            ):
+                found.append(str(path.relative_to(REPO)))
+    return found
+
+
+ENTRIES = _graph_callers()
+
+
+def test_the_discovery_still_sees_the_known_agents():
+    assert KNOWN_ENTRIES <= set(ENTRIES)
+
+
+@pytest.mark.parametrize("entry", [e for e in ENTRIES if e not in EXEMPT])
 def test_entry_graph_calls_are_inside_disabled_tracing_context(entry):
     tree = ast.parse((REPO / entry).read_text(encoding="utf-8"))
     guarded = set()
