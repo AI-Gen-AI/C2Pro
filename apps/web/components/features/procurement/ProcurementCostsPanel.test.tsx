@@ -111,7 +111,7 @@ describe("pantalla de importes cableada", () => {
   });
 
   it("pinta los importes del plan y la referencia del paquete, no su id", () => {
-    render(<ProcurementCostsPanel projectId="proj-1" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     const row = screen.getByRole("row", { name: /C-01/ });
     expect(within(row).getByText("1.000,00 EUR")).toBeTruthy();
     expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
@@ -143,7 +143,7 @@ describe("pantalla de importes cableada", () => {
 
   it("manda el importe comprado al paquete con su moneda", async () => {
     const user = userEvent.setup();
-    render(<ProcurementCostsPanel projectId="proj-1" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     const input = screen.getByLabelText("Importe comprado");
     await user.clear(input);
     await user.type(input, "1234.56");
@@ -161,7 +161,7 @@ describe("pantalla de importes cableada", () => {
   it("acepta la coma decimal y la manda como punto", async () => {
     spies.setAmount.mockClear();
     const user = userEvent.setup();
-    render(<ProcurementCostsPanel projectId="proj-1" />);
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     const input = screen.getByLabelText("Importe comprado");
     await user.clear(input);
     await user.type(input, "1250,50");
