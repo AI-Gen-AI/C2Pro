@@ -1,0 +1,70 @@
+{
+  "name": "c2pro-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sistema de auditoría tridimensional (Contrato + Cronograma + Presupuesto) con IA para detectar incoherencias antes de que generen sobrecostes.",
+  "homepage": "https://github.com/AI-Gen-AI/C2Pro#readme",
+  "bugs": {
+    "url": "https://github.com/AI-Gen-AI/C2Pro/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AI-Gen-AI/C2Pro.git"
+  },
+  "license": "UNLICENSED",
+  "author": "AI-Gen",
+  "packageManager": "pnpm@10.25.0",
+  "engines": {
+    "node": ">=22 <23",
+    "pnpm": ">=10"
+  },
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "preinstall": "npx -y only-allow pnpm",
+    "test": "pnpm --filter c2pro-web test:all",
+    "prepare": "husky",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "verify:openspec": "python scripts/verify_openspec_change.py"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.0.0",
+    "globals": "^17.7.0",
+    "husky": "^9.1.7",
+    "prettier": "^3.9.5",
+    "supabase": "^2.109.1",
+    "vitest": "^4.1.10"
+  },
+  "pnpm": {
+    "overrides": {
+      "axios": "1.22.0",
+      "axios>follow-redirects": "1.16.2",
+      "ajv": "8.18.0",
+      "eslint>ajv": "6.12.6",
+      "@eslint/eslintrc>ajv": "6.12.6",
+      "brace-expansion": "5.0.9",
+      "cross-spawn": "7.1.0",
+      "fast-uri": "3.1.5",
+      "flatted": "3.4.2",
+      "handlebars": "4.7.10",
+      "js-cookie": "3.0.7",
+      "js-yaml": "4.3.1",
+      "minimatch": "10.2.4",
+      "pdfjs-dist": "5.4.296",
+      "picomatch": "4.0.4",
+      "postcss": "8.5.23",
+      "rollup": "4.60.0",
+      "sharp": "0.35.5",
+      "undici": "7.29.0",
+      "yaml": "2.8.3"
+    }
+  },
+  "msw": {
+    "workerDirectory": [
+      "apps/web/public"
+    ]
+  }
+}

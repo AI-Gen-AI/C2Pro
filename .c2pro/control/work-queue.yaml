@@ -1,0 +1,71 @@
+schema: c2pro-work-queue-v1
+schema_version: 1
+queue_policy:
+  open_only: true
+  completed_items_forbidden: true
+  historical_source: git_pr_ci_evidence
+items:
+  - work_id: C2PRO-DEV-03
+    status: ready
+    role: orchestrator
+    work_ref: null
+    priority: P0
+    depends_on:
+      - C2PRO-DEV-00
+    review_policy: independent_principal
+  - work_id: C2PRO-DEV-04
+    status: blocked
+    role: orchestrator
+    work_ref: null
+    priority: P0
+    depends_on:
+      - C2PRO-DEV-02
+      - C2PRO-DEV-03
+    review_policy: independent_principal
+  # DEV-DEBT (registered 2026-08-28, surfaced by P0b-L4-1/L4-2): extend the work-envelope
+  # schema/tooling so canonical PRODUCT slices get machine-validated .c2pro envelopes without
+  # abusing the control-plane C2PRO-DEV-xx namespace. This debt was previously mis-registered
+  # as C2PRO-DEV-05, colliding with the canonical AF-DEV integration work package. Reconciled
+  # to the next free control id; product envelopes remain non-blocking until implemented.
+  - work_id: C2PRO-DEV-14
+    status: ready
+    role: orchestrator
+    work_ref: .c2pro/work/C2PRO-DEV-14.yaml
+    priority: P2
+    depends_on: []
+    review_policy: principal_and_challenger
+  # DEV-DEBT (registered 2026-08-30, surfaced by P0b-L4-4 / #581): the local web full-test
+  # runner is unreliable. apps/web/scripts/vitest-run-all.mjs spawns vitest with shell:true
+  # and an UNQUOTED 'src/tests/integration/**'. The shell expands it to 15 paths; --exclude
+  # consumes the first and the remaining 14 become POSITIONAL test-name filters. Locally that
+  # silently reduced `pnpm test:all` to 49 of 279 files (253 of 970 tests) while still exiting
+  # 0; in CI the exclude misses entirely and the full set runs. Same defect, opposite symptom.
+  # CONSEQUENCE: it produced a FALSE LOCAL GREEN during #581 - three frontend tests that CI
+  # correctly failed were never executed locally.
+  # ID NOTE: MASTER requested this as "C2PRO-DEV-06". That id is already bound to
+  # "MR-DEV direct Claude/Codex routes" (development-control-plan section 12, and a node in the
+  # section 13 execution-order graph), so reusing it would give one id two meanings. Registered
+  # as the next free id instead; the requested label is recorded here so the intent is traceable.
+  # NON-BLOCKING for P0b-L4-5 because CI remains authoritative. Until this is resolved, L4-5
+  # local validation MUST use explicit/quoted Vitest commands matching CI and MUST NOT cite
+  # `pnpm test:all` alone as proof. Do NOT fix it inside the L4-5 product PR.
+  - work_id: C2PRO-DEV-13
+    status: ready
+    role: orchestrator
+    work_ref: null
+    priority: P1
+    depends_on: []
+    review_policy: independent_principal
+
+  # DEV-15 follow-on Core AI Reliability/Observability/Assurance — OPEN issue #958.
+  # Prepared assignment only: Codex is selected for a fresh reproduction of the unmerged #963
+  # inventory in its persistent clean workspace. current.yaml remains reconciled_idle and
+  # active_work stays empty until the principal is actually available for execution.
+  # Historical #849 remains CLOSED; no product/runtime or W311 remediation authority here.
+  - work_id: C2PRO-DEV-15
+    status: ready
+    role: implementation_lead
+    work_ref: .c2pro/work/C2PRO-DEV-15.yaml
+    priority: P1
+    depends_on: []
+    review_policy: independent_principal

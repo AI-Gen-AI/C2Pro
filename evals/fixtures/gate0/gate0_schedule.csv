@@ -1,0 +1,18 @@
+id,name,wbs_code,duration_days,start_day,finish_day,start_date,finish_date,predecessors
+A01,Commencement Date (Notice to Proceed),7.2,0,0,0,2027-03-01,2027-03-01,
+A02,Detailed engineering and design approval,1.1,60,0,60,2027-03-01,2027-04-30,A01FS
+A03,Permitting support and grid studies,1.2,75,0,75,2027-03-01,2027-05-15,A01FS
+A04,Procurement and delivery of PV modules,2.1,130,20,150,2027-03-21,2027-07-29,A02SS+20d
+A05,Site preparation and grading,4.1,60,45,105,2027-04-15,2027-06-14,A02SS+45d
+A06,Pile driving and foundations,4.2,90,75,165,2027-05-15,2027-08-13,A05SS+30d
+A07,Tracker installation,2.2,100,105,205,2027-06-14,2027-09-22,A06SS+30d
+A08,PV module installation,2.1,100,125,225,2027-07-04,2027-10-12,A07SS+20d;A04SS+60d
+A09,Trenching and DC/MV cabling,3.1,110,115,225,2027-06-24,2027-10-12,A06SS+40d
+A10,Inverter stations installation,2.3,60,165,225,2027-08-13,2027-10-12,A06FS
+A11,On-site substation and grid connection works,5.1,205,75,280,2027-05-15,2027-12-06,A03FS
+A12,SCADA and monitoring installation,6.1,45,185,230,2027-09-02,2027-10-17,A10SS+20d
+A13,Mechanical Completion,7.1,0,230,230,2027-10-17,2027-10-17,A08FS;A09FS;A10FS;A12FS
+A14,Grid energisation,5.2,0,280,280,2027-12-06,2027-12-06,A11FS;A13FS
+A15,Cold and hot commissioning,7.1,30,280,310,2027-12-06,2028-01-05,A14FS
+A16,Performance Ratio test,7.1,25,310,335,2028-01-05,2028-01-30,A15FS
+A17,Taking-Over,7.1,0,340,340,2028-02-04,2028-02-04,A16FS+5d

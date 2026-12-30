@@ -1,0 +1,36 @@
+# Jurisdicción: España. Se carga solo cuando la configuración del proyecto lo pide, y el
+# prompt indica aplicarla solo si la ley aplicable del contrato es la española.
+# Referencias legales generales; sin datos de ningún contrato ni oráculo.
+
+schema: c2pro-playbook-jurisdiction-v1
+version: "1.1"
+id: es
+label: Ley española
+applies_when: La ley aplicable del contrato es la española.
+additions:
+  - control: EPC-02
+    check:
+      - Plazo total de pago dentro del máximo legal de la Ley 3/2004 de morosidad (60 días naturales), sin plazos de validación que lo alarguen.
+      - Retención por la responsabilidad solidaria de subcontratación (art. 42 ET, Ley 32/2006) limitada al importe del subcontratista afectado.
+  - control: EPC-05
+    check:
+      - Carácter sustitutivo de la cláusula penal (art. 1152 CC); la coletilla "sin perjuicio de los daños y perjuicios" la hace acumulativa.
+  - control: EPC-06
+    check:
+      - Sin penalizaciones pactadas, el déficit se indemniza por el régimen general (arts. 1101 y 1106 CC), incluido el lucro cesante si no se excluye.
+  - control: EPC-07
+    check:
+      - Culpa grave definida de forma estricta para que no se equipare al dolo (art. 1102 CC) y rompa el tope.
+  - control: EPC-12
+    check:
+      - En suma alzada no cabe aumento de precio sin cambio autorizado por el dueño (art. 1593 CC); validez de las órdenes de obra del representante técnico.
+  - control: EPC-14
+    check:
+      - Riesgo de pérdida antes de la entrega a cargo del contratista salvo mora del dueño en recibir (arts. 1589 y 1590 CC).
+  - control: EPC-15
+    check:
+      - Sin régimen pactado rigen los plazos legales generales (art. 1964.2 CC) y, en edificación, los de la LOE.
+  - control: EPC-19
+    check:
+      - Si hay obra o instalación, ICIO y tasas de licencias a cargo del dueño de la obra como contribuyente (TRLRHL); el contratista solo como sustituto con reembolso.
+      - Régimen de IVA aplicable (incluida la inversión del sujeto pasivo) y quién asume su coste financiero.

@@ -1,0 +1,444 @@
+/**
+ * Test Suite ID: S2-09
+ * Roadmap Reference: S2-09 Document upload (drag-drop, PDF/XLSX/BC3, chunked)
+ */
+import { fireEvent, render, screen, waitFor } from "@/src/tests/test-utils";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DocumentUploadDropzone } from "@/components/features/documents/DocumentUploadDropzone";
+
+const uploadDocumentMock = vi.fn();
+const getTokenMock = vi.fn();
+
+vi.mock("@/lib/api", () => ({
+  uploadDocument: (...args: unknown[]) => uploadDocumentMock(...args),
+}));
+
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({
+    getToken: getTokenMock,
+  }),
+}));
+
+function createFile(name: string, type: string, size = 1024): File {
+  return new File([new Uint8Array(size)], name, { type });
+}
+
+describe("S2-09 - DocumentUploadDropzone", () => {
+  afterEach(() => {
+    uploadDocumentMock.mockReset();
+    getTokenMock.mockReset();
+  });
+
+  it("rejects non-allowlisted extensions with explicit error", async () => {
+    render(<DocumentUploadDropzone projectId="proj_demo_001" />);
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [createFile("malware.exe", "application/x-msdownload")],
+      },
+    });
+
+    expect(
+      await screen.findByText(
+        /tipo de archivo no admitido: \.exe\. se admiten: pdf, docx, xlsx, bc3/i,
+      ),
+    ).toBeInTheDocument();
+    expect(uploadDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("stages dropped files with extension-based document type defaults", async () => {
+    render(<DocumentUploadDropzone projectId="proj_demo_001" />);
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [
+          createFile("contract.pdf", "application/pdf"),
+          createFile("budget.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+          createFile("schedule.bc3", "application/octet-stream"),
+        ],
+      },
+    });
+
+    expect(await screen.findByText("contract.pdf")).toBeInTheDocument();
+    expect(screen.getByText("budget.xlsx")).toBeInTheDocument();
+    expect(screen.getByText("schedule.bc3")).toBeInTheDocument();
+    expect(screen.getByLabelText(/tipo de documento de contract\.pdf/i)).toHaveTextContent("Contrato");
+    expect(screen.getByLabelText(/tipo de documento de budget\.xlsx/i)).toHaveTextContent("Presupuesto");
+    expect(screen.getByLabelText(/tipo de documento de schedule\.bc3/i)).toHaveTextContent("Presupuesto");
+    expect(uploadDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("stages and uploads a DOCX contract supported by the backend", async () => {
+    uploadDocumentMock.mockResolvedValue({ id: "doc-docx", task_id: "task-docx" });
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    render(<DocumentUploadDropzone projectId="proj_docx" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).toHaveAttribute("accept", ".pdf,.docx,.xlsx,.bc3");
+    fireEvent.change(input, {
+      target: {
+        files: [createFile(
+          "contract.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )],
+      },
+    });
+
+    expect(await screen.findByText("contract.docx")).toBeInTheDocument();
+    expect(screen.getByLabelText(/tipo de documento de contract\.docx/i)).toHaveTextContent("Contrato");
+    fireEvent.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    await waitFor(() => {
+      expect(uploadDocumentMock).toHaveBeenCalledWith(
+        "proj_docx",
+        expect.objectContaining({ name: "contract.docx" }),
+        "contract",
+        { token: "fresh-token-123" },
+      );
+    });
+  });
+
+  it("uploads a DOCX technical specification under its explicit document type", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockResolvedValue({ id: "doc-spec", task_id: "task-spec" });
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    render(<DocumentUploadDropzone projectId="proj_docx" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [createFile(
+          "technical-specification.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )],
+      },
+    });
+
+    const type = await screen.findByLabelText(/tipo de documento de technical-specification\.docx/i);
+    await user.click(type);
+    await user.click(await screen.findByRole("option", { name: "Especificación técnica" }));
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    await waitFor(() => {
+      expect(uploadDocumentMock).toHaveBeenCalledWith(
+        "proj_docx",
+        expect.objectContaining({ name: "technical-specification.docx" }),
+        "technical_spec",
+        { token: "fresh-token-123" },
+      );
+    });
+  });
+
+  it("rejects an entire mixed batch if any DOCX is assigned to Budget", async () => {
+    const user = userEvent.setup();
+    render(<DocumentUploadDropzone projectId="proj_docx" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [
+          createFile("valid-contract.pdf", "application/pdf"),
+          createFile(
+            "invalid-budget.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          ),
+        ],
+      },
+    });
+
+    expect(await screen.findByText("valid-contract.pdf")).toBeInTheDocument();
+    const type = await screen.findByLabelText(/tipo de documento de invalid-budget\.docx/i);
+    await user.click(type);
+    await user.click(await screen.findByRole("option", { name: "Presupuesto" }));
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
+
+    expect(await screen.findByText(/un DOCX no se puede subir como presupuesto/i)).toBeInTheDocument();
+    expect(uploadDocumentMock).not.toHaveBeenCalled();
+    expect(getTokenMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses DOCX as a structured schedule before any upload request", async () => {
+    const user = userEvent.setup();
+    render(<DocumentUploadDropzone projectId="proj_docx" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [createFile(
+          "schedule.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )],
+      },
+    });
+
+    const type = await screen.findByLabelText(/tipo de documento de schedule\.docx/i);
+    await user.click(type);
+    await user.click(await screen.findByRole("option", { name: "Cronograma" }));
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(await screen.findByText(/un DOCX no se puede subir como cronograma/i)).toBeInTheDocument();
+    expect(uploadDocumentMock).not.toHaveBeenCalled();
+    expect(getTokenMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the provided default document type when a checklist CTA opens upload", async () => {
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_demo_001"
+        defaultType="schedule"
+      />,
+    );
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [createFile("lookahead.pdf", "application/pdf")],
+      },
+    });
+
+    expect(await screen.findByText("lookahead.pdf")).toBeInTheDocument();
+    expect(screen.getByLabelText(/tipo de documento de lookahead\.pdf/i)).toHaveTextContent(
+      "Cronograma",
+    );
+  });
+
+  it("uploads staged files sequentially with the selected document type per file", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockResolvedValue({ id: "doc-1", task_id: "task-1" });
+    getTokenMock.mockResolvedValue("fresh-token-123");
+
+    render(<DocumentUploadDropzone projectId="proj_live_001" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [
+      createFile("contract.pdf", "application/pdf"),
+      createFile("schedule.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ]);
+
+    const scheduleType = await screen.findByLabelText(/tipo de documento de schedule\.xlsx/i);
+    await user.click(scheduleType);
+    await user.click(await screen.findByRole("option", { name: "Cronograma" }));
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
+
+    await waitFor(() => {
+      expect(uploadDocumentMock).toHaveBeenNthCalledWith(
+        1,
+        "proj_live_001",
+        expect.objectContaining({ name: "contract.pdf" }),
+        "contract",
+        { token: "fresh-token-123" },
+      );
+      expect(uploadDocumentMock).toHaveBeenNthCalledWith(
+        2,
+        "proj_live_001",
+        expect.objectContaining({ name: "schedule.xlsx" }),
+        "schedule",
+        { token: "fresh-token-123" },
+      );
+    });
+  });
+
+  it("retries only the unaccepted file after a later upload in the batch fails", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock
+      .mockResolvedValueOnce({ id: "doc-contract", task_id: "task-contract" })
+      .mockRejectedValueOnce(new Error("Upload failed: 500"))
+      .mockResolvedValueOnce({ id: "doc-budget", task_id: "task-budget" });
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_partial"
+        onUploadComplete={onUploadComplete}
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [
+      createFile("accepted-contract.pdf", "application/pdf"),
+      createFile(
+        "retry-budget.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ),
+    ]);
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
+
+    expect(await screen.findByText(/1 archivo\(s\) aceptado\(s\); 1 siguen preparados/i)).toBeInTheDocument();
+    expect(screen.queryByText("accepted-contract.pdf")).not.toBeInTheDocument();
+    expect(screen.getByText("retry-budget.xlsx")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+    await waitFor(() => expect(uploadDocumentMock).toHaveBeenCalledTimes(3));
+    expect(uploadDocumentMock).toHaveBeenNthCalledWith(
+      3,
+      "proj_partial",
+      expect.objectContaining({ name: "retry-budget.xlsx" }),
+      "budget",
+      { token: "fresh-token-123" },
+    );
+    expect(await screen.findByText(/subida aceptada para 1 archivo\(s\)/i)).toBeInTheDocument();
+    expect(screen.queryByText("retry-budget.xlsx")).not.toBeInTheDocument();
+    expect(onUploadComplete).toHaveBeenCalledTimes(1);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates drag state and aria labels during DnD lifecycle", () => {
+    render(<DocumentUploadDropzone projectId="proj_demo_001" />);
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+
+    fireEvent.dragEnter(dropzone);
+    expect(dropzone).toHaveAttribute("data-drag-state", "active");
+    expect(dropzone).toHaveAttribute("aria-label", "Suelta los archivos para subirlos");
+
+    fireEvent.dragLeave(dropzone);
+    expect(dropzone).toHaveAttribute("data-drag-state", "idle");
+    expect(dropzone).toHaveAttribute("aria-label", "Subir documentos");
+  });
+
+  it("supports keyboard file selection and announces status in the live region", () => {
+    render(<DocumentUploadDropzone projectId="proj_demo_001" />);
+
+    const browseButton = screen.getByRole("button", { name: /examinar archivos/i });
+    browseButton.focus();
+    fireEvent.keyDown(browseButton, { key: "Enter" });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/selector de archivos abierto/i);
+  });
+
+  it("blocks oversize files with exact feedback", async () => {
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_demo_001"
+        maxFileSizeBytes={10 * 1024 * 1024}
+      />,
+    );
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+    fireEvent.drop(dropzone, {
+      dataTransfer: {
+        files: [createFile("large.pdf", "application/pdf", 11 * 1024 * 1024)],
+      },
+    });
+
+    expect(
+      await screen.findByText(/el archivo supera el límite de 10 mb: large\.pdf/i),
+    ).toBeInTheDocument();
+    expect(uploadDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("reports upload acceptance without implying backend processing is finished", async () => {
+    uploadDocumentMock.mockResolvedValue({ id: "doc-1", task_id: "task-1" });
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_live_001"
+        onUploadComplete={onUploadComplete}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [createFile("contract.pdf", "application/pdf")],
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
+
+    await waitFor(() => {
+      expect(uploadDocumentMock).toHaveBeenCalledWith(
+        "proj_live_001",
+        expect.objectContaining({ name: "contract.pdf" }),
+        "contract",
+        { token: "fresh-token-123" },
+      );
+    });
+
+    expect(
+      await screen.findByText(
+        /subida aceptada para 1 archivo\(s\)\. aún falta que se procesen\./i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /subida aceptada/i,
+    );
+    expect(screen.queryByText(/upload complete!/i)).not.toBeInTheDocument();
+    expect(onUploadComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the shared auth store path when Clerk cannot supply a fresh token", async () => {
+    uploadDocumentMock.mockResolvedValue({ id: "doc-1", task_id: "task-1" });
+    getTokenMock.mockResolvedValue(null);
+
+    render(<DocumentUploadDropzone projectId="proj_live_002" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [createFile("contract.pdf", "application/pdf")],
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
+
+    await waitFor(() => {
+      expect(uploadDocumentMock).toHaveBeenCalledWith(
+        "proj_live_002",
+        expect.objectContaining({ name: "contract.pdf" }),
+        "contract",
+        undefined,
+      );
+    });
+  });
+
+  it("explains server upload failures in plain language", async () => {
+    uploadDocumentMock.mockRejectedValue(new Error("Upload failed: 500"));
+    getTokenMock.mockResolvedValue("fresh-token-123");
+
+    render(<DocumentUploadDropzone projectId="proj_live_003" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: {
+        files: [createFile("contract.pdf", "application/pdf")],
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no se pudo completar la subida en este momento/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/el servidor devolvió el código 500 antes de poder poner el archivo en cola/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/inténtalo de nuevo en unos instantes\. si sigue ocurriendo, contacta con soporte\./i),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the upload surface with high-contrast styling for production readability", () => {
+    render(<DocumentUploadDropzone projectId="proj_demo_001" />);
+
+    expect(screen.getByTestId("document-upload-surface")).toHaveClass("bg-background");
+    expect(screen.getByTestId("document-upload-surface")).toHaveClass("shadow-sm");
+    expect(screen.getByTestId("document-upload-guidance")).toHaveTextContent(
+      /los archivos son privados dentro de este proyecto/i,
+    );
+
+    const dropzone = screen.getByRole("button", { name: /subir documentos/i });
+    expect(dropzone).toHaveClass("bg-background");
+    expect(dropzone).toHaveClass("shadow-sm");
+    expect(dropzone).toHaveClass("text-foreground");
+    expect(dropzone).toHaveClass("min-h-[260px]");
+  });
+});
