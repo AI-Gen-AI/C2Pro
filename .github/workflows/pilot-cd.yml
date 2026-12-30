@@ -61,9 +61,10 @@
 #                                      a unique id prefix or the exact service
 #                                      name are all accepted; the deploy prints
 #                                      which service each one resolved to.
-#     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app (the
-#                                      allow-listed one; the production project
-#                                      name is refused).
+#     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app. It has
+#                                      to be the id allow-listed in this file
+#                                      (PILOT_VERCEL_PROJECT_ALLOWLIST); the
+#                                      production project name is refused too.
 #     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
 #     PILOT_API_URL                    Pilot API base URL, e.g.
 #                                      https://<pilot-api-host>
@@ -104,6 +105,10 @@ env:
   RAILWAY_ENDPOINT: https://backboard.railway.com/graphql/v2
   # AI-Gen-AI/C2Pro on GitHub, as Vercel's gitSource wants it.
   PILOT_VERCEL_GIT_REPO_ID: "1006675696"
+  # The only Vercel project this workflow may deploy to: the pilot web. Fixed
+  # here, not read from a variable, so the guard cannot be satisfied by the same
+  # value it is checking.
+  PILOT_VERCEL_PROJECT_ALLOWLIST: "prj_S2IOAK2CF7ZvNG5DYomeoVEB36mk"
   # Production project names, refused by name as a second line of defence behind
   # the allow-listed project ids.
   PRODUCTION_RAILWAY_PROJECT_NAMES: "c2pro-api"
@@ -450,6 +455,20 @@ jobs:
           fi
           vercel_get() { curl -sS -H "Authorization: Bearer ${VERCEL_TOKEN}" "$1"; }
 
+          # The pilot project is allow-listed by a fixed id in this workflow, so
+          # pointing PILOT_VERCEL_PROJECT_ID at another project cannot deploy a
+          # pilot commit anywhere else.
+          allowed=0
+          for allowed_id in $PILOT_VERCEL_PROJECT_ALLOWLIST; do
+            if [ "$VERCEL_PROJECT" = "$allowed_id" ]; then
+              allowed=1
+            fi
+          done
+          if [ "$allowed" -ne 1 ]; then
+            echo "::error::PILOT_VERCEL_PROJECT_ID is '$VERCEL_PROJECT', which is not in this workflow's allow-list ($PILOT_VERCEL_PROJECT_ALLOWLIST)."
+            exit 1
+          fi
+
           project="$(vercel_get "${api}/v9/projects/${VERCEL_PROJECT}${team_q}")"
           project_name="$(jq -r '.name // ""' <<<"$project")"
           project_id="$(jq -r '.id // ""' <<<"$project")"
@@ -457,10 +476,10 @@ jobs:
             echo "::error::Vercel project ${VERCEL_PROJECT} is not reachable with VERCEL_TOKEN: $(jq -c '.error // .' <<<"$project")"
             exit 1
           fi
-          # The pilot project is allow-listed by id and production projects are
-          # refused by name, so a wrong id cannot send a pilot commit to c2pro.io.
+          # And the API has to have resolved that same allow-listed id, with a
+          # name that is not a production project.
           if [ "$project_id" != "$VERCEL_PROJECT" ]; then
-            echo "::error::Vercel answered for project '$project_id' but PILOT_VERCEL_PROJECT_ID is '$VERCEL_PROJECT'."
+            echo "::error::Vercel answered for project '$project_id' but the deploy asked for '$VERCEL_PROJECT'."
             exit 1
           fi
           for production_name in $PRODUCTION_VERCEL_PROJECT_NAMES; do
