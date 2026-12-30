@@ -147,6 +147,7 @@ describe("pantalla de importes cableada", () => {
   });
 
   it("acepta la coma decimal y la manda como punto", async () => {
+    spies.setAmount.mockClear();
     const user = userEvent.setup();
     render(<ProcurementCostsPanel projectId="proj-1" />);
     const input = screen.getByLabelText("Importe comprado");

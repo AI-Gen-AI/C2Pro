@@ -336,7 +336,7 @@ describe("Plan de compras", () => {
     await user.click(form.getByRole("button", { name: "Guardar paquete" }));
     expect(await screen.findByText("Paquete registrado.")).toBeVisible();
     // El plan se lee con dos claves distintas: al registrar un paquete se invalidan las dos.
-    const invalidated = invalidateSpy.mock.calls.map(([filters]) => JSON.stringify(filters.queryKey));
+    const invalidated = invalidateSpy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
     expect(invalidated).toContain(JSON.stringify(["procurement-plan", "org-1", "actor-1", "project-1"]));
     expect(invalidated).toContain(JSON.stringify(["procurement-plan", "project-1"]));
     expect(mock.save).toHaveBeenCalledWith("project-1", {
