@@ -42,5 +42,6 @@ export interface BudgetLineItem {
   id: string;
   name: string;
   code: string;
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string;
 }

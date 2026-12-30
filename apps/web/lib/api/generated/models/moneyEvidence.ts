@@ -40,6 +40,7 @@
 import type { RevisionEvidence } from "./revisionEvidence";
 
 export interface MoneyEvidence {
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string;
   /** @pattern ^[A-Z]{3}$ */
   currency: string;

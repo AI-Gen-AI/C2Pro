@@ -41,6 +41,7 @@
 export interface PackageCostLineView {
   item_code: string;
   parent_item_code?: string | null;
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   amount: string;
   currency?: string | null;
 }
