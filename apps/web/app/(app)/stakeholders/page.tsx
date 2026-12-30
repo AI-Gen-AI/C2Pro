@@ -38,17 +38,17 @@ export default function StakeholdersPage() {
       <div className="space-y-2">
         <h1 className="text-3xl font-bold tracking-tight">Interesados</h1>
         <p className="text-sm text-muted-foreground">
-          Select a project to load its live stakeholder matrix from the backend.
+          Elige un proyecto para cargar su matriz de interesados.
         </p>
       </div>
 
       <div className="max-w-sm">
         <Select value={projectId} onValueChange={setProjectId}>
           <SelectTrigger>
-            <SelectValue placeholder="Select a project" />
+            <SelectValue placeholder="Elige un proyecto" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Select a project</SelectItem>
+            <SelectItem value="all">Elige un proyecto</SelectItem>
             {(projects ?? []).map((project: ProjectListItem) => (
               <SelectItem key={project.id} value={project.id}>
                 {project.name}

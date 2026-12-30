@@ -464,7 +464,7 @@ async def record_procurement_package_status(
     package_id: UUID, body: RecordProcurementPackageStatus, actor: User = Depends(get_current_user),
     repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPackageStatusEvent:
-    if body.effective_on > datetime.now(UTC).date():
+    if body.effective_on > _project_today():
         raise HTTPException(422, "A package milestone cannot be dated in the future")
     try:
         row = await repo.record_status(package_id, event_id=uuid4(), actor_id=actor.id,

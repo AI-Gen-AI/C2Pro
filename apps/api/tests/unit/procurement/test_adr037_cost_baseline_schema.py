@@ -44,7 +44,7 @@ def test_migration_chains_to_the_previous_head_and_keeps_a_single_head():
     referenced = {parent for values in parents.values() for parent in values}
     heads = sorted(revision for revision in revisions if revision not in referenced)
     # La cabeza la mueve la migracion de D5, que se apoya en la de propuestas de rol.
-    assert heads == ["20261225_0001"]
+    assert heads == ["20261230_0003"]
 
 
 def test_the_approved_cost_baseline_role_is_the_new_one_and_forecast_is_never_used():

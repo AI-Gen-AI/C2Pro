@@ -364,7 +364,7 @@ export default function RaciPage() {
       <div className="space-y-4">
         <h1 className="text-2xl font-semibold tracking-tight">Matriz RACI</h1>
         <div className="rounded-2xl border border-border/70 bg-muted/20 p-6 text-sm text-muted-foreground">
-          RACI generation is not enabled in this environment yet.
+          La generación de la RACI todavía no está activada en este entorno.
         </div>
       </div>
     );
@@ -373,7 +373,7 @@ export default function RaciPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading RACI matrix…
+        Cargando la matriz RACI…
       </div>
     );
   }
@@ -397,7 +397,7 @@ export default function RaciPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Matriz RACI</h1>
           <p className="text-muted-foreground">
-            Define roles and responsibilities for project activities
+            Define quién responde, aprueba, consulta y es informado en cada actividad
           </p>
           {autoAssignSummary ? (
             <p className="mt-2 text-sm text-muted-foreground">{autoAssignSummary}</p>
@@ -405,7 +405,7 @@ export default function RaciPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setTemplateDialogOpen(true)}>
-            RACI Templates
+            Plantillas RACI
           </Button>
           <Button variant="outline" onClick={() => setAutoAssignDialogOpen(true)}>
             <Sparkles className="mr-2 h-4 w-4" />
@@ -682,7 +682,7 @@ export default function RaciPage() {
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>RACI Templates</DialogTitle>
+            <DialogTitle>Plantillas RACI</DialogTitle>
             <DialogDescription>
               Start from a project-type responsibility template
             </DialogDescription>

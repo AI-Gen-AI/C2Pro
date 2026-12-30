@@ -302,7 +302,7 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "RACI Templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plantillas RACI" }));
 
     expect(
       screen.getByText("Start from a project-type responsibility template"),
