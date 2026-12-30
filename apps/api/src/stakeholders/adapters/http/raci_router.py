@@ -16,6 +16,8 @@ from src.core.repositories import (
 from src.core.repositories import (
     get_wbs_repository as get_core_wbs_repository,
 )
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User, UserRole
 from src.core.security import CurrentTenantId, CurrentUserId
 from src.procurement.ports.wbs_repository import IWBSRepository
 from src.projects.ports.project_repository import ProjectRepository
@@ -105,6 +107,13 @@ def get_upsert_use_case(
     )
 
 
+def require_raci_editor(actor: User = Depends(get_current_user)) -> None:
+    """Escribir en la RACI es editar el proyecto: un lector no puede."""
+
+    if actor.role not in (UserRole.ADMIN, UserRole.USER) or not actor.is_active:
+        raise HTTPException(403, "Editing RACI assignments requires a project editor")
+
+
 @raci_global_router.get(
     "/raci",
     response_model=RaciMatrixViewResponse,
@@ -140,6 +149,7 @@ async def get_project_raci_matrix(
 @router.put(
     "/assignments",
     response_model=RaciAssignmentUpsertResponse,
+    dependencies=[Depends(require_raci_editor)],
     summary="Create or update a single RACI assignment",
 )
 async def upsert_raci_assignment(
