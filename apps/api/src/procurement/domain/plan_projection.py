@@ -62,8 +62,25 @@ class PlanPackage:
 
     @property
     def confirmed_limit(self) -> date | None:
+        """El límite que alguien confirmó. Un estimado no es una confirmación."""
+
         limit = self.buy_by
         return limit.value if limit and limit.sources and not limit.is_estimate else None
+
+    @property
+    def estimated_limit(self) -> date | None:
+        """El límite estimado por C2Pro: cuenta para el plazo, pero marcado."""
+
+        limit = self.buy_by
+        return limit.value if limit and limit.sources and limit.is_estimate else None
+
+    @property
+    def shown_limit(self) -> date | None:
+        return self.confirmed_limit if self.confirmed_limit is not None else self.estimated_limit
+
+    @property
+    def limit_is_estimate(self) -> bool:
+        return self.estimated_limit is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +102,8 @@ _PRIORITY = {PurchaseBand.LATE: 0, PurchaseBand.TIGHT: 1, PurchaseBand.ON_TIME: 
 
 
 def _project_row(package: PlanPackage, *, as_of: date, policy: PurchasePolicy) -> PlanRow:
-    limit = package.confirmed_limit
+    # El estimado también da días y banda: se enseña marcado, no se esconde.
+    limit = package.shown_limit
     days = (limit - as_of).days if limit is not None else None
     band = None
     if not package.purchased and days is not None:

@@ -48,6 +48,8 @@ class PlanMilestoneSource:
     purchased: bool | None
     # Criticidad del paquete: ensancha la ventana de «Justo» sin cambiar la regla.
     critical: bool = False
+    # El límite es una estimación de C2Pro: cuenta para el plazo, pero la alerta lo dice.
+    limit_is_estimate: bool = False
 
     def __post_init__(self) -> None:
         if not self.reference.strip() or not self.name.strip():
@@ -69,6 +71,8 @@ class PlanMilestoneAlert:
     severity: AlertSeverity
     band: MilestoneBand
     missing_reason: str | None = None
+    # «estimado» cuando la fecha que dispara la alerta es una estimación, no una confirmación.
+    is_estimate: bool = False
 
 
 # La gravedad manda en el orden; dentro de ella, la fecha más próxima primero.
@@ -128,7 +132,7 @@ def plan_milestone_alerts(
                 package_id=source.package_id, package_reference=source.reference,
                 package_name=source.name, kind=PURCHASE_LIMIT, title=PURCHASE_LIMIT_TITLE,
                 due_date=None, severity=AlertSeverity.MEDIUM, band=MilestoneBand.NO_EVIDENCE,
-                missing_reason=MISSING_CONFIRMED_LIMIT,
+                missing_reason=MISSING_CONFIRMED_LIMIT, is_estimate=source.limit_is_estimate,
             ))
             continue
         evidence.append(PackageMilestone(
@@ -158,6 +162,7 @@ def plan_milestone_alerts(
             severity=alert.severity,
             band=alert.band,
             missing_reason=alert.missing_evidence_reason,
+            is_estimate=by_id[alert.package_id].limit_is_estimate,
         )
         for alert in evaluated
     ]

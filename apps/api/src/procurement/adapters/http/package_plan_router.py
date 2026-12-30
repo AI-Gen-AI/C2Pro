@@ -161,6 +161,8 @@ class ProcurementPackageView(_Strict):
 class PurchaseDeadlineView(_Strict):
     package_id: UUID
     buy_by: date | None
+    # «Comprar antes de» puede venir de una estimación de C2Pro: se enseña, pero marcado.
+    is_estimate: bool
     days_remaining: int | None
     band: PurchaseBand | None
     purchased: bool
@@ -188,6 +190,8 @@ class PlanMilestoneAlertView(_Strict):
     severity: AlertSeverity
     band: MilestoneBand
     missing_reason: str | None
+    # El límite que dispara la alerta es una estimación de C2Pro, no una confirmación.
+    is_estimate: bool = False
 
 
 class ProcurementPlanView(_Strict):
@@ -374,19 +378,22 @@ def _project_plan(
         (PlanMilestoneSource(
             package_id=row.package.id, reference=row.package.reference,
             name=by_id[row.package.id].name,
-            limit=row.package.confirmed_limit,
+            # Firme o estimado: si hay límite se evalúa por fecha; «sin evidencia» solo si no lo hay.
+            limit=row.package.shown_limit,
             lead_days=row.package.lead_days,
             purchased=row.package.purchased,
             critical=row.package.critical is True,
+            limit_is_estimate=row.package.limit_is_estimate,
         ) for row in rows),
         as_of=as_of, policy=PurchasePolicy(),
     )
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
         deadlines=[PurchaseDeadlineView(
-            package_id=row.package.id, buy_by=row.package.confirmed_limit, days_remaining=row.days_remaining,
+            package_id=row.package.id, buy_by=row.package.shown_limit,
+            is_estimate=row.package.limit_is_estimate, days_remaining=row.days_remaining,
             band=row.band, purchased=row.package.purchased,
-            missing_reason="timing_not_confirmed" if row.package.confirmed_limit is None else None,
+            missing_reason="timing_not_confirmed" if row.package.shown_limit is None else None,
         ) for row in rows],
         coverage=[PurchaseCoverageView(
             node_id=branch.node.node_id, code=branch.node.code, name=branch.node.name, depth=branch.depth,
@@ -399,7 +406,7 @@ def _project_plan(
             package_id=alert.package_id, package_reference=alert.package_reference,
             package_name=alert.package_name, kind=alert.kind, title=alert.title,
             due_date=alert.due_date, severity=alert.severity, band=alert.band,
-            missing_reason=alert.missing_reason,
+            missing_reason=alert.missing_reason, is_estimate=alert.is_estimate,
         ) for alert in alerts],
     )
 
