@@ -120,6 +120,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Bajar con activaciones o administradores dentro perderia en silencio la fuente contractual
+    # de un proyecto: mejor negarse y que alguien lo mire.
+    op.execute(f"""DO $do$ BEGIN
+        PERFORM set_config('row_security', 'off', true);
+        IF EXISTS (SELECT 1 FROM public.{_TABLES[1]}) OR EXISTS (SELECT 1 FROM public.{_TABLES[0]}) THEN
+            RAISE EXCEPTION 'Cannot downgrade once the contract source has activations or administrators';
+        END IF;
+    END $do$""")
     op.execute("DROP TABLE public.project_role_contract_activations")
     op.execute("DROP FUNCTION public.project_role_contract_guard_audit()")
     op.execute("DROP TABLE public.project_role_contract_administrators")
