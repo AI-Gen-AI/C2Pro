@@ -135,17 +135,17 @@ describe("ProjectBudgetPage canonical budget data", () => {
   it("sends the required code for a manual budget item", async () => {
     renderWithProviders(<ProjectBudgetPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Reserva" },
     });
-    fireEvent.change(screen.getByLabelText(/^code$/i), {
+    fireEvent.change(screen.getByLabelText(/^código$/i), {
       target: { value: "MAN-002" },
     });
-    fireEvent.change(screen.getByLabelText(/^amount$/i), {
+    fireEvent.change(screen.getByLabelText(/^importe$/i), {
       target: { value: "300" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
 
     await waitFor(() => {
       expect(createItem).toHaveBeenCalledWith({
@@ -160,18 +160,18 @@ describe("ProjectBudgetPage canonical budget data", () => {
     renderWithProviders(<ProjectBudgetPage />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /edit reserva manual/i }),
+      screen.getByRole("button", { name: /editar reserva manual/i }),
     );
 
-    expect(screen.getByLabelText(/^amount$/i)).toHaveValue(250);
-    expect(screen.getByLabelText(/^code$/i)).toHaveValue("MAN-001");
+    expect(screen.getByLabelText(/^importe$/i)).toHaveValue(250);
+    expect(screen.getByLabelText(/^código$/i)).toHaveValue("MAN-001");
   });
 
   it("clears open forms when the authenticated context or project changes", () => {
     const { rerender } = renderWithProviders(<ProjectBudgetPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Datos del actor anterior" },
     });
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -188,8 +188,8 @@ describe("ProjectBudgetPage canonical budget data", () => {
       screen.queryByDisplayValue("Datos del actor anterior"),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Datos del proyecto anterior" },
     });
     useParamsMock.mockReturnValue({ id: "project-next" });
@@ -205,20 +205,20 @@ describe("ProjectBudgetPage canonical budget data", () => {
     createItem.mockRejectedValueOnce(new Error("No autorizado"));
     renderWithProviders(<ProjectBudgetPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Reserva" },
     });
-    fireEvent.change(screen.getByLabelText(/^code$/i), {
+    fireEvent.change(screen.getByLabelText(/^código$/i), {
       target: { value: "MAN-002" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
 
     expect(
       await screen.findByRole("alert", { hidden: true }),
     ).toHaveTextContent("No autorizado");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText(/^name$/i)).toHaveValue("Reserva");
+    expect(screen.getByLabelText(/^nombre$/i)).toHaveValue("Reserva");
   });
 
   it("disables a create submit while the request is pending", async () => {
@@ -230,14 +230,14 @@ describe("ProjectBudgetPage canonical budget data", () => {
     );
     renderWithProviders(<ProjectBudgetPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Reserva" },
     });
-    fireEvent.change(screen.getByLabelText(/^code$/i), {
+    fireEvent.change(screen.getByLabelText(/^código$/i), {
       target: { value: "MAN-002" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
 
     expect(
       await screen.findByRole("button", { name: /saving/i }),
@@ -472,14 +472,14 @@ describe("ProjectBudgetPage branch coverage", () => {
     useBudgetMock.mockReturnValue(branchHookResult({ createItem }));
     renderWithProviders(<ProjectBudgetPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /add item/i }));
-    fireEvent.change(screen.getByLabelText(/^name$/i), {
+    fireEvent.click(screen.getByRole("button", { name: /añadir partida/i }));
+    fireEvent.change(screen.getByLabelText(/^nombre$/i), {
       target: { value: "Reserve" },
     });
-    fireEvent.change(screen.getByLabelText(/^code$/i), {
+    fireEvent.change(screen.getByLabelText(/^código$/i), {
       target: { value: "MAN-003" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^create$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^crear$/i }));
 
     await waitFor(() =>
       expect(createItem).toHaveBeenCalledWith({

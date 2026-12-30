@@ -98,13 +98,13 @@ describe("AlertsPage analytics dashboard", () => {
     renderWithProviders(<AlertsPage />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText("SLA Violations")).toHaveTextContent(
-        "2 overdue",
+      expect(screen.getByLabelText("Incumplimientos de SLA")).toHaveTextContent(
+        "2 vencidas",
       );
     });
-    expect(screen.getByText("Due 2026-04-01 10:30 UTC")).toBeInTheDocument();
-    expect(screen.getByText("Overdue by 10h")).toBeInTheDocument();
-    expect(screen.getByText("Resolved within SLA")).toBeInTheDocument();
+    expect(screen.getByText("Vence el 2026-04-01 10:30 UTC")).toBeInTheDocument();
+    expect(screen.getByText("Vencido hace 10 h")).toBeInTheDocument();
+    expect(screen.getByText("Resuelto dentro del SLA")).toBeInTheDocument();
   });
 
   it(
@@ -118,25 +118,25 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    expect(screen.getByText("No active subscriptions")).toBeInTheDocument();
+    expect(screen.getByText("Sin suscripciones activas")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Subscriptions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Suscripciones" }));
 
     const subscriptionsDialog = screen.getByRole("dialog", {
-      name: /alert subscriptions/i,
+      name: /suscripciones a alertas/i,
     });
     expect(subscriptionsDialog).toHaveClass("bg-background/95");
     expect(subscriptionsDialog).toHaveClass("shadow-2xl");
-    expect(screen.getByText("Alert subscriptions")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/notification email/i), {
+    expect(screen.getByText("Suscripciones a alertas")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/correo de notificación/i), {
       target: { value: "pm@c2pro.test" },
     });
-    fireEvent.change(screen.getByLabelText(/slack channel/i), {
+    fireEvent.change(screen.getByLabelText(/canal de slack/i), {
       target: { value: "#project-alerts" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /enable email notifications/i }));
-    fireEvent.click(screen.getByRole("button", { name: /enable slack notifications/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save subscriptions/i }));
+    fireEvent.click(screen.getByRole("button", { name: /activar las notificaciones por correo/i }));
+    fireEvent.click(screen.getByRole("button", { name: /activar las notificaciones en slack/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar suscripciones/i }));
 
     await waitFor(() => {
       expect(saveAlertWorkspaceSettingsMock).toHaveBeenCalledWith(
@@ -150,17 +150,17 @@ describe("AlertsPage analytics dashboard", () => {
         }),
       );
     });
-    expect(screen.getByText("2 active subscriptions")).toBeInTheDocument();
+    expect(screen.getByText("2 suscripciones activas")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Subscriptions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Suscripciones" }));
 
     expect(screen.getByDisplayValue("pm@c2pro.test")).toBeInTheDocument();
     expect(screen.getByDisplayValue("#project-alerts")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /disable email notifications/i }),
+      screen.getByRole("button", { name: /desactivar las notificaciones por correo/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /disable slack notifications/i }),
+      screen.getByRole("button", { name: /desactivar las notificaciones en slack/i }),
     ).toBeInTheDocument();
     },
     10000,
@@ -210,25 +210,25 @@ describe("AlertsPage analytics dashboard", () => {
     renderWithProviders(<AlertsPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("2 active rules")).toBeInTheDocument();
+      expect(screen.getByText("2 reglas activas")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Alert Rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reglas de alerta" }));
 
     const rulesDialog = screen.getByRole("dialog", {
-      name: /customize alert rules/i,
+      name: /personalizar las reglas de alerta/i,
     });
     expect(rulesDialog).toHaveClass("bg-background/95");
     expect(rulesDialog).toHaveClass("shadow-2xl");
-    expect(screen.getByText("Customize alert rules")).toBeInTheDocument();
+    expect(screen.getByText("Personalizar las reglas de alerta")).toBeInTheDocument();
     expect(screen.getByText("Schedule Drift")).toBeInTheDocument();
     expect(screen.getByDisplayValue("5")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /enable schedule drift/i }));
-    fireEvent.change(screen.getByLabelText(/schedule drift threshold/i), {
+    fireEvent.click(screen.getByRole("button", { name: /activar desviación del cronograma/i }));
+    fireEvent.change(screen.getByLabelText(/umbral de desviación del cronograma/i), {
       target: { value: "4" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /save rules/i }));
+    fireEvent.click(screen.getByRole("button", { name: /guardar reglas/i }));
 
     await waitFor(() => {
       expect(saveAlertWorkspaceSettingsMock).toHaveBeenCalledWith(
@@ -243,11 +243,11 @@ describe("AlertsPage analytics dashboard", () => {
         }),
       );
     });
-    expect(screen.getByText("3 active rules")).toBeInTheDocument();
+    expect(screen.getByText("3 reglas activas")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Alert Rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reglas de alerta" }));
 
-    expect(screen.getByRole("button", { name: /disable schedule drift/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /desactivar desviación del cronograma/i })).toBeInTheDocument();
     expect(screen.getByDisplayValue("4")).toBeInTheDocument();
   });
 
@@ -288,16 +288,16 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    expect(screen.getByLabelText("Critical")).toHaveTextContent("1 active");
-    expect(screen.getByLabelText("Critical")).toHaveClass("rounded-2xl");
-    expect(screen.getByLabelText("Open Alerts")).toHaveTextContent(
-      "2 currently require action",
+    expect(screen.getByLabelText("Críticas")).toHaveTextContent("1 activas");
+    expect(screen.getByLabelText("Críticas")).toHaveClass("rounded-2xl");
+    expect(screen.getByLabelText("Alertas abiertas")).toHaveTextContent(
+      "2 requieren acción ahora",
     );
-    expect(screen.getByLabelText("Top Impacted Project")).toHaveTextContent(
+    expect(screen.getByLabelText("Proyecto más afectado")).toHaveTextContent(
       "Hospital Central",
     );
-    expect(screen.getByLabelText("Top Impacted Project")).toHaveTextContent(
-      "2 alerts in current scope",
+    expect(screen.getByLabelText("Proyecto más afectado")).toHaveTextContent(
+      "2 alertas en el ámbito actual",
     );
   });
 
@@ -310,36 +310,36 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Alert Templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plantillas de alerta" }));
 
     const templatesDialog = screen.getByRole("dialog", {
-      name: /alert templates/i,
+      name: /plantillas de alerta/i,
     });
     expect(templatesDialog).toHaveClass("bg-background/95");
     expect(templatesDialog).toHaveClass("shadow-2xl");
     expect(
-      screen.getByText("Start from an alert response template"),
+      screen.getByText("Parte de una plantilla de respuesta a alertas"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Executive Escalation/ }),
+      screen.getByRole("button", { name: /Escalado a dirección/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Compliance Sweep/ }),
+      screen.getByRole("button", { name: /Revisión de cumplimiento/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /SLA Recovery/ }),
+      screen.getByRole("button", { name: /Recuperación del SLA/ }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Compliance Sweep/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Revisión de cumplimiento/ }));
 
     expect(
-      screen.getByRole("heading", { name: "Compliance Sweep" }),
+      screen.getByRole("heading", { name: "Revisión de cumplimiento" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Prepare a cross-project compliance remediation review."),
+      screen.getByText("Prepara una revisión de subsanación de cumplimiento entre proyectos."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Coverage Audit")).toBeInTheDocument();
-    expect(screen.getByText("Regulatory Log")).toBeInTheDocument();
+    expect(screen.getByText("Auditoría de cobertura")).toBeInTheDocument();
+    expect(screen.getByText("Registro regulatorio")).toBeInTheDocument();
   });
 
   it(
@@ -372,31 +372,31 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    fireEvent.click(screen.getAllByRole("button", { name: /resolve alert/i })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /resolver la alerta/i })[0]);
 
     const resolveDialog = screen.getByRole("dialog", {
-      name: /resolve alert/i,
+      name: /resolver la alerta/i,
     });
     expect(resolveDialog).toHaveClass("bg-background/95");
     expect(resolveDialog).toHaveClass("shadow-2xl");
-    expect(screen.getByText("Resolve alert")).toBeInTheDocument();
-    expect(screen.getByText(/critical alerts require detailed resolution notes/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/root cause/i)).toBeInTheDocument();
+    expect(screen.getByText("Resolver la alerta")).toBeInTheDocument();
+    expect(screen.getByText(/las alertas de severidad crítica exigen notas de resolución detalladas/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/causa raíz/i)).toBeInTheDocument();
     expect(
-      screen.getByLabelText(/i have reviewed the evidence and confirm this alert can be resolved/i),
+      screen.getByLabelText(/he revisado la evidencia y confirmo que esta alerta se puede resolver/i),
     ).toBeInTheDocument();
 
     const confirmResolutionButton = screen.getByRole("button", {
-      name: /confirm resolution/i,
+      name: /confirmar resolución/i,
     });
     expect(confirmResolutionButton).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+    fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
       target: { value: "Too short" },
     });
     expect(confirmResolutionButton).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+    fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
       target: {
         value:
           "Reviewed source evidence, aligned owners, and documented a complete mitigation path for the issue.",
@@ -404,27 +404,27 @@ describe("AlertsPage analytics dashboard", () => {
     });
     fireEvent.click(
       screen.getByLabelText(
-        /i have reviewed the evidence and confirm this alert can be resolved/i,
+        /he revisado la evidencia y confirmo que esta alerta se puede resolver/i,
       ),
     );
-    fireEvent.click(screen.getByRole("combobox", { name: /root cause/i }));
-    fireEvent.click(screen.getByRole("option", { name: /schedule delay/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: /causa raíz/i }));
+    fireEvent.click(screen.getByRole("option", { name: /retraso del cronograma/i }));
 
     expect(confirmResolutionButton).not.toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    fireEvent.click(screen.getByRole("button", { name: /cancelar/i }));
 
-    fireEvent.click(screen.getAllByRole("button", { name: /resolve alert/i })[1]);
+    fireEvent.click(screen.getAllByRole("button", { name: /resolver la alerta/i })[1]);
 
     expect(
-      screen.queryByLabelText(/i have reviewed the evidence and confirm this alert can be resolved/i),
+      screen.queryByLabelText(/he revisado la evidencia y confirmo que esta alerta se puede resolver/i),
     ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/root cause/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/causa raíz/i)).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/resolution notes/i), {
+    fireEvent.change(screen.getByLabelText(/notas de resolución/i), {
       target: { value: "Validated with project owner." },
     });
     expect(
-      screen.getByRole("button", { name: /confirm resolution/i }),
+      screen.getByRole("button", { name: /confirmar resolución/i }),
     ).not.toBeDisabled();
     },
     10000,
@@ -450,9 +450,9 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /view alert a-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /ver la alerta a-1/i }));
 
-    const detailDialog = screen.getByRole("dialog", { name: /alert details/i });
+    const detailDialog = screen.getByRole("dialog", { name: /detalle de la alerta/i });
 
     expect(detailDialog).toHaveClass("bg-background/95");
     expect(detailDialog).toHaveClass("shadow-2xl");
@@ -463,12 +463,12 @@ describe("AlertsPage analytics dashboard", () => {
     expect(within(detailDialog).getByText("Hospital Central")).toBeInTheDocument();
     expect(within(detailDialog).getByText("Schedule")).toBeInTheDocument();
     expect(
-      within(detailDialog).getByText(/created 2026-04-01 08:30 utc/i),
+      within(detailDialog).getByText(/creada el 2026-04-01 08:30 utc/i),
     ).toBeInTheDocument();
     expect(
-      within(detailDialog).getByText(/severity critical/i),
+      within(detailDialog).getByText(/severidad: crítica/i),
     ).toBeInTheDocument();
-    expect(within(detailDialog).getByText(/status open/i)).toBeInTheDocument();
+    expect(within(detailDialog).getByText(/estado: open/i)).toBeInTheDocument();
   });
 
   it("supports bulk resolve actions through the backend batch endpoint", async () => {
@@ -499,34 +499,34 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /select alert a-1/i }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /select alert a-2/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /seleccionar la alerta a-1/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /seleccionar la alerta a-2/i }));
 
-    expect(screen.getByText(/2 alerts selected/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 alertas seleccionadas/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /bulk resolve/i }));
+    fireEvent.click(screen.getByRole("button", { name: /resolver en bloque/i }));
 
     const bulkResolveDialog = screen.getByRole("dialog", {
-      name: /bulk resolve alerts/i,
+      name: /resolver alertas en bloque/i,
     });
 
     expect(bulkResolveDialog).toHaveClass("bg-background/95");
     expect(bulkResolveDialog).toHaveClass("shadow-2xl");
     expect(
       within(bulkResolveDialog).getByText((_, element) =>
-        element?.textContent === "2 selected alerts",
+        element?.textContent === "2 alertas seleccionadas",
       ),
     ).toBeInTheDocument();
     expect(
-      within(bulkResolveDialog).getByText(/highest severity in selection: high/i),
+      within(bulkResolveDialog).getByText(/mayor severidad de la selección: alta/i),
     ).toBeInTheDocument();
 
     const confirmResolutionButton = within(bulkResolveDialog).getByRole("button", {
-      name: /confirm resolution/i,
+      name: /confirmar resolución/i,
     });
     expect(confirmResolutionButton).toBeDisabled();
 
-    fireEvent.change(within(bulkResolveDialog).getByLabelText(/resolution notes/i), {
+    fireEvent.change(within(bulkResolveDialog).getByLabelText(/notas de resolución/i), {
       target: {
         value:
           "Validated the impacted alerts, aligned remediation owners, and documented the grouped recovery actions.",
@@ -534,11 +534,11 @@ describe("AlertsPage analytics dashboard", () => {
     });
     fireEvent.click(
       within(bulkResolveDialog).getByLabelText(
-        /i have reviewed the evidence and confirm this alert can be resolved/i,
+        /he revisado la evidencia y confirmo que esta alerta se puede resolver/i,
       ),
     );
-    fireEvent.click(within(bulkResolveDialog).getByRole("combobox", { name: /root cause/i }));
-    fireEvent.click(screen.getByRole("option", { name: /schedule delay/i }));
+    fireEvent.click(within(bulkResolveDialog).getByRole("combobox", { name: /causa raíz/i }));
+    fireEvent.click(screen.getByRole("option", { name: /retraso del cronograma/i }));
 
     expect(confirmResolutionButton).not.toBeDisabled();
     fireEvent.click(confirmResolutionButton);
@@ -551,7 +551,7 @@ describe("AlertsPage analytics dashboard", () => {
       });
     });
 
-    expect(screen.queryByText(/2 alerts selected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/2 alertas seleccionadas/i)).not.toBeInTheDocument();
     expect(screen.getAllByText("Resolved").length).toBeGreaterThanOrEqual(2);
   });
 
@@ -585,27 +585,27 @@ describe("AlertsPage analytics dashboard", () => {
 
     renderWithProviders(<AlertsPage />);
 
-    expect(screen.getByRole("combobox", { name: /project filter/i })).toHaveClass("rounded-xl");
-    expect(screen.getByRole("button", { name: /view alert a-1/i })).toHaveClass("rounded-xl");
+    expect(screen.getByRole("combobox", { name: /filtro por proyecto/i })).toHaveClass("rounded-xl");
+    expect(screen.getByRole("button", { name: /ver la alerta a-1/i })).toHaveClass("rounded-xl");
 
-    fireEvent.change(screen.getByPlaceholderText(/search alerts/i), {
+    fireEvent.change(screen.getByPlaceholderText(/buscar alertas/i), {
       target: { value: "proj-1" },
     });
 
     expect(screen.getByText("Penalty risk")).toBeInTheDocument();
     expect(screen.queryByText("Delay forecast")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText(/search alerts/i), {
+    fireEvent.change(screen.getByPlaceholderText(/buscar alertas/i), {
       target: { value: "hospital" },
     });
 
     expect(screen.getByText("Penalty risk")).toBeInTheDocument();
     expect(screen.queryByText("Delay forecast")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("combobox", { name: /type filter/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: /filtro por tipo/i }));
     fireEvent.click(screen.getByRole("option", { name: /^legal$/i }));
-    fireEvent.click(screen.getByRole("combobox", { name: /severity filter/i }));
-    fireEvent.click(screen.getByRole("option", { name: /^critical$/i }));
+    fireEvent.click(screen.getByRole("combobox", { name: /filtro por severidad/i }));
+    fireEvent.click(screen.getByRole("option", { name: /^crítica$/i }));
 
     expect(screen.getByText("Penalty risk")).toBeInTheDocument();
     expect(screen.queryByText("Delay forecast")).not.toBeInTheDocument();

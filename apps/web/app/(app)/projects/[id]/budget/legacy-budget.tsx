@@ -154,7 +154,7 @@ export default function LegacyBudgetPage() {
     }
   };
   const remove = async (itemId: string) => {
-    if (!confirm("Are you sure you want to delete this budget item?")) return;
+    if (!confirm("¿Seguro que quieres eliminar esta partida del presupuesto?")) return;
     setActionError(null);
     setDeletingItemId(itemId);
     try {
@@ -172,7 +172,7 @@ export default function LegacyBudgetPage() {
   const exportCsv = () => {
     if (!budget?.items) return;
     const csv = [
-      ["Name", "Code", "Manual amount"].join(","),
+      ["Nombre", "Código", "Importe manual"].join(","),
       ...budget.items.map((item) =>
         [item.name, item.code, item.amount].join(","),
       ),
@@ -180,7 +180,7 @@ export default function LegacyBudgetPage() {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `budget-${projectId}.csv`;
+    anchor.download = `presupuesto-${projectId}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -220,25 +220,25 @@ export default function LegacyBudgetPage() {
     <div className="space-y-6" data-testid="legacy-budget-page">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Budget Overview</h2>
+          <h2 className="text-2xl font-bold">Resumen del presupuesto</h2>
           <p className="text-muted-foreground">
-            Manual budget entries and observations from the current document.
+            Partidas manuales y observaciones del documento vigente.
           </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={exportCsv}>
             <Download className="mr-2 h-4 w-4" />
-            Export CSV
+            Exportar CSV
           </Button>
           <Button variant="outline" asChild>
             <Link href={`/projects/${projectId}/report`}>
               <ScrollText className="mr-2 h-4 w-4" />
-              Open audit report
+              Abrir el informe de auditoría
             </Link>
           </Button>
           <Button onClick={() => setCreateModalOpen(true)}>
             <Plus className="mr-2 h-4 w-4" />
-            Add Item
+            Añadir partida
           </Button>
         </div>
       </div>
@@ -256,7 +256,7 @@ export default function LegacyBudgetPage() {
             <div className="flex items-center gap-2">
               <DollarSign className="h-5 w-5 text-muted-foreground" />
               <span className="text-sm text-muted-foreground">
-                Manual budget total
+                Total manual del presupuesto
               </span>
             </div>
             <p className="mt-2 text-2xl font-bold">
@@ -266,21 +266,21 @@ export default function LegacyBudgetPage() {
         </Card>
         <Card data-testid="spent-amount">
           <CardContent className="pt-6">
-            <span className="text-sm text-muted-foreground">Real spend</span>
+            <span className="text-sm text-muted-foreground">Gasto real</span>
             <p className="mt-2 text-2xl font-bold">Gasto real desconocido</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              No authorized cost source is available.
+              No hay ninguna fuente de coste autorizada.
             </p>
           </CardContent>
         </Card>
         <Card data-testid="declared-total">
           <CardContent className="pt-6">
             <span className="text-sm text-muted-foreground">
-              Declared totals in document
+              Totales declarados en el documento
             </span>
             <p className="mt-2 text-2xl font-bold">{declaredTotals.length}</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Observed by revision; not added to manual total.
+              Observados por revisión; no se suman al total manual.
             </p>
           </CardContent>
         </Card>
@@ -288,17 +288,17 @@ export default function LegacyBudgetPage() {
       <ReconciliationCard category={budgetCategory} />
       <Card>
         <CardHeader>
-          <CardTitle>Manual budget items</CardTitle>
+          <CardTitle>Partidas manuales del presupuesto</CardTitle>
         </CardHeader>
         <CardContent>
           {items.length ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Code</TableHead>
-                  <TableHead className="text-right">Manual amount</TableHead>
-                  <TableHead className="w-24">Actions</TableHead>
+                  <TableHead>Nombre</TableHead>
+                  <TableHead>Código</TableHead>
+                  <TableHead className="text-right">Importe manual</TableHead>
+                  <TableHead className="w-24">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -314,7 +314,7 @@ export default function LegacyBudgetPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Edit ${item.name}`}
+                          aria-label={`Editar ${item.name}`}
                           onClick={() => edit(item)}
                           disabled={deletingItemId === item.id}
                         >
@@ -323,7 +323,7 @@ export default function LegacyBudgetPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label={`Delete ${item.name}`}
+                          aria-label={`Eliminar ${item.name}`}
                           onClick={() => remove(item.id)}
                           disabled={deletingItemId === item.id}
                         >
@@ -337,26 +337,26 @@ export default function LegacyBudgetPage() {
             </Table>
           ) : (
             <div className="py-8 text-center text-muted-foreground">
-              No manual budget items yet. Click "Add Item" to create one.
+              Todavía no hay partidas manuales. Usa «Añadir partida» para crear la primera.
             </div>
           )}
         </CardContent>
       </Card>
       <Card data-testid="source-budget-observations">
         <CardHeader>
-          <CardTitle>Budget rows observed in documents</CardTitle>
+          <CardTitle>Líneas de presupuesto observadas en documentos</CardTitle>
         </CardHeader>
         <CardContent>
           {sourceLineItems.length ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Item</TableHead>
+                  <TableHead>Partida</TableHead>
                   <TableHead className="text-right">
-                    Amount shown in document
+                    Importe en el documento
                   </TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Referencia</TableHead>
+                  <TableHead>Estado</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -378,7 +378,7 @@ export default function LegacyBudgetPage() {
                           item.source_locator,
                         )}
                       >
-                        View source
+                        Ver origen
                       </Link>
                     </TableCell>
                     <TableCell>Observada en documento</TableCell>
@@ -388,7 +388,7 @@ export default function LegacyBudgetPage() {
             </Table>
           ) : (
             <div className="py-6 text-sm text-muted-foreground">
-              No canonical document rows are available for this project.
+              Este proyecto no tiene líneas de documento canónico disponibles.
             </div>
           )}
           {declaredTotals.length > 0 && (
@@ -409,7 +409,7 @@ export default function LegacyBudgetPage() {
                         total.source_locator,
                       )}
                     >
-                      View source
+                      Ver origen
                     </Link>{" "}
                     · Observada en documento
                   </li>
@@ -423,11 +423,11 @@ export default function LegacyBudgetPage() {
         open={editModalOpen}
         onOpenChange={setEditModalOpen}
         title="Editar partida del presupuesto"
-        description="Update a manual budget item"
+        description="Modifica una partida manual del presupuesto"
         formData={formData}
         setFormData={setFormData}
         onSave={save}
-        action="Save"
+        action="Guardar"
         isSaving={isSaving}
         error={actionError}
       />
@@ -435,11 +435,11 @@ export default function LegacyBudgetPage() {
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         title="Añadir partida del presupuesto"
-        description="Create a manual budget item"
+        description="Crea una partida manual del presupuesto"
         formData={formData}
         setFormData={setFormData}
         onSave={create}
-        action="Create"
+        action="Crear"
         isSaving={isSaving}
         error={actionError}
       />
@@ -488,7 +488,7 @@ function BudgetItemDialog({
         <div className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="budget-item-name" className="text-sm font-medium">
-              Name
+              Nombre
             </label>
             <Input
               id="budget-item-name"
@@ -501,7 +501,7 @@ function BudgetItemDialog({
           </div>
           <div className="space-y-2">
             <label htmlFor="budget-item-code" className="text-sm font-medium">
-              Code
+              Código
             </label>
             <Input
               id="budget-item-code"
@@ -518,7 +518,7 @@ function BudgetItemDialog({
           </div>
           <div className="space-y-2">
             <label htmlFor="budget-item-amount" className="text-sm font-medium">
-              Amount
+              Importe
             </label>
             <Input
               id="budget-item-amount"
@@ -541,13 +541,13 @@ function BudgetItemDialog({
             onClick={() => onOpenChange(false)}
             disabled={isSaving}
           >
-            Cancel
+            Cancelar
           </Button>
           <Button
             onClick={() => void onSave()}
             disabled={isSaving || !formData.name || !formData.code}
           >
-            {isSaving ? "Saving…" : action}
+            {isSaving ? "Guardando…" : action}
           </Button>
         </DialogFooter>
       </DialogContent>
