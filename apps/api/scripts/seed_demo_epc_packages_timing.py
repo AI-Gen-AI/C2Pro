@@ -187,7 +187,9 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
         ),
     ),
     DemoPackage(
-        "P-02", date(2027, 5, 3), date(2026, 11, 18), "A9", None, "EUR", None, None,
+        # Estimado y «A tiempo»: el límite cae lejos del corte, así que la demo enseña un
+        # paquete estimado que no corre prisa (y aun así va marcado como estimado).
+        "P-02", date(2027, 6, 15), date(2026, 11, 18), "A9", None, "EUR", None, None,
         (
             _stage("fabrication", 60, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante"),
             _stage("inspection_or_fat", 5, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "fabrication"),
@@ -199,7 +201,8 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
         ),
     ),
     DemoPackage(
-        "P-03", date(2027, 2, 22), date(2026, 11, 18), "A5", None, "EUR", None, None,
+        # «Justo»: a diez días del límite, dentro de la ventana del 25 % de su plazo (15 días).
+        "P-03", date(2027, 3, 10), date(2026, 11, 18), "A5", None, "EUR", None, None,
         (
             _stage("fabrication", 30, "supplier_confirmed", "Acta de adjudicación AD-2026-011, plazo de fabricación"),
             # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez

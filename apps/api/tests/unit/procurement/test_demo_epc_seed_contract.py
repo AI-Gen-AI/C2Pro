@@ -27,8 +27,8 @@ BY_REFERENCE = {item.reference: item for item in DEMO_PACKAGES}
     ("reference", "required_on_site", "lead_days", "limit"),
     [
         ("P-01", date(2027, 3, 16), 135, date(2026, 11, 1)),
-        ("P-02", date(2027, 5, 3), 105, date(2027, 1, 18)),
-        ("P-03", date(2027, 2, 22), 60, date(2026, 12, 24)),
+        ("P-02", date(2027, 6, 15), 105, date(2027, 3, 2)),
+        ("P-03", date(2027, 3, 10), 60, date(2027, 1, 9)),
         ("P-04", date(2027, 1, 13), 52, date(2026, 11, 22)),
         ("P-06", date(2026, 12, 10), 30, date(2026, 11, 10)),
     ],
@@ -79,7 +79,7 @@ def test_las_etapas_solo_admiten_los_cuatro_tipos_y_origenes_declarados() -> Non
 
 def test_el_plan_que_se_imprime_lleva_los_mismos_numeros() -> None:
     printed = {row["reference"]: row for row in plan()}
-    assert printed["P-03"]["purchase_limit"] == "2026-12-24"
+    assert printed["P-03"]["purchase_limit"] == "2027-01-09"
     assert printed["P-03"]["lead_days"] == 60
     assert printed["P-01"]["order_reference"] == "Pedido PF-2026-0142"
     assert printed["P-05"]["stages"] == []
