@@ -135,7 +135,7 @@ def _path(
     anchor: OnSiteDate | None,
     terms: tuple[tuple[FulfillmentStage, ProcurementDuration | NotApplicable | None], ...],
     *,
-    predecessors: Mapping[str, tuple[str, ...]] | None,
+    predecessors: Mapping[str, tuple[str, ...] | None] | None,
     order_evidence: TimingEvidence | None,
     leading: ProcurementDuration | NotApplicable | None = None,
     leading_name: str = "purchase_cycle",
