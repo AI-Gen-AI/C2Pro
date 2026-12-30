@@ -1342,9 +1342,6 @@ jobs:
   frontend-test:
     name: Frontend Tests + API Drift
     runs-on: ubuntu-latest
-    # La suite de la web con cobertura tarda ~14m30s en el runner (paso «Enforce frontend
-    # coverage ratchet», 19:58:13→20:12:40 del run 52828393685). Con 15 minutos el job se
-    # quedaba justo y moría por tiempo, que GitHub marca como «cancelled» y parece un fallo.
     timeout-minutes: 15
     needs: detect-changes
     if: needs.detect-changes.outputs.frontend == 'true'
