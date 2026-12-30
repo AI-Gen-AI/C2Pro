@@ -9,12 +9,12 @@ Columnas aditivas con valor por defecto: ninguna fila existente cambia de signif
 
 from alembic import op
 
-revision = "20261230_0001"
-down_revision = "20261225_0001"
+revision = "20261230_0003"
+down_revision = "20261230_0002"
 branch_labels = None
 depends_on = None
 
-SUPABASE_MIRROR = "20261230000100_procurement_purchase_cycle.sql"
+SUPABASE_MIRROR = "20261230000300_procurement_purchase_cycle.sql"
 
 UPGRADE_STATEMENTS = (
     """ALTER TABLE public.projects
@@ -54,6 +54,6 @@ def downgrade() -> None:
 
 def supabase_sql() -> str:
     return (
-        "-- Mirror of 20261230_0001_procurement_purchase_cycle.py\n"
+        "-- Mirror of 20261230_0003_procurement_purchase_cycle.py\n"
         + "\n\n".join(statement.strip() + ";" for statement in UPGRADE_STATEMENTS) + "\n"
     )

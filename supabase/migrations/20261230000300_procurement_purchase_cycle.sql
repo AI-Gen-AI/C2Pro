@@ -1,4 +1,4 @@
--- Mirror of 20261230_0001_procurement_purchase_cycle.py
+-- Mirror of 20261230_0003_procurement_purchase_cycle.py
 ALTER TABLE public.projects
     ADD COLUMN purchase_cycle_days integer NOT NULL DEFAULT 15;
 
