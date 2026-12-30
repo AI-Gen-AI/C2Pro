@@ -4,7 +4,7 @@ Solo pruebas: no cambia nada de producción. Cubre las validaciones que la panta
 disparar con datos mal formados y el camino seco del sembrado de la demo.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
@@ -18,6 +18,7 @@ from src.procurement.domain.package_milestone_alerts import (
 from src.procurement.domain.package_deadlines import (
     OnSiteDate,
     ProcurementDuration,
+    ProcurementTimingOrigin,
     TimingEvidence,
 )
 from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by

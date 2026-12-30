@@ -305,7 +305,7 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
         field: (_duration(steps[name]) if name in steps else None)
         for name, field in _STAGE_FIELDS.items()
     }
-    predecessors = {
+    predecessors: dict[str, tuple[str, ...] | None] = {
         name: (tuple(step["predecessors"]) if step.get("predecessors") is not None else None)
         for name, step in steps.items()
     }
@@ -354,7 +354,7 @@ def _project_plan(
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
-        buy_by=limits[str(package.id)],
+        buy_by=limits[str(package.id)].limit,
         lead_days=limits[str(package.id)].lead_days,
         # PROVISIONAL: todavía no hay fuente de criticidad del paquete, así que no se afirma
         # que sea crítica ni que no lo sea; sin ese dato no se pinta banda «Justo».

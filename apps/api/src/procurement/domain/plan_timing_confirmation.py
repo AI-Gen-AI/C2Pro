@@ -4,8 +4,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from src.procurement.domain.package_deadlines import ProcurementTimingOrigin, TimingEvidence
-
 
 class TimingRevisionConflict(ValueError):
     """The edit targeted a different version of the package timing."""

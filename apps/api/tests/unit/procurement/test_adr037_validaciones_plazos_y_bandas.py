@@ -89,16 +89,21 @@ def test_una_actividad_aprobada_sin_clave_o_sin_localizador_se_rechaza():
 
 def test_un_plazo_negativo_o_de_otro_tipo_se_rechaza():
     for bad in (-1, 40.0, "40"):
-        with pytest.raises(ValueError, match="nonnegative calendar days"):
+        with pytest.raises(ValueError, match="nonnegative integer in calendar days"):
             ProcurementDuration(bad, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1"))
 
 
 def test_una_confirmacion_sin_zona_horaria_se_rechaza():
+    scope = TimingScope(UUID(int=1), UUID(int=2), UUID(int=3))
+    activity = ApprovedActivity(
+        scope.tenant_id, scope.project_id, UUID(int=4), UUID(int=5), UUID(int=6), UUID(int=7),
+        "ACT-1", "row:1", date(2027, 3, 2),
+    )
     with pytest.raises(ValueError, match="timezone"):
         persisted_purchase_anchors(
-            scope=TimingScope(UUID(int=1), UUID(int=2), UUID(int=3)),
+            scope=scope,
             required_on_site=date(2027, 3, 1),
             timing_confirmed_at=datetime(2026, 12, 28, 3, 0),
             timing_confirmed_by=EDITOR,
-            verified_current_activity=None,
+            verified_current_activity=activity,
         )

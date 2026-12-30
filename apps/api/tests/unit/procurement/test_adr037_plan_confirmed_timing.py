@@ -4,8 +4,13 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 
 from src.procurement.adapters.http import package_plan_router as plan
+from src.procurement.domain.package_deadlines import (
+    OnSiteDate,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    TimingEvidence,
+)
 from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
-from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
 
 PROJECT = UUID(int=1)
 PACKAGE = UUID(int=10)
@@ -76,11 +81,11 @@ def test_el_limite_es_la_fecha_en_obra_menos_la_cadena_mas_larga():
 
 
 def test_sin_fecha_sin_ciclo_o_sin_orden_no_hay_limite():
-    base = dict(
-        needed_on_site=OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
-        fabrication=ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
-        order_evidence=TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
-    )
+    base = {
+        "needed_on_site": OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
+        "fabrication": ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+        "order_evidence": TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
+    }
     ciclo = ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1"))
     assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors={"fabrication": ()})).limit is not None
     assert supply_buy_by(SupplyPath(**{**base, "needed_on_site": None}, purchase_cycle=ciclo,
