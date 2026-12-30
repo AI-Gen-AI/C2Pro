@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -283,14 +283,20 @@ def _cost_fields(summary: Any) -> dict[str, Any]:
         "unbudgeted_cost": summary.unbudgeted_cost,
     }
 
+def _jsonb_value(value: Any, parse: Callable[[str], Any]) -> Any:
+    """El snapshot del plan llega del jsonb: fechas y marcas de tiempo vuelven como texto."""
+
+    return parse(value) if isinstance(value, str) else value
+
+
 def _confirmed_limit(row: Mapping[str, Any]) -> Any:
     """«Comprar antes de» del paquete, solo con la confirmación persistida."""
 
     origin = row["route_order_evidence_origin"]
     return purchase_limit(
-        required_on_site=row["required_on_site"],
+        required_on_site=_jsonb_value(row["required_on_site"], date.fromisoformat),
         lead_days=row["lead_days"],
-        confirmed_at=row["timing_confirmed_at"],
+        confirmed_at=_jsonb_value(row["timing_confirmed_at"], datetime.fromisoformat),
         confirmed_by=row["timing_confirmed_by"],
         evidence_origin=ProcurementTimingOrigin(origin) if origin else None,
         evidence_ref=row["route_order_evidence_ref"],

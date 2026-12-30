@@ -24,7 +24,6 @@ from tests.integration.product_control.test_adr025_wbs_legacy_data_migration imp
     _recreate_scratch_database,
 )
 from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
-    _project,
     _scope,
     _user,
 )
