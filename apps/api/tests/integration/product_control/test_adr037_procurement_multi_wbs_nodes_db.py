@@ -1,0 +1,145 @@
+"""Several approved WBS nodes per purchase package on the migrated PostgreSQL schema."""
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
+    SCRATCH_DSN,
+    _alembic,
+    _drop_scratch_database,
+    _recreate_scratch_database,
+)
+from tests.integration.product_control.test_adr037_procurement_wbs_migration_db import (
+    _probe_rls,
+)
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
+    _project,
+    _scope,
+)
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not SCRATCH_DSN, reason="requires C2PRO_MIGRATION_SCRATCH_DSN"),
+]
+
+_INSERT_PACKAGE = """
+    INSERT INTO procurement_packages (id, tenant_id, project_id, reference, name, wbs_node_id)
+    VALUES (:id, :tenant, :project, :reference, 'Purchase package', :node)
+"""
+_INSERT_LINK = """
+    INSERT INTO procurement_package_wbs_nodes
+        (tenant_id, project_id, package_id, wbs_node_id, linked_baseline_id, position)
+    VALUES (:tenant, :project, :id, :node, :baseline, :position)
+"""
+_SET = """
+    SELECT wbs_node_id, linked_baseline_id, position
+      FROM procurement_package_wbs_nodes WHERE package_id = :id
+     ORDER BY position
+"""
+
+
+async def test_package_keeps_an_ordered_set_of_approved_wbs_nodes() -> None:
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261230_0001")
+        async with session() as db:
+            scope = await _scope(db)
+            other = await _scope(db)
+            other_project = await _project(db, scope.tenant)
+            await db.commit()
+            _, nodes, first = await _baseline_one(db, scope)
+            _, foreign_nodes, foreign_baseline = await _baseline_one(db, other)
+            package_id = uuid4()
+            params = {
+                "id": package_id,
+                "tenant": scope.tenant,
+                "project": scope.project,
+                "reference": "BUY-MULTI-01",
+            }
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["2"]})
+            await db.commit()
+            # The mandatory single link stays the first element of the set.
+            assert (await db.execute(text(_SET), params)).all() == [(nodes["2"], first.baseline_id, 1)]
+
+            await db.execute(
+                text(_INSERT_LINK),
+                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 2},
+            )
+            await db.commit()
+            assert (await db.execute(text(_SET), params)).all() == [
+                (nodes["2"], first.baseline_id, 1),
+                (nodes["3"], first.baseline_id, 2),
+            ]
+
+            # A node outside the package baseline, a foreign project and a repeated position fail closed.
+            for bad in (
+                {**params, "node": foreign_nodes["2"], "baseline": foreign_baseline.baseline_id, "position": 3},
+                {**params, "node": nodes["2"], "project": other_project, "baseline": first.baseline_id, "position": 3},
+                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 1},
+            ):
+                with pytest.raises(DBAPIError):
+                    async with db.begin_nested():
+                        await db.execute(text(_INSERT_LINK), bad)
+            await db.rollback()
+            assert len((await db.execute(text(_SET), params)).all()) == 2
+
+            # Moving the mandatory link replaces the first element and keeps the rest ordered.
+            await db.execute(
+                text("UPDATE procurement_packages SET wbs_node_id = :node WHERE id = :id"),
+                {**params, "node": nodes["4"]},
+            )
+            await db.commit()
+            assert (await db.execute(text(_SET), params)).all() == [
+                (nodes["4"], first.baseline_id, 1),
+                (nodes["3"], first.baseline_id, 2),
+            ]
+            assert await db.scalar(
+                text("SELECT count(*) FROM procurement_package_wbs_history WHERE package_id = :id"), params
+            ) == 2
+
+            # The set disappears with its package.
+            await db.execute(text("DELETE FROM procurement_packages WHERE id = :id"), params)
+            await db.commit()
+            assert (await db.execute(text(_SET), params)).all() == []
+            await db.rollback()
+            await _probe_rls(scope.tenant, other.tenant)
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()
+
+
+async def test_downgrade_refuses_to_drop_extra_links() -> None:
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261230_0001")
+        async with session() as db:
+            scope = await _scope(db)
+            await db.commit()
+            _, nodes, first = await _baseline_one(db, scope)
+            params = {
+                "id": uuid4(),
+                "tenant": scope.tenant,
+                "project": scope.project,
+                "reference": "BUY-MULTI-02",
+            }
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["2"]})
+            await db.execute(
+                text(_INSERT_LINK),
+                {**params, "node": nodes["3"], "baseline": first.baseline_id, "position": 2},
+            )
+            await db.commit()
+        with pytest.raises(Exception, match="more than one WBS node"):
+            _alembic("downgrade", "20261223_0005")
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()
