@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from langgraph.graph import END, StateGraph
+from langsmith import tracing_context
 
 # ---------------------------------------------------------------------------
 # Agent imports
@@ -298,7 +299,9 @@ async def run_qa_swarm(
     initial_state["_base_sha"] = base_sha  # type: ignore[typeddict-unknown-key]
 
     app = build_qa_swarm()
-    final_state = await app.ainvoke(initial_state)
+    # Source code, PR diffs and run logs must never enter LangSmith traces.
+    with tracing_context(enabled=False, parent=False):
+        final_state = await app.ainvoke(initial_state)
     return final_state
 
 
