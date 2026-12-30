@@ -249,11 +249,11 @@ def _integrity_error(exc: IntegrityError) -> HTTPException | None:
 async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
+    # Paquetes, WBS e importes salen del mismo snapshot: una sola consulta, no dos lecturas.
+    # El día del proyecto es el de Madrid, que es lo que fecha el plan y la restricción de la base.
     as_of = _project_today()
     snapshot = await repo.read_plan_snapshot(as_of=as_of)
-    return _project_plan(
-        snapshot, project_id=project_id, as_of=as_of, costs=await repo.read_cost_rows(),
-    )
+    return _project_plan(snapshot, project_id=project_id, as_of=as_of, costs=snapshot["costs"])
 
 
 def _cost_fields(summary: Any) -> dict[str, Any]:

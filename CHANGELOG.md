@@ -26,6 +26,10 @@ All notable changes to C2Pro are tracked here. Format loosely follows [Keep a Ch
 
 ## [Unreleased]
 
+### Dependencies
+
+- [#1493](https://github.com/AI-Gen-AI/C2Pro/pull/1493) parches de seguridad de ejecución para Journey v1. npm: Axios `1.18.1 → 1.22.0`, su transitiva `follow-redirects 1.16.0 → 1.16.2` y Zod `4.4.3 → 4.6.6`. PyPI: certifi `2026.7.22 → 2026.10.18`, dnspython `2.8.0 → 2.9.2` y filelock `4.0.4 → 4.2.1`. Next se queda en `16.4.1` y Sharp ya estaba en `0.35.5`; OSV no devuelve avisos críticos ni altos para las seis versiones actualizadas. Pillow y orjson van aparte.
+
 ### EPIC-ECOA-V2-HOTFIX-AND-CUTOVER — Coherence Score™ v2 hotfix and cutover
 
 Trademark-critical fix for ADR-009 §1 P1 + §14 violations in the v1 coherence engine. Bug repro: `POST /api/v1/coherence/evaluate/diagnostics` on a 2-document SCOPE-only project returned `overall_score=15` (a `mean × coverage_ratio` collapse forbidden by ADR-009 §1 P1) instead of `null` + `score_reason="insufficient_active_weight"`.

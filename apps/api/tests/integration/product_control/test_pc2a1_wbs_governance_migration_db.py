@@ -250,6 +250,7 @@ async def test_migrated_schema_matches_the_orm_schema(db: AsyncSession) -> None:
     migrated = _normalize(migrated_rows)
     procurement = {item for item in migrated if item[2] in {
         "trg_procurement_baseline_lock_project", "trg_procurement_baseline_require_links",
+        "trg_procurement_baseline_require_extra_links",
     }}
     assert procurement == {
         ("constraint", "wbs_baselines", "trg_procurement_baseline_require_links", "TRIGGER DEFERRABLE INITIALLY DEFERRED"),
@@ -259,6 +260,12 @@ async def test_migrated_schema_matches_the_orm_schema(db: AsyncSession) -> None:
         ("trigger", "wbs_baselines", "trg_procurement_baseline_lock_project",
          "CREATE TRIGGER trg_procurement_baseline_lock_project BEFORE INSERT ON public.wbs_baselines "
          "FOR EACH ROW EXECUTE FUNCTION procurement_baseline_lock_project()"),
+        ("constraint", "wbs_baselines", "trg_procurement_baseline_require_extra_links",
+         "TRIGGER DEFERRABLE INITIALLY DEFERRED"),
+        ("trigger", "wbs_baselines", "trg_procurement_baseline_require_extra_links",
+         "CREATE CONSTRAINT TRIGGER trg_procurement_baseline_require_extra_links AFTER INSERT ON public.wbs_baselines "
+         "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+         "EXECUTE FUNCTION procurement_baseline_require_extra_wbs_links()"),
     }
     assert migrated - procurement == _normalize(orm_rows)
     assert _normalize(migrated_live) == _normalize(orm_live)
