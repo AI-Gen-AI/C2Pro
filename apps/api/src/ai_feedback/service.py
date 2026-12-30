@@ -8,13 +8,10 @@ from starlette.concurrency import run_in_threadpool
 from src.core.ai.langsmith_client import LangSmithClient
 from src.core.ai.usage_logger import AIUsageLogger
 
+from .schemas import FEEDBACK_KEYS, AIFeedbackCreate
+
 if TYPE_CHECKING:
     from uuid import UUID
-
-    from .schemas import AIFeedbackCreate
-
-
-FEEDBACK_KEYS = frozenset({"user_feedback", "user_rating", "correction"})
 
 
 class InvalidFeedbackError(Exception):
