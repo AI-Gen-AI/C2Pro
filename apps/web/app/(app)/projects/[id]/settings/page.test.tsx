@@ -2,7 +2,7 @@
  * Test Suite ID: TASK-1486
  * Route Coverage: nested project settings route uses backend project update flow
  */
-import { fireEvent, renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
+import { act, fireEvent, renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import ProjectSettingsPage from "./page";
 
@@ -243,11 +243,12 @@ describe("ProjectSettingsPage", () => {
     useProjectMock.mockImplementation(() => ({
       data: { id: "p3", name: "Atlas", status: "active", version: 3 },
     }));
-    let resolveSave: (value: unknown) => void = () => {};
+    // El guardado no resuelve hasta que la prueba lo deja: así se puede escribir «mientras».
+    let releaseSave: () => void = () => {};
     updateProjectMutateAsyncMock.mockClear().mockImplementation(
       () =>
-        new Promise((resolve) => {
-          resolveSave = resolve;
+        new Promise<void>((resolve) => {
+          releaseSave = () => resolve();
         }),
     );
     renderWithProviders(<ProjectSettingsPage />);
@@ -258,7 +259,9 @@ describe("ProjectSettingsPage", () => {
 
     // Mientras el guardado está en vuelo, la persona sigue escribiendo.
     fireEvent.change(name, { target: { value: "Atlas segundo" } });
-    resolveSave({});
+    await act(async () => {
+      releaseSave();
+    });
 
     await waitFor(() => expect(screen.getByText("Ajustes guardados.")).toBeInTheDocument());
     // Lo escrito durante el guardado sigue en el formulario y el aviso de cambios sin guardar
