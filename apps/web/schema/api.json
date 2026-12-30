@@ -20383,6 +20383,11 @@
         "required": ["id"],
         "title": "MilestoneAudit"
       },
+      "MilestoneBand": {
+        "type": "string",
+        "enum": ["on_time", "fair", "late", "no_evidence", "closed"],
+        "title": "MilestoneBand"
+      },
       "MilestoneLink": {
         "properties": {
           "key": {
@@ -21293,6 +21298,74 @@
         "title": "PasswordChangeRequest",
         "description": "Request para cambio de contraseña."
       },
+      "PlanMilestoneAlertView": {
+        "properties": {
+          "package_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Package Id"
+          },
+          "package_reference": {
+            "type": "string",
+            "title": "Package Reference"
+          },
+          "package_name": {
+            "type": "string",
+            "title": "Package Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AlertSeverity"
+          },
+          "band": {
+            "$ref": "#/components/schemas/MilestoneBand"
+          },
+          "missing_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "package_id",
+          "package_reference",
+          "package_name",
+          "kind",
+          "title",
+          "due_date",
+          "severity",
+          "band",
+          "missing_reason"
+        ],
+        "title": "PlanMilestoneAlertView"
+      },
       "PowerLevel": {
         "type": "string",
         "enum": ["low", "medium", "high"],
@@ -21586,6 +21659,14 @@
             },
             "type": "array",
             "title": "Node Costs",
+            "default": []
+          },
+          "milestone_alerts": {
+            "items": {
+              "$ref": "#/components/schemas/PlanMilestoneAlertView"
+            },
+            "type": "array",
+            "title": "Milestone Alerts",
             "default": []
           }
         },
@@ -24835,12 +24916,12 @@
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency"
+            "title": "Currency",
+            "default": "EUR"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["currency"],
         "title": "SetPackageAmount"
       },
       "Severity": {

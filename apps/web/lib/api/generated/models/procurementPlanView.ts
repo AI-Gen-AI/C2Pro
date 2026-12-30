@@ -39,6 +39,7 @@
  */
 import type { PackageCostsByNode } from "./packageCostsByNode";
 import type { PackageCostsByPackage } from "./packageCostsByPackage";
+import type { PlanMilestoneAlertView } from "./planMilestoneAlertView";
 import type { ProcurementPackageView } from "./procurementPackageView";
 import type { PurchaseCoverageView } from "./purchaseCoverageView";
 import type { PurchaseDeadlineView } from "./purchaseDeadlineView";
@@ -51,4 +52,5 @@ export interface ProcurementPlanView {
   coverage: PurchaseCoverageView[];
   package_costs?: PackageCostsByPackage[];
   node_costs?: PackageCostsByNode[];
+  milestone_alerts?: PlanMilestoneAlertView[];
 }
