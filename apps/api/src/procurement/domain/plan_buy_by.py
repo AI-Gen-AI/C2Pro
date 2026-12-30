@@ -94,6 +94,7 @@ class SubcontractPath:
     contracting_cycle: ProcurementDuration | NotApplicable | None = None
 
 
+
 def _verified(evidence: TimingEvidence) -> bool:
     return evidence.origin is not ProcurementTimingOrigin.C2PRO_ESTIMATE
 
