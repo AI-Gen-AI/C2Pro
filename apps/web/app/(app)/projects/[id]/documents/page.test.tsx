@@ -680,6 +680,7 @@ describe("ProjectDocumentsPage", () => {
     const refetch = vi.fn().mockResolvedValue(undefined);
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
+      hasData: false,
       loading: false,
       error: new Error("Internal document source unavailable"),
       refetch,
@@ -695,6 +696,34 @@ describe("ProjectDocumentsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Volver a cargar los documentos" }));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     expect(apiClientPostMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps an already-read empty list, and the open upload dialog, when a refresh fails", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [],
+      hasData: true,
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch,
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    // La lista se leyó vacía: se puede subir, y el diálogo está abierto con su contenido.
+    fireEvent.click(screen.getByRole("button", { name: /subir documento/i }));
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Volver a cargar los documentos" }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+
+    // El fallo del refresco se cuenta como lectura anterior, no desmonta la página.
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Se muestra la última lista disponible");
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /subir documento/i })).toBeInTheDocument();
   });
 
   it("announces the initial read without displaying zero counts or upload actions", () => {
@@ -715,6 +744,7 @@ describe("ProjectDocumentsPage", () => {
   it("labels cached documents as a previous read when an update fails", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [{ id: "doc_synthetic", name: "Demo-EPC.pdf", type: "contract", status: "parsed", fileSize: 1 }],
+      hasData: true,
       loading: false,
       error: new Error("Internal document source unavailable"),
       refetch: vi.fn(),

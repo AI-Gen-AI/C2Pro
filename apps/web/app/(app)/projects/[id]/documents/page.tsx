@@ -181,7 +181,7 @@ export default function ProjectDocumentsPage() {
   const router = useRouter();
   const projectId = params.id as string;
   const { data: project } = useProject(projectId);
-  const { documents, loading, error, refetch } = useProjectDocuments(projectId);
+  const { documents, hasData, loading, error, refetch } = useProjectDocuments(projectId);
   const [retryingList, setRetryingList] = useState(false);
   const { selective, byDocument, pendingDecisions } = useSelectiveRun(projectId);
   const hasTechnicalSpecification = documents.some((doc) => doc.type === 'technical_spec');
@@ -402,7 +402,9 @@ export default function ProjectDocumentsPage() {
   const hasBackendDocuments = rows.length > 0;
   const hasInFlightDocuments = documents.some(isDocumentProcessingInFlight);
 
-  const listUnavailable = loading || (error !== null && !hasBackendDocuments);
+  // Un fallo al refrescar no puede borrar una lista que ya se leyó, aunque esté vacía:
+  // desmontaría el diálogo de subida y los archivos pendientes.
+  const listUnavailable = loading || (error !== null && !hasData);
   const reloadDocumentList = async () => {
     setRetryingList(true);
     try {
@@ -417,7 +419,7 @@ export default function ProjectDocumentsPage() {
     <DocumentReadFeedback
       state="error"
       error={error}
-      hasPreviousList={hasBackendDocuments}
+      hasPreviousList={hasData}
       retrying={retryingList}
       onRetry={() => void reloadDocumentList()}
     />
