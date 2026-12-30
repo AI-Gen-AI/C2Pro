@@ -120,13 +120,14 @@ def test_a_purchased_package_never_alerts_even_without_a_limit() -> None:
 def test_a_critical_package_widens_the_window_of_fair() -> None:
     """El mismo plazo es «Justo» en un paquete normal y «A tiempo» en uno crítico."""
 
-    standard = plan_milestone_alerts((source(FAIR_PACKAGE, days=20, lead_days=40),), as_of=AS_OF)
+    # 15 días con 40 de plazo: 25 % son 10 días (no alerta) y 50 % son 20 (sí alerta).
+    standard = plan_milestone_alerts((source(FAIR_PACKAGE, days=15, lead_days=40),), as_of=AS_OF)
     critical = plan_milestone_alerts(
-        (source(FAIR_PACKAGE, days=20, lead_days=40, critical=True),), as_of=AS_OF,
+        (source(FAIR_PACKAGE, days=15, lead_days=40, critical=True),), as_of=AS_OF,
     )
 
-    assert [alert.severity for alert in standard] == [AlertSeverity.HIGH]
-    assert critical == ()
+    assert standard == ()
+    assert [alert.severity for alert in critical] == [AlertSeverity.HIGH]
 
 
 def test_the_panel_orders_by_severity_then_closest_date() -> None:
