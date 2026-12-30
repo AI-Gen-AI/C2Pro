@@ -99,6 +99,22 @@ describe("edición de los importes del paquete", () => {
     expect(onSaveAmount).toHaveBeenCalledWith("1250.50", "EUR");
   });
 
+  it("sin moneda no deja guardar el importe y lo dice", () => {
+    const onSaveAmount = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={{ ...COSTS, currency: "" }}
+        onSaveAmount={onSaveAmount}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Guardar importe" })).toBeDisabled();
+    expect(screen.getByText(/Sin moneda no se guarda un importe/)).toBeInTheDocument();
+    expect(onSaveAmount).not.toHaveBeenCalled();
+  });
+
   it("deja vaciar el importe comprado para volver a «sin dato»", async () => {
     const onSaveAmount = vi.fn();
     render(
