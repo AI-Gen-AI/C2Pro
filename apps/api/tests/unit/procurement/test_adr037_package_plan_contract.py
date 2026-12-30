@@ -31,6 +31,7 @@ def test_operational_procurement_contract_matches_checked_in_schema():
         f"{package}/status-events": {"post"},
         f"{package}/need-activities": {"get"},
         f"{package}/need-date-preview": {"get"},
+        f"{package}/critical": {"put"},
         f"{package}/amount": {"put"},
         f"{package}/costs": {"get", "post"},
         f"{package}/costs/{{item_code}}": {"delete"},

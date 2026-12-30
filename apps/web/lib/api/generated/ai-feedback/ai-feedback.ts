@@ -54,10 +54,7 @@ import type {
 import { orvalApiClient } from "../../client";
 
 /**
- * Submits feedback about an AI interaction.
- *
- * This endpoint accepts user feedback (e.g., ratings, corrections) and
- * associates it with a specific AI interaction trace in LangSmith.
+ * Accept feedback for an AI trace owned by the authenticated tenant.
  * @summary Submit Ai Feedback
  */
 export const submitAiFeedbackApiV1AiFeedbackPost = (
