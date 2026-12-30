@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   needActivities: vi.fn(),
   needPreview: vi.fn(),
   save: vi.fn(),
+  setCritical: vi.fn(),
   wbs: vi.fn(),
   auth: { isLoaded: true, userId: "actor-1", orgId: "org-1" },
   profile: {
@@ -59,6 +60,8 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
     mock.needPreview,
   createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost:
     mock.save,
+  setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut:
+    mock.setCritical,
 }));
 const approved = { approved: true, baseline_id: "wbs-1" };
 const nodes = [
@@ -100,6 +103,7 @@ const saved = {
   wbs_history: [],
   current_status: null,
   status_history: [],
+  critical: false,
 };
 
 beforeEach(() => {

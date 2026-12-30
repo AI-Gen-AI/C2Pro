@@ -35,6 +35,7 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                             (SELECT pr.purchase_cycle_days FROM public.projects pr
                               WHERE pr.tenant_id=p.tenant_id AND pr.id=p.project_id), 15)
                        AS purchase_cycle_days,
+                    p.critical,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p
@@ -235,6 +236,16 @@ class PackagePlanRepository:
         """), {**self.scope, "package": package_id, "amount": amount, "currency": currency})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    async def set_critical(self, package_id: UUID, *, critical: bool) -> bool:
+        """Marca a mano la criticidad del paquete: no se deriva del camino crítico."""
+
+        changed = await self.db.scalar(text("""
+            UPDATE procurement_packages SET critical = :critical
+            WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+            RETURNING id
+        """), {**self.scope, "package": package_id, "critical": critical})
+        return changed is not None
 
     async def link_cost_line(
         self, package_id: UUID, *, item_code: str, parent_item_code: str | None, actor_id: UUID,

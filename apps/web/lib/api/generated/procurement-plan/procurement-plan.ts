@@ -68,6 +68,7 @@ import type {
   ReassignProcurementPackage,
   RecordProcurementPackageStatus,
   SetPackageAmount,
+  SetPackageCritical,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
@@ -1106,6 +1107,127 @@ export const useReassignProcurementPackageApiV1ProjectsProjectIdProcurementPlanP
   > => {
     return useMutation(
       getReassignProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdWbsLinkPutMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Marca o desmarca el paquete como crítico; es un dato de entrada, no un cálculo.
+ * @summary Set Package Critical
+ */
+export const setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut =
+  (
+    projectId: string,
+    packageId: string,
+    setPackageCritical: SetPackageCritical,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ProcurementPackageView>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/critical`,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: setPackageCritical,
+      signal,
+    });
+  };
+
+export const getSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; data: SetPackageCritical },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageCritical },
+    TContext
+  > => {
+    const mutationKey = [
+      "setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+        >
+      >,
+      { projectId: string; packageId: string; data: SetPackageCritical }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >
+  >;
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationBody =
+  SetPackageCritical;
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Set Package Critical
+ */
+export const useSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; data: SetPackageCritical },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageCritical },
+    TContext
+  > => {
+    return useMutation(
+      getSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationOptions(
         options,
       ),
       queryClient,

@@ -8,6 +8,7 @@ import type {
   PurchaseDeadlineView,
 } from "@/lib/api/generated/models";
 import { ProcurementNeedDate } from "./ProcurementNeedDate";
+import { ProcurementPackageCriticality } from "./ProcurementPackageCriticality";
 import { SOURCING_LABELS } from "./procurement-labels";
 import {
   PROCUREMENT_STATUS_LABELS,
@@ -103,6 +104,12 @@ function PackageDetails({
             projectId={context.projectId}
             packageId={item.id}
             cacheScope={context.cacheScope}
+          />
+          <ProcurementPackageCriticality
+            item={item}
+            projectId={context.projectId}
+            canEdit={context.canEdit}
+            refresh={context.refresh}
           />
           <h4 className="text-sm font-semibold">Componentes</h4>
           {!item.components.length ? (
