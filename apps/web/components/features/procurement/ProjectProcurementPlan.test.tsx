@@ -220,6 +220,7 @@ describe("Plan de compras", () => {
         {
           package_id: "overdue",
           buy_by: "2026-12-24",
+          is_estimate: false,
           days_remaining: -2,
           band: "late",
           purchased: false,
@@ -228,6 +229,7 @@ describe("Plan de compras", () => {
         {
           package_id: "open",
           buy_by: "2026-12-29",
+          is_estimate: false,
           days_remaining: 3,
           band: "tight",
           purchased: false,
@@ -236,6 +238,7 @@ describe("Plan de compras", () => {
         {
           package_id: "undated",
           buy_by: null,
+          is_estimate: false,
           days_remaining: null,
           band: null,
           purchased: false,
