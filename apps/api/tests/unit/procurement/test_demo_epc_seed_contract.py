@@ -9,6 +9,16 @@ from datetime import date
 import pytest
 
 from scripts.seed_demo_epc_packages_timing import DEMO_PACKAGES, DemoPackage, Stage, plan
+from src.procurement.domain.package_deadlines import (
+    FulfillmentStage,
+    NotApplicable,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    Route,
+    RouteStep,
+    TimingEvidence,
+    _delivery_days,
+)
 
 BY_REFERENCE = {item.reference: item for item in DEMO_PACKAGES}
 
@@ -73,3 +83,47 @@ def test_el_plan_que_se_imprime_lleva_los_mismos_numeros() -> None:
     assert printed["P-03"]["lead_days"] == 45
     assert printed["P-01"]["order_reference"] == "Pedido PF-2026-0142"
     assert printed["P-05"]["stages"] == []
+
+
+def _route(item: DemoPackage) -> Route:
+    return Route(
+        stages={
+            FulfillmentStage(stage.stage): (
+                NotApplicable(TimingEvidence(ProcurementTimingOrigin(stage.origin), stage.reference))
+                if stage.days == 0
+                else RouteStep(
+                    ProcurementDuration(stage.days, TimingEvidence(ProcurementTimingOrigin(stage.origin), stage.reference)),
+                    tuple(FulfillmentStage(name) for name in stage.predecessors),
+                )
+            )
+            for stage in item.stages
+        },
+        order_evidence=TimingEvidence(ProcurementTimingOrigin("user_confirmed"), "ficha Demo-EPC-01 v2"),
+    )
+
+
+def test_el_sembrado_declara_las_cuatro_etapas_para_que_el_plan_d_e_plazo() -> None:
+    """Sin las cuatro etapas el plan no calcula «comprar antes de», y el paquete se queda mudo.
+
+    Las que la ficha no trae (aduana de un suministro nacional, inspección que no existe) se
+    declaran como etapa de 0 días, no se dejan en blanco.
+    """
+
+    for item in DEMO_PACKAGES:
+        if not item.stages:
+            continue
+        declared = {stage.stage for stage in item.stages}
+        assert declared == {stage.value for stage in FulfillmentStage}, item.reference
+        days, missing = _delivery_days(_route(item))
+        assert missing == () and days is not None, item.reference
+
+
+def test_los_dias_del_sembrado_son_los_de_la_regla_del_plan_no_una_suma() -> None:
+    """El plazo sale de la cadena más larga, con la misma función que usa el plan."""
+
+    for item in DEMO_PACKAGES:
+        if not item.stages:
+            continue
+        days, _ = _delivery_days(_route(item))
+        assert item.lead_days == days
+        assert item.purchase_limit == date.fromordinal(item.required_on_site.toordinal() - days)

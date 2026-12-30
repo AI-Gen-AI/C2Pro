@@ -9,7 +9,9 @@ datos que necesita el calendario del plan, con los valores exactos del fichero
 * ``amount`` y ``amount_currency`` (solo los paquetes con pedido).
 * ``route_order_evidence_origin`` y ``route_order_evidence_ref`` (los dos o ninguno).
 * Una fila por etapa en ``procurement_package_route_steps``, con sus días, su origen, su
-  referencia y sus predecesoras.
+  referencia y sus predecesoras. Las cuatro etapas van siempre: las que la ficha no trae
+  (aduana de un suministro nacional, inspección que no existe) se declaran con 0 días, que es
+  como el plan entiende «no aplica» y puede dar «comprar antes de».
 
 No crea paquetes ni toca la WBS: si un paquete no existe, se para y lo dice. Todo el
 contenido es ficticio. Sin ``--confirm`` no escribe nada.
@@ -35,6 +37,17 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
+
+from src.procurement.domain.package_deadlines import (
+    FulfillmentStage,
+    NotApplicable,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    Route,
+    RouteStep,
+    TimingEvidence,
+    _delivery_days,
+)
 
 # La ficha de la demo trae nombres, no identificadores. Este es el usuario sintético al que
 # se atribuyen las confirmaciones de fecha; se puede sustituir con --confirmed-by.
@@ -84,12 +97,43 @@ class DemoPackage:
             raise ValueError(f"{self.reference}: fecha en obra y confirmación van juntas")
 
     @property
-    def lead_days(self) -> int:
-        return sum(stage.days for stage in self.stages)
+    def lead_days(self) -> int | None:
+        """Días de la cadena más larga, con la misma regla que el plan.
+
+        Sumar las etapas en serie alarga el plazo de más en cuanto dos van en paralelo; y
+        sin las cuatro etapas el plan no calcula «comprar antes de». La regla es la del
+        dominio, no una copia.
+        """
+
+        if not self.stages:
+            return None
+        route = Route(
+            stages={
+                FulfillmentStage(stage.stage): (
+                    NotApplicable(TimingEvidence(ProcurementTimingOrigin(stage.origin), stage.reference))
+                    if stage.days == 0
+                    else RouteStep(
+                        ProcurementDuration(
+                            stage.days, TimingEvidence(ProcurementTimingOrigin(stage.origin), stage.reference)
+                        ),
+                        tuple(FulfillmentStage(name) for name in stage.predecessors),
+                    )
+                )
+                for stage in self.stages
+            },
+            order_evidence=TimingEvidence(
+                ProcurementTimingOrigin(self.order_origin or "user_confirmed"),
+                self.order_reference or f"{self.reference}: ficha Demo-EPC-01 v2, hoja Etapas",
+            ),
+        )
+        days, missing = _delivery_days(route)
+        if days is None:
+            raise ValueError(f"{self.reference}: la ficha no da un recorrido completo: {missing}")
+        return days
 
     @property
     def purchase_limit(self) -> date | None:
-        if self.required_on_site is None:
+        if self.required_on_site is None or self.lead_days is None:
             return None
         return date.fromordinal(self.required_on_site.toordinal() - self.lead_days)
 
@@ -107,6 +151,10 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
             _stage("fabrication", 85, "approved_source", "Pedido PF-2026-0142, condición de entrega FCA"),
             _stage("inspection_or_fat", 5, "approved_source", "Acta FAT PF-2026-0142-FAT", "fabrication"),
             _stage("transport", 30, "approved_source", "Pedido PF-2026-0142, cláusula de transporte", "inspection_or_fat"),
+            # Suministro nacional: no hay despacho de aduana. Se guarda como etapa de 0 días
+            # para que el recorrido esté completo y el plan pueda dar «comprar antes de».
+            _stage("customs", 0, "approved_source", "No aplica: suministro nacional, sin despacho de aduana", "transport"),
+
         ),
     ),
     DemoPackage(
@@ -115,20 +163,40 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
             _stage("fabrication", 60, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante"),
             _stage("inspection_or_fat", 5, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "fabrication"),
             _stage("transport", 25, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "inspection_or_fat"),
+            # Suministro nacional: no hay despacho de aduana. Se guarda como etapa de 0 días
+            # para que el recorrido esté completo y el plan pueda dar «comprar antes de».
+            _stage("customs", 0, "c2pro_estimate", "No aplica: suministro nacional, sin despacho de aduana", "transport"),
+
         ),
     ),
     DemoPackage(
         "P-03", date(2027, 2, 22), date(2026, 11, 18), "A5", None, "EUR", None, None,
         (
             _stage("fabrication", 30, "supplier_confirmed", "Acta de adjudicación AD-2026-011, plazo de fabricación"),
+            # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez
+            # de dejarlo en blanco, que es lo que deja al plan sin plazo.
+            _stage("inspection_or_fat", 0, "supplier_confirmed", "No aplica: la ficha no prevé inspección ni FAT"),
+
             _stage("transport", 15, "supplier_confirmed", "Acta de adjudicación AD-2026-011, entrega en obra", "fabrication"),
+            # Suministro nacional: no hay despacho de aduana. Se guarda como etapa de 0 días
+            # para que el recorrido esté completo y el plan pueda dar «comprar antes de».
+            _stage("customs", 0, "supplier_confirmed", "No aplica: suministro nacional, sin despacho de aduana", "transport"),
+
         ),
     ),
     DemoPackage(
         "P-04", date(2027, 1, 13), date(2026, 11, 18), "A4", None, "EUR", None, None,
         (
             _stage("fabrication", 15, "user_confirmed", "Confirmación del jefe de obra, 18/11/2026"),
+            # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez
+            # de dejarlo en blanco, que es lo que deja al plan sin plazo.
+            _stage("inspection_or_fat", 0, "user_confirmed", "No aplica: la ficha no prevé inspección ni FAT"),
+
             _stage("transport", 22, "user_confirmed", "Confirmación del jefe de obra, 18/11/2026", "fabrication"),
+            # Suministro nacional: no hay despacho de aduana. Se guarda como etapa de 0 días
+            # para que el recorrido esté completo y el plan pueda dar «comprar antes de».
+            _stage("customs", 0, "user_confirmed", "No aplica: suministro nacional, sin despacho de aduana", "transport"),
+
         ),
     ),
     DemoPackage("P-05", None, None, None, None, "EUR", None, None, ()),
@@ -137,7 +205,15 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
         "user_confirmed", "Pedido SUM-2026-0087",
         (
             _stage("fabrication", 8, "user_confirmed", "Pedido SUM-2026-0087"),
+            # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez
+            # de dejarlo en blanco, que es lo que deja al plan sin plazo.
+            _stage("inspection_or_fat", 0, "user_confirmed", "No aplica: la ficha no prevé inspección ni FAT"),
+
             _stage("transport", 7, "user_confirmed", "Pedido SUM-2026-0087", "fabrication"),
+            # Suministro nacional: no hay despacho de aduana. Se guarda como etapa de 0 días
+            # para que el recorrido esté completo y el plan pueda dar «comprar antes de».
+            _stage("customs", 0, "user_confirmed", "No aplica: suministro nacional, sin despacho de aduana", "transport"),
+
         ),
     ),
 )

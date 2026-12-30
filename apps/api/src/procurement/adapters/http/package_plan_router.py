@@ -158,6 +158,8 @@ class ProcurementPackageView(_Strict):
 class PurchaseDeadlineView(_Strict):
     package_id: UUID
     buy_by: date | None
+    # «Comprar antes de» puede venir de una estimación de C2Pro: se enseña, pero marcado.
+    is_estimate: bool
     days_remaining: int | None
     band: PurchaseBand | None
     purchased: bool
@@ -398,9 +400,10 @@ def _project_plan(
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
         deadlines=[PurchaseDeadlineView(
-            package_id=row.package.id, buy_by=row.package.confirmed_limit, days_remaining=row.days_remaining,
+            package_id=row.package.id, buy_by=row.package.shown_limit,
+            is_estimate=row.package.limit_is_estimate, days_remaining=row.days_remaining,
             band=row.band, purchased=row.package.purchased,
-            missing_reason="timing_not_confirmed" if row.package.confirmed_limit is None else None,
+            missing_reason="timing_not_confirmed" if row.package.shown_limit is None else None,
         ) for row in rows],
         coverage=[PurchaseCoverageView(
             node_id=branch.node.node_id, code=branch.node.code, name=branch.node.name, depth=branch.depth,

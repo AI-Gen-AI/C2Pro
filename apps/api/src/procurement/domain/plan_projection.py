@@ -62,8 +62,25 @@ class PlanPackage:
 
     @property
     def confirmed_limit(self) -> date | None:
+        """El límite que alguien confirmó. Un estimado no es una confirmación."""
+
         limit = self.buy_by
         return limit.value if limit and limit.sources and not limit.is_estimate else None
+
+    @property
+    def estimated_limit(self) -> date | None:
+        """El límite estimado por C2Pro. Se enseña marcado; nunca cuenta como confirmado."""
+
+        limit = self.buy_by
+        return limit.value if limit and limit.sources and limit.is_estimate else None
+
+    @property
+    def shown_limit(self) -> date | None:
+        return self.confirmed_limit if self.confirmed_limit is not None else self.estimated_limit
+
+    @property
+    def limit_is_estimate(self) -> bool:
+        return self.estimated_limit is not None
 
 
 @dataclass(frozen=True, slots=True)
