@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from src.wbs.application.governed_change_service import RemoveNode
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -18,7 +19,13 @@ from tests.modules.integration.test_pc2a1_wbs_governance_foundation import (
     _project,
     _scope,
 )
-from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import (
+    _approve,
+    _baseline_one,
+    _cmd,
+    _new,
+    _submit,
+)
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -168,3 +175,88 @@ async def _probe_links_rls(owner, outsider, *, expected: int) -> None:
             await conn.execute("DROP ROLE procurement_links_rls_probe")
     finally:
         await conn.close()
+
+
+async def test_extra_links_follow_the_current_approved_baseline() -> None:
+    """An extra link is validated against the newest approved WBS, not the package's baseline."""
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261230_0001")
+        async with session() as db:
+            scope = await _scope(db)
+            await db.commit()
+            _, nodes, first = await _baseline_one(db, scope)
+            params = {
+                "id": uuid4(),
+                "tenant": scope.tenant,
+                "project": scope.project,
+                "reference": "BUY-MULTI-03",
+            }
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["1.2"]})
+            await db.commit()
+
+            # A second approved baseline retires node 2; the primary link keeps applying.
+            second_change_set = await _new(db, scope, "Baseline 2")
+            await _cmd(db, scope, second_change_set, RemoveNode(node_id=nodes["2"]))
+            await _submit(db, scope, second_change_set)
+            second = await _approve(db, scope, second_change_set)
+            assert second.baseline_no == first.baseline_no + 1
+
+            # A node the newest baseline retired can no longer become an extra link.
+            with pytest.raises(DBAPIError, match="PROCUREMENT_APPROVED_WBS_NODE_REQUIRED"):
+                async with db.begin_nested():
+                    await db.execute(
+                        text(_INSERT_LINK),
+                        {**params, "node": nodes["2"], "baseline": first.baseline_id, "position": 2},
+                    )
+            await db.rollback()
+
+            # A node the newest baseline still approves links against that newest baseline.
+            await db.execute(
+                text(_INSERT_LINK),
+                {**params, "node": nodes["1.1"], "baseline": first.baseline_id, "position": 2},
+            )
+            await db.commit()
+            assert (await db.execute(text(_SET), params)).all() == [
+                (nodes["1.2"], first.baseline_id, 1),
+                (nodes["1.1"], second.baseline_id, 2),
+            ]
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()
+
+
+async def test_the_backfill_reaches_packages_that_already_exist() -> None:
+    """The mandatory link is backfilled as the owner, before FORCE RLS hides the new table."""
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "20261225_0001")
+        params = {
+            "id": uuid4(),
+            "tenant": None,
+            "project": None,
+            "reference": "BUY-MULTI-04",
+        }
+        async with session() as db:
+            scope = await _scope(db)
+            await db.commit()
+            _, nodes, first = await _baseline_one(db, scope)
+            params |= {"tenant": scope.tenant, "project": scope.project}
+            await db.execute(text(_INSERT_PACKAGE), {**params, "node": nodes["1.2"]})
+            await db.commit()
+
+        _alembic("upgrade", "20261230_0001")
+
+        async with session() as db:
+            assert (await db.execute(text(_SET), params)).all() == [
+                (nodes["1.2"], first.baseline_id, 1),
+            ]
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()

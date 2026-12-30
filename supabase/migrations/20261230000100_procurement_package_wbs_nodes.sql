@@ -30,21 +30,25 @@ DO $$ BEGIN
         END IF;
     END $$;
 
-ALTER TABLE public.procurement_package_wbs_nodes ENABLE ROW LEVEL SECURITY;
-
-ALTER TABLE public.procurement_package_wbs_nodes FORCE ROW LEVEL SECURITY;
-
-CREATE POLICY procurement_package_wbs_nodes_tenant_isolation ON public.procurement_package_wbs_nodes USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
-
 INSERT INTO public.procurement_package_wbs_nodes
     (tenant_id, project_id, package_id, wbs_node_id, linked_baseline_id, position)
 SELECT p.tenant_id, p.project_id, p.id, p.wbs_node_id, p.linked_baseline_id, 1
   FROM public.procurement_packages p
 ON CONFLICT (package_id, wbs_node_id) DO NOTHING;
 
+SET CONSTRAINTS ALL IMMEDIATE;
+
+SET CONSTRAINTS ALL DEFERRED;
+
+ALTER TABLE public.procurement_package_wbs_nodes ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.procurement_package_wbs_nodes FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY procurement_package_wbs_nodes_tenant_isolation ON public.procurement_package_wbs_nodes USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid) WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
 CREATE FUNCTION public.procurement_package_wbs_node_validate() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $fn$
-DECLARE package_baseline uuid;
+DECLARE package_baseline uuid; approved_baseline uuid;
 BEGIN
     IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.project_id, NEW.package_id) IS DISTINCT FROM
         (OLD.tenant_id, OLD.project_id, OLD.package_id) THEN
@@ -58,6 +62,15 @@ BEGIN
      WHERE p.tenant_id = NEW.tenant_id AND p.project_id = NEW.project_id AND p.id = NEW.package_id;
     IF package_baseline IS NULL THEN
         RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'PROCUREMENT_PACKAGE_REQUIRED';
+    END IF;
+    IF NEW.position > 1 THEN
+        SELECT b.id INTO approved_baseline FROM public.wbs_baselines b
+         WHERE b.tenant_id = NEW.tenant_id AND b.project_id = NEW.project_id
+         ORDER BY b.baseline_no DESC LIMIT 1;
+        IF approved_baseline IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'check_violation', MESSAGE = 'PROCUREMENT_APPROVED_WBS_NODE_REQUIRED';
+        END IF;
+        package_baseline := approved_baseline;
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM public.wbs_baseline_nodes n
@@ -109,6 +122,7 @@ BEGIN
     IF EXISTS (
         SELECT 1 FROM public.procurement_package_wbs_nodes l
         WHERE l.tenant_id = NEW.tenant_id AND l.project_id = NEW.project_id
+          AND l.position > 1
           AND NOT EXISTS (
               SELECT 1 FROM public.wbs_baseline_nodes n
               WHERE n.baseline_id = (
