@@ -154,3 +154,25 @@ def test_el_detalle_de_costes_con_moneda_declarada_calcula():
     assert detail.contracted == D("100.00")
     assert detail.forecast == D("70.00")
     assert detail.purchased == D("90.00")
+
+
+def test_la_linea_de_coste_lleva_su_propia_moneda_aunque_el_paquete_este_en_eur():
+    rows = [
+        ("contracted", "3.2", D("100.00"), None, "EUR"),
+        ("cost_baseline", "3.2.1", D("70.00"), "3.2", "USD"),
+    ]
+    detail = plan._costs_detail({"amount": None, "currency": "EUR", "rows": rows})
+    [line] = detail.lines
+    assert line.currency == "USD"
+    # Y el resumen que depende de esa linea no se calcula con la moneda del paquete.
+    assert detail.contracted is None and detail.forecast is None
+
+
+def test_la_linea_sin_moneda_no_hereda_la_del_paquete():
+    rows = [
+        ("contracted", "3.2", D("100.00"), None, "EUR"),
+        ("cost_baseline", "3.2.1", D("70.00"), "3.2", None),
+    ]
+    detail = plan._costs_detail({"amount": None, "currency": "EUR", "rows": rows})
+    [line] = detail.lines
+    assert line.currency is None
