@@ -14413,6 +14413,11 @@ components:
         amount:
           type: string
           title: Amount
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Currency
       additionalProperties: false
       type: object
       required:
