@@ -47,6 +47,15 @@ function isConfirmedServerRejection(error: unknown): boolean {
   return false;
 }
 
+/** 409: otra persona guardó antes; la versión con la que se hidrató ya no es la del servidor. */
+function isVersionConflict(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const status =
+    (error as { response?: { status?: number } }).response?.status ??
+    (error as { status?: number }).status;
+  return status === 409;
+}
+
 type ProjectSettingsDraft = {
   name: string;
   code: string;
@@ -82,13 +91,20 @@ export default function ProjectSettingsPage() {
   // pisar lo que la persona está escribiendo.
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
+  // Hasta que el proyecto no está hidratado el formulario está deshabilitado: escribir sobre el
+  // borrador vacío y guardarlo borraría los datos del proyecto.
+  const [hydrated, setHydrated] = useState(false);
+  // La versión con la que se hidrató el formulario, congelada: `expected_version` no puede
+  // cambiar por una recarga en segundo plano mientras la persona edita.
+  const versionRef = useRef<number | null>(null);
+  const draftRef = useRef<ProjectSettingsDraft>(EMPTY_DRAFT);
 
   useEffect(() => {
     if (!project || dirtyRef.current) {
       return;
     }
 
-    setDraft({
+    const hydratedDraft: ProjectSettingsDraft = {
       name: project.name ?? "",
       code: project.code ?? "",
       description: project.description ?? "",
@@ -100,7 +116,14 @@ export default function ProjectSettingsPage() {
           : "",
       currency: project.currency ?? "",
       phase: phaseOf((project as { phase?: unknown }).phase),
-    });
+    };
+    draftRef.current = hydratedDraft;
+    setDraft(hydratedDraft);
+    versionRef.current =
+      typeof (project as { version?: unknown }).version === "number"
+        ? (project as { version: number }).version
+        : 1;
+    setHydrated(true);
   }, [project]);
 
   function updateDraft(patch: Partial<ProjectSettingsDraft>) {
@@ -108,7 +131,14 @@ export default function ProjectSettingsPage() {
     // (si dependiera de `dirty`, al guardar volvería a pisar el borrador).
     dirtyRef.current = true;
     setDirty(true);
-    setDraft((current) => ({ ...current, ...patch }));
+    // Guardar y seguir escribiendo son dos cosas: el aviso de «guardado» ya no es cierto en
+    // cuanto se toca el formulario otra vez.
+    setSaveMessage(null);
+    setDraft((current) => {
+      const next = { ...current, ...patch };
+      draftRef.current = next;
+      return next;
+    });
   }
 
   const projectName = project?.name?.trim() || projectId;
@@ -118,6 +148,7 @@ export default function ProjectSettingsPage() {
     setSaveError(null);
 
     const targetPhase = draft.phase || null;
+    const savedDraft = draftRef.current;
 
     try {
       await updateProject({
@@ -133,13 +164,26 @@ export default function ProjectSettingsPage() {
             : null,
           currency: draft.currency.trim() || null,
           phase: targetPhase,
-          expected_version: project?.version ?? 1,
+          expected_version: versionRef.current ?? 1,
         },
       });
       setSaveMessage("Ajustes guardados.");
-      dirtyRef.current = false;
-      setDirty(false);
+      // Solo se limpia la marca si nadie escribió mientras se guardaba: si escribió, sus teclas
+      // siguen en el borrador y el formulario sigue sucio.
+      if (draftRef.current === savedDraft) {
+        dirtyRef.current = false;
+        setDirty(false);
+      }
     } catch (saveErr) {
+      if (isVersionConflict(saveErr)) {
+        setSaveError(
+          "El proyecto ha cambiado desde que abriste esta pantalla: otra persona guardó antes. Se ha recargado el estado del servidor; revisa los ajustes antes de volver a guardar."
+        );
+        if (typeof refetch === "function") {
+          void refetch();
+        }
+        return;
+      }
       if (isConfirmedServerRejection(saveErr)) {
         setSaveError(
           "No se pudo guardar el proyecto: el servidor rechazó los cambios. Revisa los datos e inténtalo de nuevo."
@@ -199,6 +243,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="project-name">Nombre del proyecto</Label>
             <Input
               id="project-name"
+              disabled={!hydrated}
               value={draft.name}
               onChange={(event) =>
                 updateDraft({ name: event.target.value })
@@ -209,6 +254,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="project-code">Código del proyecto</Label>
             <Input
               id="project-code"
+              disabled={!hydrated}
               value={draft.code}
               onChange={(event) =>
                 updateDraft({ code: event.target.value })
@@ -219,6 +265,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="project-description">Descripción</Label>
             <Textarea
               id="project-description"
+              disabled={!hydrated}
               value={draft.description}
               onChange={(event) =>
                 updateDraft({ description: event.target.value })
@@ -230,6 +277,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="project-type">Tipo de proyecto</Label>
             <Input
               id="project-type"
+              disabled={!hydrated}
               value={draft.project_type}
               onChange={(event) =>
                 updateDraft({ project_type: event.target.value })
@@ -244,7 +292,7 @@ export default function ProjectSettingsPage() {
                 updateDraft({ status: value })
               }
             >
-              <SelectTrigger id="project-status">
+              <SelectTrigger id="project-status" disabled={!hydrated}>
                 <SelectValue placeholder="Selecciona un estado" />
               </SelectTrigger>
               <SelectContent>
@@ -260,6 +308,7 @@ export default function ProjectSettingsPage() {
             <select
               id="project-phase"
               className="h-10 rounded-md border bg-background px-3 text-sm"
+              disabled={!hydrated}
               value={draft.phase}
               onChange={(event) =>
                 updateDraft({ phase: phaseOf(event.target.value) })
@@ -275,6 +324,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="estimated-budget">Presupuesto estimado</Label>
             <Input
               id="estimated-budget"
+              disabled={!hydrated}
               inputMode="numeric"
               value={draft.estimated_budget}
               onChange={(event) =>
@@ -286,6 +336,7 @@ export default function ProjectSettingsPage() {
             <Label htmlFor="project-currency">Moneda</Label>
             <Input
               id="project-currency"
+              disabled={!hydrated}
               value={draft.currency}
               onChange={(event) =>
                 updateDraft({ currency: event.target.value })
@@ -298,7 +349,7 @@ export default function ProjectSettingsPage() {
           <Button
             type="button"
             className="rounded-xl shadow-sm"
-            disabled={isPending}
+            disabled={isPending || !hydrated}
             onClick={() => void handleSave()}
           >
             Guardar ajustes del proyecto
