@@ -284,3 +284,95 @@ async def test_need_date_preview_requires_exact_link_on_existing_package(monkeyp
     finally:
         await engine.dispose()
         await _drop_scratch_database()
+
+
+async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(monkeypatch):
+    """La banda «Justo» depende de un dato guardado, no de un cálculo del camino crítico."""
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        _alembic("upgrade", "head")
+        async with sessionmaker() as db:
+            owner = await _scope(db)
+            viewer = await _user(db, owner.tenant, UserRole.VIEWER)
+            _, nodes, _ = await _baseline_one(db, owner)
+
+        @asynccontextmanager
+        async def scoped_session(tenant_id):
+            async with sessionmaker() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"), {"tenant": str(tenant_id)})
+                try:
+                    yield db
+                except Exception:
+                    await db.rollback()
+                    raise
+
+        read_only = False
+
+        async def actor():
+            return plan.User(id=viewer.user_id if read_only else owner.author.user_id, tenant_id=owner.tenant,
+                             role=UserRole.VIEWER if read_only else UserRole.USER, is_active=True)
+
+        monkeypatch.setattr(plan, "get_session_with_tenant", scoped_session)
+        app = FastAPI()
+        app.include_router(plan.router)
+        app.dependency_overrides[plan.get_current_user] = actor
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            path = f"/projects/{owner.project}/procurement-plan/packages"
+            created = await http.post(path, json={
+                "reference": "BUY-CRIT-1", "name": "Synthetic package", "wbs_node_id": str(nodes["2"]),
+            })
+            assert created.status_code == 201, created.text
+            package = created.json()
+            # Aditiva y falsa por defecto: ningún paquete cambia de banda al migrar.
+            assert package["critical"] is False
+            flag_url = f"{path}/{package['id']}/critical"
+            assert (await http.put(f"{path}/{uuid4()}/critical", json={"critical": True})).status_code == 404
+            read_only = True
+            assert (await http.put(flag_url, json={"critical": True})).status_code == 403
+            read_only = False
+            marked = await http.put(flag_url, json={"critical": True})
+            assert marked.status_code == 200, marked.text
+            assert marked.json()["critical"] is True
+
+            today = datetime.now(UTC).date()
+            # Plazo acreditado de 20 días y fecha en obra a 27: «comprar antes de» cae a 7 días.
+            async with sessionmaker() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                                 {"tenant": str(owner.tenant)})
+                for stage, days in (("fabrication", 10), ("transport", 4), ("inspection_or_fat", 3), ("customs", 3)):
+                    await db.execute(text("""
+                        INSERT INTO procurement_package_route_steps
+                            (id, tenant_id, project_id, package_id, stage, calendar_days, evidence_origin,
+                             evidence_ref, predecessors, recorded_by)
+                        VALUES (:id, :tenant, :project, :package, :stage, :days, 'user_confirmed',
+                                'confirmacion sintetica', NULL, :actor)
+                    """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
+                           "package": package["id"], "stage": stage, "days": days,
+                           "actor": owner.author.user_id})
+                await db.execute(text("""
+                    UPDATE procurement_packages
+                    SET required_on_site = :on_site, timing_confirmed_at = now(), timing_confirmed_by = :actor,
+                        route_order_evidence_origin = 'user_confirmed',
+                        route_order_evidence_ref = 'confirmacion sintetica'
+                    WHERE id = :package
+                """), {"on_site": today + timedelta(days=27), "actor": owner.author.user_id,
+                       "package": package["id"]})
+                await db.commit()
+
+            plan_url = f"/projects/{owner.project}/procurement-plan"
+            marked_plan = (await http.get(plan_url)).json()
+            assert marked_plan["packages"][0]["critical"] is True
+            assert marked_plan["deadlines"][0]["days_remaining"] == 7
+            assert marked_plan["deadlines"][0]["band"] == "tight"  # 7 de 20 días: por debajo del 50 %
+            assert (await http.put(flag_url, json={"critical": False})).status_code == 200
+            standard_plan = (await http.get(plan_url)).json()
+            assert standard_plan["packages"][0]["critical"] is False
+            assert standard_plan["deadlines"][0]["days_remaining"] == 7
+            assert standard_plan["deadlines"][0]["band"] == "on_time"  # el mismo plazo, umbral del 25 %
+    finally:
+        await engine.dispose()
+        await _drop_scratch_database()

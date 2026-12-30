@@ -19,7 +19,7 @@ _PACKAGE_ROWS = """
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
-                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref, p.critical,
                    (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
                     WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
                        AS lead_days,
@@ -179,6 +179,16 @@ class PackagePlanRepository:
         """), {**self.scope, "package": package_id, "amount": amount, "currency": currency})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    async def set_critical(self, package_id: UUID, *, critical: bool) -> bool:
+        """Marca a mano la criticidad del paquete: no se deriva del camino crítico."""
+
+        changed = await self.db.scalar(text("""
+            UPDATE procurement_packages SET critical = :critical
+            WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+            RETURNING id
+        """), {**self.scope, "package": package_id, "critical": critical})
+        return changed is not None
 
     async def link_cost_line(
         self, package_id: UUID, *, item_code: str, parent_item_code: str | None, actor_id: UUID,
