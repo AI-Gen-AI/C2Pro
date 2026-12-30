@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.procurement.domain.package_cost_summary import to_cents
+
 _CURRENT_WBS = """
 WITH current_wbs AS (
                 SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
@@ -97,6 +99,12 @@ def _decimal(value: Any) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
+def _cents(value: Any) -> Decimal:
+    """Un importe de la base en céntimos: numeric(24,6) guarda seis y aquí salen dos."""
+
+    return to_cents(Decimal(str(value)))
+
+
 def _cost_map(rows: Iterable[Mapping[Any, Any]]) -> dict[UUID, dict[str, Any]]:
     """The package -> {amount, currency, rows} map, from the SQL rows or from the plan jsonb."""
 
@@ -147,7 +155,8 @@ class PackagePlanRepository:
             {
                 "item_code": row["item_code"],
                 "description": row["description"],
-                "amount": str(row["amount"]),
+                # Dos decimales, como el resto de importes del plan: la base guarda seis.
+                "amount": _cents(row["amount"]),
                 "currency": row["currency"],
             }
             for row in result.mappings()

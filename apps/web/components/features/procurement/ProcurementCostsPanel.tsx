@@ -22,12 +22,17 @@ import {
 import {
   PackageCostsEditor,
   ProcurementCostsTable,
+  type ContractedPartOption,
   type CostLine,
   type CostsByNode,
   type CostsByPackage,
   type Money,
   type PackageCosts,
 } from "./ProcurementPackageCosts";
+import {
+  contractedPartsQueryKey,
+  readContractedParts,
+} from "@/lib/api/services/procurement-contracted-parts";
 
 type GeneratedCosts = {
   currency: string;
@@ -78,6 +83,8 @@ function OpenPackageCosts({
   canEdit,
   pending,
   failed,
+  contractedParts,
+  contractedPartsError,
   onSaveAmount,
   onLinkCostLine,
   onUnlinkCostLine,
@@ -89,6 +96,8 @@ function OpenPackageCosts({
   canEdit: boolean;
   pending: boolean;
   failed: boolean;
+  contractedParts: ContractedPartOption[] | null;
+  contractedPartsError: boolean;
   onSaveAmount: (amount: Money | null, currency: string) => void;
   onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
   onUnlinkCostLine: (itemCode: string) => void;
@@ -120,6 +129,8 @@ function OpenPackageCosts({
       failed={failed}
       canEdit={canEdit}
       linesError={lines.isError}
+      contractedParts={contractedParts}
+      contractedPartsError={contractedPartsError}
       onSaveAmount={onSaveAmount}
       onLinkCostLine={onLinkCostLine}
       onUnlinkCostLine={onUnlinkCostLine}
@@ -139,6 +150,14 @@ export function ProcurementCostsPanel({
   });
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+
+  // Las partidas contratadas se piden una vez por proyecto: las comparten todos los paquetes
+  // abiertos, y son la lista de la que cuelga cada línea de coste.
+  const contractedParts = useQuery({
+    queryKey: contractedPartsQueryKey(projectId),
+    queryFn: ({ signal }) => readContractedParts(projectId, signal),
+    enabled: Boolean(projectId) && canEdit,
+  });
 
   const refresh = async () => {
     await queryClient.invalidateQueries({
@@ -218,6 +237,8 @@ export function ProcurementCostsPanel({
             canEdit={canEdit}
             pending={pending === row.package_id}
             failed={failed === row.package_id}
+            contractedParts={contractedParts.data ?? null}
+            contractedPartsError={contractedParts.isError}
             onSaveAmount={(amount, currency) =>
               saveAmount.mutate(
                 { projectId, packageId: row.package_id, data: { amount, currency } },

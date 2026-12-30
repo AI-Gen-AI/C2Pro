@@ -586,7 +586,9 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
 class ContractedPart(_Strict):
     item_code: str
     description: str | None = None
-    amount: str
+    # Decimal como en las líneas de coste: el repositorio ya lo deja en céntimos, y una partida
+    # negativa (un ajuste del presupuesto) se lee en vez de tumbar la lista entera.
+    amount: Decimal
     currency: str
 
 
@@ -594,7 +596,8 @@ class ContractedParts(_Strict):
     parts: list[ContractedPart] = []
 
 
-@router.get("/contracted-parts", response_model=ContractedParts)
+@router.get("/contracted-parts", response_model=ContractedParts,
+            responses={404: {"description": "Project not found"}})
 async def read_contracted_parts(
     repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ContractedParts:

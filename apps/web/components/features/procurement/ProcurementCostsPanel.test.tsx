@@ -11,6 +11,13 @@ const spies = vi.hoisted(() => ({
   invalidate: vi.fn(),
   // Se enciende para simular que la lectura de líneas del paquete falló.
   costsError: false,
+  // Se enciende para simular que la lectura de partidas contratadas falló.
+  partsError: false,
+  // Las partidas contratadas del proyecto, que llegan aparte del plan.
+  parts: [
+    { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" },
+    { item_code: "3.3", description: null, amount: "2500.00", currency: "EUR" },
+  ],
   // Las líneas del detalle del paquete, que llegan aparte del plan.
   lines: [
     { item_code: "1.1", parent_item_code: "1", amount: "400.00", currency: "EUR" },
@@ -89,12 +96,22 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
 
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: spies.invalidate }),
-  // Las opciones las pone el módulo generado simulado: aquí solo se ejecutan.
-  useQuery: () => ({
-    data: spies.costsError ? undefined : { currency: "EUR", lines: spies.lines },
-    isLoading: false,
-    isError: spies.costsError,
-  }),
+  // Las opciones las ponen los módulos que piden los datos: aquí solo se ejecutan, y cada
+  // consulta recibe lo suyo según su clave (el plan de partidas no es el detalle del paquete).
+  useQuery: (options: { queryKey: readonly unknown[] }) => {
+    if (options.queryKey[0] === "procurement-plan-contracted-parts") {
+      return {
+        data: spies.partsError ? undefined : spies.parts,
+        isLoading: false,
+        isError: spies.partsError,
+      };
+    }
+    return {
+      data: spies.costsError ? undefined : { currency: "EUR", lines: spies.lines },
+      isLoading: false,
+      isError: spies.costsError,
+    };
+  },
 }));
 
 describe("pantalla de importes cableada", () => {
@@ -188,6 +205,45 @@ describe("pantalla de importes cableada", () => {
       ).toBeTruthy();
     } finally {
       spies.costsError = false;
+    }
+  });
+
+  it("el editor ofrece las partidas contratadas del proyecto en un selector", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+    const select = screen.getByLabelText("Partida contratada");
+    expect(select.tagName).toBe("SELECT");
+    expect(
+      within(select as HTMLElement)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Sin partida contratada", "3.2 · Estructura · 1.000,00 EUR", "3.3 · 2.500,00 EUR"]);
+  });
+
+  it("manda al servidor la partida elegida en el selector", async () => {
+    spies.linkLine.mockClear();
+    const user = userEvent.setup();
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+    await user.type(screen.getByLabelText("Código de la línea de coste"), "3.2.1");
+    await user.selectOptions(screen.getByLabelText("Partida contratada"), "3.3");
+    await user.click(screen.getByRole("button", { name: "Enlazar línea" }));
+    const [variables] = spies.linkLine.mock.calls[0];
+    expect(variables).toEqual({
+      projectId: "proj-1",
+      packageId: "pkg-1",
+      data: { item_code: "3.2.1", parent_item_code: "3.3" },
+    });
+  });
+
+  it("si fallan las partidas contratadas lo dice y deja escribir el código", () => {
+    spies.partsError = true;
+    try {
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+      expect(
+        screen.getByText(/No se pudieron leer las partidas contratadas del proyecto/),
+      ).toBeTruthy();
+      expect(screen.getByLabelText("Partida contratada").tagName).toBe("INPUT");
+    } finally {
+      spies.partsError = false;
     }
   });
 });

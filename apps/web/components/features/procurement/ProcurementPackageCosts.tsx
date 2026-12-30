@@ -17,6 +17,14 @@ export interface CostLine {
   currency?: string | null;
 }
 
+/** Una partida contratada del proyecto: de estas cuelga cada línea de coste. */
+export interface ContractedPartOption {
+  item_code: string;
+  description?: string | null;
+  amount: Money;
+  currency: string;
+}
+
 export interface PackageCosts {
   currency: string;
   contracted: Money | null;
@@ -81,6 +89,16 @@ export function formatSignedMoney(value: Money | null, currency: string): string
   const text = formatMoney(value, currency);
   if (text === SIN_DATO) return SIN_DATO;
   return value.trim().startsWith("-") || /^0(\.0+)?$/.test(value.trim()) ? text : `+${text}`;
+}
+
+/**
+ * Cómo se lee una partida en el selector: código, nombre y su importe contratado. El código
+ * solo no basta para un director de compras, y el nombre solo tampoco: los dos, con el dinero.
+ */
+export function contractedPartLabel(part: ContractedPartOption): string {
+  const money = formatMoney(part.amount, part.currency);
+  const description = part.description?.trim();
+  return description ? `${part.item_code} · ${description} · ${money}` : `${part.item_code} · ${money}`;
 }
 
 function CostsCells({ costs }: Readonly<{ costs: PackageCosts }>) {
@@ -177,6 +195,8 @@ export function PackageCostsEditor({
   onUnlinkCostLine,
   canEdit = true,
   linesError = false,
+  contractedParts = null,
+  contractedPartsError = false,
 }: Readonly<{
   reference: string;
   costs: PackageCosts;
@@ -189,6 +209,10 @@ export function PackageCostsEditor({
   canEdit?: boolean;
   /** La lectura de las líneas del paquete falló: se dice, no se pinta una lista vacía. */
   linesError?: boolean;
+  /** Las partidas contratadas del proyecto; `null` es que aún no han llegado. */
+  contractedParts?: ContractedPartOption[] | null;
+  /** La lectura de las partidas falló: se escribe el código a mano, no se pinta un selector vacío. */
+  contractedPartsError?: boolean;
 }>) {
   const ids = useId();
   const [amount, setAmount] = useState(costs.purchased ?? "");
@@ -282,17 +306,54 @@ export function PackageCostsEditor({
           <label className="text-sm font-medium" htmlFor={`${ids}-parent`}>
             Partida contratada
           </label>
-          <input
-            id={`${ids}-parent`}
-            className={CONTROL}
-            value={parentCode}
-            onChange={(event) => setParentCode(event.target.value)}
-          />
+          {contractedPartsError ? (
+            // Sin la lista no se inventa un selector vacío: se escribe el código y el servidor
+            // comprueba que exista y que sea una partida contratada.
+            <input
+              id={`${ids}-parent`}
+              className={CONTROL}
+              value={parentCode}
+              onChange={(event) => setParentCode(event.target.value)}
+            />
+          ) : (
+            <select
+              id={`${ids}-parent`}
+              className={CONTROL}
+              value={parentCode}
+              disabled={contractedParts === null}
+              onChange={(event) => setParentCode(event.target.value)}
+            >
+              {contractedParts === null ? (
+                <option value="">Cargando partidas…</option>
+              ) : (
+                <>
+                  <option value="">Sin partida contratada</option>
+                  {contractedParts.map((part) => (
+                    <option key={part.item_code} value={part.item_code}>
+                      {contractedPartLabel(part)}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          )}
         </div>
         <Button type="submit" disabled={pending || itemCode.trim() === ""}>
           Enlazar línea
         </Button>
       </form>
+      ) : null}
+
+      {contractedPartsError ? (
+        <p role="alert" className="text-sm text-destructive">
+          No se pudieron leer las partidas contratadas del proyecto: escribe el código de la partida.
+        </p>
+      ) : null}
+
+      {contractedParts !== null && contractedParts.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          El presupuesto contratado de este proyecto no tiene partidas: la línea se guarda sin partida.
+        </p>
       ) : null}
 
       {linesError ? (
