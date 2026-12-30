@@ -9,6 +9,11 @@ const spies = vi.hoisted(() => ({
   linkLine: vi.fn(),
   unlinkLine: vi.fn(),
   invalidate: vi.fn(),
+  // Las líneas del detalle del paquete, que llegan aparte del plan.
+  lines: [
+    { item_code: "1.1", parent_item_code: "1", amount: "400.00", currency: "EUR" },
+    { item_code: "1.2", parent_item_code: null, amount: "150.00", currency: "USD" },
+  ],
 }));
 
 const plan = {
@@ -54,6 +59,17 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
     "procurement-plan",
     projectId,
   ],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey: (
+    projectId: string,
+    packageId: string,
+  ) => ["package-costs", projectId, packageId],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions: (
+    projectId: string,
+    packageId: string,
+  ) => ({
+    queryKey: ["package-costs", projectId, packageId],
+    queryFn: async () => ({ currency: "EUR", lines: spies.lines }),
+  }),
   useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: () => ({
     data: plan,
     isLoading: false,
@@ -71,6 +87,8 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
 
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: spies.invalidate }),
+  // Las opciones las pone el módulo generado simulado: aquí solo se ejecutan.
+  useQuery: () => ({ data: { currency: "EUR", lines: spies.lines }, isLoading: false, isError: false }),
 }));
 
 describe("pantalla de importes cableada", () => {
@@ -85,6 +103,14 @@ describe("pantalla de importes cableada", () => {
     render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
     expect(screen.getByRole("heading", { name: /Importes del paquete C-01/ })).toBeTruthy();
     expect(screen.getByRole("row", { name: /C-01/ })).toBeTruthy();
+  });
+
+  it("con el paquete abierto, pide sus líneas de coste y las pinta con su moneda", () => {
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageId="pkg-1" />);
+    expect(screen.getByText("1.1")).toBeTruthy();
+    expect(screen.getByText(/400,00 EUR/)).toBeTruthy();
+    // Cada línea lleva su propia moneda: la segunda no es la del paquete.
+    expect(screen.getByText(/150,00 USD/)).toBeTruthy();
   });
 
   it("con otro paquete abierto, no pinta el editor de este", () => {

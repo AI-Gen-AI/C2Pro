@@ -9,8 +9,10 @@
  */
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey,
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions,
   getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey,
   useLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost,
   useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet,
@@ -20,6 +22,7 @@ import {
 import {
   PackageCostsEditor,
   ProcurementCostsTable,
+  type CostLine,
   type CostsByNode,
   type CostsByPackage,
   type Money,
@@ -36,8 +39,16 @@ type GeneratedCosts = {
   unbudgeted_cost?: string | null;
 };
 
+/** Una línea del detalle del paquete, tal como la devuelve el generado. */
+type GeneratedLine = {
+  item_code: string;
+  parent_item_code?: string | null;
+  amount: string;
+  currency?: string | null;
+};
+
 /** El cliente generado deja los importes opcionales; la pantalla los quiere con `null`. */
-function toCosts(row: GeneratedCosts): PackageCosts {
+function toCosts(row: GeneratedCosts, lines?: readonly GeneratedLine[]): PackageCosts {
   const money = (value: string | null | undefined): Money | null => value ?? null;
   return {
     currency: row.currency,
@@ -47,6 +58,15 @@ function toCosts(row: GeneratedCosts): PackageCosts {
     variance_vs_forecast: money(row.variance_vs_forecast),
     margin_vs_contracted: money(row.margin_vs_contracted),
     unbudgeted_cost: money(row.unbudgeted_cost),
+    // Las líneas solo llegan del detalle del paquete abierto; el plan no las trae.
+    lines: lines?.map(
+      (line): CostLine => ({
+        item_code: line.item_code,
+        parent_item_code: line.parent_item_code ?? null,
+        amount: line.amount,
+        currency: line.currency ?? null,
+      }),
+    ),
   };
 }
 
@@ -58,13 +78,31 @@ export function ProcurementCostsPanel({
   const plan = useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet(projectId, {
     query: { enabled: Boolean(projectId) },
   });
+  // El plan no trae las líneas de coste: se piden al abrir el paquete.
+  const openCosts = useQuery(
+    getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions(
+      projectId,
+      openPackageId ?? "",
+      { query: { enabled: Boolean(projectId && openPackageId) } },
+    ),
+  );
   const [pending, setPending] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const refresh = () =>
-    queryClient.invalidateQueries({
+  const refresh = async () => {
+    await queryClient.invalidateQueries({
       queryKey: getReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGetQueryKey(projectId),
     });
+    if (openPackageId) {
+      await queryClient.invalidateQueries({
+        queryKey:
+          getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey(
+            projectId,
+            openPackageId,
+          ),
+      });
+    }
+  };
 
   // Los avisos de «guardando» y «falló» van como opciones de la mutación, no dentro de
   // las variables: dentro viajarían al cuerpo de la petición y no se ejecutarían nunca.
@@ -90,7 +128,7 @@ export function ProcurementCostsPanel({
     package_id: row.package_id,
     reference:
       data?.packages?.find((item) => item.id === row.package_id)?.reference ?? row.package_id,
-    costs: toCosts(row),
+    costs: toCosts(row, row.package_id === openPackageId ? openCosts.data?.lines : undefined),
   }));
   // El plan no trae los nodos sueltos: el código sale del enlace WBS de sus paquetes.
   const nodeLabels = new Map<string, string>();

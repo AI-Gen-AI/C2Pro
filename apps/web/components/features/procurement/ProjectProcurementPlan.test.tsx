@@ -28,6 +28,17 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
     "procurement-plan",
     projectId,
   ],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey: (
+    projectId: string,
+    packageId: string,
+  ) => ["package-costs", projectId, packageId],
+  getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions: (
+    projectId: string,
+    packageId: string,
+  ) => ({
+    queryKey: ["package-costs", projectId, packageId],
+    queryFn: async () => ({ currency: "EUR", lines: [] }),
+  }),
   useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: () => ({
     data: { packages: [], package_costs: [], node_costs: [] },
     isLoading: false,
