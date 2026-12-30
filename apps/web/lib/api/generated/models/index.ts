@@ -540,6 +540,7 @@ export * from "./selectiveReviewSummary";
 export * from "./selectiveReviewSummaryCoverageStatus";
 export * from "./selectiveReviewSummarySectionCoverage";
 export * from "./setPackageAmount";
+export * from "./setPackageCritical";
 export * from "./severity";
 export * from "./severityCount";
 export * from "./singleDocumentCoverage";

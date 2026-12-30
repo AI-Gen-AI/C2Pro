@@ -35,6 +35,7 @@ def _package(package: UUID, reference: str, node: UUID, code: str) -> dict[str, 
         "route_order_evidence_origin": None,
         "route_order_evidence_ref": None,
         "lead_days": None,
+        "critical": False,
     }
 
 

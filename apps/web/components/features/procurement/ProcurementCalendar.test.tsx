@@ -19,6 +19,7 @@ function packageView(id: string, reference: string, name: string) {
     wbs_history: [],
     current_status: null,
     status_history: [],
+    critical: false,
   };
 }
 

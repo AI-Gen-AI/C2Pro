@@ -6709,6 +6709,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/critical:
+    put:
+      tags:
+      - procurement-plan
+      summary: Set Package Critical
+      description: "Marca o desmarca el paquete como cr\xEDtico; es un dato de entrada,\
+        \ no un c\xE1lculo."
+      operationId: set_package_critical_api_v1_projects__project_id__procurement_plan_packages__package_id__critical_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackageCritical'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageView'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events:
     post:
       tags:
@@ -14879,6 +14925,9 @@ components:
             $ref: '#/components/schemas/ProcurementPackageStatusEvent'
           type: array
           title: Status History
+        critical:
+          type: boolean
+          title: Critical
       additionalProperties: false
       type: object
       required:
@@ -14891,6 +14940,7 @@ components:
       - wbs_history
       - current_status
       - status_history
+      - critical
       title: ProcurementPackageView
     ProcurementPlanView:
       properties:
@@ -17243,6 +17293,16 @@ components:
       required:
       - currency
       title: SetPackageAmount
+    SetPackageCritical:
+      properties:
+        critical:
+          type: boolean
+          title: Critical
+      additionalProperties: false
+      type: object
+      required:
+      - critical
+      title: SetPackageCritical
     Severity:
       type: string
       enum:

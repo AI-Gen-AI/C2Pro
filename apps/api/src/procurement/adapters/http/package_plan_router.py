@@ -154,6 +154,8 @@ class ProcurementPackageView(_Strict):
     wbs_history: list[ProcurementWBSLinkHistory]
     current_status: ProcurementPackageStatusEvent | None
     status_history: list[ProcurementPackageStatusEvent]
+    # Criticidad introducida a mano; no se deriva del camino crítico. Falso por defecto.
+    critical: bool
 
 
 class PurchaseDeadlineView(_Strict):
@@ -250,6 +252,7 @@ def _package(row: Mapping[str, Any]) -> ProcurementPackageView:
         incoterm=ProcurementIncoterm(code=row["incoterm_code"], place=row["incoterm_place"]) if row["incoterm_code"] else None,
         components=row["components"], wbs_history=row["wbs_history"],
         current_status=history[0] if history else None, status_history=history,
+        critical=row["critical"],
     )
 
 
@@ -319,8 +322,9 @@ def _project_plan(
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
         buy_by=_confirmed_limit(by_package_id[str(package.id)]),
         lead_days=by_package_id[str(package.id)]["lead_days"],
-        # La criticidad la publica el plan por paquete (#1555); sin el dato no se ensancha nada.
-        critical=by_package_id[str(package.id)].get("critical"),
+        # Criticidad persistida del paquete (#1555): sin ella el proyector no puede distinguir
+        # el umbral estándar del crítico y no pinta banda «Justo».
+        critical=by_package_id[str(package.id)]["critical"],
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
         node_id=UUID(item["node_id"]), parent_id=UUID(item["parent_id"]) if item["parent_id"] else None,
@@ -500,6 +504,26 @@ async def reassign_procurement_package(
         if mapped := _integrity_error(exc):
             raise mapped from exc
         raise
+    return result
+
+
+class SetPackageCritical(_Strict):
+    critical: bool
+
+
+@router.put("/packages/{package_id}/critical", response_model=ProcurementPackageView,
+            dependencies=[Depends(require_package_plan_editor)],
+            responses={404: {"description": "Package not found"}})
+async def set_package_critical(
+    package_id: UUID, body: SetPackageCritical, repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ProcurementPackageView:
+    """Marca o desmarca el paquete como crítico; es un dato de entrada, no un cálculo."""
+
+    if not await repo.set_critical(package_id, critical=body.critical):
+        raise HTTPException(404, "Package not found")
+    (row,) = await repo.read(package_id)
+    result = _package(row)
+    await repo.db.commit()
     return result
 
 
