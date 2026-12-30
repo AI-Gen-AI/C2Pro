@@ -11,7 +11,8 @@ journey still happen on the pilot we just deployed?
      secret is sent when it is configured).
   3. Anonymous API reads are refused.
   4. A test user can sign in (Clerk) and the API accepts the session.
-  5. That user can read the plan (WBS tree) of the synthetic project.
+  5. That user can read the plan of the synthetic project: the WBS tree and the
+     procurement plan (packages).
 
 Standard library only: the runner has Python 3 and nothing else is installed.
 Every ambiguity fails closed. The session JWT is held in memory and never
@@ -273,8 +274,20 @@ def check_api_plan(base: str, jwt: str) -> None:
         raise SmokeError(f"the plan belongs to project {plan.get('project_id')}, not {project_id}")
     items = plan.get("total_items")
     if not isinstance(items, int) or items <= 0:
-        raise SmokeError(f"the synthetic project's plan has no items: total_items={items}")
-    print(f"PASS plan /projects/{project_id}/wbs items={items}")
+        raise SmokeError(f"the synthetic project's WBS plan has no items: total_items={items}")
+    print(f"PASS WBS plan /projects/{project_id}/wbs items={items}")
+
+    _, procurement, _ = request(base + f"/projects/{project_id}/procurement-plan", headers=bearer)
+    if not isinstance(procurement, dict):
+        raise SmokeError(f"/projects/{project_id}/procurement-plan returned no object")
+    if str(procurement.get("project_id")) != project_id:
+        raise SmokeError(
+            f"the procurement plan belongs to project {procurement.get('project_id')}, not {project_id}"
+        )
+    packages = procurement.get("packages")
+    if not isinstance(packages, list) or not packages:
+        raise SmokeError("the synthetic project's procurement plan has no packages")
+    print(f"PASS procurement plan /projects/{project_id}/procurement-plan packages={len(packages)}")
 
 
 def main() -> int:

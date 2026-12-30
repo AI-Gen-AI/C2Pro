@@ -48,15 +48,22 @@
 #                                      The pilot web sits behind Vercel
 #                                      Deployment Protection (SSO), so without it
 #                                      the smoke gets a 401 on the web URL.
+#     PILOT_ALERT_WEBHOOK_URL          Optional: receives one JSON line when a
+#                                      run fails.
 #   Variables
 #     PILOT_CD_ENABLED                 "true" to activate. Anything else = off.
+#     PILOT_RAILWAY_PROJECT_ID         The pilot Railway project's id. The token's
+#                                      project has to be this one, and production
+#                                      project names are refused by name too.
 #     PILOT_RAILWAY_SERVICE_API_ID     Railway service identifiers of the pilot's
 #     PILOT_RAILWAY_SERVICE_WORKER_ID  three services. Project and environment
 #     PILOT_RAILWAY_SERVICE_SCHEDULER_ID  come from RAILWAY_TOKEN. The full id,
 #                                      a unique id prefix or the exact service
 #                                      name are all accepted; the deploy prints
 #                                      which service each one resolved to.
-#     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app.
+#     PILOT_VERCEL_PROJECT_ID          Vercel project of the pilot web app (the
+#                                      allow-listed one; the production project
+#                                      name is refused).
 #     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
 #     PILOT_API_URL                    Pilot API base URL, e.g.
 #                                      https://<pilot-api-host>
@@ -67,9 +74,8 @@
 #                                      pilot tenant. Omitted, the smoke uses the
 #                                      user's only membership and fails if the
 #                                      user has more than one.
-#     PILOT_SMOKE_PROJECT_ID           Synthetic project whose plan is read.
-#     PILOT_ALERT_WEBHOOK_URL          Optional: receives one JSON line when a
-#                                      run fails.
+#     PILOT_SMOKE_PROJECT_ID           Synthetic project whose WBS plan and
+#                                      procurement plan are read.
 #
 # WHY THIS FILE CHANGES NOTHING ELSE
 #   It is additive: no existing workflow, trigger, secret or platform setting is
@@ -93,24 +99,27 @@ concurrency:
   group: pilot-cd
   cancel-in-progress: false
 
-permissions:
-  contents: read
-  checks: read
-
 env:
   PILOT_BRANCH: integration/journey-v1
   RAILWAY_ENDPOINT: https://backboard.railway.com/graphql/v2
   # AI-Gen-AI/C2Pro on GitHub, as Vercel's gitSource wants it.
   PILOT_VERCEL_GIT_REPO_ID: "1006675696"
+  # Production project names, refused by name as a second line of defence behind
+  # the allow-listed project ids.
+  PRODUCTION_RAILWAY_PROJECT_NAMES: "c2pro-api"
+  PRODUCTION_VERCEL_PROJECT_NAMES: "v0-c2-pro"
 
 jobs:
   gate:
     name: Gate
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    permissions:
+      contents: read
+      checks: read
     outputs:
       deploy: ${{ steps.switch.outputs.deploy }}
-      sha: ${{ steps.switch.outputs.sha }}
+      sha: ${{ steps.normalize.outputs.sha }}
     steps:
       - name: Check the pilot CD switch
         id: switch
@@ -119,10 +128,10 @@ jobs:
           REQUESTED_SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          sha="${REQUESTED_SHA:-$GITHUB_SHA}"
+          raw="${REQUESTED_SHA:-$GITHUB_SHA}"
           if [ "${ENABLED:-}" != "true" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "raw=$raw" >> "$GITHUB_OUTPUT"
             {
               echo "### Pilot CD is off"
               echo
@@ -132,8 +141,8 @@ jobs:
             exit 0
           fi
           echo "deploy=true" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Pilot CD is on. Target commit: $sha"
+          echo "raw=$raw" >> "$GITHUB_OUTPUT"
+          echo "Pilot CD is on. Requested commit: $raw"
 
       - name: Require the pilot configuration
         if: steps.switch.outputs.deploy == 'true'
@@ -144,6 +153,7 @@ jobs:
           SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
           SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
           SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
+          RAILWAY_PROJECT: ${{ vars.PILOT_RAILWAY_PROJECT_ID }}
           VERCEL_PROJECT: ${{ vars.PILOT_VERCEL_PROJECT_ID }}
           API_URL: ${{ vars.PILOT_API_URL }}
           WEB_URL: ${{ vars.PILOT_WEB_URL }}
@@ -158,6 +168,7 @@ jobs:
           [ -n "${SERVICE_API:-}" ]       || missing="$missing PILOT_RAILWAY_SERVICE_API_ID"
           [ -n "${SERVICE_WORKER:-}" ]    || missing="$missing PILOT_RAILWAY_SERVICE_WORKER_ID"
           [ -n "${SERVICE_SCHEDULER:-}" ] || missing="$missing PILOT_RAILWAY_SERVICE_SCHEDULER_ID"
+          [ -n "${RAILWAY_PROJECT:-}" ]   || missing="$missing PILOT_RAILWAY_PROJECT_ID"
           [ -n "${VERCEL_PROJECT:-}" ]    || missing="$missing PILOT_VERCEL_PROJECT_ID"
           [ -n "${API_URL:-}" ]           || missing="$missing PILOT_API_URL"
           [ -n "${WEB_URL:-}" ]           || missing="$missing PILOT_WEB_URL"
@@ -189,8 +200,29 @@ jobs:
         if: steps.switch.outputs.deploy == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.switch.outputs.sha }}
+          ref: ${{ steps.switch.outputs.raw }}
           fetch-depth: 0
+
+      - name: Normalize the target commit
+        id: normalize
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          RAW: ${{ steps.switch.outputs.raw }}
+        run: |
+          set -euo pipefail
+          # Whatever was asked for (full sha, short sha, branch or tag), the
+          # deploy works with one canonical 40-character commit id and nothing
+          # else. Anything that does not resolve to a commit stops here.
+          if ! sha="$(git rev-parse --verify --quiet "${RAW}^{commit}")"; then
+            echo "::error::'$RAW' does not resolve to a commit in this repository."
+            exit 1
+          fi
+          if [ "${#sha}" -ne 40 ] || printf '%s' "$sha" | grep -q '[^0-9a-f]'; then
+            echo "::error::git rev-parse returned '$sha', which is not a 40-character commit id."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Target commit: $sha (asked for: $RAW)"
 
       - name: Require the commit to be on integration/journey-v1
         if: steps.switch.outputs.deploy == 'true'
@@ -207,7 +239,7 @@ jobs:
         if: steps.switch.outputs.deploy == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ steps.switch.outputs.sha }}
+          TARGET_SHA: ${{ steps.normalize.outputs.sha }}
         run: |
           set -euo pipefail
           deadline=$((SECONDS + 3600))
@@ -242,6 +274,8 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - name: Deploy API, worker and scheduler at the same commit
         env:
@@ -250,6 +284,7 @@ jobs:
           SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
           SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
           SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
+          RAILWAY_PROJECT: ${{ vars.PILOT_RAILWAY_PROJECT_ID }}
         run: |
           set -euo pipefail
 
@@ -333,10 +368,24 @@ jobs:
             echo "::error::RAILWAY_TOKEN is not a project token (no project/environment in it)."
             exit 1
           fi
+          # The pilot project is allow-listed by id: the token has to be for it.
+          if [ "$PROJECT_ID" != "$RAILWAY_PROJECT" ]; then
+            echo "::error::RAILWAY_TOKEN is for project $PROJECT_ID, but PILOT_RAILWAY_PROJECT_ID is $RAILWAY_PROJECT. The pilot deploy only touches the allow-listed pilot project."
+            exit 1
+          fi
           echo "Pilot project $PROJECT_ID, environment $ENVIRONMENT_ID"
 
-          services_json="$(railway_data 'query($id: String!) { project(id: $id) { services { edges { node { id name } } } } }' \
+          services_json="$(railway_data 'query($id: String!) { project(id: $id) { name services { edges { node { id name } } } } }' \
                             "$(jq -cn --arg id "$PROJECT_ID" '{id: $id}')")" || exit 1
+
+          project_name="$(jq -r '.project.name // ""' <<<"$services_json")"
+          for production_name in $PRODUCTION_RAILWAY_PROJECT_NAMES; do
+            if [ "$project_name" = "$production_name" ]; then
+              echo "::error::Railway project '$project_name' is a production project. The pilot deploy refuses to touch it."
+              exit 1
+            fi
+          done
+          echo "Railway project name: ${project_name:-unknown}"
 
           # Accepts the full service id, a unique id prefix (what the Railway
           # dashboard shows) or the exact service name, and refuses anything
@@ -381,6 +430,8 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
     steps:
       - name: Deploy the pilot web project at the same commit
         env:
@@ -401,10 +452,24 @@ jobs:
 
           project="$(vercel_get "${api}/v9/projects/${VERCEL_PROJECT}${team_q}")"
           project_name="$(jq -r '.name // ""' <<<"$project")"
+          project_id="$(jq -r '.id // ""' <<<"$project")"
           if [ -z "$project_name" ]; then
             echo "::error::Vercel project ${VERCEL_PROJECT} is not reachable with VERCEL_TOKEN: $(jq -c '.error // .' <<<"$project")"
             exit 1
           fi
+          # The pilot project is allow-listed by id and production projects are
+          # refused by name, so a wrong id cannot send a pilot commit to c2pro.io.
+          if [ "$project_id" != "$VERCEL_PROJECT" ]; then
+            echo "::error::Vercel answered for project '$project_id' but PILOT_VERCEL_PROJECT_ID is '$VERCEL_PROJECT'."
+            exit 1
+          fi
+          for production_name in $PRODUCTION_VERCEL_PROJECT_NAMES; do
+            if [ "$project_name" = "$production_name" ]; then
+              echo "::error::Vercel project '$project_name' is the production project. The pilot deploy refuses to touch it."
+              exit 1
+            fi
+          done
+          echo "Vercel project: $project_name ($project_id)"
 
           body="$(jq -cn \
             --arg name "$project_name" \
@@ -467,6 +532,8 @@ jobs:
     if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Checkout the deployed commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -491,10 +558,12 @@ jobs:
     if: failure()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Say what failed
         env:
-          WEBHOOK: ${{ vars.PILOT_ALERT_WEBHOOK_URL }}
+          WEBHOOK: ${{ secrets.PILOT_ALERT_WEBHOOK_URL }}
           TARGET_SHA: ${{ needs.gate.outputs.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
