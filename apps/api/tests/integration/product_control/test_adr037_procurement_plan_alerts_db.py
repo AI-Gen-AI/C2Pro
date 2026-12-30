@@ -92,19 +92,32 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
                     await db.execute(text("""
                         UPDATE procurement_packages
                         SET required_on_site = :on_site, timing_confirmed_at = :confirmed_at,
-                            timing_confirmed_by = :confirmed_by
+                            timing_confirmed_by = :confirmed_by,
+                            route_order_evidence_origin = 'user_confirmed',
+                            route_order_evidence_ref = 'dossier sintético'
                         WHERE tenant_id = :tenant AND project_id = :project AND id = :package
                     """), {"on_site": on_site, "confirmed_at": datetime.now(UTC),
                            "confirmed_by": editor.user_id, "tenant": owner.tenant,
                            "project": owner.project, "package": package})
-                    await db.execute(text("""
-                        INSERT INTO procurement_package_route_steps
-                            (id, tenant_id, project_id, package_id, stage, calendar_days,
-                             evidence_origin, evidence_ref, recorded_by)
-                        VALUES (:id, :tenant, :project, :package, 'fabrication', 40,
-                                'user_confirmed', 'dossier sintético', :recorded_by)
-                    """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
-                           "package": package, "recorded_by": editor.user_id})
+                    # El recorrido va completo y con su orden guardado: sin él el plan no calcula
+                    # plazo (no suma etapas en serie a ciegas). Las tres etapas que no aplican van
+                    # a 0 días, así que la cadena sigue siendo de 40.
+                    cadena = (
+                        ("fabrication", 40, []),
+                        ("inspection_or_fat", 0, ["fabrication"]),
+                        ("transport", 0, ["inspection_or_fat"]),
+                        ("customs", 0, ["transport"]),
+                    )
+                    for stage, days, predecessors in cadena:
+                        await db.execute(text("""
+                            INSERT INTO procurement_package_route_steps
+                                (id, tenant_id, project_id, package_id, stage, calendar_days,
+                                 evidence_origin, evidence_ref, predecessors, recorded_by)
+                            VALUES (:id, :tenant, :project, :package, :stage, :days,
+                                    'user_confirmed', 'dossier sintético', :predecessors, :recorded_by)
+                        """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
+                               "package": package, "stage": stage, "days": days,
+                               "predecessors": predecessors, "recorded_by": editor.user_id})
                     # En ofertas no es una compra: el paquete sigue sin comprar.
                     await db.execute(text("""
                         INSERT INTO procurement_package_status_history
