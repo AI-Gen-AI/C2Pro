@@ -117,7 +117,12 @@ def _path(
     active = tuple(
         (name, item) for name, item in terms if isinstance(item, ProcurementDuration)
     )
-    estimated = tuple(name for name, item in active if not _verified(item.evidence))
+    # «No aplica» también tiene que estar acreditado: una etapa que se salta con evidencia
+    # estimada no es un dato verificado, y su evidencia no puede viajar como fuente.
+    estimated = tuple(
+        name for name, item in terms
+        if isinstance(item, (ProcurementDuration, NotApplicable)) and not _verified(item.evidence)
+    )
     if estimated:
         return BuyBy(missing_inputs=estimated)
     if not _verified(anchor.evidence):
