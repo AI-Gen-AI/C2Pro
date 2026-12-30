@@ -269,10 +269,9 @@ async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
     as_of = datetime.now(UTC).date()
+    # Paquetes, WBS e importes salen del mismo snapshot: una sola consulta, no dos lecturas.
     snapshot = await repo.read_plan_snapshot(as_of=as_of)
-    return _project_plan(
-        snapshot, project_id=project_id, as_of=as_of, costs=await repo.read_cost_rows(),
-    )
+    return _project_plan(snapshot, project_id=project_id, as_of=as_of, costs=snapshot["costs"])
 
 
 def _cost_fields(summary: Any) -> dict[str, Any]:
