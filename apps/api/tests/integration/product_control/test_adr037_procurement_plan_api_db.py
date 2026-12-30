@@ -105,7 +105,8 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             projected = (await http.get(path)).json()
             assert projected["packages"] == [saved]
             assert projected["deadlines"] == [{
-                "package_id": saved["id"], "buy_by": None, "days_remaining": None, "band": None,
+                "package_id": saved["id"], "buy_by": None, "is_estimate": False,
+                "days_remaining": None, "band": None,
                 "purchased": False, "missing_reason": "timing_not_confirmed",
             }]
             coverage = {node["code"]: node for node in projected["coverage"]}
