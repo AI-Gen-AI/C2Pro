@@ -17,6 +17,7 @@ from src.config import settings
 from src.core.auth.dependencies import _try_local_jwt
 from src.core.auth.models import UserRole
 from src.core.auth.service import create_access_token
+from src.core.database import get_session
 from src.core.middleware import tenant_isolation
 from src.core.middleware.tenant_isolation import TenantIsolationMiddleware
 from src.main import app
@@ -26,8 +27,14 @@ CLOSED_ENVIRONMENTS = ("production", "staging")
 LOCAL_ENVIRONMENTS = ("development", "test")
 
 
-def _client() -> TestClient:
-    return TestClient(app, raise_server_exceptions=False)
+@pytest.fixture
+def client():
+    """Cliente que no abre base de datos: lo que se mide es si la ruta se sirve o no."""
+    app.dependency_overrides[get_session] = lambda: None
+    try:
+        yield TestClient(app, raise_server_exceptions=False)
+    finally:
+        app.dependency_overrides.clear()
 
 
 def _request_with(token: str) -> Mock:
@@ -51,27 +58,32 @@ def _local_token() -> str:
 
 
 @pytest.mark.parametrize("environment", CLOSED_ENVIRONMENTS)
-def test_register_is_not_served_outside_local_environments(monkeypatch, environment: str) -> None:
+def test_register_is_not_served_outside_local_environments(
+    monkeypatch, client, environment: str
+) -> None:
     monkeypatch.setattr(settings, "environment", environment)
 
-    response = _client().post(f"{API_PREFIX}/auth/register", json={})
+    response = client.post(f"{API_PREFIX}/auth/register", json={})
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.parametrize("environment", CLOSED_ENVIRONMENTS)
-def test_login_is_not_served_outside_local_environments(monkeypatch, environment: str) -> None:
+def test_login_is_not_served_outside_local_environments(
+    monkeypatch, client, environment: str
+) -> None:
     monkeypatch.setattr(settings, "environment", environment)
 
-    response = _client().post(f"{API_PREFIX}/auth/login", json={})
+    response = client.post(f"{API_PREFIX}/auth/login", json={})
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.parametrize("environment", LOCAL_ENVIRONMENTS)
-def test_register_and_login_are_served_in_local_environments(monkeypatch, environment: str) -> None:
+def test_register_and_login_are_served_in_local_environments(
+    monkeypatch, client, environment: str
+) -> None:
     monkeypatch.setattr(settings, "environment", environment)
-    client = _client()
 
     register = client.post(f"{API_PREFIX}/auth/register", json={})
     login = client.post(f"{API_PREFIX}/auth/login", json={})
@@ -81,12 +93,12 @@ def test_register_and_login_are_served_in_local_environments(monkeypatch, enviro
     assert login.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_undeclared_environment_counts_as_closed(monkeypatch) -> None:
+def test_undeclared_environment_counts_as_closed(monkeypatch, client) -> None:
     """Sin entorno declarado no se sirve nada: el valor por defecto no abre la puerta."""
     monkeypatch.setattr(settings, "environment", "development")
     monkeypatch.setattr(type(settings), "model_fields_set", property(lambda self: set()))
 
-    response = _client().post(f"{API_PREFIX}/auth/login", json={})
+    response = client.post(f"{API_PREFIX}/auth/login", json={})
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert settings.local_auth_enabled is False
