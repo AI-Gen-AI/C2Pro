@@ -171,7 +171,9 @@ def _stage(stage: str, days: int, origin: str, reference: str, *predecessors: st
     return Stage(stage, days, origin, reference, tuple(predecessors))
 
 
-# Valores exactos de 04-Paquetes-compra-Demo-EPC-01 (versión 2) y de su ficha, hoja «Etapas».
+# Valores de 04-Paquetes-compra-Demo-EPC-01 (ficha v3) y de su hoja «Etapas». Las fechas en
+# obra de P-02 y P-03 se movieron para que la demo cubra las cinco situaciones con el ciclo de
+# compra de 15 días; el resto de días y etapas son los de la ficha.
 DEMO_PACKAGES: tuple[DemoPackage, ...] = (
     DemoPackage(
         "P-01", date(2027, 3, 16), date(2026, 11, 10), "A6", "3600000", "EUR",
@@ -189,7 +191,8 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
     DemoPackage(
         # Estimado y «A tiempo»: el límite cae lejos del corte, así que la demo enseña un
         # paquete estimado que no corre prisa (y aun así va marcado como estimado).
-        "P-02", date(2027, 6, 15), date(2026, 11, 18), "A9", None, "EUR", None, None,
+        "P-02", date(2027, 6, 15), date(2026, 11, 18), "A9", None, "EUR",
+        "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante",
         (
             _stage("fabrication", 60, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante"),
             _stage("inspection_or_fat", 5, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "fabrication"),
@@ -202,7 +205,8 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
     ),
     DemoPackage(
         # «Justo»: a diez días del límite, dentro de la ventana del 25 % de su plazo (15 días).
-        "P-03", date(2027, 3, 10), date(2026, 11, 18), "A5", None, "EUR", None, None,
+        "P-03", date(2027, 3, 10), date(2026, 11, 18), "A5", None, "EUR",
+        "supplier_confirmed", "Acta de adjudicación AD-2026-011",
         (
             _stage("fabrication", 30, "supplier_confirmed", "Acta de adjudicación AD-2026-011, plazo de fabricación"),
             # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez
@@ -217,7 +221,8 @@ DEMO_PACKAGES: tuple[DemoPackage, ...] = (
         ),
     ),
     DemoPackage(
-        "P-04", date(2027, 1, 13), date(2026, 11, 18), "A4", None, "EUR", None, None,
+        "P-04", date(2027, 1, 13), date(2026, 11, 18), "A4", None, "EUR",
+        "user_confirmed", "Confirmación del jefe de obra, 18/11/2026",
         (
             _stage("fabrication", 15, "user_confirmed", "Confirmación del jefe de obra, 18/11/2026"),
             # La ficha no trae inspección ni FAT para este paquete: se declara «no aplica» en vez

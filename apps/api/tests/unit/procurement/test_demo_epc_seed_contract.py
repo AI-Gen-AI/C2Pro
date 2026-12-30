@@ -9,6 +9,7 @@ from datetime import date
 import pytest
 
 from scripts.seed_demo_epc_packages_timing import DEMO_PACKAGES, DemoPackage, Stage, plan
+from src.procurement.adapters.http.package_plan_router import _confirmed_limit
 from src.procurement.domain.package_deadlines import (
     FulfillmentStage,
     NotApplicable,
@@ -18,6 +19,11 @@ from src.procurement.domain.package_deadlines import (
     RouteStep,
     TimingEvidence,
     _delivery_days,
+)
+from src.procurement.domain.plan_projection import (
+    PlanPackage,
+    PurchasePolicy,
+    project_purchase_plan,
 )
 
 BY_REFERENCE = {item.reference: item for item in DEMO_PACKAGES}
@@ -156,3 +162,90 @@ def test_la_evidencia_del_orden_es_la_de_la_ficha_no_una_confirmacion_inventada(
         assert ProcurementTimingOrigin(leading.origin) != ProcurementTimingOrigin.USER_CONFIRMED or (
             leading.origin == "user_confirmed"
         ), item.reference
+
+
+def _row_as_the_plan_reads_it(item: DemoPackage) -> dict:
+    """La fila tal y como la deja la base: es lo que el plan recibe, no lo que el sembrado cree."""
+
+    from uuid import uuid4
+
+    return {
+        "id": str(uuid4()),
+        "required_on_site": item.required_on_site.isoformat() if item.required_on_site else None,
+        "timing_confirmed_at": (
+            f"{item.confirmed_at.isoformat()}T00:00:00+00:00" if item.confirmed_at else None
+        ),
+        "timing_confirmed_by": "00000000-0000-4000-8000-0000000d3e01" if item.confirmed_at else None,
+        "route_order_evidence_origin": item.order_origin,
+        "route_order_evidence_ref": item.order_reference,
+        "purchase_cycle_days": 15,
+        "route_steps": [
+            {
+                "stage": stage.stage,
+                "calendar_days": stage.days,
+                "evidence_origin": stage.origin,
+                "evidence_ref": stage.reference,
+                "predecessors": list(stage.predecessors),
+            }
+            for stage in item.stages
+        ],
+    }
+
+
+def test_lo_sembrado_da_plazo_con_la_regla_del_plan() -> None:
+    """El sembrado no se cree su propio resultado: se le pasa por la regla que usa el plan.
+
+    Sin evidencia de orden guardada el plan no da «comprar antes de», así que cada paquete con
+    etapas tiene que llevar la suya, y la que lleva es la de la ficha.
+    """
+
+    from datetime import date as _date
+
+    esperado = {
+        "P-01": (_date(2026, 11, 1), False),
+        "P-02": (_date(2027, 3, 2), True),
+        "P-03": (_date(2027, 1, 9), False),
+        "P-04": (_date(2026, 11, 22), False),
+        "P-06": (_date(2026, 11, 10), False),
+    }
+    for item in DEMO_PACKAGES:
+        buy_by = _confirmed_limit(_row_as_the_plan_reads_it(item))
+        if item.reference == "P-05":
+            assert buy_by.limit is None
+            continue
+        assert buy_by.missing_inputs == (), item.reference
+        assert buy_by.limit is not None, item.reference
+        assert (buy_by.limit.value, buy_by.limit.is_estimate) == esperado[item.reference], item.reference
+
+
+def test_la_demo_cubre_las_cinco_situaciones() -> None:
+    """A tiempo, Justo, Tarde, sin fecha y comprado: una por paquete y calculadas por el plan."""
+
+    from datetime import date as _date
+
+    as_of = _date(2026, 12, 30)
+    from uuid import UUID
+
+    from src.procurement.domain.package_status_risk import PackageStatus
+
+    packages = []
+    for item in DEMO_PACKAGES:
+        buy_by = _confirmed_limit(_row_as_the_plan_reads_it(item))
+        comprado = item.reference in {"P-01", "P-06"}
+        packages.append(PlanPackage(
+            id=UUID(int=len(packages) + 1),
+            reference=item.reference,
+            status=PackageStatus.ORDER_ISSUED if comprado else PackageStatus.IN_OFFERS,
+            has_issue_evidence=comprado,
+            buy_by=buy_by.limit,
+            lead_days=buy_by.lead_days,
+            critical=None,
+        ))
+    rows = {row.package.reference: row for row in project_purchase_plan(packages, as_of=as_of, policy=PurchasePolicy())}
+    assert rows["P-01"].band is None and rows["P-01"].package.purchased
+    assert rows["P-06"].band is None and rows["P-06"].package.purchased
+    assert rows["P-02"].band is not None and rows["P-02"].band.value == "on_time"
+    assert rows["P-02"].package.limit_is_estimate is True
+    assert rows["P-03"].band is not None and rows["P-03"].band.value == "tight"
+    assert rows["P-04"].band is not None and rows["P-04"].band.value == "late"
+    assert rows["P-05"].band is None and rows["P-05"].days_remaining is None
