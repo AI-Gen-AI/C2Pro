@@ -16,6 +16,9 @@ class ProcurementTimingOrigin(StrEnum):
     APPROVED_SOURCE = "approved_source"
     USER_CONFIRMED = "user_confirmed"
     SUPPLIER_CONFIRMED = "supplier_confirmed"
+    # Valor por defecto del proyecto (por ejemplo el ciclo de compra): no es una
+    # confirmación de nadie sobre este paquete, así que no puede viajar como tal.
+    PROJECT_DEFAULT = "project_default"
     C2PRO_ESTIMATE = "c2pro_estimate"
 
 

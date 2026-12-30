@@ -126,7 +126,12 @@ def _stage_steps(
             if order is None:
                 missing.append(f"{stage.value}.predecessors")
                 continue
-            stages[stage] = RouteStep(item, tuple(FulfillmentStage(name) for name in order))
+            try:
+                stages[stage] = RouteStep(item, tuple(FulfillmentStage(name) for name in order))
+            except ValueError:
+                # Un predecesor que no es una etapa conocida deja el paquete sin plazo;
+                # no puede tumbar la lectura del plan entero.
+                missing.append(f"{stage.value}.predecessors")
     return stages, tuple(missing)
 
 

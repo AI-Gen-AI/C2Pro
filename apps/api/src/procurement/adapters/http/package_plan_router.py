@@ -296,7 +296,7 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
         return BuyBy()
     origin = row["route_order_evidence_origin"]
     order_evidence = (
-        TimingEvidence(ProcurementTimingOrigin(origin), row["route_order_evidence_ref"] or "")
+        TimingEvidence(ProcurementTimingOrigin(origin), row["route_order_evidence_ref"])
         if origin and row["route_order_evidence_ref"]
         else None
     )
@@ -313,7 +313,7 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
     cycle = (
         ProcurementDuration(
             int(cycle_days),
-            TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "purchase-cycle-days"),
+            TimingEvidence(ProcurementTimingOrigin.PROJECT_DEFAULT, "purchase-cycle-days"),
         )
         if cycle_days is not None
         else None
@@ -595,6 +595,26 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
                                    currency=line_currency or None)
                for role, code, amount, parent, line_currency in data["rows"] if role == COST_BASELINE],
     )
+
+
+class ContractedPart(_Strict):
+    item_code: str
+    description: str | None = None
+    amount: str
+    currency: str
+
+
+class ContractedParts(_Strict):
+    parts: list[ContractedPart] = []
+
+
+@router.get("/contracted-parts", response_model=ContractedParts)
+async def read_contracted_parts(
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ContractedParts:
+    """Partidas contratadas del proyecto, para elegir de dónde cuelga una línea de coste."""
+
+    return ContractedParts(parts=[ContractedPart(**part) for part in await repo.read_contracted_parts()])
 
 
 @router.get("/packages/{package_id}/costs", response_model=PackageCostsDetail,
