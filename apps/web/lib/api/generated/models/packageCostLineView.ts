@@ -42,4 +42,5 @@ export interface PackageCostLineView {
   item_code: string;
   parent_item_code?: string | null;
   amount: string;
+  currency?: string | null;
 }
