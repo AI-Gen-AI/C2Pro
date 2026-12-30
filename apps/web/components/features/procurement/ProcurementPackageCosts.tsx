@@ -246,9 +246,14 @@ export function PackageCostsEditor({
             onChange={(event) => setCurrency(event.target.value.toUpperCase())}
           />
         </div>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || currency.trim() === ""}>
           Guardar importe
         </Button>
+        {currency.trim() === "" ? (
+          <p className="text-sm text-muted-foreground">
+            Sin moneda no se guarda un importe: la lectura no la supone, así que la escritura la pide.
+          </p>
+        ) : null}
       </form>
 
       <form className="flex flex-wrap items-end gap-3" onSubmit={linkLine}>

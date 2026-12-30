@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
+from zoneinfo import ZoneInfo
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -248,7 +249,7 @@ def _integrity_error(exc: IntegrityError) -> HTTPException | None:
 async def read_procurement_plan(
     project_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
 ) -> ProcurementPlanView:
-    as_of = datetime.now(UTC).date()
+    as_of = _project_today()
     snapshot = await repo.read_plan_snapshot(as_of=as_of)
     return _project_plan(
         snapshot, project_id=project_id, as_of=as_of, costs=await repo.read_cost_rows(),
@@ -323,13 +324,17 @@ def _project_plan(
     # El roll-up por nodo se agrupa por el código del nodo en texto y vuelve a UUID al montar la vista.
     # Cada paquete entra con su moneda: un nodo que mezcla monedas no suma, se queda «sin dato».
     by_node: dict[str, list[tuple[str | None, PackageCosts]]] = {}
-    node_currency: dict[str, str | None] = {}
     for package in packages:
         key = str(package.wbs.node_id)
         by_node.setdefault(key, []).append((package_currency[package.id], summaries[package.id]))
-        node_currency.setdefault(key, package_currency[package.id])
+    # La moneda del nodo es la que comparten sus paquetes; si mezclan o falta en alguno,
+    # el nodo no muestra moneda ni importes (no se hereda la del primero que llegue).
     node_costs = [
-        PackageCostsByNode(node_id=UUID(node_id), currency=node_currency[node_id] or "", **_cost_fields(summary))
+        PackageCostsByNode(
+            node_id=UUID(node_id),
+            currency=_shared_currency(by_node[node_id]) or "",
+            **_cost_fields(summary),
+        )
         for node_id, summary in rollup_by_node(by_node).items()
     ]
     return ProcurementPlanView(
@@ -509,12 +514,27 @@ class PackageCostsDetail(PackageCostsView):
 
 class SetPackageAmount(_Strict):
     amount: Money | None = None
-    currency: Currency = "EUR"
+    # Sin moneda no se escribe: la lectura no la supone, así que la escritura la exige.
+    currency: Currency
 
 
 class LinkPackageCostLine(_Strict):
     item_code: ItemCode
     parent_item_code: ItemCode | None = None
+
+
+PROJECT_TIMEZONE = ZoneInfo("Europe/Madrid")
+
+
+def _project_today(now: datetime | None = None) -> date:
+    """El día del proyecto, no el de Greenwich: a primera hora UTC va un día por detrás."""
+    return (now or datetime.now(UTC)).astimezone(PROJECT_TIMEZONE).date()
+
+
+def _shared_currency(entries: Sequence[tuple[str | None, PackageCosts]]) -> str | None:
+    """La única moneda del nodo, o None si mezcla o le falta a alguno."""
+    currencies = {currency for currency, _ in entries}
+    return currencies.pop() if len(currencies) == 1 and None not in currencies else None
 
 
 def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:

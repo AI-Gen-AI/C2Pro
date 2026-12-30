@@ -362,7 +362,7 @@ export default function RaciPage() {
   if (!env.FEATURE_RACI_GENERATION) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">RACI Matrix</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Matriz RACI</h1>
         <div className="rounded-2xl border border-border/70 bg-muted/20 p-6 text-sm text-muted-foreground">
           RACI generation is not enabled in this environment yet.
         </div>
@@ -395,7 +395,7 @@ export default function RaciPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">RACI Matrix</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Matriz RACI</h1>
           <p className="text-muted-foreground">
             Define roles and responsibilities for project activities
           </p>

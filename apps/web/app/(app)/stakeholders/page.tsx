@@ -36,7 +36,7 @@ export default function StakeholdersPage() {
   return (
     <section className="space-y-6">
       <div className="space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">Stakeholders</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Interesados</h1>
         <p className="text-sm text-muted-foreground">
           Select a project to load its live stakeholder matrix from the backend.
         </p>
