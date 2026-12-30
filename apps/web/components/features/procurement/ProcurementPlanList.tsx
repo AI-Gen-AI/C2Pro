@@ -35,6 +35,14 @@ const COVERAGE = {
 const GRID =
   "grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.55fr)] sm:gap-3";
 
+/**
+ * El contrato regenerado añadirá `is_estimate` a `PurchaseDeadlineView`. Hasta que llegue, se
+ * lee de forma opcional: la pantalla ya marca el límite estimado sin tocar tipos generados.
+ */
+function isEstimatedLimit(deadline: PurchaseDeadlineView | undefined): boolean {
+  return (deadline as { is_estimate?: boolean } | undefined)?.is_estimate === true;
+}
+
 type StatusContext = {
   projectId: string;
   asOf: string;
@@ -300,8 +308,15 @@ export function ProcurementPlanList({
                           {deadline?.buy_by ? (
                             <>
                               <TimeStamp date={deadline.buy_by} />
+                              {isEstimatedLimit(deadline) ? (
+                                <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                                  Estimado
+                                </span>
+                              ) : null}
                               <p className="text-xs text-muted-foreground">
-                                {remaining(deadline.days_remaining)}
+                                {isEstimatedLimit(deadline)
+                                  ? "Fecha estimada por C2Pro, sin confirmar. " + remaining(deadline.days_remaining)
+                                  : remaining(deadline.days_remaining)}
                               </p>
                             </>
                           ) : (
