@@ -64,6 +64,10 @@ async def _try_local_jwt(token: str) -> dict[str, Any] | None:
     Try to verify token as a local JWT (HS256).
     Returns decoded claims if valid, None if invalid.
     """
+    if not settings.local_auth_enabled:
+        # Fuera de desarrollo y pruebas el token propio no vale en ninguna ruta.
+        return None
+
     try:
         payload = jwt.decode(
             token,
