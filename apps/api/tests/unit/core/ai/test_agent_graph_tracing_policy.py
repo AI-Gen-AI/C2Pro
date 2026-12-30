@@ -49,7 +49,7 @@ ENTRIES = _graph_callers()
 
 
 def test_the_discovery_still_sees_the_known_agents():
-    assert KNOWN_ENTRIES <= set(ENTRIES)
+    assert set(ENTRIES) >= KNOWN_ENTRIES
 
 
 @pytest.mark.parametrize("entry", [e for e in ENTRIES if e not in EXEMPT])
