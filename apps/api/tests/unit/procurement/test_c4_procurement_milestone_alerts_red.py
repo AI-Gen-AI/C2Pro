@@ -295,13 +295,16 @@ def test_without_a_registered_purchase_state_the_milestone_is_evaluated_by_date(
     """Regla de Dirección: sin estado registrado se cuenta como no comprado, no como sin evidencia."""
 
     api = require_c4_api()
-    without_purchase_state = _milestone(api, id=SECOND_ID, purchased=None)
+    # Ocho días para un plazo de cuarenta: dentro de la ventana del 25 %, así que es «Justo».
+    without_purchase_state = _milestone(
+        api, id=SECOND_ID, purchased=None, due_date=date(2027, 2, 18),
+    )
 
     alerts = _evaluate(api, (without_purchase_state,))
 
     assert len(alerts) == 1
+    assert alerts[0].severity is AlertSeverity.HIGH
     assert alerts[0].missing_evidence_reason is None
-    assert alerts[0].band is not None
 
 
 def test_contract_bands_are_not_applied_to_every_milestone() -> None:
