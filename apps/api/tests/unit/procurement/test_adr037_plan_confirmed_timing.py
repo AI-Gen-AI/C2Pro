@@ -202,7 +202,7 @@ def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
         timing_confirmed_by=str(EDITOR),
         route_order_evidence_origin="user_confirmed",
         route_order_evidence_ref="confirmado por el jefe de proyecto",
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
         critical=True,
     )
     view = plan._project_plan(snapshot, project_id=PROJECT, as_of=date(2027, 1, 5))
@@ -217,7 +217,7 @@ def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
         timing_confirmed_by=str(EDITOR),
         route_order_evidence_origin="user_confirmed",
         route_order_evidence_ref="confirmado por el jefe de proyecto",
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
         critical=False,
     )
     [standard_deadline] = plan._project_plan(

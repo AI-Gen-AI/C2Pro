@@ -455,8 +455,9 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
 
             # El día del proyecto es el de Madrid, el mismo que fecha el plan y la base.
             today = plan._project_today()
-            # Plazo acreditado de 20 días más el ciclo de compra del proyecto (15), y fecha en
-            # obra a 42: «comprar antes de» cae a 7 días.
+            # Plazo acreditado de 20 días más el ciclo de compra del proyecto (15) = 35. La fecha
+            # en obra a 45 deja «comprar antes de» a 10 días: por debajo del 50 % (17,5) pero por
+            # encima del 25 % (8,75), que es justo lo que separa la banda crítica de la estándar.
             async with sessionmaker() as db:
                 await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
                                  {"tenant": str(owner.tenant)})
@@ -485,7 +486,7 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                         route_order_evidence_origin = 'user_confirmed',
                         route_order_evidence_ref = 'confirmacion sintetica'
                     WHERE id = :package
-                """), {"on_site": today + timedelta(days=42), "actor": owner.author.user_id,
+                """), {"on_site": today + timedelta(days=45), "actor": owner.author.user_id,
                        "package": package["id"]})
                 await db.commit()
 
@@ -494,7 +495,7 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
             assert marked_plan["packages"][0]["critical"] is True
             # Los días se cuentan contra el «as_of» que devuelve el propio plan, así la aserción
             # no depende del reloj de la máquina.
-            expected_days = ((today + timedelta(days=7)) - date.fromisoformat(marked_plan["as_of"])).days
+            expected_days = ((today + timedelta(days=10)) - date.fromisoformat(marked_plan["as_of"])).days
             assert marked_plan["deadlines"][0]["days_remaining"] == expected_days
             assert marked_plan["deadlines"][0]["band"] == "tight"  # por debajo del 50 % del plazo acreditado
             assert (await http.put(flag_url, json={"critical": False})).status_code == 200

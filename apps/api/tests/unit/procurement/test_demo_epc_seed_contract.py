@@ -56,15 +56,22 @@ def test_p05_es_el_caso_sin_plazo_confirmado() -> None:
     assert item.purchase_limit is None
 
 
-def test_solo_los_paquetes_con_pedido_llevan_importe_y_evidencia() -> None:
+def test_solo_los_paquetes_con_pedido_llevan_importe() -> None:
     con_pedido = {reference for reference, item in BY_REFERENCE.items() if item.amount is not None}
     assert con_pedido == {"P-01", "P-06"}
     for reference in con_pedido:
         item = BY_REFERENCE[reference]
         assert item.order_origin is not None and item.order_reference is not None
+
+
+def test_cada_paquete_con_etapas_lleva_su_evidencia_de_orden() -> None:
+    """La evidencia de orden no es el pedido: es lo que acredita el recorrido, y sin ella no hay plazo."""
+
     for reference, item in BY_REFERENCE.items():
-        if reference not in con_pedido:
+        if not item.stages:
             assert item.order_origin is None and item.order_reference is None
+            continue
+        assert item.order_origin is not None and item.order_reference is not None, reference
 
 
 def test_origen_y_referencia_de_la_evidencia_van_juntos_o_no_van() -> None:
@@ -239,7 +246,7 @@ def test_la_demo_cubre_las_cinco_situaciones() -> None:
             has_issue_evidence=comprado,
             buy_by=buy_by.limit,
             lead_days=buy_by.lead_days,
-            critical=None,
+            critical=False,
         ))
     rows = {row.package.reference: row for row in project_purchase_plan(packages, as_of=as_of, policy=PurchasePolicy())}
     assert rows["P-01"].band is None and rows["P-01"].package.purchased
