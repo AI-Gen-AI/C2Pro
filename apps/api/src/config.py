@@ -466,6 +466,18 @@ class Settings(BaseSettings):
         return self.environment == "development"
 
     @property
+    def local_auth_enabled(self) -> bool:
+        """Si el backend sirve su propia autenticación (registro y login propios, JWT local).
+
+        Sólo en desarrollo y pruebas, y sólo si el entorno se declaró de forma explícita: sin
+        declarar, cuenta como cerrado. En el resto de entornos la identidad la resuelve el
+        proveedor externo y estos endpoints no se sirven.
+        """
+        if "environment" not in self.model_fields_set:
+            return False
+        return self.environment in {"development", "test"}
+
+    @property
     def max_upload_size_bytes(self) -> int:
         """Tamaño máximo de upload en bytes."""
         return self.max_upload_size_mb * 1024 * 1024
