@@ -1,7 +1,11 @@
 """Pydantic schemas for the AI Feedback context."""
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# Claves aprobadas para salir hacia LangSmith. Nada de texto libre: la clave viaja
+# fuera del sistema y una clave inventada por el usuario se convierte en dato ajeno.
+FEEDBACK_KEYS = frozenset({"user_feedback", "user_rating", "correction"})
 
 
 class AIFeedbackCreate(BaseModel):
@@ -18,6 +22,13 @@ class AIFeedbackCreate(BaseModel):
         description="The key or name for the feedback, used for grouping in LangSmith.",
         examples=["user_rating", "correction"],
     )
+
+    @field_validator("key")
+    @classmethod
+    def _approved_key(cls, value: str) -> str:
+        if value not in FEEDBACK_KEYS:
+            raise ValueError("feedback key is not approved for external forwarding")
+        return value
 
     score: float | None = Field(
         None,

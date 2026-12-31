@@ -45,7 +45,7 @@ async def test_procurement_rejects_unapproved_links_and_applies_only_with_explic
     engine = create_async_engine(dsn)
     session = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        _alembic("upgrade", "20261223_0002")
+        _alembic("upgrade", "20261230_0001")
         async with session() as db:
             scope = await _scope(db)
             other = await _scope(db)

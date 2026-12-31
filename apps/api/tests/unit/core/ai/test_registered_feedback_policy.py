@@ -39,12 +39,21 @@ def test_only_approved_feedback_is_forwarded_for_authenticated_owner(policy):
     )
 
 
-@pytest.mark.parametrize("field", [{"comment": "Example text"}, {"key": "unrecognized"}])
+@pytest.mark.parametrize("field", [{"comment": "Example text"}])
 def test_unsupported_fields_are_rejected_before_export(policy, field):
     _, client, _, payload, _, factory = policy
     response = client.post("/api/v1/ai/feedback", json=payload | field)
     assert response.status_code == 422
     assert response.json()["detail"] == "Unsupported feedback fields"
+    factory.assert_not_called()
+
+
+def test_an_unapproved_key_is_rejected_by_the_schema_before_export(policy):
+    # La clave es lista cerrada en el esquema: se rechaza al validar, sin llegar al servicio.
+    _, client, _, payload, _, factory = policy
+    response = client.post("/api/v1/ai/feedback", json=payload | {"key": "unrecognized"})
+    assert response.status_code == 422
+    assert "feedback key is not approved" in str(response.json()["detail"])
     factory.assert_not_called()
 
 

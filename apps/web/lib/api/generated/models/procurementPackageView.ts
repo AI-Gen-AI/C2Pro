@@ -53,4 +53,5 @@ export interface ProcurementPackageView {
   wbs_history: ProcurementWBSLinkHistory[];
   current_status: ProcurementPackageStatusEvent | null;
   status_history: ProcurementPackageStatusEvent[];
+  critical: boolean;
 }
