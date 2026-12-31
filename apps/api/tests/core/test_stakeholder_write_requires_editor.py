@@ -28,6 +28,10 @@ def _user(role: UserRole, *, active: bool = True) -> User:
     return User(id=uuid4(), tenant_id=uuid4(), is_active=active, role=role)
 
 
+def _check(user: User, tenant_id: UUID | None = None) -> None:
+    require_stakeholder_editor(tenant_id if tenant_id is not None else user.tenant_id, user)
+
+
 def _stakeholder(project_id: UUID, tenant_id: UUID) -> Stakeholder:
     now = datetime.now(UTC)
     return Stakeholder(
@@ -51,19 +55,26 @@ def _stakeholder(project_id: UUID, tenant_id: UUID) -> Stakeholder:
 @pytest.mark.parametrize("role", [UserRole.VIEWER, UserRole.API])
 def test_un_lector_no_puede_escribir_stakeholders(role):
     with pytest.raises(HTTPException) as error:
-        require_stakeholder_editor(_user(role))
+        _check(_user(role))
     assert error.value.status_code == 403
 
 
 def test_un_usuario_inactivo_tampoco_aunque_su_rol_sea_editor():
     with pytest.raises(HTTPException) as error:
-        require_stakeholder_editor(_user(UserRole.USER, active=False))
+        _check(_user(UserRole.USER, active=False))
     assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
 def test_un_editor_pasa(role):
-    require_stakeholder_editor(_user(role))
+    _check(_user(role))
+
+
+def test_un_usuario_de_otro_tenant_no_escribe():
+    user = _user(UserRole.USER)
+    with pytest.raises(HTTPException) as error:
+        _check(user, uuid4())
+    assert error.value.status_code == 403
 
 
 def test_las_tres_escrituras_declaran_la_comprobacion():
@@ -91,6 +102,7 @@ def test_las_tres_escrituras_declaran_la_comprobacion():
 
 @dataclass
 class StakeholdersAPI:
+    app: FastAPI
     client: AsyncClient
     create: AsyncMock
     update: AsyncMock
@@ -152,6 +164,7 @@ async def stakeholders_api():
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         yield StakeholdersAPI(
+            app=app,
             client=client,
             create=create,
             update=update,
@@ -195,6 +208,23 @@ async def test_por_http_un_editor_escribe(stakeholders_api, role):
     assert arguments["tenant_id"] == stakeholders_api.tenant_id
     assert arguments["user_id"] == stakeholders_api.user.id
     stakeholders_api.delete.execute.assert_awaited_once()
+
+
+async def test_por_http_sin_credenciales_no_se_escribe(stakeholders_api):
+    # Sin token, la autenticación corta antes de la autorización: 401/403, nunca 2xx.
+    stakeholders_api.app.dependency_overrides.pop(get_current_user)
+    assert (await stakeholders_api.write_create()).status_code in (401, 403)
+    assert (await stakeholders_api.write_delete()).status_code in (401, 403)
+    stakeholders_api.create.execute.assert_not_awaited()
+    stakeholders_api.delete.execute.assert_not_awaited()
+
+
+async def test_por_http_un_usuario_de_otro_tenant_no_escribe(stakeholders_api):
+    stakeholders_api.app.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
+    assert (await stakeholders_api.write_create()).status_code == 403
+    assert (await stakeholders_api.write_update()).status_code == 403
+    stakeholders_api.create.execute.assert_not_awaited()
+    stakeholders_api.update.execute.assert_not_awaited()
 
 
 async def test_por_http_un_lector_sigue_leyendo(stakeholders_api):
