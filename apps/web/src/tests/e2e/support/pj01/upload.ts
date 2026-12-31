@@ -146,6 +146,28 @@ export async function uploadDocumentThroughUi(
     );
   }
   let body = await accepted.body;
+
+  // El diálogo se cierra cuando la subida se acepta. Si no se cierra, hay dos casos muy distintos
+  // y no se pueden confundir: el servidor no guardó nada, o sí lo guardó y el navegador enseñó un
+  // fallo igualmente. Se pregunta al servidor antes de decidir.
+  try {
+    await expect(surface).toBeHidden({ timeout: 60_000 });
+  } catch {
+    const reason = await surface.innerText().catch(() => "(surface unavailable)");
+    const persisted = await readPersistedUpload(page, recorder, projectId, fileName).catch(() => null);
+    if (!persisted) {
+      throw new Error(`PJ01_UPLOAD_NOT_ACCEPTED: the upload dialog stayed open:\n${reason}`);
+    }
+    recorder.violation(
+      "UPLOAD_UI_FALSE_FAILURE",
+      `${fileName}: el servidor guardó el documento (${persisted.id}) pero la interfaz mostró un ` +
+        `fallo de subida y dejó el diálogo abierto. Lo que leyó la persona: ${reason.split("\n").at(-1)}`,
+    );
+    body = persisted;
+    await page.keyboard.press("Escape");
+    await expect(surface).toBeHidden({ timeout: 30_000 }).catch(() => undefined);
+  }
+
   if (!body && accepted.status === 0) {
     body = await readPersistedUpload(page, recorder, projectId, fileName);
   }
@@ -154,13 +176,6 @@ export async function uploadDocumentThroughUi(
   if (!documentId) throw new Error("PJ01_UPLOAD_NO_DOCUMENT_ID: the upload response carried no document id");
   if (body.document_type !== documentType) {
     throw new Error(`PJ01_UPLOAD_TYPE_MISMATCH: ${fileName}: expected ${documentType}, server returned ${String(body.document_type)}`);
-  }
-
-  try {
-    await expect(surface).toBeHidden({ timeout: 60_000 });
-  } catch {
-    const reason = await surface.innerText().catch(() => "(surface unavailable)");
-    throw new Error(`PJ01_UPLOAD_NOT_ACCEPTED: the upload dialog stayed open:\n${reason}`);
   }
 
   const taskId = body.task_id ?? null;
