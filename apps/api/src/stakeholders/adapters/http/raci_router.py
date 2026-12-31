@@ -107,15 +107,19 @@ def get_upsert_use_case(
     )
 
 
-def require_raci_editor(actor: User = Depends(get_current_user)) -> None:
+def require_raci_editor(
+    tenant_id: CurrentTenantId,
+    actor: User = Depends(get_current_user),
+) -> None:
     """Escribir en la RACI es editar el proyecto: un lector no puede.
 
     Se apoya en el mismo contrato `User.can_edit` que el resto de escrituras
     (presupuesto, documentos), para que el rol de sólo lectura no gane aquí un
-    permiso que no tiene en ninguna otra parte.
+    permiso que no tiene en ninguna otra parte. La cuenta tiene que ser del
+    tenant de la petición: escribir en otro tenant no es un caso legítimo.
     """
 
-    if not actor.is_active or not actor.can_edit:
+    if actor.tenant_id != tenant_id or not actor.is_active or not actor.can_edit:
         raise HTTPException(403, "Editing RACI assignments requires a project editor")
 
 

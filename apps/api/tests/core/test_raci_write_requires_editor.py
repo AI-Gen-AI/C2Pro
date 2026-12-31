@@ -31,6 +31,10 @@ def _user(role: UserRole, *, active: bool = True) -> User:
     return User(id=uuid4(), tenant_id=uuid4(), is_active=active, role=role)
 
 
+def _check(user: User, tenant_id: UUID | None = None) -> None:
+    require_raci_editor(tenant_id if tenant_id is not None else user.tenant_id, user)
+
+
 # ---------------------------------------------------------------------------
 # La comprobación, en aislamiento
 # ---------------------------------------------------------------------------
@@ -39,19 +43,26 @@ def _user(role: UserRole, *, active: bool = True) -> User:
 @pytest.mark.parametrize("role", [UserRole.VIEWER, UserRole.API])
 def test_un_lector_no_puede_escribir_en_la_raci(role):
     with pytest.raises(HTTPException) as error:
-        require_raci_editor(_user(role))
+        _check(_user(role))
     assert error.value.status_code == 403
 
 
 def test_un_usuario_inactivo_tampoco_aunque_su_rol_sea_editor():
     with pytest.raises(HTTPException) as error:
-        require_raci_editor(_user(UserRole.USER, active=False))
+        _check(_user(UserRole.USER, active=False))
     assert error.value.status_code == 403
 
 
 @pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
 def test_un_editor_pasa(role):
-    require_raci_editor(_user(role))
+    _check(_user(role))
+
+
+def test_un_usuario_de_otro_tenant_no_escribe():
+    user = _user(UserRole.USER)
+    with pytest.raises(HTTPException) as error:
+        _check(user, uuid4())
+    assert error.value.status_code == 403
 
 
 def test_el_endpoint_de_escritura_declara_la_comprobacion():
@@ -74,6 +85,7 @@ def test_el_endpoint_de_escritura_declara_la_comprobacion():
 
 @dataclass
 class RaciAPI:
+    app: FastAPI
     client: AsyncClient
     upsert: AsyncMock
     matrix: AsyncMock
@@ -124,6 +136,7 @@ async def raci_api():
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         yield RaciAPI(
+            app=app,
             client=client,
             upsert=upsert,
             matrix=matrix,
@@ -158,6 +171,21 @@ async def test_por_http_un_editor_escribe(raci_api, role):
     arguments = raci_api.upsert.execute.await_args.kwargs
     assert arguments["tenant_id"] == raci_api.tenant_id
     assert arguments["user_id"] == raci_api.user.id
+
+
+async def test_por_http_sin_credenciales_no_se_escribe(raci_api):
+    # Sin token, la autenticación corta antes de la autorización: 401/403, nunca 2xx.
+    raci_api.app.dependency_overrides.pop(get_current_user)
+    response = await raci_api.write()
+    assert response.status_code in (401, 403)
+    raci_api.upsert.execute.assert_not_awaited()
+
+
+async def test_por_http_un_usuario_de_otro_tenant_no_escribe(raci_api):
+    raci_api.app.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
+    response = await raci_api.write()
+    assert response.status_code == 403
+    raci_api.upsert.execute.assert_not_awaited()
 
 
 async def test_por_http_las_lecturas_siguen_abiertas_a_un_lector(raci_api):
