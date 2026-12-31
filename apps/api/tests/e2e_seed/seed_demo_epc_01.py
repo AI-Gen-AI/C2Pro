@@ -216,7 +216,7 @@ async def _upsert_consent(db: AsyncSession, tenant_id: UUID, user_id: UUID) -> d
                 (tenant_id, project_id, id, evidence_locator, verified_by, valid_from, valid_until)
             SELECT :tenant, :project, :id, :locator, 'seed-demo-epc-01',
                    clock_timestamp() - interval '1 day',
-                   clock_timestamp() + CAST(:days AS interval)
+                   clock_timestamp() + :days
             WHERE NOT EXISTS (
                 SELECT 1 FROM public.project_ai_customer_authorizations c
                 WHERE c.tenant_id = :tenant AND c.project_id = :project
@@ -230,7 +230,7 @@ async def _upsert_consent(db: AsyncSession, tenant_id: UUID, user_id: UUID) -> d
             "project": PROJECT_ID,
             "id": uuid4(),
             "locator": CUSTOMER_AUTHORIZATION_LOCATOR,
-            "days": f"{CUSTOMER_AUTHORIZATION_DAYS} days",
+            "days": timedelta(days=CUSTOMER_AUTHORIZATION_DAYS),
         },
     )
     return {"admin_created": created_admin is not None, "evidence_created": created_evidence is not None}
@@ -405,7 +405,7 @@ async def _upsert_packages(tenant_id: UUID, user_id: UUID, nodes: Mapping[str, U
                             (id, tenant_id, project_id, package_id, stage, calendar_days,
                              evidence_origin, evidence_ref, predecessors, recorded_by)
                         VALUES (:id, :tenant, :project, :package, :stage, :days,
-                                :origin, :reference, :predecessors, :recorded_by)
+                                :origin, :reference, CAST(:predecessors AS text[]), :recorded_by)
                         """
                     ),
                     {
