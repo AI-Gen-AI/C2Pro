@@ -12,6 +12,20 @@ import { expect, type Page, type Response } from "@playwright/test";
 
 import type { Pj01RunRecorder } from "./run-recorder";
 
+/**
+ * La etiqueta visible de cada tipo de documento (DocumentUploadDropzone). Se declara aquí para
+ * que la prueba hable como la interfaz y no como la API.
+ */
+const VISIBLE_DOCUMENT_TYPE: Record<string, string> = {
+  contract: "Contrato",
+  budget: "Presupuesto",
+  schedule: "Cronograma",
+  drawing: "Plano",
+  specification: "Especificación",
+  technical_spec: "Especificación técnica",
+  other: "Otro",
+};
+
 export interface UploadResult {
   documentId: string;
   taskId: string | null;
@@ -36,9 +50,12 @@ export async function uploadDocumentThroughUi(
   // change it through the visible options only when the default is not the wanted type.
   const typeControl = page.getByLabel(`Tipo de documento de ${fileName}`);
   await expect(typeControl, "the staged file must expose its document type").toBeVisible({ timeout: 15_000 });
-  // A canonical API enum can have a different visible option label.
-  const selectedLabel = documentType === "technical_spec" ? "Technical specification" : documentType;
-  const wanted = new RegExp(`^\\s*${selectedLabel}\\s*$`, "i");
+  // El valor canónico de la API y la etiqueta que ve la persona no coinciden: el desplegable
+  // escribe «Contrato», no «contract». Comparar contra el enum obligaba a abrir el desplegable
+  // en cada subida y a buscar una opción con el nombre del enum, que no existe.
+  const visibleLabel = VISIBLE_DOCUMENT_TYPE[documentType] ?? documentType;
+  const escapedLabel = visibleLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wanted = new RegExp(`^\\s*${escapedLabel}\\s*$`, "i");
   if (!wanted.test(await typeControl.innerText())) {
     await typeControl.click();
     await page.getByRole("option", { name: wanted }).click();
