@@ -13,6 +13,9 @@ const spies = vi.hoisted(() => ({
   costsError: false,
   // Se enciende para simular que la lectura de partidas contratadas falló.
   partsError: false,
+  // Se encienden para simular la carga y el fallo del plan.
+  planLoading: false,
+  planError: false,
   // Las partidas contratadas del proyecto, que llegan aparte del plan.
   parts: [
     { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" },
@@ -83,8 +86,8 @@ vi.mock("@/lib/api/generated/procurement-plan/procurement-plan", () => ({
   }),
   useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet: () => ({
     data: plan,
-    isLoading: false,
-    isError: false,
+    isLoading: spies.planLoading,
+    isError: spies.planError,
   }),
   useSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut: () => ({
     mutate: spies.setAmount,
@@ -238,6 +241,29 @@ describe("pantalla de importes cableada", () => {
       packageId: "pkg-1",
       data: { item_code: "3.2.1", parent_item_code: "3.3" },
     });
+  });
+
+  it("mientras carga el plan lo dice y no pinta tablas a medias", () => {
+    spies.planLoading = true;
+    try {
+      render(<ProcurementCostsPanel projectId="proj-1" />);
+      expect(screen.getByText("Cargando importes…")).toBeTruthy();
+      expect(screen.queryByRole("row", { name: /C-01/ })).toBeNull();
+    } finally {
+      spies.planLoading = false;
+    }
+  });
+
+  it("si falla el plan lo dice en vez de pintar importes inventados", () => {
+    spies.planError = true;
+    try {
+      render(<ProcurementCostsPanel projectId="proj-1" />);
+      expect(screen.getByRole("alert").textContent).toMatch(
+        /No se pudieron leer los importes del plan/,
+      );
+    } finally {
+      spies.planError = false;
+    }
   });
 
   it("si fallan las partidas contratadas lo dice y deja escribir el código", () => {
