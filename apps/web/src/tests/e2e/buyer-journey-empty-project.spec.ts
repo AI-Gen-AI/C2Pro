@@ -341,7 +341,7 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
       // comprado, las tres celdas dicen «sin dato»; nunca un cero inventado.
       for (const header of ["Contratado", "Coste previsto", "Comprado"]) {
         await expect(
-          page.getByRole("columnheader", { name: header }),
+          page.getByRole("columnheader", { name: header }).first(),
           `el plan tiene que enseñar la columna «${header}»`,
         ).toBeVisible({ timeout: 30_000 });
       }
