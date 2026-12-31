@@ -14,6 +14,7 @@ This section groups operational procedures, environment setup notes, migrations,
 - [Infra E2E runbook](./I13_REAL_E2E_INFRA_RUNBOOK.md)
 - [Test instructions](./INSTRUCCIONES_TESTS.md)
 - [Journey V1 pilot release checklist](./journey-v1-pilot-release-checklist.md)
+- [Pilot CD: pilot deploy chain](./pilot-cd-chain.md)
 - [Backup and restore](./backup-restore.md)
 - [CI/CD setup](./ci-cd-setup.md)
 - [Incident response](./incident-response.md)
