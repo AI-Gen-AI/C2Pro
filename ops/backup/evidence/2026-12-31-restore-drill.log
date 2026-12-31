@@ -1,36 +1,39 @@
 # Ensayo de restauración de las copias de seguridad (plan M-4) — evidencia
 #
-# Fecha: 2026-12-31, 21:26 CET
-# Rama: feat/m4-copias-seguridad-piloto, con integration/journey-v1 ya fusionado
-#       (merge afef1c36) más los cambios de esta ejecución.
-# Comando: PGBIN=<binarios de PostgreSQL 14.25> ops/backup/tests/restore-drill.sh
-# Entorno: PostgreSQL 14.25 desechable (initdb + pg_ctl en /tmp), age 1.2.1,
+# Fecha: 2026-12-31, 23:00 CET
+# Rama: feat/m4-copias-seguridad-piloto, con integration/journey-v1 fusionado
+#       (merge afef1c36) y los arreglos pedidos en la revisión del 31/12.
+# Comando: PGBIN=<binarios de PostgreSQL 18.7> ops/backup/tests/restore-drill.sh
+# Entorno: PostgreSQL 18.7 desechable (initdb + pg_ctl en /tmp), age 1.2.1,
 #          awscli 1.46.3, Python 3.10, stub local de S3 (tests/s3_stub.py),
-#          Ubuntu 22.04, 2 vCPU, 1 GB de RAM.
+#          Ubuntu 22.04, 2 vCPU, 1 GB de RAM. La misma versión de PostgreSQL que
+#          usa el servicio (imagen postgres:18).
 # Datos: sintéticos (tests/seed-drill.sql). Ni un dato real, ni una credencial.
-# Resultado: DRILL RESULT: PASS (checks=28)
+# Resultado: DRILL RESULT: PASS (checks=40)
 #
-# Novedades respecto al ensayo del 30/12 (checks=23):
-#   - restore.sh y backup.sh registran ahora el tiempo de cada fase (ms).
-#   - Dos comprobaciones de integridad nuevas: rechaza una huella sha256 que no
-#     coincide (y no escribe nada en el destino) y rechaza un objeto cifrado
-#     truncado.
-#   - El stub de S3 soporta subida multiparte y descarga por rangos, que es lo
-#     que hace awscli por encima de 8 MB; sin eso el ensayo no podía pasar de
-#     8 MB y no probaba el camino real de subida.
+# Qué se comprueba además del ciclo completo (copia, retención, restauración y
+# comparación con el origen):
+#   - Sin huella no se restaura: --file sin --sha256 y objeto sin .meta.json
+#     fallan con missing_expected_sha256 sin escribir en el destino.
+#   - Una huella que no coincide falla con sha256_mismatch.
+#   - Un objeto truncado falla con age_decrypt_error.
+#   - --allow-unverified restaura, deja restore_unverified en el log y marca
+#     verified=no.
+#   - Una URL con dbname= en la query se rechaza (target_url_forbidden_parameter).
+#   - Nombre de base no descartable y base con tablas se rechazan.
 #
 drill_step=1_initdb
 source tables=4 rows=10 policies=2 alembic=20260403_0003
 CHECK origen sembrado con datos sintéticos y RLS          PASS
 drill_step=2_stub_s3
-CHECK stub S3 escuchando en 127.0.0.1:56187                PASS
-CHECK par de claves age generado (pública age1evfr3jph...) PASS
+CHECK stub S3 escuchando en 127.0.0.1:57085                PASS
+CHECK par de claves age generado (pública age1qaft55jt...) PASS
 CHECK sembrados 3 objetos previos en el prefijo (1 dentro de retención) PASS
 drill_step=3_backup
-2026-12-31T20:26:49Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T202645Z.dump.age bytes=7022 plain_bytes=6822 sha256=8f1ec6b3f1bc9ab12ee0ad5501c2cde47296ab1ba4ff8e0f97e3597bf60ca629 toc_entries=18 pruned=2 retention_days=14 elapsed_s=3 dump_ms=77 encrypt_ms=4 upload_ms=3094 prune_ms=753 total_ms=3963
+2026-12-31T22:00:47Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T220044Z.dump.age bytes=7195 plain_bytes=6995 sha256=e546e99d3705cf759b9f91064be39b837183d2afb9eea9a3a7caa5767ae51add toc_entries=18 pruned=2 retention_days=14 elapsed_s=3 dump_ms=41 encrypt_ms=3 upload_ms=3043 prune_ms=659 total_ms=3763
 CHECK backup.sh termina con éxito                         PASS
 CHECK el log declara event=backup_ok con clave             PASS
-CHECK objeto presente en el bucket (db-backups/piloto/c2pro-piloto-20261231T202645Z.dump.age) PASS
+CHECK objeto presente en el bucket (db-backups/piloto/c2pro-piloto-20261231T220044Z.dump.age) PASS
 CHECK metadatos .meta.json junto al objeto                 PASS
 CHECK huella del objeto coincide con la del log            PASS
 CHECK el objeto subido no contiene la cabecera PGDMP (va cifrado) PASS
@@ -42,7 +45,7 @@ table=alembic_version rows=1
 table=analyses rows=3
 table=documents rows=4
 table=tenants rows=2
-2026-12-31T20:26:50Z event=restore_ok target_db=c2pro_drill_restore tables=4 rows=10 policies=2 alembic=20260403_0003 toc_entries=18 sha256=8f1ec6b3f1bc9ab12ee0ad5501c2cde47296ab1ba4ff8e0f97e3597bf60ca629 elapsed_s=0 download_ms=699 decrypt_ms=26 restore_ms=32 verify_ms=186 total_ms=976
+2026-12-31T22:00:48Z event=restore_ok target_db=c2pro_drill_restore tables=4 rows=10 policies=2 alembic=20260403_0003 toc_entries=18 sha256=e546e99d3705cf759b9f91064be39b837183d2afb9eea9a3a7caa5767ae51add verified=yes elapsed_s=0 guardrails_ms=17 download_ms=696 decrypt_ms=9 restore_ms=16 verify_ms=52 total_ms=799
 CHECK restore.sh termina con éxito                        PASS
 CHECK el log declara event=restore_ok                      PASS
 restored tables=4 rows=10 policies=2 alembic=20260403_0003
@@ -55,14 +58,26 @@ CHECK rechaza una base con nombre no descartable           PASS
 CHECK   motivo citado en el log: target_db_not_scratch     PASS
 CHECK rechaza una base destino que ya tiene tablas         PASS
 CHECK   motivo citado en el log: target_not_empty          PASS
+CHECK rechaza una URL con dbname= en la query              PASS
+CHECK   motivo citado en el log: target_url_forbidden_parameter PASS
+CHECK   no ha restaurado nada en esa base                  PASS
 drill_step=5b_integridad
+CHECK rechaza un fichero sin huella (--file sin --sha256)  PASS
+CHECK   motivo citado en el log: missing_expected_sha256   PASS
+CHECK   no ha restaurado nada en la base destino           PASS
 CHECK rechaza una huella sha256 que no coincide            PASS
 CHECK   motivo citado en el log: sha256_mismatch           PASS
 CHECK   no ha restaurado nada en la base destino           PASS
+CHECK rechaza un objeto sin metadatos (sin huella)         PASS
+CHECK   deja constancia: meta_download_failed              PASS
+CHECK   motivo citado en el log: missing_expected_sha256   PASS
+CHECK --allow-unverified restaura sin huella               PASS
+CHECK   y lo deja escrito: restore_unverified              PASS
+CHECK   restauración marcada como no verificada           PASS
 CHECK rechaza un objeto cifrado truncado                   PASS
 CHECK   motivo citado en el log: age_decrypt_error         PASS
 
-DRILL backup_key=db-backups/piloto/c2pro-piloto-20261231T202645Z.dump.age
+DRILL backup_key=db-backups/piloto/c2pro-piloto-20261231T220044Z.dump.age
 DRILL source tables=4 rows=10 policies=2 alembic=20260403_0003
 DRILL restored tables=4 rows=10 policies=2 alembic=20260403_0003
-DRILL RESULT: PASS (checks=28)
+DRILL RESULT: PASS (checks=40)

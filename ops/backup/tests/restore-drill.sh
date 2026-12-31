@@ -210,11 +210,12 @@ check "revisión de Alembic restaurada (${source_alembic})" \
   "$([[ "${restored_alembic}" == "${source_alembic}" ]] && echo 0 || echo 1)"
 
 # ---------------------------------------------------------------------------
-# 5. Guardarraíles: destinos no descartables y bases con datos
+# 5. Guardarraíles del destino
 # ---------------------------------------------------------------------------
 printf 'drill_step=5_guardrails\n'
 createdb c2pro
 if bash "${ops_dir}/restore.sh" --file "${object_file}" \
+  --sha256 "${backup_sha}" \
   --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro" \
   --identity-file "${WORK}/age.key" \
   --workdir "${WORK}/work-neg1" >"${WORK}/neg1.log" 2>&1; then
@@ -227,6 +228,7 @@ check "  motivo citado en el log: target_db_not_scratch" \
   "$(grep -q 'target_db_not_scratch' "${WORK}/neg1.log" && echo 0 || echo 1)"
 
 if bash "${ops_dir}/restore.sh" --file "${object_file}" \
+  --sha256 "${backup_sha}" \
   --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill" \
   --identity-file "${WORK}/age.key" \
   --workdir "${WORK}/work-neg2" >"${WORK}/neg2.log" 2>&1; then
@@ -238,10 +240,43 @@ check "rechaza una base destino que ya tiene tablas" "${neg2}"
 check "  motivo citado en el log: target_not_empty" \
   "$(grep -q 'target_not_empty' "${WORK}/neg2.log" && echo 0 || echo 1)"
 
+# La query de la URL puede cambiar el destino real: dbname= se rechaza.
+createdb c2pro_drill_query
+if bash "${ops_dir}/restore.sh" --file "${object_file}" \
+  --sha256 "${backup_sha}" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_query?dbname=c2pro" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg5" >"${WORK}/neg5.log" 2>&1; then
+  neg5=1
+else
+  neg5=0
+fi
+check "rechaza una URL con dbname= en la query" "${neg5}"
+check "  motivo citado en el log: target_url_forbidden_parameter" \
+  "$(grep -q 'target_url_forbidden_parameter' "${WORK}/neg5.log" && echo 0 || echo 1)"
+check "  no ha restaurado nada en esa base" \
+  "$([[ "$(count_tables c2pro_drill_query)" == "0" ]] && echo 0 || echo 1)"
+
 # ---------------------------------------------------------------------------
-# 5b. Integridad del artefacto: huella que no cuadra y objeto corrupto
+# 5b. Integridad del artefacto: huella obligatoria, huella que no cuadra,
+#     metadatos ausentes y objeto corrupto
 # ---------------------------------------------------------------------------
 printf 'drill_step=5b_integridad\n'
+createdb c2pro_drill_nofp
+if bash "${ops_dir}/restore.sh" --file "${object_file}" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_nofp" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg6" >"${WORK}/neg6.log" 2>&1; then
+  neg6=1
+else
+  neg6=0
+fi
+check "rechaza un fichero sin huella (--file sin --sha256)" "${neg6}"
+check "  motivo citado en el log: missing_expected_sha256" \
+  "$(grep -q 'missing_expected_sha256' "${WORK}/neg6.log" && echo 0 || echo 1)"
+check "  no ha restaurado nada en la base destino" \
+  "$([[ "$(count_tables c2pro_drill_nofp)" == "0" ]] && echo 0 || echo 1)"
+
 createdb c2pro_drill_sha
 if bash "${ops_dir}/restore.sh" --file "${object_file}" \
   --sha256 "0000000000000000000000000000000000000000000000000000000000000000" \
@@ -258,10 +293,49 @@ check "  motivo citado en el log: sha256_mismatch" \
 check "  no ha restaurado nada en la base destino" \
   "$([[ "$(count_tables c2pro_drill_sha)" == "0" ]] && echo 0 || echo 1)"
 
-# Objeto truncado: el cifrado ya no se puede abrir.
+# Objeto en el bucket sin su .meta.json: no hay huella que comparar.
+sin_meta_key="db-backups/piloto/c2pro-piloto-sin-meta.dump.age"
+cp "${object_file}" "${WORK}/s3/c2pro-backups/${sin_meta_key}"
+createdb c2pro_drill_nometa
+if env BACKUP_S3_ENDPOINT="http://127.0.0.1:${S3PORT}" \
+  BACKUP_S3_BUCKET=c2pro-backups \
+  BACKUP_AWS_ACCESS_KEY_ID=drill \
+  BACKUP_AWS_SECRET_ACCESS_KEY=drill \
+  bash "${ops_dir}/restore.sh" --key "${sin_meta_key}" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_nometa" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg7" >"${WORK}/neg7.log" 2>&1; then
+  neg7=1
+else
+  neg7=0
+fi
+check "rechaza un objeto sin metadatos (sin huella)" "${neg7}"
+check "  deja constancia: meta_download_failed" \
+  "$(grep -q 'meta_download_failed' "${WORK}/neg7.log" && echo 0 || echo 1)"
+check "  motivo citado en el log: missing_expected_sha256" \
+  "$(grep -q 'missing_expected_sha256' "${WORK}/neg7.log" && echo 0 || echo 1)"
+
+# --allow-unverified sí restaura, y deja el rastro en el log.
+createdb c2pro_drill_unverified
+if bash "${ops_dir}/restore.sh" --file "${object_file}" --allow-unverified \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_unverified" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg8" >"${WORK}/neg8.log" 2>&1; then
+  neg8=0
+else
+  neg8=1
+fi
+check "--allow-unverified restaura sin huella" "${neg8}"
+check "  y lo deja escrito: restore_unverified" \
+  "$(grep -q 'restore_unverified' "${WORK}/neg8.log" && echo 0 || echo 1)"
+check "  restauración marcada como no verificada" \
+  "$(grep -q 'verified=no' "${WORK}/neg8.log" && echo 0 || echo 1)"
+
+# Objeto truncado: el cifrado ya no se puede abrir (con --allow-unverified para
+# que llegue al descifrado y no se pare antes en la huella).
 head -c 64 "${object_file}" >"${WORK}/corrupto.dump.age"
 createdb c2pro_drill_corrupto
-if bash "${ops_dir}/restore.sh" --file "${WORK}/corrupto.dump.age" \
+if bash "${ops_dir}/restore.sh" --file "${WORK}/corrupto.dump.age" --allow-unverified \
   --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_corrupto" \
   --identity-file "${WORK}/age.key" \
   --workdir "${WORK}/work-neg4" >"${WORK}/neg4.log" 2>&1; then
