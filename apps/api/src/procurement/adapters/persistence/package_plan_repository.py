@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,7 +21,7 @@ _PACKAGE_ROWS = """
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
-                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref, p.critical,
                    (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
                     WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
                        AS lead_days,
@@ -55,22 +57,9 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
 """
-_TREE_AND_PACKAGES = text(f"""
-    {_CURRENT_WBS}, package_rows AS ({_PACKAGE_ROWS})
-    SELECT COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.reference, p.id) FROM package_rows p),
-                    '[]'::jsonb) AS packages,
-           COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                    'node_id', n.node_id, 'parent_id', n.parent_id, 'code', n.code,
-                    'name', n.name, 'sort_order', n.sort_order
-                ) ORDER BY n.sort_order, n.node_id)
-                FROM wbs_baseline_nodes n JOIN current_wbs b ON b.id=n.baseline_id
-                WHERE n.tenant_id=:tenant AND n.project_id=:project), '[]'::jsonb) AS nodes
-""")
-_READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.id")
-
-_COST_ROWS = text("""
-SELECT p.id AS package_id, p.amount AS package_amount, p.amount_currency AS package_currency,
-       l.role, l.item_code, f.amount AS line_amount, parent.item_code AS parent_item_code,
+_COST_ROWS_QUERY = """
+SELECT p.id AS package_id, p.amount::text AS package_amount, p.amount_currency AS package_currency,
+       l.role, l.item_code, f.amount::text AS line_amount, parent.item_code AS parent_item_code,
        f.currency AS line_currency
 FROM procurement_packages p
 LEFT JOIN procurement_package_budget_lines l
@@ -83,8 +72,48 @@ LEFT JOIN budget_forecast_lines f
       AND f.role = l.role AND f.item_code = l.item_code
 WHERE p.tenant_id = :tenant AND p.project_id = :project
   AND (CAST(:package AS uuid) IS NULL OR p.id = :package)
-ORDER BY p.id, l.role, l.item_code
+"""
+_TREE_AND_PACKAGES = text(f"""
+    {_CURRENT_WBS}, package_rows AS ({_PACKAGE_ROWS}), cost_rows AS ({_COST_ROWS_QUERY})
+    SELECT COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.reference, p.id) FROM package_rows p),
+                    '[]'::jsonb) AS packages,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                    'node_id', n.node_id, 'parent_id', n.parent_id, 'code', n.code,
+                    'name', n.name, 'sort_order', n.sort_order
+                ) ORDER BY n.sort_order, n.node_id)
+                FROM wbs_baseline_nodes n JOIN current_wbs b ON b.id=n.baseline_id
+                WHERE n.tenant_id=:tenant AND n.project_id=:project), '[]'::jsonb) AS nodes,
+           COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.package_id, c.role, c.item_code)
+                FROM cost_rows c), '[]'::jsonb) AS costs
 """)
+_READ_PACKAGES = text(f"{_CURRENT_WBS} {_PACKAGE_ROWS} ORDER BY p.reference, p.id")
+
+_COST_ROWS = text(f"{_COST_ROWS_QUERY} ORDER BY p.id, l.role, l.item_code")
+
+
+def _decimal(value: Any) -> Decimal | None:
+    """A money value as Decimal from either driver shape: numeric or the text of the jsonb."""
+
+    return None if value is None else Decimal(str(value))
+
+
+def _cost_map(rows: Iterable[Mapping[Any, Any]]) -> dict[UUID, dict[str, Any]]:
+    """The package -> {amount, currency, rows} map, from the SQL rows or from the plan jsonb."""
+
+    costs: dict[UUID, dict[str, Any]] = {}
+    for row in rows:
+        entry = costs.setdefault(
+            UUID(str(row["package_id"])),
+            {"amount": _decimal(row["package_amount"]), "currency": row["package_currency"], "rows": []},
+        )
+        if row["role"] is not None:
+            entry["rows"].append(
+                (
+                    row["role"], row["item_code"], _decimal(row["line_amount"]),
+                    row["parent_item_code"], row["line_currency"],
+                )
+            )
+    return costs
 
 
 class PackagePlanRepository:
@@ -103,8 +132,16 @@ class PackagePlanRepository:
         return [dict(row) for row in result.mappings()]
 
     async def read_plan_snapshot(self, *, as_of: date) -> dict[str, Any]:
+        """Packages, approved WBS and amounts, read by one statement.
+
+        A single statement sees a single snapshot, so a write committed while the plan is
+        being read cannot leave the package side and the money side in different states.
+        """
+
         result = await self.db.execute(_TREE_AND_PACKAGES, {**self.scope, "package": None, "as_of": as_of})
-        return dict(result.mappings().one())
+        snapshot = dict(result.mappings().one())
+        snapshot["costs"] = _cost_map(snapshot["costs"])
+        return snapshot
 
     async def create(self, package_id: UUID, values: dict[str, Any], components: list[dict[str, Any]]) -> None:
         await self.db.execute(text("""
@@ -154,20 +191,7 @@ class PackagePlanRepository:
 
     async def read_cost_rows(self, package_id: UUID | None = None) -> dict[UUID, dict[str, Any]]:
         result = await self.db.execute(_COST_ROWS, {**self.scope, "package": package_id})
-        costs: dict[UUID, dict[str, Any]] = {}
-        for row in result.mappings():
-            entry = costs.setdefault(
-                row["package_id"],
-                {"amount": row["package_amount"], "currency": row["package_currency"], "rows": []},
-            )
-            if row["role"] is not None:
-                entry["rows"].append(
-                    (
-                        row["role"], row["item_code"], row["line_amount"],
-                        row["parent_item_code"], row["line_currency"],
-                    )
-                )
-        return costs
+        return _cost_map(result.mappings())
 
     async def set_amount(
         self, package_id: UUID, *, amount: Any, currency: str
@@ -179,6 +203,16 @@ class PackagePlanRepository:
         """), {**self.scope, "package": package_id, "amount": amount, "currency": currency})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    async def set_critical(self, package_id: UUID, *, critical: bool) -> bool:
+        """Marca a mano la criticidad del paquete: no se deriva del camino crítico."""
+
+        changed = await self.db.scalar(text("""
+            UPDATE procurement_packages SET critical = :critical
+            WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+            RETURNING id
+        """), {**self.scope, "package": package_id, "critical": critical})
+        return changed is not None
 
     async def link_cost_line(
         self, package_id: UUID, *, item_code: str, parent_item_code: str | None, actor_id: UUID,

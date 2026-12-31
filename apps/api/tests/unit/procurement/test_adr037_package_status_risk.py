@@ -82,10 +82,15 @@ def test_stale_future_or_missing_information_cannot_determine_on_time_delivery()
         PlannedArrival(NEED, CUTOFF, ArrivalOrigin.FORECAST, " ")
 
 
-def test_status_audit_uses_utc_cutoff_and_requires_valid_event_dates():
+def test_status_audit_uses_the_project_day_and_requires_valid_event_dates():
+    # Las 00:30 en Madrid del 11 son las 23:30 UTC del 10: el corte del 10 no las ve, porque el
+    # día del proyecto es el de Madrid, igual que la restricción de la base.
     crossing = datetime(2027, 2, 11, 0, 30, tzinfo=timezone(timedelta(hours=1)))
     event = PackageStatusEvent(PackageStatus.IN_OFFERS, CUTOFF, crossing, ACTOR)
-    assert package_status_at([event], as_of=CUTOFF) is event
+    assert package_status_at([event], as_of=CUTOFF) is None
+    assert package_status_at([event], as_of=date(2027, 2, 11)) is event
+    inside = PackageStatusEvent(PackageStatus.IN_OFFERS, CUTOFF, datetime(2027, 2, 10, 12, tzinfo=UTC), ACTOR)
+    assert package_status_at([inside], as_of=CUTOFF) is inside
     with pytest.raises(ValueError, match="timezone-aware"):
         PackageStatusEvent(PackageStatus.AWARDED, CUTOFF, datetime(2027, 2, 10), ACTOR)
     with pytest.raises(ValueError, match="future event"):

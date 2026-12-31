@@ -8,6 +8,7 @@ import type {
   PurchaseDeadlineView,
 } from "@/lib/api/generated/models";
 import { ProcurementNeedDate } from "./ProcurementNeedDate";
+import { ProcurementPackageCriticality } from "./ProcurementPackageCriticality";
 import { SOURCING_LABELS } from "./procurement-labels";
 import {
   PROCUREMENT_STATUS_LABELS,
@@ -59,9 +60,11 @@ function remaining(days: number | null | undefined) {
 function PackageDetails({
   item,
   context,
+  onOpenPackage,
 }: {
   item: ProcurementPackageView;
   context: StatusContext;
+  onOpenPackage?: (packageId: string, open: boolean) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   return (
@@ -69,6 +72,8 @@ function PackageDetails({
       className="mt-2"
       onToggle={(event) => {
         if (event.currentTarget.open) setLoaded(true);
+        // Quien monta el detalle decide qué enseña al abrir el paquete: aquí solo se avisa.
+        onOpenPackage?.(item.id, event.currentTarget.open);
       }}
     >
       <summary className="w-fit cursor-pointer text-sm font-medium underline">
@@ -91,6 +96,12 @@ function PackageDetails({
             projectId={context.projectId}
             packageId={item.id}
             cacheScope={context.cacheScope}
+          />
+          <ProcurementPackageCriticality
+            item={item}
+            projectId={context.projectId}
+            canEdit={context.canEdit}
+            refresh={context.refresh}
           />
           <h4 className="text-sm font-semibold">Componentes</h4>
           {!item.components.length ? (
@@ -199,9 +210,11 @@ function CoverageRow({
 export function ProcurementPlanList({
   plan,
   statusContext,
+  onOpenPackage,
 }: {
   plan: ProcurementPlanView;
   statusContext: StatusContext;
+  onOpenPackage?: (packageId: string, open: boolean) => void;
 }) {
   const [filter, setFilter] = useState("");
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -337,7 +350,11 @@ export function ProcurementPlanList({
                         </dd>
                       </div>
                     </dl>
-                    <PackageDetails item={item} context={statusContext} />
+                    <PackageDetails
+                      item={item}
+                      context={statusContext}
+                      onOpenPackage={onOpenPackage}
+                    />
                   </article>
                 </li>
               );

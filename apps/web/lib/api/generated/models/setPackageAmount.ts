@@ -41,5 +41,5 @@
 export interface SetPackageAmount {
   amount?: number | string | null;
   /** @pattern ^[A-Z]{3}$ */
-  currency?: string;
+  currency: string;
 }

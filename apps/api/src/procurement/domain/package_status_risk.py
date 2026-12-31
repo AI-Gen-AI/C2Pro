@@ -8,12 +8,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from src.alerts.domain.contract_deadline import DeadlineThresholds, deadline_severity
 from src.alerts.domain.enums import AlertSeverity
+
+# El día del proyecto es el de Madrid, no el de Greenwich: a primera hora UTC va un día por
+# detrás, y la restricción de la base ya fecha así.
+PROJECT_TIMEZONE = ZoneInfo("Europe/Madrid")
+
+
+def _project_day(moment: datetime) -> date:
+    return moment.astimezone(PROJECT_TIMEZONE).date()
 
 
 class PackageStatus(StrEnum):
@@ -39,14 +48,14 @@ class PackageStatusEvent:
     def __post_init__(self) -> None:
         if self.recorded_at.tzinfo is None or self.recorded_at.utcoffset() is None:
             raise ValueError("package status history requires a timezone-aware recorded timestamp")
-        if self.effective_on > self.recorded_at.astimezone(UTC).date():
+        if self.effective_on > _project_day(self.recorded_at):
             raise ValueError("an operational package status cannot be entered as a future event")
 
 
 def package_status_at(history: Iterable[PackageStatusEvent], *, as_of: date) -> PackageStatusEvent | None:
     """Only recorded events effective at the cutoff qualify; never synthesize prior states."""
     return max(
-        (e for e in history if e.effective_on <= as_of and e.recorded_at.astimezone(UTC).date() <= as_of),
+        (e for e in history if e.effective_on <= as_of and _project_day(e.recorded_at) <= as_of),
         key=lambda e: (e.effective_on, e.recorded_at), default=None,
     )
 

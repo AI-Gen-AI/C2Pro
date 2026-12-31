@@ -4087,12 +4087,7 @@ paths:
       tags:
       - AI Feedback
       summary: Submit Ai Feedback
-      description: 'Submits feedback about an AI interaction.
-
-
-        This endpoint accepts user feedback (e.g., ratings, corrections) and
-
-        associates it with a specific AI interaction trace in LangSmith.'
+      description: Accept feedback for an AI trace owned by the authenticated tenant.
       operationId: submit_ai_feedback_api_v1_ai_feedback_post
       requestBody:
         content:
@@ -6714,6 +6709,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/critical:
+    put:
+      tags:
+      - procurement-plan
+      summary: Set Package Critical
+      description: "Marca o desmarca el paquete como cr\xEDtico; es un dato de entrada,\
+        \ no un c\xE1lculo."
+      operationId: set_package_critical_api_v1_projects__project_id__procurement_plan_packages__package_id__critical_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackageCritical'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageView'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events:
     post:
       tags:
@@ -8119,10 +8160,12 @@ components:
           title: Item Count
         total_budget:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Total Budget
         spent_amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Spent Amount
           description: Null when real spend is UNKNOWN; it is never substituted with
@@ -8134,6 +8177,7 @@ components:
         remaining_budget:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Remaining Budget
           description: Null when no spend has been recorded, because remaining would
@@ -8194,6 +8238,7 @@ components:
         amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Amount
         currency:
@@ -8392,6 +8437,7 @@ components:
           - type: number
             minimum: 0.0
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
         is_baseline_change:
           type: boolean
@@ -8422,6 +8468,7 @@ components:
           title: Code
         amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
       type: object
       required:
@@ -8451,6 +8498,7 @@ components:
           - type: number
             minimum: 0.0
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Amount
         is_baseline_change:
@@ -8487,6 +8535,7 @@ components:
         deviation_amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Deviation Amount
       additionalProperties: false
@@ -8551,6 +8600,7 @@ components:
           title: Code
         amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
       additionalProperties: false
       type: object
@@ -8635,16 +8685,19 @@ components:
           title: Declared Totals
         total_budget:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Total Budget
           default: '0'
         spent_amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Spent Amount
         remaining_budget:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Remaining Budget
         currency:
@@ -8794,6 +8847,7 @@ components:
         amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Amount
         currency:
@@ -10165,15 +10219,18 @@ components:
           default: []
         overrun_threshold:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Overrun Threshold
         deviation_amount:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Deviation Amount
         deviation_ratio:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Deviation Ratio
         currency:
@@ -14045,6 +14102,15 @@ components:
       required:
       - id
       title: MilestoneAudit
+    MilestoneBand:
+      type: string
+      enum:
+      - on_time
+      - fair
+      - late
+      - no_evidence
+      - closed
+      title: MilestoneBand
     MilestoneLink:
       properties:
         key:
@@ -14150,6 +14216,7 @@ components:
       properties:
         amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
         currency:
           type: string
@@ -14412,6 +14479,7 @@ components:
           title: Parent Item Code
         amount:
           type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Amount
         currency:
           anyOf:
@@ -14432,31 +14500,37 @@ components:
         contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Contracted
         forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Forecast
         purchased:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Purchased
         variance_vs_forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Variance Vs Forecast
         margin_vs_contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Margin Vs Contracted
         unbudgeted_cost:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Unbudgeted Cost
         node_id:
@@ -14477,31 +14551,37 @@ components:
         contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Contracted
         forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Forecast
         purchased:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Purchased
         variance_vs_forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Variance Vs Forecast
         margin_vs_contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Margin Vs Contracted
         unbudgeted_cost:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Unbudgeted Cost
         package_id:
@@ -14522,31 +14602,37 @@ components:
         contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Contracted
         forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Forecast
         purchased:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Purchased
         variance_vs_forecast:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Variance Vs Forecast
         margin_vs_contracted:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Margin Vs Contracted
         unbudgeted_cost:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Unbudgeted Cost
         lines:
@@ -14602,6 +14688,56 @@ components:
       - new_password
       title: PasswordChangeRequest
       description: "Request para cambio de contrase\xF1a."
+    PlanMilestoneAlertView:
+      properties:
+        package_id:
+          type: string
+          format: uuid
+          title: Package Id
+        package_reference:
+          type: string
+          title: Package Reference
+        package_name:
+          type: string
+          title: Package Name
+        kind:
+          type: string
+          title: Kind
+        title:
+          type: string
+          title: Title
+        due_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Due Date
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        band:
+          $ref: '#/components/schemas/MilestoneBand'
+        missing_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Missing Reason
+        is_estimate:
+          type: boolean
+          title: Is Estimate
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - package_id
+      - package_reference
+      - package_name
+      - kind
+      - title
+      - due_date
+      - severity
+      - band
+      - missing_reason
+      title: PlanMilestoneAlertView
     PowerLevel:
       type: string
       enum:
@@ -14793,6 +14929,9 @@ components:
             $ref: '#/components/schemas/ProcurementPackageStatusEvent'
           type: array
           title: Status History
+        critical:
+          type: boolean
+          title: Critical
       additionalProperties: false
       type: object
       required:
@@ -14805,6 +14944,7 @@ components:
       - wbs_history
       - current_status
       - status_history
+      - critical
       title: ProcurementPackageView
     ProcurementPlanView:
       properties:
@@ -14842,6 +14982,12 @@ components:
             $ref: '#/components/schemas/PackageCostsByNode'
           type: array
           title: Node Costs
+          default: []
+        milestone_alerts:
+          items:
+            $ref: '#/components/schemas/PlanMilestoneAlertView'
+          type: array
+          title: Milestone Alerts
           default: []
       additionalProperties: false
       type: object
@@ -15746,6 +15892,9 @@ components:
             format: date
           - type: 'null'
           title: Buy By
+        is_estimate:
+          type: boolean
+          title: Is Estimate
         days_remaining:
           anyOf:
           - type: integer
@@ -15769,6 +15918,7 @@ components:
       required:
       - package_id
       - buy_by
+      - is_estimate
       - days_remaining
       - band
       - purchased
@@ -17139,16 +17289,28 @@ components:
           - type: number
             minimum: 0.0
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,16}|(?=[\d.]{1,19}0*$)\d{0,16}\.\d{0,2}0*$)
           - type: 'null'
           title: Amount
         currency:
           type: string
           pattern: ^[A-Z]{3}$
           title: Currency
-          default: EUR
       additionalProperties: false
       type: object
+      required:
+      - currency
       title: SetPackageAmount
+    SetPackageCritical:
+      properties:
+        critical:
+          type: boolean
+          title: Critical
+      additionalProperties: false
+      type: object
+      required:
+      - critical
+      title: SetPackageCritical
     Severity:
       type: string
       enum:
@@ -21034,6 +21196,7 @@ components:
         budget_allocated:
           anyOf:
           - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           - type: 'null'
           title: Budget Allocated
         evidence_tier:
