@@ -109,6 +109,9 @@ test.describe("M-5 recorrido del comprador (Demo-EPC-01)", () => {
     console.log(
       `M-5 contrato subido document=${upload.documentId} task=${upload.taskId ?? "sin tarea"} http=${upload.httpStatus}`,
     );
+    // La subida puede dejar el diálogo abierto con su propio mensaje: el registro se lee de una
+    // carga limpia, que es lo que ve quien vuelve a entrar a la página.
+    await openProjectSection(page, projectId, "documents");
     const row = documentRow(page, CONTRACT_NAME);
     await expect(row, "el contrato subido debe aparecer en el registro").toBeVisible({
       timeout: 30_000,

@@ -171,6 +171,22 @@ jobs:
           cat "$RUNNER_TEMP/c2pro-e2e-api.log"
           exit 1
 
+      # Sin worker no hay procesamiento: el documento se queda subido y la revisión humana nunca
+      # llega. Es el mismo worker que usa el Nightly, con sus colas.
+      - name: Start Celery worker
+        working-directory: apps/api
+        run: |
+          python -m celery -A src.core.tasks.celery_app worker \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
+            > "$RUNNER_TEMP/c2pro-e2e-worker.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-worker.pid"
+          sleep 10
+          if ! kill -0 "$(cat "$RUNNER_TEMP/c2pro-e2e-worker.pid")"; then
+            cat "$RUNNER_TEMP/c2pro-e2e-worker.log"
+            echo "::error::El worker de Celery no arrancó."
+            exit 1
+          fi
+
       - name: Setup web environment
         uses: ./.github/actions/setup-node-web
 
@@ -221,6 +237,7 @@ jobs:
         run: |
           echo "===== backend"; tail -n 400 "$RUNNER_TEMP/c2pro-e2e-api.log" 2>/dev/null || true
           echo "===== jwks"; tail -n 50 "$RUNNER_TEMP/c2pro-e2e-jwks.log" 2>/dev/null || true
+          echo "===== worker"; tail -n 200 "$RUNNER_TEMP/c2pro-e2e-worker.log" 2>/dev/null || true
 
       - name: Publicar el informe de Playwright
         if: always()
