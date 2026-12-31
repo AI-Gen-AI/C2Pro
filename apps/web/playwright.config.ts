@@ -191,7 +191,12 @@ export default defineConfig({
       // Demo-EPC-01. NO usa storageState: firma como la P0b/PJ-01, con el bootstrap de Clerk
       // documentado, para que la misma prueba sirva contra el piloto cambiando la URL base.
       name: "buyer-journey",
-      testMatch: [/(^|[\\/])buyer-journey-demo-epc-01\.spec\.ts$/],
+      // El diagnóstico de la subida viaja en el mismo paso: necesita el mismo backend y el mismo
+      // proyecto sembrado, y su salida se lee en el log del carril.
+      testMatch: [
+        /(^|[\\/])buyer-journey-demo-epc-01\.spec\.ts$/,
+        /(^|[\\/])diagnostico-subida\.spec\.ts$/,
+      ],
       use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
       dependencies: ["global-setup"],
       metadata: {
