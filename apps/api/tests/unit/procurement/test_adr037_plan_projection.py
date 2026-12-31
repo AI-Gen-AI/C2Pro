@@ -73,6 +73,24 @@ def test_an_estimated_limit_does_count_for_the_urgency_but_stays_marked():
     assert summarize_branch([row]).first_open_limit is row
 
 
+def test_the_order_follows_the_limit_that_is_shown_not_only_the_confirmed_one():
+    """Un estimado anterior tiene que ir delante de un confirmado posterior.
+
+    Con el orden por la fecha confirmada, el paquete sin confirmar caía al final (fecha máxima) y
+    la lista contradecía la fecha que enseña cada fila.
+    """
+
+    estimated = TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "estimate:1")
+    with_estimate = replace(
+        _package(2, days=-3), buy_by=DeadlineValue(AS_OF + timedelta(days=-3), (estimated,))
+    )
+    confirmed = _package(1, days=-1)
+    rows = _rows(with_estimate, confirmed)
+    assert [r.package.reference for r in rows] == ["COM-02", "COM-01"]
+    assert summarize_branch(rows).first_open_limit == rows[0]
+    assert rows[0].package.limit_is_estimate is True
+
+
 def test_wbs_branch_uses_earliest_open_overdue_not_purchased_or_upcoming():
     purchased = _package(1, status=PackageStatus.ORDER_ISSUED, days=-7, evidence=True)
     offers = _package(2, status=PackageStatus.IN_OFFERS, days=3, duration=14)
