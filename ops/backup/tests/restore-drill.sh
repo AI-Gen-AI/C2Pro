@@ -239,6 +239,41 @@ check "  motivo citado en el log: target_not_empty" \
   "$(grep -q 'target_not_empty' "${WORK}/neg2.log" && echo 0 || echo 1)"
 
 # ---------------------------------------------------------------------------
+# 5b. Integridad del artefacto: huella que no cuadra y objeto corrupto
+# ---------------------------------------------------------------------------
+printf 'drill_step=5b_integridad\n'
+createdb c2pro_drill_sha
+if bash "${ops_dir}/restore.sh" --file "${object_file}" \
+  --sha256 "0000000000000000000000000000000000000000000000000000000000000000" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_sha" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg3" >"${WORK}/neg3.log" 2>&1; then
+  neg3=1
+else
+  neg3=0
+fi
+check "rechaza una huella sha256 que no coincide" "${neg3}"
+check "  motivo citado en el log: sha256_mismatch" \
+  "$(grep -q 'sha256_mismatch' "${WORK}/neg3.log" && echo 0 || echo 1)"
+check "  no ha restaurado nada en la base destino" \
+  "$([[ "$(count_tables c2pro_drill_sha)" == "0" ]] && echo 0 || echo 1)"
+
+# Objeto truncado: el cifrado ya no se puede abrir.
+head -c 64 "${object_file}" >"${WORK}/corrupto.dump.age"
+createdb c2pro_drill_corrupto
+if bash "${ops_dir}/restore.sh" --file "${WORK}/corrupto.dump.age" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_corrupto" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg4" >"${WORK}/neg4.log" 2>&1; then
+  neg4=1
+else
+  neg4=0
+fi
+check "rechaza un objeto cifrado truncado" "${neg4}"
+check "  motivo citado en el log: age_decrypt_error" \
+  "$(grep -q 'age_decrypt_error' "${WORK}/neg4.log" && echo 0 || echo 1)"
+
+# ---------------------------------------------------------------------------
 # 6. Resumen
 # ---------------------------------------------------------------------------
 printf '\nDRILL backup_key=%s\n' "${backup_key}"

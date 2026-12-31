@@ -31,6 +31,7 @@ OBJECT_PREFIX="${PREFIX}/${ENV_NAME}"
 
 log() { printf '%s event=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 fail() { log "backup_failed reason=$1"; exit 1; }
+now_ms() { date -u +%s%3N; }
 
 require_env() {
   local name value
@@ -121,9 +122,10 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Volcado en formato custom y comprobacion del indice
 # ---------------------------------------------------------------------------
-started=$(( $(date -u +%s) ))
+started=$(now_ms)
 pg_dump --dbname="${BACKUP_DATABASE_URL}" --format=custom --compress=6 \
   --no-password --file="${plain}" || fail pg_dump_error
+dump_ms=$(( $(now_ms) - started ))
 
 plain_bytes=$(stat -c %s "${plain}")
 (( plain_bytes > 0 )) || fail empty_dump
@@ -134,8 +136,10 @@ toc_entries=$(pg_restore --list "${plain}" | grep -c '^[0-9]' || true)
 # ---------------------------------------------------------------------------
 # 3. Cifrado con age y huella del artefacto
 # ---------------------------------------------------------------------------
+encrypt_started=$(now_ms)
 age --encrypt --recipient "${AGE_PUBLIC_KEY}" --output "${enc}" "${plain}" \
   || fail age_encrypt_error
+encrypt_ms=$(( $(now_ms) - encrypt_started ))
 sha256=$(sha256sum "${enc}" | awk '{print $1}')
 enc_bytes=$(stat -c %s "${enc}")
 (( enc_bytes > 0 )) || fail empty_ciphertext
@@ -153,6 +157,7 @@ printf '{"env":"%s","created_at":"%s","key":"%s","bytes":%s,"sha256":"%s","toc_e
   "${ENV_NAME}" "${created_at}" "${key}" "${enc_bytes}" "${sha256}" "${toc_entries}" \
   "${client_major}" "${server_num}" "${RETENTION_DAYS}" > "${meta}"
 
+upload_started=$(now_ms)
 aws_s3 s3 cp --only-show-errors "${enc}" "s3://${BACKUP_S3_BUCKET}/${key}" \
   || fail upload_error
 aws_s3 s3 cp --only-show-errors "${meta}" "s3://${BACKUP_S3_BUCKET}/${meta_key}" \
@@ -161,11 +166,15 @@ aws_s3 s3 cp --only-show-errors "${meta}" "s3://${BACKUP_S3_BUCKET}/${meta_key}"
 remote_bytes=$(aws_s3 s3api head-object --bucket "${BACKUP_S3_BUCKET}" --key "${key}" \
   --query 'ContentLength' --output text 2>/dev/null || echo "")
 [[ "${remote_bytes}" == "${enc_bytes}" ]] || fail "upload_size_mismatch:local=${enc_bytes},remote=${remote_bytes}"
+upload_ms=$(( $(now_ms) - upload_started ))
 
 # ---------------------------------------------------------------------------
 # 5. Retencion
 # ---------------------------------------------------------------------------
+prune_started=$(now_ms)
 pruned=$(prune_old_objects) || fail retention_delete_failed
+prune_ms=$(( $(now_ms) - prune_started ))
 
-elapsed=$(( $(date -u +%s) - started ))
-log "backup_ok env=${ENV_NAME} key=${key} bytes=${enc_bytes} plain_bytes=${plain_bytes} sha256=${sha256} toc_entries=${toc_entries} pruned=${pruned} retention_days=${RETENTION_DAYS} elapsed_s=${elapsed}"
+total_ms=$(( $(now_ms) - started ))
+elapsed=$(( total_ms / 1000 ))
+log "backup_ok env=${ENV_NAME} key=${key} bytes=${enc_bytes} plain_bytes=${plain_bytes} sha256=${sha256} toc_entries=${toc_entries} pruned=${pruned} retention_days=${RETENTION_DAYS} elapsed_s=${elapsed} dump_ms=${dump_ms} encrypt_ms=${encrypt_ms} upload_ms=${upload_ms} prune_ms=${prune_ms} total_ms=${total_ms}"

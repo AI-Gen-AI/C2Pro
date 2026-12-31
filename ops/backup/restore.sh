@@ -31,6 +31,7 @@ FORCE=0
 
 log() { printf '%s event=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 fail() { log "restore_failed reason=$1"; exit 1; }
+now_ms() { date -u +%s%3N; }
 
 usage() {
   sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
@@ -68,6 +69,8 @@ enc="${WORKDIR}/restore.dump.age"
 plain="${WORKDIR}/restore.dump.custom"
 trap 'rm -f "${plain}" "${enc}" "${WORKDIR}/restore.meta.json" 2>/dev/null || true' EXIT
 
+started=$(now_ms)
+
 # ---------------------------------------------------------------------------
 # 1. Origen: fichero local o descarga desde R2
 # ---------------------------------------------------------------------------
@@ -90,6 +93,8 @@ else
   fi
 fi
 
+download_ms=$(( $(now_ms) - started ))
+
 actual_sha=$(sha256sum "${enc}" | awk '{print $1}')
 if [[ -n "${EXPECTED_SHA}" && "${EXPECTED_SHA}" != "${actual_sha}" ]]; then
   fail "sha256_mismatch:expected=${EXPECTED_SHA},actual=${actual_sha}"
@@ -98,11 +103,13 @@ fi
 # ---------------------------------------------------------------------------
 # 2. Descifrado y comprobación del índice del volcado
 # ---------------------------------------------------------------------------
+decrypt_started=$(now_ms)
 age --decrypt --identity "${IDENTITY_FILE}" --output "${plain}" "${enc}" \
   || fail age_decrypt_error
 
 toc_entries=$(pg_restore --list "${plain}" | grep -c '^[0-9]' || true)
 (( toc_entries > 0 )) || fail dump_toc_empty
+decrypt_ms=$(( $(now_ms) - decrypt_started ))
 
 # ---------------------------------------------------------------------------
 # 3. Guardarraíles del destino
@@ -125,11 +132,13 @@ fi
 # ---------------------------------------------------------------------------
 # 4. Restauración y verificación
 # ---------------------------------------------------------------------------
-started=$(( $(date -u +%s) ))
+restore_started=$(now_ms)
 pg_restore --dbname="${TARGET_URL}" --single-transaction --exit-on-error \
   --no-password "${RESTORE_FLAGS[@]+"${RESTORE_FLAGS[@]}"}" "${plain}" \
   || fail pg_restore_error
+restore_ms=$(( $(now_ms) - restore_started ))
 
+verify_started=$(now_ms)
 tables=$(psql "${TARGET_URL}" -X -A -t -c "select count(*) from pg_tables where schemaname='public'")
 policies=$(psql "${TARGET_URL}" -X -A -t -c "select count(*) from pg_policies")
 alembic=$(psql "${TARGET_URL}" -X -A -t -c "select version_num from alembic_version" 2>/dev/null || echo "n/a")
@@ -144,5 +153,7 @@ while read -r table; do
 done < <(psql "${TARGET_URL}" -X -A -t -c \
   "select tablename from pg_tables where schemaname='public' order by 1")
 
-elapsed=$(( $(date -u +%s) - started ))
-log "restore_ok target_db=${dbname} tables=${tables} rows=${rows} policies=${policies} alembic=${alembic} toc_entries=${toc_entries} sha256=${actual_sha} elapsed_s=${elapsed}"
+verify_ms=$(( $(now_ms) - verify_started ))
+total_ms=$(( $(now_ms) - started ))
+elapsed=$(( total_ms / 1000 ))
+log "restore_ok target_db=${dbname} tables=${tables} rows=${rows} policies=${policies} alembic=${alembic} toc_entries=${toc_entries} sha256=${actual_sha} elapsed_s=${elapsed} download_ms=${download_ms} decrypt_ms=${decrypt_ms} restore_ms=${restore_ms} verify_ms=${verify_ms} total_ms=${total_ms}"
