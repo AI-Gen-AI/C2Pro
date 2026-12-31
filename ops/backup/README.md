@@ -5,7 +5,7 @@ lo guarda en R2, con retención de 14 días, más un script de restauración pro
 contra una base de usar y tirar.
 
 Requisito de origen: plan de mejoras de Dirección del 30/12/2026, punto M-4.
-Es obligatorio antes de subir los documentos reales de Abengoa al piloto.
+Es obligatorio antes de subir documentos reales al piloto.
 
 **Hecho cuando:** aparece una copia en R2 y la restauración de prueba pasa. La
 mitad que se puede comprobar sin acceso a Railway está en
@@ -16,7 +16,7 @@ la otra mitad son los pasos del orquestador al final de este documento.
 
 | Fichero | Para qué |
 | --- | --- |
-| `Dockerfile` | Imagen del servicio: `postgres:17-bookworm` (trae `pg_dump`, `pg_restore` y `psql`) más `age` y `awscli`. |
+| `Dockerfile` | Imagen del servicio: `postgres:18-bookworm` (trae `pg_dump`, `pg_restore` y `psql` de la misma versión que el piloto) más `age` y `awscli`. |
 | `railway.json` | Definición del servicio programado: cron y política de reinicio. |
 | `entrypoint.sh` | Arranque: una copia y salir (`RUN_MODE=once`) o bucle diario (`RUN_MODE=loop`). |
 | `backup.sh` | Volcado, comprobación, cifrado, subida y retención. |
@@ -31,7 +31,7 @@ la otra mitad son los pasos del orquestador al final de este documento.
 ## Definición del servicio en Railway
 
 - **Raíz del servicio:** `ops/backup` (Railway lee `railway.json` y `Dockerfile` de ahí).
-- **Periodicidad:** `cronSchedule: "0 2 * * *"` ([`railway.json:8`](./railway.json#L8)). Railway interpreta el cron en **UTC**: 02:00 UTC son las 03:00 en Madrid en horario de invierno y las 04:00 en verano. Si Dirección quiere las 03:00 locales todo el año, hay que mover el cron dos veces al año.
+- **Periodicidad:** `cronSchedule: "0 2 * * *"` ([`railway.json`](./railway.json)). Railway interpreta el cron en **UTC**: 02:00 UTC son las 03:00 en Madrid en horario de invierno y las 04:00 en verano. Si Dirección quiere las 03:00 locales todo el año, hay que mover el cron dos veces al año.
 - **Ejecución:** un contenedor efímero por disparo. Arranca, hace la copia, termina. No hay demonio de cron dentro del contenedor: el planificador es el de Railway, que es el único reloj fiable que tenemos en esa plataforma.
 - **Reinicios:** `restartPolicyType: NEVER`. Si la copia falla, no se reintenta sola: queda el fallo en los logs y la ejecución de la noche siguiente.
 - **Sin healthcheck:** el contenedor termina al acabar; un healthcheck lo marcaría como caído.
@@ -53,7 +53,7 @@ Railway; la lista completa está en [`.env.example`](./.env.example).
 | `BACKUP_AWS_SECRET_ACCESS_KEY` | sí | sí | Igual. |
 | `BACKUP_S3_REGION` | no | no | `auto` para R2, también con el endpoint de jurisdicción UE: R2 no usa regiones SigV4 reales. |
 | `BACKUP_ENV` | no | no | Etiqueta del entorno en el nombre del objeto. Por defecto `piloto`. |
-| `RETENTION_DAYS` | no | no | Días que se conservan. Por defecto y valor acordado: `14`. |
+| `RETENTION_DAYS` | no | no | Días que se conservan. Por defecto y valor acordado: `14`. Mínimo `1`: con `0` no habría copias. |
 
 Un bucket acogido a la **jurisdicción UE** de R2 garantiza la residencia de los
 datos en la Unión Europea y obliga a usar el endpoint con el segmento `eu`. La
@@ -68,13 +68,15 @@ al restaurar, en la máquina desde la que se restaura.
 ## Qué hace una copia
 
 1. Comprueba configuración y que el cliente de volcado no es más antiguo que el servidor (`pg_dump` se niega a volcar un servidor de versión mayor).
-2. `pg_dump --format=custom` a un fichero temporal con permisos 0600 ([`backup.sh:125`](./backup.sh#L125)).
-3. Comprueba que el volcado tiene índice (`pg_restore --list` no vacío) y tamaño mayor que cero ([`backup.sh:131`](./backup.sh#L131)). Si el volcado sale vacío o truncado, no se sube nada.
-4. Cifra con `age` a la clave pública ([`backup.sh:137`](./backup.sh#L137)) y borra el volcado en claro.
-5. Sube el objeto a R2 bajo el prefijo propio ([`backup.sh:156`](./backup.sh#L156)) y comprueba con `head-object` que el tamaño remoto coincide con el local ([`backup.sh:161`](./backup.sh#L161)).
+2. `pg_dump --format=custom` a un fichero temporal con permisos 0600 ([`backup.sh`](./backup.sh)).
+3. Comprueba que el volcado tiene índice (`pg_restore --list` no vacío) y tamaño mayor que cero ([`backup.sh`](./backup.sh)). Si el volcado sale vacío o truncado, no se sube nada.
+4. Cifra con `age` a la clave pública ([`backup.sh`](./backup.sh)) y borra el volcado en claro.
+5. Sube el objeto a R2 bajo el prefijo propio ([`backup.sh`](./backup.sh)) y comprueba con `head-object` que el tamaño remoto coincide con el local ([`backup.sh`](./backup.sh)).
 6. Sube al lado un `.meta.json` con fecha, tamaño, sha256, número de entradas del índice y versión del servidor.
-7. Purga del prefijo lo que supera `RETENTION_DAYS` ([`backup.sh:52`](./backup.sh#L52) y [`backup.sh:77`](./backup.sh#L77)).
-8. Deja una única línea de resultado: `event=backup_ok ...` ([`backup.sh:171`](./backup.sh#L171)) o `event=backup_failed reason=...`.
+7. Purga del prefijo lo que supera `RETENTION_DAYS` ([`backup.sh`](./backup.sh)). Si el
+   listado del prefijo falla, la copia se da por fallida; si el borrado devuelve
+   objetos con error, también.
+8. Deja una única línea de resultado: `event=backup_ok ...` ([`backup.sh`](./backup.sh)) o `event=backup_failed reason=...`.
 
 Nombre del objeto:
 `db-backups/piloto/c2pro-piloto-AAAAMMDDTHHMMSSZ.dump.age` (y su `.meta.json`).
@@ -84,8 +86,8 @@ reloj de R2 ni de metadatos: se puede comprobar listando el prefijo.
 ## Restauración
 
 ```bash
-export BACKUP_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
-export BACKUP_S3_BUCKET=c2pro-backups
+export BACKUP_S3_ENDPOINT=https://<account-id>.eu.r2.cloudflarestorage.com
+export BACKUP_S3_BUCKET=c2pro-piloto-backups
 export BACKUP_AWS_ACCESS_KEY_ID=...        # token de solo lectura basta
 export BACKUP_AWS_SECRET_ACCESS_KEY=...
 
@@ -95,49 +97,60 @@ ops/backup/restore.sh \
   --identity-file /ruta/segura/age.key
 ```
 
-Pasos: descarga el objeto, compara su sha256 con el del `.meta.json`
-([`restore.sh:95`](./restore.sh#L95)), descifra con la clave privada
-([`restore.sh:101`](./restore.sh#L101)), restaura en una sola transacción con
-`--exit-on-error` ([`restore.sh:129`](./restore.sh#L129)) y verifica contando
-tablas, filas, políticas RLS y la revisión de Alembic
-([`restore.sh:148`](./restore.sh#L148)).
+Pasos: comprueba el destino, descarga el objeto, compara su sha256 con el del
+`.meta.json`, descifra con la clave privada, restaura en una sola transacción con
+`--exit-on-error` y verifica contando tablas, filas, políticas RLS y la revisión
+de Alembic. El log deja el tiempo de cada fase en milisegundos y un campo
+`verified=yes|no`.
 
 Guardarraíles, para que nadie restaure encima de la base buena por error:
 
+- **Sin huella no se restaura.** Si falta el sha256, no tiene formato de sha256 o
+  no coincide con el fichero, `restore.sh` para antes de descifrar. Vale también
+  cuando se baja el `.meta.json` y no está. Para el caso excepcional de restaurar
+  algo que no se puede verificar existe `--allow-unverified`, que lo permite y
+  deja `restore_unverified reason=...` en el log y `verified=no` en la línea de
+  resultado.
+- El nombre de la base sale de la ruta de la URL, y se rechaza cualquier URL con
+  `dbname=` u `options=` en la query, porque cambian el destino real. Además se
+  comprueba contra el servidor: `select current_database()` tiene que coincidir
+  con el nombre validado.
 - El nombre de la base destino tiene que contener `restore`, `scratch`, `drill`,
-  `descartable`, `tirar` o `test`, salvo `--force` ([`restore.sh:114`](./restore.sh#L114)).
-- La base destino tiene que estar vacía de tablas, salvo `--force` ([`restore.sh:122`](./restore.sh#L122)).
-- Si el sha256 no coincide, no se restaura.
+  `descartable`, `tirar` o `test`, salvo `--force`.
+- La base destino tiene que estar vacía de tablas, salvo `--force`.
 - `--no-owner` y `--clean` existen para casos concretos (clúster sin los roles
   originales, o rehacer una base de ensayo); no se usan por defecto.
 
 ## Ensayo local (evidencia)
 
 ```bash
-PGBIN=/usr/lib/postgresql/17/bin ops/backup/tests/restore-drill.sh
-PGBIN=/usr/lib/postgresql/17/bin ops/backup/tests/restore-scale-drill.sh
+PGBIN=/usr/lib/postgresql/18/bin ops/backup/tests/restore-drill.sh
+PGBIN=/usr/lib/postgresql/18/bin ops/backup/tests/restore-scale-drill.sh
 ```
 
 El ensayo levanta un PostgreSQL desechable, siembra datos sintéticos con RLS,
 arranca el stub de S3, ejecuta **`backup.sh` real**, comprueba la retención,
 restaura con **`restore.sh` real** en una base nueva y compara con el origen.
-Comprueba además los dos guardarraíles del destino (nombre no descartable y base
-con tablas) y dos de integridad del artefacto (huella sha256 que no coincide y
-objeto cifrado truncado). Son 28 comprobaciones.
+Comprueba los guardarraíles del destino (nombre no descartable, base con tablas,
+`dbname=` en la URL), la integridad del artefacto (sin huella, huella que no
+coincide, metadatos ausentes, objeto truncado) y que `--allow-unverified`
+restaura dejando rastro. Son 40 comprobaciones. El mismo ensayo corre en CI en
+la imagen `postgres:18` (`.github/workflows/backup-restore-drill.yml`).
 
-Resultados del 31/12/2026, todo en local (PostgreSQL 14.25, age 1.2.1, awscli
+Resultados del 31/12/2026, todo en local (PostgreSQL 18.7, age 1.2.1, awscli
 1.46.3, 2 vCPU, 1 GB de RAM):
 
 | Ensayo | Base | Volcado | Copia completa | Restauración completa | Resultado |
 | --- | --- | --- | --- | --- | --- |
-| esquema pequeño | 4 tablas, 10 filas | 7 KB | 4,0 s | 1,0 s | PASS (28 comprobaciones) |
-| a escala | 223 MB, 1.004 documentos | 117 MB | 12,6 s | 7,2 s | PASS (14 comprobaciones) |
+| esquema pequeño | 4 tablas, 10 filas | 7 KB | 3,8 s | 0,8 s | PASS (40 comprobaciones) |
+| a escala | 222 MB, 1.004 documentos | 117 MB | 12,5 s | 6,9 s | PASS (14 comprobaciones) |
 
 Fases medidas en el ensayo a escala: `pg_dump` 6,7 s · cifrado con age 0,12 s ·
-subida 5,0 s · retención 0,35 s · descarga 1,6 s · descifrado 0,21 s ·
-`pg_restore` 4,8 s · verificación 0,22 s. El volcado sale a 17 MB/s y la
-restauración a 24 MB/s, con un núcleo cada una. La subida a un stub local no
-dice nada del ancho de banda de R2: en el piloto habrá que volver a medirla.
+subida 5,0 s · retención 0,33 s · guardarraíles 0,02 s · descarga 1,5 s ·
+descifrado 0,21 s · `pg_restore` 4,8 s · verificación 0,06 s. El volcado sale a
+17,5 MB/s y la restauración a 24 MB/s, con un núcleo cada una. La subida a un
+stub local no dice nada del ancho de banda de R2: en el piloto habrá que
+volver a medirla.
 
 Evidencias: [`evidence/2026-12-31-restore-drill.log`](./evidence/2026-12-31-restore-drill.log)
 y [`evidence/2026-12-31-restore-scale-drill.log`](./evidence/2026-12-31-restore-scale-drill.log).
@@ -146,12 +159,8 @@ La del 30/12 queda como histórico
 
 Líneas que citan las dos mitades del criterio de aceptación (ensayo a escala):
 
-- Copia subida: `event=backup_ok ... bytes=116967810 ... dump_ms=6740 encrypt_ms=119 upload_ms=5005 total_ms=12581`.
-- Restauración verificada: `event=restore_ok ... tables=4 rows=2032 policies=2 alembic=20260403_0003 total_ms=7180`, con origen y destino idénticos en huella de contenido (`1004;204800258;257ffece...`).
-
-Lo que el ensayo **no** prueba, porque hace falta R2 y Railway de verdad: la
-subida al bucket real, el disparo del cron y la restauración de un volcado
-hecho por el servicio. Eso son los pasos del orquestador, abajo.
+- Copia subida: `event=backup_ok ... bytes=116967443 ... dump_ms=6665 encrypt_ms=121 upload_ms=4984 prune_ms=328 total_ms=12496`.
+- Restauración verificada: `event=restore_ok ... tables=4 rows=2032 policies=2 alembic=20260403_0003 verified=yes ... restore_ms=4828 total_ms=6906`, con origen y destino idénticos en huella de contenido (`1004;204800258;...`).
 
 ## Pasos que quedan para el orquestador
 

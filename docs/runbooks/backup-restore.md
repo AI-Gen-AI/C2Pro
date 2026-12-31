@@ -26,7 +26,11 @@ Define the minimum repeatable procedure to back up and restore C2Pro data safely
 
 ## Automated nightly backups (pilot, plan M-4)
 
-Since 2026-12-30 the pilot database has an automated nightly backup:
+The pilot database has an automated nightly backup **pending activation**: the
+code, the tests and the restore drill are done and reviewed, but the scheduled
+service has not been switched on yet (it needs the R2 bucket and the age key in
+place). Until then, the rule of the pilot runbook applies: no private documents
+until there is a verifiable encrypted backup.
 
 - Railway scheduled service (`ops/backup`): `pg_dump --format=custom`, encrypted
   with `age` to a public key, uploaded to a dedicated R2 prefix, 14-day
