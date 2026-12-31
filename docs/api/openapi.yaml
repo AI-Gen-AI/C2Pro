@@ -6995,6 +6995,129 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts:
+    get:
+      tags:
+      - procurement-plan
+      summary: Read Package Contracted Parts
+      description: Partidas contratadas que cuelgan de este paquete, para elegirlas
+        en el editor.
+      operationId: read_package_contracted_parts_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractedParts'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - procurement-plan
+      summary: Link Package Contracted Part
+      operationId: link_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractedPartLink'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractedParts'
+        '404':
+          description: Package not found
+        '409':
+          description: That part is already linked to this package
+        '422':
+          description: The project has no contracted part with that code
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts/{item_code}:
+    delete:
+      tags:
+      - procurement-plan
+      summary: Unlink Package Contracted Part
+      operationId: unlink_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts__item_code__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: item_code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Item Code
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: That part is not linked to this package
+        '409':
+          description: That part still has cost lines linked
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     AIFeedbackCreate:
@@ -10135,6 +10258,16 @@ components:
       - amount
       - currency
       title: ContractedPart
+    ContractedPartLink:
+      properties:
+        item_code:
+          type: string
+          title: Item Code
+      additionalProperties: false
+      type: object
+      required:
+      - item_code
+      title: ContractedPartLink
     ContractedParts:
       properties:
         parts:

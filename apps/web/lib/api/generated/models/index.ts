@@ -183,6 +183,7 @@ export * from "./contractDeadlineResponseProposal";
 export * from "./contractedBudgetUse";
 export * from "./contractedBudgetUseTaxBasis";
 export * from "./contractedPart";
+export * from "./contractedPartLink";
 export * from "./contractedParts";
 export * from "./controlCheck";
 export * from "./controlOutcome";
