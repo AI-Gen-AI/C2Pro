@@ -275,6 +275,9 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
           description: `WBS_AUTHORITY_LABEL_EN_INGLES: la etiqueta de autoridad dice «${await authorityLabel.innerText()}»`,
         });
       }
+      // El árbol llega plegado: sin desplegarlo, el nodo hijo no está en pantalla.
+      const expandAll = page.getByTestId("wbs-expand-all-button");
+      if ((await expandAll.count()) > 0) await expandAll.first().click();
       await expect(
         page.getByTestId("wbs-item-code-1.2"),
         "el nodo aprobado tiene que estar en el árbol del proyecto",

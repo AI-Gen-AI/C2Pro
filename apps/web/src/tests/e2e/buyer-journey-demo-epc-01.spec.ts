@@ -63,14 +63,22 @@ function pendingStage(testInfo: TestInfo, stage: string, reason: string): void {
 }
 
 async function openSeededProject(page: Page): Promise<string> {
+  const seeded = (): ReturnType<typeof page.locator> =>
+    page.locator('a[href^="/projects/"]').filter({ hasText: PROJECT_NAME }).first();
   await page.goto("/projects");
-  const link = page
-    .locator('a[href^="/projects/"]')
-    .filter({ hasText: PROJECT_NAME })
-    .first();
-  await expect(link, `el proyecto sintético ${PROJECT_NAME} debe estar en la lista`).toBeVisible({
-    timeout: 30_000,
-  });
+  // La lista se pide al montar: si la primera lectura llega antes de que el proyecto esté
+  // indexado, se relee una vez en lugar de dar por hecho que no existe.
+  try {
+    await expect(seeded(), `el proyecto sintético ${PROJECT_NAME} debe estar en la lista`).toBeVisible({
+      timeout: 30_000,
+    });
+  } catch {
+    await page.reload();
+    await expect(seeded(), `el proyecto sintético ${PROJECT_NAME} debe estar en la lista tras releer`).toBeVisible({
+      timeout: 30_000,
+    });
+  }
+  const link = seeded();
   await link.click();
   await page.waitForURL(/\/projects\/[0-9a-f-]{36}(?:[/?#]|$)/i, { timeout: 30_000 });
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/i)?.[1];
