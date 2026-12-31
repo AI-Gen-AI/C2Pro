@@ -69,11 +69,10 @@ class PlanPackage:
 
     @property
     def estimated_limit(self) -> date | None:
-<<<<<<< HEAD
-        """El límite estimado por C2Pro. Se enseña marcado; nunca cuenta como confirmado."""
-=======
-        """El límite estimado por C2Pro: cuenta para el plazo, pero marcado."""
->>>>>>> origin/feat/jv1-c4-plan-alertas-compras
+        """El límite estimado por C2Pro: cuenta para el plazo, pero marcado.
+
+        Nunca cuenta como confirmado: solo se enseña con su marca.
+        """
 
         limit = self.buy_by
         return limit.value if limit and limit.sources and limit.is_estimate else None
@@ -106,12 +105,8 @@ _PRIORITY = {PurchaseBand.LATE: 0, PurchaseBand.TIGHT: 1, PurchaseBand.ON_TIME: 
 
 
 def _project_row(package: PlanPackage, *, as_of: date, policy: PurchasePolicy) -> PlanRow:
-<<<<<<< HEAD
     # El estimado también da días y banda: se enseña marcado, no se esconde. Si no, el
     # calendario no puede incluirlo y el paquete parece no tener plazo.
-=======
-    # El estimado también da días y banda: se enseña marcado, no se esconde.
->>>>>>> origin/feat/jv1-c4-plan-alertas-compras
     limit = package.shown_limit
     days = (limit - as_of).days if limit is not None else None
     band = None

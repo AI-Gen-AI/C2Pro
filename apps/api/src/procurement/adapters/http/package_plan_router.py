@@ -45,7 +45,6 @@ from src.procurement.domain.package_cost_summary import (
     from_budget_rows,
     rollup_by_node,
 )
-<<<<<<< HEAD
 from src.procurement.domain.package_deadlines import (
     BuyBy,
     OnSiteDate,
@@ -53,17 +52,13 @@ from src.procurement.domain.package_deadlines import (
     ProcurementTimingOrigin,
     TimingEvidence,
 )
-from src.procurement.domain.package_status_risk import PackageStatus
-from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
-=======
-from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
 from src.procurement.domain.package_milestone_alerts import MilestoneBand
 from src.procurement.domain.package_status_risk import PackageStatus
+from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_milestone_alerts import (
     PlanMilestoneSource,
     plan_milestone_alerts,
 )
->>>>>>> origin/feat/jv1-c4-plan-alertas-compras
 from src.procurement.domain.plan_projection import (
     Coverage,
     PlanPackage,
@@ -394,13 +389,8 @@ def _project_plan(
         status=package.current_status.status if package.current_status else None,
         has_issue_evidence=any(event.status is PackageStatus.ORDER_ISSUED for event in package.status_history),
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
-<<<<<<< HEAD
         buy_by=limits[str(package.id)].limit,
         lead_days=limits[str(package.id)].lead_days,
-=======
-        buy_by=_confirmed_limit(by_package_id[str(package.id)]),
-        lead_days=by_package_id[str(package.id)]["lead_days"],
->>>>>>> origin/feat/jv1-c4-plan-alertas-compras
         # Criticidad persistida del paquete (#1555): sin ella el proyector no puede distinguir
         # el umbral estándar del crítico y no pinta banda «Justo».
         critical=by_package_id[str(package.id)]["critical"],
