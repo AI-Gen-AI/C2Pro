@@ -228,27 +228,30 @@ test.describe("M-5 recorrido del comprador (Demo-EPC-01)", () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("P-01", { exact: false }).first()).toBeVisible({ timeout: 30_000 });
 
-    const contractedHeader = page.getByRole("columnheader", { name: "Contratado" });
-    if ((await contractedHeader.count()) === 0) {
-      pendingStage(
-        testInfo,
-        "importes del plan",
-        "la tabla de importes del plan (#1546) aún no está en integración; el selector preparado es " +
-          "la cabecera «Contratado»/«Coste previsto»/«Comprado» de ProcurementPackageCosts",
-      );
-    } else {
-      for (const header of ["Contratado", "Coste previsto", "Comprado"]) {
-        await expect(
-          page.getByRole("columnheader", { name: header }),
-          `el plan tiene que enseñar la columna «${header}»`,
-        ).toBeVisible();
-      }
-      // Sin presupuesto aprobado en el proyecto sembrado, contratado y coste previsto son «sin dato»
-      // con su motivo; el comprado sí es un importe. Nunca una celda vacía ni un cero inventado.
-      const packageRows = page.getByRole("row").filter({ hasText: "P-01" });
-      await expect(packageRows.first()).toContainText(/sin dato|[0-9]/);
-      console.log("M-5 tabla de importes del plan presente");
+    // ── 6. El plan de compras y sus tres importes (comprobación obligatoria) ─────────────
+    // La tabla de importes está integrada (#1546): sus tres columnas son parte del recorrido y
+    // fallan la prueba si desaparecen. Un importe que no existe se lee «sin dato» con su motivo;
+    // nunca una celda vacía ni un cero inventado.
+    for (const header of ["Contratado", "Coste previsto", "Comprado"]) {
+      await expect(
+        page.getByRole("columnheader", { name: header }),
+        `el plan tiene que enseñar la columna «${header}»`,
+      ).toBeVisible({ timeout: 30_000 });
     }
+    const packageCostRow = page.getByRole("row").filter({ hasText: "P-01" }).first();
+    await expect(
+      packageCostRow,
+      "el importe comprado del paquete sembrado tiene que verse como importe, no como «sin dato»",
+    ).toContainText("1.250.000,00 EUR", { timeout: 30_000 });
+    await expect(
+      packageCostRow,
+      "sin presupuesto aprobado, contratado y coste previsto se leen «sin dato»",
+    ).toContainText("sin dato");
+    await expect(
+      packageCostRow,
+      "un importe que no existe no se pinta como cero",
+    ).not.toContainText("0,00 EUR");
+    console.log("M-5 tabla de importes del plan verificada: comprado con importe, resto sin dato");
 
     // ── 7. El calendario de compras ─────────────────────────────────────────────────────
     await expect(

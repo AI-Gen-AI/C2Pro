@@ -214,6 +214,16 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-report/buyer-journey-results.json
         run: ./node_modules/.bin/playwright test --project=buyer-journey --workers=1 --reporter=list,json
 
+      # M-5b: el recorrido desde PROYECTO VACÍO (crear → subir → aprobar → coherencia → WBS →
+      # plan de compras). No usa ningún sembrado: el proyecto y los documentos los crea la prueba.
+      - name: Run buyer journey from an empty project
+        id: buyer_journey_empty
+        if: always()
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-report/buyer-journey-empty-results.json
+        run: ./node_modules/.bin/playwright test --project=buyer-journey-empty --workers=1 --reporter=list,json
+
       # S2: a separate process reads the actual SQL tables of THIS Playwright
       # project, before cleanup destroys the job's migrated PostgreSQL database.
       # API/listing and browser screenshots alone are not an independent DB check.

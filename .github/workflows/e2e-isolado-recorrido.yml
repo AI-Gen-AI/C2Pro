@@ -1,0 +1,222 @@
+name: E2E aislado · recorrido del comprador
+
+# El carril aislado del recorrido del comprador: navegador real, Next.js real, FastAPI real,
+# PostgreSQL real y el worker real, en un runner desechable. Es el único sitio donde se ejecuta
+# el recorrido completo con su informe de Playwright como evidencia, y no comparte nada con el
+# resto de la CI: ni base, ni procesos, ni artefactos.
+#
+# POR QUÉ NO DECLARA `environment: c2pro-e2e-isolado`
+# El entorno protegido existe y guarda las claves de Clerk de prueba, pero su política de ramas
+# solo admite `ops/g2-clerk-preflight-20261227`. Un job lanzado desde otra rama sería rechazado
+# al resolver el entorno, y quien escribe esto no tiene permiso de administración para ampliarla.
+# Las claves de Clerk de desarrollo están también en los secretos del repositorio, que es de donde
+# las toma el smoke de pila completa en cada PR (`RUN_FULL_E2E=true`). Cuando un administrador
+# añada `test/jan-p0-*` a la política del entorno, basta con descomentar `environment:` aquí.
+#
+# CÓMO SE LANZA
+#   gh workflow run "E2E aislado · recorrido del comprador" --ref <rama>
+# y el informe queda como artefacto `recorrido-comprador-<run>`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: "mock: adaptador sintético determinista (CI). real: puerta de egreso real (piloto)."
+        type: choice
+        options: [mock, real]
+        default: mock
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: e2e-isolado-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recorrido:
+    name: Recorrido del comprador (backend y navegador reales)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      ENVIRONMENT: test
+      JWT_SECRET_KEY: test-secret-key-min-32-chars-required-for-testing-purposes-only
+      AUTH_BOOTSTRAP_ALLOW_FALLBACK_EMERGENCY: "true"
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_PER_MINUTE: "1000"
+      REDIS_URL: redis://localhost:6379/0
+      # El navegador habla con Next.js, que reenvía el token de Clerk al backend local.
+      NEXT_PUBLIC_API_URL: /api
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:8000
+      BACKEND_URL: http://localhost:8000
+      # Adaptador N4 sintético: sin proveedor, pero con un hallazgo determinista que la revisión
+      # humana puede aprobar. Nunca se presenta como calidad del modelo.
+      C2PRO_AI_MOCK: "1"
+      C2PRO_EMBEDDINGS_MOCK: "1"
+      C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE: "1"
+      BUYER_JOURNEY_AI_GATE: mock
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: [6379:6379]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup backend environment
+        uses: ./.github/actions/setup-python-backend
+
+      - name: Bootstrap disposable PostgreSQL and Redis
+        run: C2PRO_REDIS_TEST_PORT=6379 python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db
+
+      - name: Resolve the Clerk E2E identity
+        run: |
+          CLERK_E2E_USER_ID=$(curl -fsS "https://api.clerk.com/v1/users?email_address=testuser@c2pro.com" \
+            -H "Authorization: Bearer ${CLERK_SECRET_KEY}" | jq -r '.[0].id')
+          test -n "$CLERK_E2E_USER_ID" && test "$CLERK_E2E_USER_ID" != "null"
+          echo "CLERK_E2E_USER_ID=$CLERK_E2E_USER_ID" >> "$GITHUB_ENV"
+
+      - name: Reconcile the dedicated Clerk E2E Organization
+        run: python apps/api/scripts/provision_clerk_e2e_fixture.py
+
+      # El tenant y el usuario sintéticos son la base de todo: sin ellos no hay ni proyecto
+      # sembrado ni identidad que resolver en el backend.
+      - name: Seed the synthetic E2E tenant and user
+        working-directory: apps/api
+        run: |
+          python - <<'PY'
+          import asyncio
+
+          from sqlalchemy import select
+
+          from src.core.auth.models import Tenant, User
+          from src.core.database import close_db, get_raw_session, init_db
+          from tests.e2e_seed.seed_wedge import TENANT_ID, USER_ID, seed_wedge_e2e
+
+
+          async def main() -> None:
+              await init_db()
+              try:
+                  async with get_raw_session() as db:
+                      await seed_wedge_e2e(db)
+                      user = await db.get(User, USER_ID)
+                      if user is None:
+                          raise RuntimeError("the synthetic E2E user was not created")
+                      tenant = await db.get(Tenant, TENANT_ID)
+                      if tenant is None:
+                          raise RuntimeError("the synthetic E2E tenant was not created")
+                      # Misma política que el resto de la CI: el tenant se llama como el usuario
+                      # de Clerk para que la identidad autenticada resuelva a este tenant.
+                      tenant.name = f"Personal-{user.clerk_user_id}"
+                      # Un solo humano en el tenant: la autoaprobación de la WBS se relaja, como en
+                      # la UAT integral. No es un estado seguro y no se aplica a ningún tenant real.
+                      settings = dict(tenant.settings or {})
+                      governance = dict(settings.get("wbs_governance") or {})
+                      governance["require_distinct_approver"] = False
+                      settings["wbs_governance"] = governance
+                      tenant.settings = settings
+                      await db.commit()
+                      print("tenant sintético listo")
+              finally:
+                  await close_db()
+
+
+          asyncio.run(main())
+          PY
+
+      # El proyecto Demo-EPC-01 del recorrido M-5 (WBS aprobada, paquetes con fecha en obra,
+      # recorrido acreditado, importe comprado y una alerta). Todo ficticio.
+      - name: Seed the synthetic Demo-EPC-01 project
+        working-directory: apps/api
+        run: python -m tests.e2e_seed.seed_demo_epc_01 --confirm
+
+      - name: Start the E2E backend
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP" \
+            > "$RUNNER_TEMP/c2pro-e2e-jwks.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-jwks.pid"
+          curl -fsS "https://api.clerk.com/v1/jwks" \
+            -H "Authorization: Bearer ${CLERK_SECRET_KEY}" \
+            -o "$RUNNER_TEMP/clerk-jwks.json"
+          (
+            cd apps/api
+            CLERK_JWKS_URL=http://127.0.0.1:8765/clerk-jwks.json \
+              python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
+          ) > "$RUNNER_TEMP/c2pro-e2e-api.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-api.pid"
+          for _ in {1..30}; do
+            if curl --fail --silent --show-error http://127.0.0.1:8000/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/c2pro-e2e-api.log"
+          exit 1
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-node-web
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build the frontend
+        working-directory: apps/web
+        run: pnpm build
+
+      # M-5: el recorrido sobre el proyecto sembrado Demo-EPC-01, con sus importes.
+      - name: Recorrido M-5 sobre Demo-EPC-01
+        id: demo_epc_01
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_WEBSERVER_MODE: production
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/buyer-journey-results.json
+        run: ./node_modules/.bin/playwright test --project=buyer-journey --workers=1 --reporter=list,json
+
+      # M-5b: el recorrido desde PROYECTO VACÍO. Nada precargado: proyecto, documentos, WBS y
+      # paquete los crea la prueba por la interfaz.
+      - name: Recorrido M-5b desde proyecto vacío
+        id: empty_project
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_WEBSERVER_MODE: production
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/buyer-journey-empty-results.json
+        run: ./node_modules/.bin/playwright test --project=buyer-journey-empty --workers=1 --reporter=list,json
+
+      - name: Resumen del informe
+        if: always()
+        working-directory: apps/web
+        run: |
+          for report in playwright-report/buyer-journey-results.json playwright-report/buyer-journey-empty-results.json; do
+            if [ -f "$report" ]; then
+              echo "===== $report"
+              jq -r '"pruebas=\(.stats.expected) inesperadas=\(.stats.unexpected) omitidas=\(.stats.skipped) duración=\(.stats.duration)ms", (.suites[]?.specs[]? | "  - \(.title): \(.ok)" )' "$report" || cat "$report"
+            else
+              echo "===== $report no existe: el paso que lo produce no llegó a ejecutarse"
+            fi
+          done
+
+      - name: Log del backend (siempre)
+        if: always()
+        run: |
+          echo "===== backend"; tail -n 400 "$RUNNER_TEMP/c2pro-e2e-api.log" 2>/dev/null || true
+          echo "===== jwks"; tail -n 50 "$RUNNER_TEMP/c2pro-e2e-jwks.log" 2>/dev/null || true
+
+      - name: Publicar el informe de Playwright
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: recorrido-comprador-${{ github.run_id }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          if-no-files-found: warn
+          retention-days: 14

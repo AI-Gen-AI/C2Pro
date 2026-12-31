@@ -61,6 +61,9 @@ export default defineConfig({
         // M-5: el recorrido del comprador necesita el proyecto sintético sembrado (y, contra el
         // piloto, una URL base externa). Tiene su propio proyecto y su propio paso de CI.
         /(^|[\\/])buyer-journey-demo-epc-01\.spec\.ts$/,
+        // M-5b: el recorrido desde proyecto vacío crea su propio proyecto y firma en vivo; también
+        // tiene su propio proyecto de Playwright y su propio paso.
+        /(^|[\\/])buyer-journey-empty-project\.spec\.ts$/,
         /(^|[\\/])s7-clerk-relogin\.spec\.ts$/,
         // Opt-in integral S1-S8 UAT (own project, own workflow job).
         /(^|[\\/])integral-s1-s8\.spec\.ts$/,
@@ -197,6 +200,22 @@ export default defineConfig({
         priority: "p0",
         description:
           "Buyer journey on the synthetic Demo-EPC-01 project: upload, AI consent block, findings, purchasing plan, calendar, alerts",
+      },
+    },
+    {
+      // M-5b: el recorrido desde PROYECTO VACÍO. No usa ningún sembrado: crea el proyecto, sube
+      // los tres documentos, aprueba, evalúa coherencia, carga y aprueba la WBS y registra un
+      // paquete. Firma en vivo como la M-5, así que sirve también contra el piloto cambiando la URL.
+      name: "buyer-journey-empty",
+      testMatch: [/(^|[\\/])buyer-journey-empty-project\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "M-5B-EMPTY-PROJECT-JOURNEY",
+        type: "e2e",
+        priority: "p0",
+        description:
+          "Buyer journey from an empty project: create, upload contract/budget/schedule, HITL approval, coherence, WBS approval, purchasing plan",
       },
     },
     {
