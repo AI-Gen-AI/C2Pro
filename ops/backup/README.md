@@ -23,6 +23,7 @@ la otra mitad son los pasos del orquestador al final de este documento.
 | `restore.sh` | Descarga, descifrado, guardarraíles y restauración con verificación. |
 | `.env.example` | Lista de variables y cuáles son secretas. Sin valores reales. |
 | `tests/restore-drill.sh` | Ensayo completo contra PostgreSQL desechable y un stub local de S3. |
+| `tests/restore-scale-drill.sh` | El mismo ciclo con una base del tamaño de un piloto, para medir tiempos. |
 | `tests/seed-drill.sql` | Esquema y datos sintéticos del ensayo (con RLS). |
 | `tests/s3_stub.py` | Stub mínimo de S3 para el ensayo, sin salir de 127.0.0.1. |
 | `evidence/` | Salida del ensayo ejecutado el 30/12/2026. |
@@ -107,29 +108,71 @@ Guardarraíles, para que nadie restaure encima de la base buena por error:
 
 ```bash
 PGBIN=/usr/lib/postgresql/17/bin ops/backup/tests/restore-drill.sh
+PGBIN=/usr/lib/postgresql/17/bin ops/backup/tests/restore-scale-drill.sh
 ```
 
 El ensayo levanta un PostgreSQL desechable, siembra datos sintéticos con RLS,
 arranca el stub de S3, ejecuta **`backup.sh` real**, comprueba la retención,
 restaura con **`restore.sh` real** en una base nueva y compara con el origen.
-También comprueba que los dos guardarraíles rechazan el destino que deben.
+Comprueba además los dos guardarraíles del destino (nombre no descartable y base
+con tablas) y dos de integridad del artefacto (huella sha256 que no coincide y
+objeto cifrado truncado). Son 28 comprobaciones.
 
-Resultado del 30/12/2026 (PostgreSQL 16.2, age 1.2.0, awscli 1.46.3):
-`DRILL RESULT: PASS (checks=23)`
-([`evidence/2026-12-30-restore-drill.log:55`](./evidence/2026-12-30-restore-drill.log#L55)).
+Resultados del 31/12/2026, todo en local (PostgreSQL 14.25, age 1.2.1, awscli
+1.46.3, 2 vCPU, 1 GB de RAM):
 
-Líneas que citan las dos mitades del criterio de aceptación:
+| Ensayo | Base | Volcado | Copia completa | Restauración completa | Resultado |
+| --- | --- | --- | --- | --- | --- |
+| esquema pequeño | 4 tablas, 10 filas | 7 KB | 4,0 s | 1,0 s | PASS (28 comprobaciones) |
+| a escala | 223 MB, 1.004 documentos | 117 MB | 12,6 s | 7,2 s | PASS (14 comprobaciones) |
 
-- Copia subida y retención aplicada: `event=backup_ok ... bytes=6975 sha256=fdf781... toc_entries=18 pruned=2 retention_days=14` ([`evidence/2026-12-30-restore-drill.log:23`](./evidence/2026-12-30-restore-drill.log#L23)).
-- Restauración verificada: `event=restore_ok ... tables=4 rows=10 policies=2 alembic=20260403_0003` ([`evidence/2026-12-30-restore-drill.log:38`](./evidence/2026-12-30-restore-drill.log#L38)), con origen y destino idénticos ([`evidence/2026-12-30-restore-drill.log:41`](./evidence/2026-12-30-restore-drill.log#L41)).
+Fases medidas en el ensayo a escala: `pg_dump` 6,7 s · cifrado con age 0,12 s ·
+subida 5,0 s · retención 0,35 s · descarga 1,6 s · descifrado 0,21 s ·
+`pg_restore` 4,8 s · verificación 0,22 s. El volcado sale a 17 MB/s y la
+restauración a 24 MB/s, con un núcleo cada una. La subida a un stub local no
+dice nada del ancho de banda de R2: en el piloto habrá que volver a medirla.
 
-El ensayo cubre el ciclo completo salvo lo que exige R2 real y Railway real: la
-subida a un bucket de Cloudflare y el disparo del cron. Eso son los pasos del
-orquestador.
+Evidencias: [`evidence/2026-12-31-restore-drill.log`](./evidence/2026-12-31-restore-drill.log)
+y [`evidence/2026-12-31-restore-scale-drill.log`](./evidence/2026-12-31-restore-scale-drill.log).
+La del 30/12 queda como histórico
+([`evidence/2026-12-30-restore-drill.log`](./evidence/2026-12-30-restore-drill.log)).
+
+Líneas que citan las dos mitades del criterio de aceptación (ensayo a escala):
+
+- Copia subida: `event=backup_ok ... bytes=116967810 ... dump_ms=6740 encrypt_ms=119 upload_ms=5005 total_ms=12581`.
+- Restauración verificada: `event=restore_ok ... tables=4 rows=2032 policies=2 alembic=20260403_0003 total_ms=7180`, con origen y destino idénticos en huella de contenido (`1004;204800258;257ffece...`).
+
+Lo que el ensayo **no** prueba, porque hace falta R2 y Railway de verdad: la
+subida al bucket real, el disparo del cron y la restauración de un volcado
+hecho por el servicio. Eso son los pasos del orquestador, abajo.
 
 ## Pasos que quedan para el orquestador
 
 Nada de esto lo puede hacer Instinct: no tiene acceso a Railway ni a R2.
+
+### Qué hay que pedir, en concreto
+
+| Qué | Valor o forma exacta | Para qué variable |
+| --- | --- | --- |
+| Bucket de R2 dedicado a copias | Nombre propuesto: `c2pro-piloto-backups`. Distinto del de documentos. | `BACKUP_S3_BUCKET` |
+| Token de API de R2 | Permiso **Object Read & Write**, limitado a ese bucket. Devuelve dos valores: Access Key ID y Secret Access Key. | `BACKUP_AWS_ACCESS_KEY_ID` y `BACKUP_AWS_SECRET_ACCESS_KEY` |
+| Endpoint de la cuenta R2 | `https://<account-id>.r2.cloudflarestorage.com` (el *account id* de Cloudflare, no el nombre del bucket). | `BACKUP_S3_ENDPOINT` |
+| Pareja de claves age | Pública (`age1...`) al servicio; privada a custodia de Dirección, fuera de Railway y fuera del repositorio. | `AGE_PUBLIC_KEY` |
+| Cadena de conexión del Postgres del piloto | Referencia `${{Postgres.DATABASE_URL}}` dentro del proyecto de Railway. | `BACKUP_DATABASE_URL` |
+| Capacidad del bucket | Ver cálculo abajo. Propuesta: 25 GB con aviso al 80 %. | — |
+
+Cálculo de capacidad, con lo medido: un volcado cifrado ocupa aproximadamente lo
+que el volcado comprimido de la base. En el ensayo, una base de 223 MB dio un
+volcado de 117 MB, o sea un 52 %. Con retención de 14 días son 14 copias: si la
+base del piloto crece hasta 1 GB, el bucket necesita unos 8 GB. 25 GB deja
+margen para el doble de tamaño y para las copias manuales de antes de una
+migración. R2 cobra por almacenamiento, no por descarga, así que una restauración
+no cuesta nada en tráfico.
+
+Espacio temporal en el contenedor: `pg_dump` y el cifrado necesitan a la vez el
+volcado en claro y el cifrado, o sea unos 2,2 veces el tamaño del volcado
+(≈ 260 MB por 117 MB de volcado). El disco efímero de Railway lo cubre de sobra
+para el tamaño del piloto.
 
 1. **Bucket y token en R2.** Crear un bucket dedicado a copias (distinto del de
    documentos) y un token de API con permiso Object Read & Write solo sobre ese
@@ -162,9 +205,12 @@ privados.
 
 ## Límites y decisiones (provisionales hasta que Dirección diga otra cosa)
 
-- **RPO 24 h** (una copia al día) y **RTO** estimado en minutos para una base del
-  tamaño del piloto: el ensayo restaura en menos de un segundo un esquema de
-  prueba; con el volumen real habrá que medirlo en el paso 7.
+- **RPO 24 h** (una copia al día) y **RTO medido**: 7,2 s para una base de
+  223 MB en local, de los cuales 4,8 s son `pg_restore` (ensayo a escala del
+  31/12/2026). Extrapolando linealmente, una base de 1 GB tardaría alrededor de
+  medio minuto; a eso hay que sumar la descarga desde R2, que en local no se
+  puede medir. El RTO real se confirma en el paso 7, contra el Postgres del
+  piloto.
 - **Una sola copia diaria y en un solo destino.** Si R2 se corrompe o el token
   se revoca, no hay segunda copia. Añadir un destino secundario es otra tarea.
 - **No se verifica la restauración automáticamente cada noche.** El ensayo es
