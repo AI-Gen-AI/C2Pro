@@ -33,6 +33,18 @@ function mockBackendUrl(apiBaseUrl: string | null): void {
   });
 }
 
+/**
+ * La foto del registro del proyecto que se toma ANTES de subir. Es lo que permite reconocer,
+ * cuando el navegador pierde la respuesta, el documento que creó esa subida y no confundirlo con
+ * uno que ya estaba.
+ */
+function mockDocumentRegisterBeforeUpload(items: unknown[] = []): void {
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    json: vi.fn().mockResolvedValue({ items }),
+  });
+}
+
 describe("uploadDocument", () => {
   beforeEach(() => {
     // CI may inject an absolute preview API URL. Tests of the runtime URL
@@ -52,12 +64,14 @@ describe("uploadDocument", () => {
   it("uses the absolute UAT API base directly, without a missing same-origin URL lookup", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "https://c2pro-integrated-uat-api-pilot.up.railway.app/api/v1");
     const { uploadDocument } = await import("./index");
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({ id: "doc-uat", task_id: "task-uat" }),
     });
     await uploadDocument("p-uat", new File(["PDF"], "contract.pdf", { type: "application/pdf" }));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Foto del registro + subida: la foto no añade ninguna escritura.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://c2pro-integrated-uat-api-pilot.up.railway.app/api/v1/projects/p-uat/documents",
       expect.objectContaining({ method: "POST", body: expect.any(FormData) }),
@@ -68,6 +82,7 @@ describe("uploadDocument", () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({ id: "doc-1", task_id: "task-1" }),
@@ -103,6 +118,7 @@ describe("uploadDocument", () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl(null);
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({ id: "doc-1", task_id: "task-1" }),
@@ -131,6 +147,7 @@ describe("uploadDocument", () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({ id: "doc-1", task_id: "task-1" }),
@@ -142,8 +159,8 @@ describe("uploadDocument", () => {
 
     await uploadDocument("proj_live_001", file, "budget");
 
-    // Call 0 is the backend-url lookup; call 1 is the document POST.
-    const [, init] = fetchMock.mock.calls[1]!;
+    // Call 0 is the backend-url lookup, 1 the register snapshot, 2 the document POST.
+    const [, init] = fetchMock.mock.calls[2]!;
     const formData = (init as RequestInit).body as FormData;
     expect(formData.get("document_type")).toBe("budget");
   });
@@ -162,6 +179,7 @@ describe("uploadDocument", () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: false,
       status: 413,
@@ -198,10 +216,87 @@ describe("uploadDocument", () => {
     expect(mockedHandleAuthErrorStatus).toHaveBeenCalledWith(401, expect.any(String));
   });
 
+  it("da por aceptada la subida que el servidor sí guardó cuando el navegador pierde la respuesta", async () => {
+    // Defecto real del piloto: el backend responde 202 y guarda el documento, pero el navegador
+    // se queda sin respuesta («Failed to fetch»). La interfaz decía que la subida había fallado y
+    // dejaba el diálogo abierto, así que la persona volvía a subir y creaba un duplicado.
+    const { uploadDocument } = await import("./index");
+
+    mockBackendUrl("https://backend.example/api/v1");
+    mockDocumentRegisterBeforeUpload([]);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    // El servidor sí lo guardó: el documento aparece en el registro con su nombre y su tamaño.
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: "doc-guardado",
+            filename: "contract.pdf",
+            document_type: "contract",
+            file_size_bytes: 8,
+          },
+        ],
+      }),
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).resolves.toEqual({
+      id: "doc-guardado",
+      task_id: null,
+    });
+  });
+
+  it("no da por aceptada una subida que no aparece en el registro del proyecto", async () => {
+    const { uploadDocument } = await import("./index");
+
+    mockBackendUrl("https://backend.example/api/v1");
+    // Las consultas al registro responden vacío; sólo la subida se queda sin respuesta.
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ items: [] }),
+    });
+    mockDocumentRegisterBeforeUpload([]);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      /No se pudo completar la subida/,
+    );
+  }, 15_000);
+
+  it("no confunde un documento anterior con el de esta subida", async () => {
+    const { uploadDocument } = await import("./index");
+
+    const previous = {
+      id: "doc-anterior",
+      filename: "contract.pdf",
+      document_type: "contract",
+      file_size_bytes: 8,
+    };
+    mockBackendUrl("https://backend.example/api/v1");
+    // El registro sólo contiene el documento que ya estaba antes de subir.
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ items: [previous] }),
+    });
+    mockDocumentRegisterBeforeUpload([previous]);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      /No se pudo completar la subida/,
+    );
+  }, 15_000);
+
   it("prefers an explicit fresh auth token override for direct uploads", async () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
+    mockDocumentRegisterBeforeUpload();
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: vi.fn().mockResolvedValue({ id: "doc-1", task_id: "task-1" }),

@@ -56,8 +56,21 @@ function defaultDocumentTypeForFile(fileName: string): DocumentType {
   return "other";
 }
 
+/**
+ * Textos del navegador para una petición que se quedó sin respuesta. No se enseñan: la interfaz
+ * habla español y «Failed to fetch» no le dice nada a quien está subiendo un contrato.
+ */
+const BROWSER_NETWORK_ERROR_TEXT = [
+  /failed to fetch/i,
+  /networkerror/i,
+  /network error/i,
+  /load failed/i,
+  /network request failed/i,
+  /aborted/i,
+];
+
 function formatUploadFailureMessage(error: unknown): string {
-  const rawMessage = error instanceof Error ? error.message : "Error al subir";
+  const rawMessage = error instanceof Error ? error.message : "";
   const statusMatch = rawMessage.match(/(\d{3})$/);
 
   if (statusMatch) {
@@ -68,7 +81,15 @@ function formatUploadFailureMessage(error: unknown): string {
     ].join(" ");
   }
 
-  return `No se pudo completar la subida en este momento. ${rawMessage}`;
+  if (rawMessage.length > 0 && !BROWSER_NETWORK_ERROR_TEXT.some((pattern) => pattern.test(rawMessage))) {
+    return `No se pudo completar la subida en este momento. ${rawMessage}`;
+  }
+
+  return [
+    "No se pudo completar la subida en este momento.",
+    "No se ha podido confirmar con el servidor y el archivo no aparece en el registro del proyecto.",
+    "Inténtalo de nuevo en unos instantes.",
+  ].join(" ");
 }
 
 export function DocumentUploadDropzone({

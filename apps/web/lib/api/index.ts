@@ -245,6 +245,91 @@ async function resolveUploadBaseUrl(): Promise<string> {
   return env.API_BASE_URL;
 }
 
+/** Cuántas veces se pregunta al servidor si la subida llegó antes de darla por fallida. */
+const UPLOAD_RECONCILE_ATTEMPTS = 4;
+/** Espera entre consultas: el servidor puede tardar unos segundos en guardar el documento. */
+const UPLOAD_RECONCILE_DELAY_MS = 1_200;
+
+/** Lo que se le dice a la persona cuando la subida no se pudo confirmar. Nunca en inglés. */
+export const UPLOAD_UNCONFIRMED_MESSAGE =
+  "No se pudo completar la subida: el servidor no respondió y el archivo no aparece en el registro del proyecto. Inténtalo de nuevo.";
+
+type UploadedDocumentSummary = {
+  id: string;
+  filename: string;
+  document_type?: string | null;
+  file_size_bytes?: number | null;
+};
+
+function waitForReconciliation(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Los documentos del proyecto, leídos con la misma identidad y el mismo camino que la subida.
+ * `null` cuando no se pudo leer: entonces no se reconcilia nada, porque sin la lista no se puede
+ * distinguir un documento recién guardado de uno que ya estaba.
+ */
+async function listProjectDocumentsForUpload(
+  uploadBaseUrl: string,
+  projectId: string,
+  headers: Record<string, string>,
+): Promise<UploadedDocumentSummary[] | null> {
+  try {
+    const response = await fetch(
+      `${uploadBaseUrl}/projects/${projectId}/documents?limit=100`,
+      { headers, cache: "no-store" },
+    );
+    if (!response.ok) {
+      return null;
+    }
+    const payload = (await response.json()) as { items?: UploadedDocumentSummary[] };
+    return payload.items ?? [];
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * El navegador perdió la respuesta de la subida (un `fetch` que se rechaza sin código HTTP,
+ * «Failed to fetch»). El servidor pudo aceptarla y guardar el archivo igualmente, así que no se
+ * puede afirmar que falló: se pregunta al servidor por el documento que esa subida habría creado.
+ * Devuelve el documento sólo si es nuevo respecto de la foto tomada antes de subir, con el mismo
+ * nombre y el mismo tamaño; si no aparece, `null` y quien llama informa del fallo.
+ */
+async function reconcileUploadWithoutResponse(options: {
+  uploadBaseUrl: string;
+  projectId: string;
+  headers: Record<string, string>;
+  fileName: string;
+  fileSize: number;
+  documentType: DocumentType;
+  knownDocumentIds: Set<string>;
+}): Promise<{ id: string; task_id: string | null } | null> {
+  const { uploadBaseUrl, projectId, headers, fileName, fileSize, documentType, knownDocumentIds } =
+    options;
+
+  for (let attempt = 0; attempt < UPLOAD_RECONCILE_ATTEMPTS; attempt += 1) {
+    await waitForReconciliation(UPLOAD_RECONCILE_DELAY_MS);
+    const documents = await listProjectDocumentsForUpload(uploadBaseUrl, projectId, headers);
+    if (!documents) {
+      continue;
+    }
+    const match = documents.find(
+      (document) =>
+        !knownDocumentIds.has(document.id) &&
+        document.filename === fileName &&
+        (document.document_type == null || document.document_type === documentType) &&
+        (typeof document.file_size_bytes !== "number" || document.file_size_bytes === fileSize),
+    );
+    if (match) {
+      return { id: match.id, task_id: null };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Upload a document to a project.
  *
@@ -288,7 +373,38 @@ export async function uploadDocument(
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
   const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
-  let response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+
+  // Foto del registro ANTES de subir: si el navegador pierde la respuesta, el documento que haya
+  // creado esta subida se reconoce por no estar en esta lista.
+  const knownDocuments = await listProjectDocumentsForUpload(uploadBaseUrl, projectId, headers);
+  const knownDocumentIds = new Set((knownDocuments ?? []).map((document) => document.id));
+
+  const reconcile = async (): Promise<{ id: string; task_id: string | null }> => {
+    if (knownDocuments === null) {
+      throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+    }
+    const accepted = await reconcileUploadWithoutResponse({
+      uploadBaseUrl,
+      projectId,
+      headers,
+      fileName: file.name,
+      fileSize: file.size,
+      documentType,
+      knownDocumentIds,
+    });
+    if (accepted) {
+      return accepted;
+    }
+    throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+  } catch {
+    // Sin código HTTP: la petición no obtuvo respuesta. El servidor pudo aceptarla igualmente.
+    return reconcile();
+  }
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
@@ -300,11 +416,15 @@ export async function uploadDocument(
     }
     if (outcome.kind === "ok") {
       // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
-      response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
-        body: formData,
-      });
+      try {
+        response = await fetch(uploadUrl, {
+          method: "POST",
+          headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
+          body: formData,
+        });
+      } catch {
+        return reconcile();
+      }
       if (response.status === 401 && requestKey !== getAuthContextKey()) {
         throw new AuthContextChangedError();
       }
