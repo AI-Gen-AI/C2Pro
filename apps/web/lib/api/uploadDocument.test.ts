@@ -252,13 +252,14 @@ describe("uploadDocument", () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
-    // Las consultas al registro responden vacío; sólo la subida se queda sin respuesta.
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({ items: [] }),
-    });
+    // Las consultas al registro responden vacío; toda subida se queda sin respuesta, también el
+    // reintento por el proxy del mismo origen.
+    fetchMock.mockImplementation((url: string) =>
+      String(url).endsWith("/documents?limit=100")
+        ? Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) })
+        : Promise.reject(new TypeError("Failed to fetch")),
+    );
     mockDocumentRegisterBeforeUpload([]);
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
 
@@ -277,13 +278,14 @@ describe("uploadDocument", () => {
       file_size_bytes: 8,
     };
     mockBackendUrl("https://backend.example/api/v1");
-    // El registro sólo contiene el documento que ya estaba antes de subir.
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: vi.fn().mockResolvedValue({ items: [previous] }),
-    });
+    // El registro sólo contiene el documento que ya estaba antes de subir, y el reintento por el
+    // proxy tampoco llega.
+    fetchMock.mockImplementation((url: string) =>
+      String(url).endsWith("/documents?limit=100")
+        ? Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [previous] }) })
+        : Promise.reject(new TypeError("Failed to fetch")),
+    );
     mockDocumentRegisterBeforeUpload([previous]);
-    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
 
@@ -291,6 +293,78 @@ describe("uploadDocument", () => {
       /No se pudo completar la subida/,
     );
   }, 15_000);
+
+  it("reintenta por el proxy del mismo origen cuando el backend no deja leer la respuesta por CORS", async () => {
+    // Causa raíz del defecto del piloto: la subida directa al backend recibe un 202 sin
+    // `Access-Control-Allow-Origin`, el navegador tira la respuesta y el `fetch` se rechaza. El
+    // proxy del mismo origen no depende de ese CORS: se reintenta por ahí, y sólo después de
+    // comprobar que el servidor no guardó ya el documento.
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument } = await import("./index");
+
+    const seen: string[] = [];
+    fetchMock.mockImplementation((url: string) => {
+      const target = String(url);
+      seen.push(target);
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.endsWith("/documents?limit=100")) {
+        return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
+      }
+      if (target.startsWith("https://backend.example")) {
+        // El backend no devuelve nada que el navegador pueda leer: es lo que ve Chromium.
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 202,
+        json: vi.fn().mockResolvedValue({ id: "doc-por-proxy", task_id: "task-proxy" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).resolves.toEqual({
+      id: "doc-por-proxy",
+      task_id: "task-proxy",
+    });
+    expect(seen).toContain("/api/projects/proj_live_001/documents");
+  }, 15_000);
+
+  it("no reintenta por el proxy un archivo que no cabe en él", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument } = await import("./index");
+
+    const seen: string[] = [];
+    fetchMock.mockImplementation((url: string) => {
+      const target = String(url);
+      seen.push(target);
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.endsWith("/documents?limit=100")) {
+        return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
+      }
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+
+    // 5 MB: por encima del tope del proxy, así que reintentar daría 413.
+    const big = new File([new Uint8Array(5 * 1024 * 1024)], "grande.pdf", {
+      type: "application/pdf",
+    });
+
+    await expect(uploadDocument("proj_live_001", big, "contract")).rejects.toThrow(
+      /No se pudo completar la subida/,
+    );
+    expect(seen.some((target) => target.startsWith("/api/projects/"))).toBe(false);
+  }, 20_000);
 
   it("prefers an explicit fresh auth token override for direct uploads", async () => {
     const { uploadDocument } = await import("./index");

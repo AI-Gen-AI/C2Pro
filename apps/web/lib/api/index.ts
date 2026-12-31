@@ -250,6 +250,13 @@ const UPLOAD_RECONCILE_ATTEMPTS = 4;
 /** Espera entre consultas: el servidor puede tardar unos segundos en guardar el documento. */
 const UPLOAD_RECONCILE_DELAY_MS = 1_200;
 
+/**
+ * Tope de cuerpo del proxy del mismo origen (funciones serverless de Vercel, ~4,5 MB). Por encima
+ * de esto la subida tiene que ir directa al backend, y entonces depende de que su CORS permita el
+ * origen del frontend.
+ */
+export const PROXY_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
 /** Lo que se le dice a la persona cuando la subida no se pudo confirmar. Nunca en inglés. */
 export const UPLOAD_UNCONFIRMED_MESSAGE =
   "No se pudo completar la subida: el servidor no respondió y el archivo no aparece en el registro del proyecto. Inténtalo de nuevo.";
@@ -379,11 +386,11 @@ export async function uploadDocument(
   const knownDocuments = await listProjectDocumentsForUpload(uploadBaseUrl, projectId, headers);
   const knownDocumentIds = new Set((knownDocuments ?? []).map((document) => document.id));
 
-  const reconcile = async (): Promise<{ id: string; task_id: string | null }> => {
+  const reconcile = async (): Promise<{ id: string; task_id: string | null } | null> => {
     if (knownDocuments === null) {
-      throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+      return null;
     }
-    const accepted = await reconcileUploadWithoutResponse({
+    return reconcileUploadWithoutResponse({
       uploadBaseUrl,
       projectId,
       headers,
@@ -392,18 +399,60 @@ export async function uploadDocument(
       documentType,
       knownDocumentIds,
     });
+  };
+
+  const post = (url: string, requestHeaders: Record<string, string>): Promise<Response> =>
+    fetch(url, { method: "POST", headers: requestHeaders, body: formData });
+
+  // El proxy del mismo origen, sólo si la aplicación lo usa (base relativa). Cuando la base es
+  // absoluta no hay proxy al que recurrir.
+  const sameOriginBaseUrl = /^https?:\/\//i.test(env.API_BASE_URL) ? null : env.API_BASE_URL;
+  const canRetryThroughProxy =
+    sameOriginBaseUrl !== null &&
+    uploadBaseUrl !== sameOriginBaseUrl &&
+    file.size <= PROXY_UPLOAD_MAX_BYTES;
+
+  /**
+   * La petición se quedó sin respuesta (red o CORS). Orden: primero se pregunta al servidor si el
+   * documento existe (pudo guardarlo igualmente); si no existe y el archivo cabe, se reintenta por
+   * el proxy del mismo origen, que no depende del CORS del backend. Nunca se reintenta antes de
+   * comprobar: eso crearía un duplicado.
+   */
+  type Recovery =
+    | { kind: "accepted"; document: { id: string; task_id: string | null } }
+    | { kind: "response"; response: Response };
+
+  const recoverFromLostResponse = async (): Promise<Recovery | null> => {
+    const accepted = await reconcile();
     if (accepted) {
-      return accepted;
+      return { kind: "accepted", document: accepted };
     }
-    throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+    if (!canRetryThroughProxy) {
+      return null;
+    }
+    try {
+      return {
+        kind: "response",
+        response: await post(`${sameOriginBaseUrl}/projects/${projectId}/documents`, headers),
+      };
+    } catch {
+      return null;
+    }
   };
 
   let response: Response;
   try {
-    response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+    response = await post(uploadUrl, headers);
   } catch {
     // Sin código HTTP: la petición no obtuvo respuesta. El servidor pudo aceptarla igualmente.
-    return reconcile();
+    const recovered = await recoverFromLostResponse();
+    if (!recovered) {
+      throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+    }
+    if (recovered.kind === "accepted") {
+      return recovered.document;
+    }
+    response = recovered.response;
   }
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
@@ -423,7 +472,14 @@ export async function uploadDocument(
           body: formData,
         });
       } catch {
-        return reconcile();
+        const recovered = await recoverFromLostResponse();
+        if (!recovered) {
+          throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
+        }
+        if (recovered.kind === "accepted") {
+          return recovered.document;
+        }
+        response = recovered.response;
       }
       if (response.status === 401 && requestKey !== getAuthContextKey()) {
         throw new AuthContextChangedError();
