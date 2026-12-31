@@ -50,12 +50,6 @@ export default defineConfig({
         glob: "**/waitlist/route.test.ts",
         pool: "forks",
       },
-      {
-        // Monta la pantalla real y deja correr el uploadDocument de verdad: necesita su propio
-        // registro de módulos, sin el `@/lib/api` simulado de las pruebas del componente.
-        glob: "**/uploads/subida-respuesta-perdida.test.tsx",
-        pool: "forks",
-      },
     ],
     setupFiles: ["./vitest.setup.ts", "./src/tests/setup.ts"],
     server: {
