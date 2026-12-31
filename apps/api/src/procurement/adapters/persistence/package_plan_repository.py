@@ -289,6 +289,80 @@ class PackagePlanRepository:
         """), {**self.scope, "code": item_code})
         return "already_linked" if known else "unknown_line"
 
+    async def read_package_contracted_parts(self, package_id: UUID) -> list[dict[str, Any]]:
+        """Partidas contratadas de este paquete, con lo que hace falta para elegirlas."""
+
+        result = await self.db.execute(text("""
+            SELECT l.item_code, f.description, f.amount, f.currency
+            FROM procurement_package_budget_lines l
+            JOIN budget_forecast_lines f
+              ON f.tenant_id = l.tenant_id AND f.project_id = l.project_id
+             AND f.role = 'contracted' AND f.item_code = l.item_code
+            WHERE l.tenant_id = :tenant AND l.project_id = :project AND l.package_id = :package
+              AND l.role = 'contracted'
+            ORDER BY l.item_code
+        """), {**self.scope, "package": package_id})
+        return [
+            {
+                "item_code": row["item_code"],
+                "description": row["description"],
+                "amount": _cents(row["amount"]),
+                "currency": row["currency"],
+            }
+            for row in result.mappings()
+        ]
+
+    async def link_contracted_part(self, package_id: UUID, *, item_code: str, actor_id: UUID) -> str:
+        """Cuelga una partida contratada del proyecto de este paquete.
+
+        Returns "linked", "already_linked" or "unknown_part" (el proyecto no tiene esa partida
+        contratada, así que el paquete no puede colgar de ella).
+        """
+
+        if not await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM budget_forecast_lines
+                WHERE tenant_id = :tenant AND project_id = :project
+                  AND role = 'contracted' AND item_code = :code
+            )
+        """), {**self.scope, "code": item_code}):
+            return "unknown_part"
+        linked = await self.db.scalar(text("""
+            INSERT INTO procurement_package_budget_lines
+                (id, tenant_id, project_id, package_id, role, item_code, created_by)
+            VALUES (:id, :tenant, :project, :package, 'contracted', :code, :actor)
+            ON CONFLICT (tenant_id, project_id, package_id, role, item_code) DO NOTHING
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code, "actor": actor_id, "id": uuid4()})
+        return "linked" if linked is not None else "already_linked"
+
+    async def unlink_contracted_part(self, package_id: UUID, item_code: str) -> str:
+        """Quita la partida del paquete si no le cuelga ninguna línea de coste.
+
+        Returns "removed", "not_linked" or "has_cost_lines": una línea de coste sin su partida
+        se quedaría colgando de nada, así que primero se desenlazan sus líneas.
+        """
+
+        if await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM procurement_package_budget_lines child
+                JOIN procurement_package_budget_lines parent
+                  ON parent.tenant_id = child.tenant_id AND parent.project_id = child.project_id
+                 AND parent.package_id = child.package_id AND parent.id = child.parent_budget_line_id
+                WHERE child.tenant_id = :tenant AND child.project_id = :project
+                  AND child.package_id = :package AND child.role = 'cost_baseline'
+                  AND parent.role = 'contracted' AND parent.item_code = :code
+            )
+        """), {**self.scope, "package": package_id, "code": item_code}):
+            return "has_cost_lines"
+        removed = await self.db.scalar(text("""
+            DELETE FROM procurement_package_budget_lines
+            WHERE tenant_id = :tenant AND project_id = :project AND package_id = :package
+              AND role = 'contracted' AND item_code = :code
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code})
+        return "removed" if removed is not None else "not_linked"
+
     async def unlink_cost_line(self, package_id: UUID, item_code: str) -> bool:
         removed = await self.db.scalar(text("""
             DELETE FROM procurement_package_budget_lines
