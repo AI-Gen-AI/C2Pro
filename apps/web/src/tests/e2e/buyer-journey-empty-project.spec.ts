@@ -51,7 +51,6 @@ const FIXTURE_DIR = path.join(process.cwd(), "src", "tests", "e2e", "test-data",
 const CONTRACT_FILE = path.join(FIXTURE_DIR, "triplet-contract.docx");
 const BUDGET_FILE = path.join(FIXTURE_DIR, "triplet-budget.xlsx");
 const SCHEDULE_FILE = path.join(FIXTURE_DIR, "triplet-schedule.xlsx");
-const WBS_SOURCE = path.join(process.cwd(), "src", "tests", "e2e", "test-data", "jan-p0", "wbs-recorrido.csv");
 const WBS_DRAFT_TITLE = "WBS del recorrido desde proyecto vacío";
 
 const manifest = JSON.parse(readFileSync(path.join(FIXTURE_DIR, "triplet.manifest.json"), "utf8")) as {
@@ -231,35 +230,47 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
     });
 
     // ── 7. WBS: cargar, enviar y aprobar ─────────────────────────────────────────────────
-    await test.step("carga su WBS, la envía a aprobación y la aprueba", async () => {
+    await test.step("crea su WBS en el panel gobernado, la envía a aprobación y la aprueba", async () => {
       await openSection(page, projectId, "wbs");
-      await page.setInputFiles("#wbs-import-file", WBS_SOURCE);
-      // La carga de WBS puede ofrecerse en más de un sitio de la página: se usa la primera, que es
-      // la del formulario de estructura.
-      await page.getByRole("button", { name: "Cargar y revisar" }).first().click();
-      await expect(
-        page.getByRole("heading", { name: new RegExp(`^Vista previa: ${path.basename(WBS_SOURCE)}`) }),
-        "la carga de la WBS debe devolver su vista previa",
-      ).toBeVisible({ timeout: 60_000 });
-      await page.getByLabel("Título del borrador").fill(WBS_DRAFT_TITLE);
-      await page.getByRole("button", { name: "Crear borrador editable" }).click();
-      await expect(
-        page.getByText("Borrador creado. Puedes editarlo abajo antes de enviarlo a aprobación."),
-        "la carga tiene que dejar un borrador gobernado",
-      ).toBeVisible({ timeout: 60_000 });
+      const panel = page.getByTestId("governed-wbs-change-sets-panel");
+      await expect(panel, "el panel de cambios de la WBS debe cargar").toBeVisible({ timeout: 60_000 });
+      await page.getByLabel("New change set title").fill(WBS_DRAFT_TITLE);
+      await page.getByRole("button", { name: "Create draft" }).first().click();
+      const tree = page.getByTestId("governed-wbs-candidate-tree");
 
-      await page.getByRole("button", { name: "Submit for review" }).first().click();
-      const decision = page.getByTestId("governed-wbs-decision-panel");
-      await expect(decision, "el borrador enviado abre la decisión de aprobación").toBeVisible({ timeout: 90_000 });
-      await page.getByRole("button", { name: "Approve submitted change set" }).first().click();
+      // Nodo raíz del proyecto.
+      await page.getByLabel("Candidate node code").fill("1");
+      await page.getByLabel("Candidate node name").fill("Obra del recorrido");
+      await page.getByRole("button", { name: "Add candidate node" }).click();
+      await expect(tree, "el nodo raíz tiene que estar en el borrador").toContainText("Obra del recorrido", {
+        timeout: 60_000,
+      });
+
+      // Nodo de trabajo bajo el raíz: es el que el paquete podrá enlazar.
+      await page.getByLabel("Candidate node code").fill("1.2");
+      await page.getByLabel("Candidate node name").fill("Estructura metálica");
+      await page.getByLabel("Candidate parent").selectOption({ index: 1 });
+      await page.getByRole("button", { name: "Add candidate node" }).click();
+      await expect(tree, "el nodo de trabajo tiene que estar en el borrador").toContainText(
+        "Estructura metálica",
+        { timeout: 60_000 },
+      );
+
+      await page.getByRole("button", { name: "Submit for review" }).click();
+      await expect(
+        page.getByTestId("governed-wbs-decision-panel"),
+        "el borrador enviado abre la decisión de aprobación",
+      ).toBeVisible({ timeout: 90_000 });
+      await page.getByRole("button", { name: "Approve submitted change set" }).click();
       await expect(
         page.getByTestId("wbs-authority-label"),
         "tras aprobar, el proyecto tiene que enseñar su WBS aprobada",
       ).toContainText(/aprobad/i, { timeout: 90_000 });
-      await expect(page.getByTestId("wbs-item-code-1.2"), "el nodo cargado debe estar en el árbol").toBeVisible({
-        timeout: 30_000,
-      });
-      console.log("M-5b WBS cargada y aprobada");
+      await expect(
+        page.getByTestId("wbs-item-code-1.2"),
+        "el nodo aprobado tiene que estar en el árbol del proyecto",
+      ).toBeVisible({ timeout: 30_000 });
+      console.log("M-5b WBS creada y aprobada");
     });
 
     // ── 8. Un paquete de compra enlazado a la WBS aprobada ───────────────────────────────

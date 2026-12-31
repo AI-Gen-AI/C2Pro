@@ -252,10 +252,14 @@ test.describe("M-5 recorrido del comprador (Demo-EPC-01)", () => {
       packageCostRow,
       "sin presupuesto aprobado, contratado y coste previsto se leen «sin dato»",
     ).toContainText("sin dato");
-    await expect(
-      packageCostRow,
-      "un importe que no existe no se pinta como cero",
-    ).not.toContainText("0,00 EUR");
+    // El importe comprado contiene la cadena «0,00 EUR» dentro de «1.250.000,00 EUR», así que la
+    // comprobación se hace celda a celda: ninguna celda es exactamente un cero.
+    const cells = (await packageCostRow.locator("th, td").allInnerTexts()).map((cell) => cell.trim());
+    expect(cells, "ninguna celda puede ser un cero inventado").not.toContain("0,00 EUR");
+    expect(
+      cells.filter((cell) => cell === "sin dato").length,
+      "contratado, coste previsto, desviación y margen se leen «sin dato»",
+    ).toBeGreaterThanOrEqual(2);
     console.log("M-5 tabla de importes del plan verificada: comprado con importe, resto sin dato");
 
     // ── 7. El calendario de compras ─────────────────────────────────────────────────────
