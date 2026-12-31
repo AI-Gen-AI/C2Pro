@@ -35,6 +35,7 @@ def _package(reference: str) -> dict:
         "wbs_history": [],
         "current_status": None,
         "status_history": [],
+        "critical": False,
     }
 
 

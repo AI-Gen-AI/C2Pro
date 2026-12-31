@@ -1,0 +1,55 @@
+# Ensayo de restauración de las copias de seguridad (plan M-4) — evidencia
+#
+# Fecha: 2026-12-30, 17:20 CET
+# Base: integration/journey-v1 @ 1677aec2 (antes de aplicar este parche)
+# Comando: PGBIN=<binarios de PostgreSQL 16.2> ops/backup/tests/restore-drill.sh
+# Entorno: PostgreSQL 16.2 desechable (initdb + pg_ctl en /tmp), age 1.2.0,
+#          awscli 1.46.3, Python 3.10, stub local de S3 (tests/s3_stub.py).
+# Datos: sintéticos (tests/seed-drill.sql). Ni un dato real, ni una credencial.
+# Resultado: DRILL RESULT: PASS (checks=23)
+#
+# Líneas citadas en el README y en la PR:
+#   - backup_ok  (copia cifrada y subida, retención aplicada)
+#   - restore_ok (restauración verificada en base nueva)
+#
+drill_step=1_initdb
+source tables=4 rows=10 policies=2 alembic=20260403_0003
+CHECK origen sembrado con datos sintéticos y RLS          PASS
+drill_step=2_stub_s3
+CHECK stub S3 escuchando en 127.0.0.1:60605                PASS
+CHECK par de claves age generado (pública age1ptjg6c4g...) PASS
+CHECK sembrados 3 objetos previos en el prefijo (1 dentro de retención) PASS
+drill_step=3_backup
+2026-12-30T16:20:22Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261230T162018Z.dump.age bytes=6975 plain_bytes=6775 sha256=fdf781c8dfd94e6705978e0f1277be538e363a7dd3c074253a8db5aa50c14ba6 toc_entries=18 pruned=2 retention_days=14 elapsed_s=4
+CHECK backup.sh termina con éxito                         PASS
+CHECK el log declara event=backup_ok con clave             PASS
+CHECK objeto presente en el bucket (db-backups/piloto/c2pro-piloto-20261230T162018Z.dump.age) PASS
+CHECK metadatos .meta.json junto al objeto                 PASS
+CHECK huella del objeto coincide con la del log            PASS
+CHECK el objeto subido no contiene la cabecera PGDMP (va cifrado) PASS
+CHECK retención: conserva el objeto de 2 días            PASS
+CHECK retención: purga el objeto de 15 días              PASS
+CHECK retención: purga el objeto de 20 días              PASS
+drill_step=4_restore
+table=alembic_version rows=1
+table=analyses rows=3
+table=documents rows=4
+table=tenants rows=2
+2026-12-30T16:20:23Z event=restore_ok target_db=c2pro_drill_restore tables=4 rows=10 policies=2 alembic=20260403_0003 toc_entries=18 sha256=fdf781c8dfd94e6705978e0f1277be538e363a7dd3c074253a8db5aa50c14ba6 elapsed_s=0
+CHECK restore.sh termina con éxito                        PASS
+CHECK el log declara event=restore_ok                      PASS
+restored tables=4 rows=10 policies=2 alembic=20260403_0003
+CHECK mismo número de tablas que el origen (4)            PASS
+CHECK mismo número de filas que el origen (10)            PASS
+CHECK políticas RLS restauradas (2)                       PASS
+CHECK revisión de Alembic restaurada (20260403_0003)      PASS
+drill_step=5_guardrails
+CHECK rechaza una base con nombre no descartable           PASS
+CHECK   motivo citado en el log: target_db_not_scratch     PASS
+CHECK rechaza una base destino que ya tiene tablas         PASS
+CHECK   motivo citado en el log: target_not_empty          PASS
+
+DRILL backup_key=db-backups/piloto/c2pro-piloto-20261230T162018Z.dump.age
+DRILL source tables=4 rows=10 policies=2 alembic=20260403_0003
+DRILL restored tables=4 rows=10 policies=2 alembic=20260403_0003
+DRILL RESULT: PASS (checks=23)

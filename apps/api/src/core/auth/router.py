@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import settings
 from src.core.auth.models import User
 from src.core.auth.schemas import (
     AuthErrorResponse,
@@ -44,6 +45,17 @@ logger = structlog.get_logger()
 # ROUTER SETUP
 # ===========================================
 
+
+def require_local_auth_enabled() -> None:
+    """Deja pasar sólo si el backend sirve su propia autenticación.
+
+    Fuera de desarrollo y pruebas el registro y el login propios no existen: la respuesta es
+    la misma que la de una ruta que no está, para no anunciar que la hay.
+    """
+    if not settings.local_auth_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
@@ -65,6 +77,7 @@ router = APIRouter(
     "/register",
     response_model=RegisterResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_local_auth_enabled)],
     summary="Register new user and company",
     tags=["Authentication", "Public"],
     description="""
@@ -115,6 +128,7 @@ async def register(
 @router.post(
     "/login",
     response_model=LoginResponse,
+    dependencies=[Depends(require_local_auth_enabled)],
     summary="Login with email and password",
     description="""
     Authenticates a user with email and password.

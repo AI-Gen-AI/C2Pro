@@ -28,7 +28,7 @@ def _package_row() -> dict[str, object]:
         "baseline_id": BASELINE, "baseline_no": 1, "components": [], "wbs_history": [],
         "status_history": [], "required_on_site": None, "timing_confirmed_at": None,
         "timing_confirmed_by": None, "route_order_evidence_origin": None,
-        "route_order_evidence_ref": None, "lead_days": None,
+        "route_order_evidence_ref": None, "lead_days": None, "critical": False,
     }
 
 

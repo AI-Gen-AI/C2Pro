@@ -19,6 +19,7 @@ function packageView(id: string, reference: string, name: string) {
     wbs_history: [],
     current_status: null,
     status_history: [],
+    critical: false,
   };
 }
 
@@ -34,11 +35,11 @@ function plan(): ProcurementPlanView {
       packageView("p-open", "PKG-070", "Soportes"),
     ],
     deadlines: [
-      { package_id: "p-5", buy_by: "2027-02-15", days_remaining: 5, band: "tight", purchased: false, missing_reason: null },
-      { package_id: "p-45", buy_by: "2027-03-27", days_remaining: 45, band: "on_time", purchased: false, missing_reason: null },
-      { package_id: "p-bought", buy_by: "2027-02-12", days_remaining: 2, band: "tight", purchased: true, missing_reason: null },
-      { package_id: "p-late", buy_by: "2027-02-01", days_remaining: -9, band: "late", purchased: false, missing_reason: null },
-      { package_id: "p-open", buy_by: null, days_remaining: null, band: null, purchased: false, missing_reason: "timing_not_confirmed" },
+      { package_id: "p-5", buy_by: "2027-02-15", is_estimate: false, days_remaining: 5, band: "tight", purchased: false, missing_reason: null },
+      { package_id: "p-45", buy_by: "2027-03-27", is_estimate: false, days_remaining: 45, band: "on_time", purchased: false, missing_reason: null },
+      { package_id: "p-bought", buy_by: "2027-02-12", is_estimate: false, days_remaining: 2, band: "tight", purchased: true, missing_reason: null },
+      { package_id: "p-late", buy_by: "2027-02-01", is_estimate: false, days_remaining: -9, band: "late", purchased: false, missing_reason: null },
+      { package_id: "p-open", buy_by: null, is_estimate: false, days_remaining: null, band: null, purchased: false, missing_reason: "timing_not_confirmed" },
     ],
     coverage: [],
   };
