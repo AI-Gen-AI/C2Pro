@@ -46,14 +46,21 @@ Railway; la lista completa está en [`.env.example`](./.env.example).
 | --- | --- | --- | --- |
 | `BACKUP_DATABASE_URL` | sí | sí | Cadena de conexión del Postgres del piloto (referencia `${{Postgres.DATABASE_URL}}` dentro del proyecto de Railway). |
 | `AGE_PUBLIC_KEY` | sí | no | Clave pública `age1...` de la pareja que custodia Presidencia. |
-| `BACKUP_S3_ENDPOINT` | sí | no | `https://<account-id>.r2.cloudflarestorage.com`. |
+| `BACKUP_S3_ENDPOINT` | sí | no | `https://<account-id>.r2.cloudflarestorage.com`. Si el bucket está acogido a la jurisdicción UE de R2, el endpoint lleva el segmento `eu`: `https://<account-id>.eu.r2.cloudflarestorage.com`. |
 | `BACKUP_S3_BUCKET` | sí | no | Bucket dedicado a copias, distinto del de documentos. |
 | `BACKUP_S3_PREFIX` | no | no | Prefijo propio dentro del bucket. Por defecto `db-backups`. |
 | `BACKUP_AWS_ACCESS_KEY_ID` | sí | sí | Token de API de R2 limitado a ese bucket (Object Read & Write). |
 | `BACKUP_AWS_SECRET_ACCESS_KEY` | sí | sí | Igual. |
-| `BACKUP_S3_REGION` | no | no | `auto` para R2. |
+| `BACKUP_S3_REGION` | no | no | `auto` para R2, también con el endpoint de jurisdicción UE: R2 no usa regiones SigV4 reales. |
 | `BACKUP_ENV` | no | no | Etiqueta del entorno en el nombre del objeto. Por defecto `piloto`. |
 | `RETENTION_DAYS` | no | no | Días que se conservan. Por defecto y valor acordado: `14`. |
+
+Un bucket acogido a la **jurisdicción UE** de R2 garantiza la residencia de los
+datos en la Unión Europea y obliga a usar el endpoint con el segmento `eu`. La
+región de firma sigue siendo `auto`. Un bucket solo con ubicación europea
+(`WEUR`) coloca los datos en Europa Occidental, pero es una colocación *best
+effort* y no una garantía de residencia; para un argumento de DPA hay que usar la
+jurisdicción. Fuente: <https://developers.cloudflare.com/r2/reference/data-location/>.
 
 La clave **privada** de age no está en Railway ni en el repositorio: solo se usa
 al restaurar, en la máquina desde la que se restaura.
@@ -156,7 +163,7 @@ Nada de esto lo puede hacer Instinct: no tiene acceso a Railway ni a R2.
 | --- | --- | --- |
 | Bucket de R2 dedicado a copias | Nombre propuesto: `c2pro-piloto-backups`. Distinto del de documentos. | `BACKUP_S3_BUCKET` |
 | Token de API de R2 | Permiso **Object Read & Write**, limitado a ese bucket. Devuelve dos valores: Access Key ID y Secret Access Key. | `BACKUP_AWS_ACCESS_KEY_ID` y `BACKUP_AWS_SECRET_ACCESS_KEY` |
-| Endpoint de la cuenta R2 | `https://<account-id>.r2.cloudflarestorage.com` (el *account id* de Cloudflare, no el nombre del bucket). | `BACKUP_S3_ENDPOINT` |
+| Endpoint de la cuenta R2 | `https://<account-id>.r2.cloudflarestorage.com` (el *account id* de Cloudflare, no el nombre del bucket). Con jurisdicción UE: `https://<account-id>.eu.r2.cloudflarestorage.com`. | `BACKUP_S3_ENDPOINT` |
 | Pareja de claves age | Pública (`age1...`) al servicio; privada a custodia de Dirección, fuera de Railway y fuera del repositorio. | `AGE_PUBLIC_KEY` |
 | Cadena de conexión del Postgres del piloto | Referencia `${{Postgres.DATABASE_URL}}` dentro del proyecto de Railway. | `BACKUP_DATABASE_URL` |
 | Capacidad del bucket | Ver cálculo abajo. Propuesta: 25 GB con aviso al 80 %. | — |
