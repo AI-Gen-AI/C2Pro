@@ -6,7 +6,7 @@
 # familia que el servidor, sin instalar clientes de terceros. age cifra el
 # volcado y awscli lo sube a R2 (S3 compatible). El contenedor arranca, hace una
 # copia y termina; la periodicidad la pone Railway (railway.json).
-FROM postgres:17-bookworm
+FROM postgres:18-bookworm
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends age awscli ca-certificates \
@@ -15,7 +15,8 @@ RUN apt-get update \
 COPY backup.sh restore.sh entrypoint.sh /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/backup.sh /usr/local/bin/restore.sh /usr/local/bin/entrypoint.sh \
     && mkdir -p /var/lib/c2pro-backup \
-    && chown postgres:postgres /var/lib/c2pro-backup
+    && chown postgres:postgres /var/lib/c2pro-backup \
+    && chmod 700 /var/lib/c2pro-backup
 
 USER postgres
 WORKDIR /var/lib/c2pro-backup

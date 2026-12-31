@@ -57,7 +57,7 @@ prune_old_objects() {
     --bucket "${BACKUP_S3_BUCKET}" \
     --prefix "${OBJECT_PREFIX}/" \
     --query 'Contents[].[Key,LastModified]' \
-    --output text 2>/dev/null || true)
+    --output text) || return 1
   while IFS=$'\t' read -r key last_modified; do
     [[ -n "${key:-}" ]] || continue
     case "${key}" in
@@ -75,8 +75,13 @@ prune_old_objects() {
     local payload
     payload=$(printf '{"Objects":[%s],"Quiet":true}' \
       "$(printf '{"Key":"%s"},' "${stale[@]}" | sed 's/,$//')")
-    aws_s3 s3api delete-objects --bucket "${BACKUP_S3_BUCKET}" --delete "${payload}" >/dev/null \
-      || return 1
+    # delete-objects puede devolver 200 con objetos que no borró: se miran.
+    delete_errors=$(aws_s3 s3api delete-objects --bucket "${BACKUP_S3_BUCKET}" \
+      --delete "${payload}" --query 'Errors' --output text 2>&1) || return 1
+    if [[ -n "${delete_errors}" && "${delete_errors}" != "None" ]]; then
+      printf 'delete_errors=%s\n' "${delete_errors}" >&2
+      return 1
+    fi
   fi
   printf '%s' "${#stale[@]}"
 }
@@ -89,6 +94,7 @@ require_env BACKUP_DATABASE_URL AGE_PUBLIC_KEY BACKUP_S3_ENDPOINT \
 
 [[ "${ENV_NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "invalid_backup_env:${ENV_NAME}"
 [[ "${RETENTION_DAYS}" =~ ^[0-9]+$ ]] || fail "invalid_retention_days:${RETENTION_DAYS}"
+(( RETENTION_DAYS >= 1 )) || fail "invalid_retention_days:${RETENTION_DAYS}"
 [[ "${AGE_PUBLIC_KEY}" == age1* ]] || fail invalid_age_public_key
 
 command -v pg_dump >/dev/null || fail pg_dump_not_found
@@ -105,6 +111,7 @@ export PGCONNECT_TIMEOUT=15
 
 umask 077
 mkdir -p "${WORKDIR}"
+chmod 700 "${WORKDIR}"
 plain="${WORKDIR}/dump.custom"
 enc="${WORKDIR}/dump.age"
 
