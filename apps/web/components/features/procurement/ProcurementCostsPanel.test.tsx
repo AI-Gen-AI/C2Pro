@@ -18,6 +18,8 @@ const spies = vi.hoisted(() => ({
     { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" },
     { item_code: "3.3", description: null, amount: "2500.00", currency: "EUR" },
   ],
+  // Las partidas que ya cuelgan del paquete abierto.
+  packageParts: [] as { item_code: string }[],
   // Las líneas del detalle del paquete, que llegan aparte del plan.
   lines: [
     { item_code: "1.1", parent_item_code: "1", amount: "400.00", currency: "EUR" },
@@ -99,6 +101,10 @@ vi.mock("@tanstack/react-query", () => ({
   // Las opciones las ponen los módulos que piden los datos: aquí solo se ejecutan, y cada
   // consulta recibe lo suyo según su clave (el plan de partidas no es el detalle del paquete).
   useQuery: (options: { queryKey: readonly unknown[] }) => {
+    if (options.queryKey[0] === "procurement-package-contracted-parts") {
+      // Lo que cuelga del paquete abierto: por defecto nada, y las pruebas lo encienden.
+      return { data: spies.packageParts, isLoading: false, isError: false };
+    }
     if (options.queryKey[0] === "procurement-plan-contracted-parts") {
       return {
         data: spies.partsError ? undefined : spies.parts,

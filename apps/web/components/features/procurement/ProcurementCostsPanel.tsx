@@ -131,7 +131,8 @@ function OpenPackageCosts({
     <PackageCostsEditor
       reference={reference}
       packageContractedParts={
-        packageContractedParts ?? (parts.data ? parts.data.map((part) => part.item_code) : null)
+        packageContractedParts ??
+        (Array.isArray(parts.data) ? parts.data.map((part) => part.item_code) : null)
       }
       onLinkContractedPart={onLinkContractedPart}
       onUnlinkContractedPart={onUnlinkContractedPart}
