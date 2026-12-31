@@ -175,7 +175,7 @@ describe("uploadDocument", () => {
     expect(true).toBe(true);
   });
 
-  it("surfaces a clear message when the server rejects the file as too large (413)", async () => {
+  it("explica en español que el archivo es demasiado grande (413)", async () => {
     const { uploadDocument } = await import("./index");
 
     mockBackendUrl("https://backend.example/api/v1");
@@ -192,7 +192,7 @@ describe("uploadDocument", () => {
 
     await expect(
       uploadDocument("proj_live_001", file, "contract"),
-    ).rejects.toThrow(/too large/i);
+    ).rejects.toThrow(/demasiado grande/i);
   });
 
   it("routes 401 upload failures through shared auth handling", async () => {

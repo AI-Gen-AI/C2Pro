@@ -337,6 +337,136 @@ async function reconcileUploadWithoutResponse(options: {
   return null;
 }
 
+type UploadedDocument = { id: string; task_id: string | null };
+
+type UploadStep =
+  | { kind: "accepted"; document: UploadedDocument }
+  | { kind: "response"; response: Response };
+
+type UploadContext = {
+  projectId: string;
+  file: File;
+  documentType: DocumentType;
+  headers: Record<string, string>;
+  formData: FormData;
+  uploadBaseUrl: string;
+  uploadUrl: string;
+  knownDocuments: UploadedDocumentSummary[] | null;
+};
+
+/** El proxy del mismo origen, sólo si la aplicación lo usa (base relativa). */
+function sameOriginUploadBaseUrl(): string | null {
+  return /^https?:\/\//i.test(env.API_BASE_URL) ? null : env.API_BASE_URL;
+}
+
+function postUpload(
+  url: string,
+  headers: Record<string, string>,
+  body: FormData,
+): Promise<Response> {
+  return fetch(url, { method: "POST", headers, body });
+}
+
+/**
+ * La petición se quedó sin respuesta (red o CORS). Orden: primero se pregunta al servidor si el
+ * documento existe (pudo guardarlo igualmente); si no existe y el archivo cabe, se reintenta por
+ * el proxy del mismo origen, que no depende del CORS del backend. Nunca se reintenta antes de
+ * comprobar: eso crearía un duplicado.
+ */
+async function recoverUploadWithoutResponse(
+  context: UploadContext,
+  canRetryThroughProxy: boolean,
+): Promise<UploadStep | null> {
+  if (context.knownDocuments !== null) {
+    const accepted = await reconcileUploadWithoutResponse({
+      uploadBaseUrl: context.uploadBaseUrl,
+      projectId: context.projectId,
+      headers: context.headers,
+      fileName: context.file.name,
+      fileSize: context.file.size,
+      documentType: context.documentType,
+      knownDocumentIds: new Set(context.knownDocuments.map((document) => document.id)),
+    });
+    if (accepted) {
+      return { kind: "accepted", document: accepted };
+    }
+  }
+
+  const proxyBaseUrl = sameOriginUploadBaseUrl();
+  if (!canRetryThroughProxy || proxyBaseUrl === null) {
+    return null;
+  }
+  try {
+    const response = await postUpload(
+      `${proxyBaseUrl}/projects/${context.projectId}/documents`,
+      context.headers,
+      context.formData,
+    );
+    return { kind: "response", response };
+  } catch {
+    return null;
+  }
+}
+
+/** Un 401 de un token caducado: se refresca una vez y se repite con las mismas cabeceras. */
+async function replayUploadAfterRefresh(
+  context: UploadContext,
+  requestKey: string,
+  canRetryThroughProxy: boolean,
+): Promise<UploadStep> {
+  const outcome = await refreshAuthToken(requestKey);
+  if (outcome.kind === "stale") {
+    // The user/org changed since this upload was sent: never replay it under another identity.
+    throw new AuthContextChangedError();
+  }
+  if (outcome.kind !== "ok") {
+    return {
+      kind: "response",
+      response: await postUpload(context.uploadUrl, context.headers, context.formData),
+    };
+  }
+
+  try {
+    const response = await postUpload(
+      context.uploadUrl,
+      { ...context.headers, Authorization: `Bearer ${outcome.token}` },
+      context.formData,
+    );
+    if (response.status === 401 && requestKey !== getAuthContextKey()) {
+      throw new AuthContextChangedError();
+    }
+    return { kind: "response", response };
+  } catch (error) {
+    if (error instanceof AuthContextChangedError) {
+      throw error;
+    }
+    const recovered = await recoverUploadWithoutResponse(context, canRetryThroughProxy);
+    if (!recovered) {
+      throw new Error(UPLOAD_UNCONFIRMED_MESSAGE, { cause: error });
+    }
+    return recovered;
+  }
+}
+
+async function throwUploadFailure(
+  response: Response,
+  requestKey: string,
+  explicitIsCurrentSession: boolean,
+): Promise<never> {
+  if (explicitIsCurrentSession) {
+    handleAuthErrorStatus(response.status, requestKey);
+  }
+  if (response.status === 413) {
+    throw new Error(
+      "El archivo es demasiado grande para subirlo (413). Usa un archivo más pequeño.",
+    );
+  }
+  const errorData = await response
+    .json()
+    .catch(() => ({ detail: `La subida falló con el código ${response.status}.` }));
+  throw new Error(errorData.detail || `La subida falló con el código ${response.status}.`);
+}
+
 /**
  * Upload a document to a project.
  *
@@ -352,7 +482,7 @@ export async function uploadDocument(
     token?: string | null;
     tenantId?: string | null;
   },
-): Promise<{ id: string; task_id: string | null }> {
+): Promise<UploadedDocument> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("document_type", documentType);
@@ -379,73 +509,30 @@ export async function uploadDocument(
   }
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
-  const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
-
-  // Foto del registro ANTES de subir: si el navegador pierde la respuesta, el documento que haya
-  // creado esta subida se reconoce por no estar en esta lista.
-  const knownDocuments = await listProjectDocumentsForUpload(uploadBaseUrl, projectId, headers);
-  const knownDocumentIds = new Set((knownDocuments ?? []).map((document) => document.id));
-
-  const reconcile = async (): Promise<{ id: string; task_id: string | null } | null> => {
-    if (knownDocuments === null) {
-      return null;
-    }
-    return reconcileUploadWithoutResponse({
-      uploadBaseUrl,
-      projectId,
-      headers,
-      fileName: file.name,
-      fileSize: file.size,
-      documentType,
-      knownDocumentIds,
-    });
+  const proxyBaseUrl = sameOriginUploadBaseUrl();
+  const context: UploadContext = {
+    projectId,
+    file,
+    documentType,
+    headers,
+    formData,
+    uploadBaseUrl,
+    uploadUrl: `${uploadBaseUrl}/projects/${projectId}/documents`,
+    // Foto del registro ANTES de subir: si el navegador pierde la respuesta, el documento que haya
+    // creado esta subida se reconoce por no estar en esta lista.
+    knownDocuments: await listProjectDocumentsForUpload(uploadBaseUrl, projectId, headers),
   };
-
-  const post = (url: string, requestHeaders: Record<string, string>): Promise<Response> =>
-    fetch(url, { method: "POST", headers: requestHeaders, body: formData });
-
-  // El proxy del mismo origen, sólo si la aplicación lo usa (base relativa). Cuando la base es
-  // absoluta no hay proxy al que recurrir.
-  const sameOriginBaseUrl = /^https?:\/\//i.test(env.API_BASE_URL) ? null : env.API_BASE_URL;
   const canRetryThroughProxy =
-    sameOriginBaseUrl !== null &&
-    uploadBaseUrl !== sameOriginBaseUrl &&
+    proxyBaseUrl !== null &&
+    uploadBaseUrl !== proxyBaseUrl &&
     file.size <= PROXY_UPLOAD_MAX_BYTES;
-
-  /**
-   * La petición se quedó sin respuesta (red o CORS). Orden: primero se pregunta al servidor si el
-   * documento existe (pudo guardarlo igualmente); si no existe y el archivo cabe, se reintenta por
-   * el proxy del mismo origen, que no depende del CORS del backend. Nunca se reintenta antes de
-   * comprobar: eso crearía un duplicado.
-   */
-  type Recovery =
-    | { kind: "accepted"; document: { id: string; task_id: string | null } }
-    | { kind: "response"; response: Response };
-
-  const recoverFromLostResponse = async (): Promise<Recovery | null> => {
-    const accepted = await reconcile();
-    if (accepted) {
-      return { kind: "accepted", document: accepted };
-    }
-    if (!canRetryThroughProxy) {
-      return null;
-    }
-    try {
-      return {
-        kind: "response",
-        response: await post(`${sameOriginBaseUrl}/projects/${projectId}/documents`, headers),
-      };
-    } catch {
-      return null;
-    }
-  };
 
   let response: Response;
   try {
-    response = await post(uploadUrl, headers);
+    response = await postUpload(context.uploadUrl, headers, formData);
   } catch {
     // Sin código HTTP: la petición no obtuvo respuesta. El servidor pudo aceptarla igualmente.
-    const recovered = await recoverFromLostResponse();
+    const recovered = await recoverUploadWithoutResponse(context, canRetryThroughProxy);
     if (!recovered) {
       throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
     }
@@ -458,48 +545,15 @@ export async function uploadDocument(
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
   if (response.status === 401 && !hasExplicitCredentials) {
-    const outcome = await refreshAuthToken(requestKey);
-    if (outcome.kind === "stale") {
-      // The user/org changed since this upload was sent: never replay it under another identity.
-      throw new AuthContextChangedError();
+    const step = await replayUploadAfterRefresh(context, requestKey, canRetryThroughProxy);
+    if (step.kind === "accepted") {
+      return step.document;
     }
-    if (outcome.kind === "ok") {
-      // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
-      try {
-        response = await fetch(uploadUrl, {
-          method: "POST",
-          headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
-          body: formData,
-        });
-      } catch {
-        const recovered = await recoverFromLostResponse();
-        if (!recovered) {
-          throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
-        }
-        if (recovered.kind === "accepted") {
-          return recovered.document;
-        }
-        response = recovered.response;
-      }
-      if (response.status === 401 && requestKey !== getAuthContextKey()) {
-        throw new AuthContextChangedError();
-      }
-    }
+    response = step.response;
   }
 
   if (!response.ok) {
-    if (explicitIsCurrentSession) {
-      handleAuthErrorStatus(response.status, requestKey);
-    }
-    if (response.status === 413) {
-      throw new Error(
-        "File is too large to upload (413). Please use a smaller file.",
-      );
-    }
-    const errorData = await response
-      .json()
-      .catch(() => ({ detail: `Upload failed: ${response.status}` }));
-    throw new Error(errorData.detail || `Upload failed: ${response.status}`);
+    return throwUploadFailure(response, requestKey, explicitIsCurrentSession);
   }
 
   return response.json();
