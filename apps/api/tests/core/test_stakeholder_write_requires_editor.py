@@ -346,3 +346,20 @@ async def test_crear_en_proyecto_ajeno_es_proyecto_inexistente():
         )
 
     assert repository.added is None
+
+
+async def test_borrar_lo_que_existe_borra_y_confirma():
+    repository = _StakeholderRepository(existing=_stakeholder(uuid4(), uuid4()))
+    use_case = DeleteStakeholderUseCase(repository=repository)
+
+    await use_case.execute(stakeholder_id=repository.existing.id, tenant_id=uuid4())
+
+    assert repository.deleted is True
+    assert repository.committed is True
+
+
+async def test_por_http_una_clausula_inexistente_es_un_400_no_un_500(stakeholders_api):
+    stakeholders_api.create.execute.side_effect = ValueError("source_clause_id_not_found")
+    assert (await stakeholders_api.write_create()).status_code == 400
+    stakeholders_api.update.execute.side_effect = ValueError("source_clause_id_not_found")
+    assert (await stakeholders_api.write_update()).status_code == 400
