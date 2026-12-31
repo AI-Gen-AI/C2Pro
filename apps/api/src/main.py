@@ -57,6 +57,7 @@ from src.core.middleware import (
     RateLimitMiddleware,
     RequestLoggingMiddleware,
     TenantIsolationMiddleware,
+    UnhandledErrorMiddleware,
 )
 from src.core.observability.monitoring import configure_logging
 from src.core.observability.router import router as observability_router
@@ -283,6 +284,12 @@ def create_application() -> FastAPI:
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(TenantIsolationMiddleware)
+
+    # Un 500 no puede salir sin CORS: en Starlette el handler de `Exception` vive en
+    # ServerErrorMiddleware, por fuera de CORS, y el navegador convierte ese 500 en net::ERR_FAILED
+    # («Failed to fetch») aunque el documento se haya guardado. Este middleware va por dentro de
+    # CORS y responde el 500 por el camino normal, para que CORS le añada sus cabeceras.
+    app.add_middleware(UnhandledErrorMiddleware)
 
     # CORS must wrap auth/tenant middleware so even early 401/500 responses keep CORS headers.
     app.add_middleware(
