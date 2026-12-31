@@ -66,6 +66,10 @@ jobs:
       C2PRO_AI_MOCK: "1"
       C2PRO_EMBEDDINGS_MOCK: "1"
       C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE: "1"
+      # El almacenamiento del carril es el disco del runner: sin esto el backend responde 503
+      # («R2 storage configuration incomplete») y ninguna subida llega a existir.
+      STORAGE_PROVIDER: local
+      LOCAL_STORAGE_PATH: /tmp/c2pro-storage
       BUYER_JOURNEY_AI_GATE: mock
     services:
       redis:
@@ -191,6 +195,8 @@ jobs:
       # paquete los crea la prueba por la interfaz.
       - name: Recorrido M-5b desde proyecto vacío
         id: empty_project
+        # Un recorrido rojo no puede esconder el otro: cada uno informa de lo suyo.
+        if: always()
         working-directory: apps/web
         env:
           PLAYWRIGHT_WEBSERVER_MODE: production
