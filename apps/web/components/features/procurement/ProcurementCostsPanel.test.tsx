@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { apiClient } from "@/lib/api/client";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -271,6 +272,60 @@ describe("pantalla de importes cableada", () => {
     await options.onSettled();
     // El plan y las líneas de cada paquete abierto se refrescan al terminar.
     expect(spies.invalidate).toHaveBeenCalled();
+  });
+
+  it("añade al paquete la partida elegida, por su ruta", async () => {
+    const request = vi.spyOn(apiClient, "request").mockResolvedValue({ data: { parts: [] } } as never);
+    spies.packageParts = [];
+    try {
+      const user = userEvent.setup();
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+      await user.selectOptions(screen.getByLabelText("Partida contratada"), "3.3");
+      await user.click(screen.getByRole("button", { name: "Añadir al paquete" }));
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "/projects/proj-1/procurement-plan/packages/pkg-1/contracted-parts",
+          method: "POST",
+          data: { item_code: "3.3" },
+        }),
+      );
+    } finally {
+      request.mockRestore();
+      spies.packageParts = [];
+    }
+  });
+
+  it("quita del paquete la partida que ya cuelga de él", async () => {
+    const request = vi.spyOn(apiClient, "request").mockResolvedValue({ data: { parts: [] } } as never);
+    spies.packageParts = [{ item_code: "3.2" }];
+    try {
+      const user = userEvent.setup();
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+      await user.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+      await user.click(screen.getByRole("button", { name: "Quitar del paquete" }));
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "/projects/proj-1/procurement-plan/packages/pkg-1/contracted-parts/3.2",
+          method: "DELETE",
+        }),
+      );
+    } finally {
+      request.mockRestore();
+      spies.packageParts = [];
+    }
+  });
+
+  it("sin partidas en el presupuesto lo dice en vez de dejar el selector vacío", () => {
+    const parts = spies.parts;
+    spies.parts = [];
+    try {
+      render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+      expect(
+        screen.getByText(/El presupuesto contratado de este proyecto no tiene partidas/),
+      ).toBeTruthy();
+    } finally {
+      spies.parts = parts;
+    }
   });
 
   it("mientras carga el plan lo dice y no pinta tablas a medias", () => {
