@@ -58,6 +58,9 @@ export default defineConfig({
         /(^|[\\/])p0c-what-changed\.spec\.ts$/,
         // Own project and Nightly step: a long journey that must not hide the rest of the suite.
         /(^|[\\/])triplet-user-journey\.spec\.ts$/,
+        // M-5: el recorrido del comprador necesita el proyecto sintético sembrado (y, contra el
+        // piloto, una URL base externa). Tiene su propio proyecto y su propio paso de CI.
+        /(^|[\\/])buyer-journey-demo-epc-01\.spec\.ts$/,
         /(^|[\\/])s7-clerk-relogin\.spec\.ts$/,
         // Opt-in integral S1-S8 UAT (own project, own workflow job).
         /(^|[\\/])integral-s1-s8\.spec\.ts$/,
@@ -178,6 +181,23 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 120_000 },
       dependencies: ["global-setup"],
       metadata: { suite: "TS-E2E-OWNER-SESSION-PLUMBING-001", type: "e2e", priority: "p1" },
+    },
+    {
+      // M-5: el recorrido del comprador (subir contrato → bloqueo de IA → consentimiento →
+      // hallazgos → plan con importes → calendario → alertas) sobre el proyecto sintético
+      // Demo-EPC-01. NO usa storageState: firma como la P0b/PJ-01, con el bootstrap de Clerk
+      // documentado, para que la misma prueba sirva contra el piloto cambiando la URL base.
+      name: "buyer-journey",
+      testMatch: [/(^|[\\/])buyer-journey-demo-epc-01\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "M-5-BUYER-JOURNEY",
+        type: "e2e",
+        priority: "p0",
+        description:
+          "Buyer journey on the synthetic Demo-EPC-01 project: upload, AI consent block, findings, purchasing plan, calendar, alerts",
+      },
     },
     {
       // G1 PILOT: read-only Clerk A/B against a deployed Railway API, no HITL writes.
