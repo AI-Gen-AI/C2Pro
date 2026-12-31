@@ -37,6 +37,8 @@ export type MilestoneAlert = {
   kind: string;
   title: string;
   due_date: string | null;
+  /** El límite es un estimado del plan, no una fecha confirmada. */
+  is_estimate: boolean;
   severity: Severity;
   band: Band;
   missing_reason: string | null;
@@ -59,6 +61,7 @@ function isAlert(value: unknown): value is MilestoneAlert {
     typeof row.package_name === "string" &&
     typeof row.title === "string" &&
     (row.due_date === null || typeof row.due_date === "string") &&
+    typeof row.is_estimate === "boolean" &&
     isSeverity(row.severity) &&
     isBand(row.band)
   );
@@ -142,12 +145,19 @@ export function ProcurementMilestoneAlerts({
                 </span>
                 <span className="text-sm text-muted-foreground">{alert.title}</span>
                 {alert.due_date ? (
-                  <time
-                    className="ml-auto text-sm tabular-nums"
-                    dateTime={alert.due_date}
-                  >
-                    {DAY.format(new Date(`${alert.due_date}T00:00:00Z`))}
-                  </time>
+                  <span className="ml-auto flex items-baseline gap-2">
+                    {alert.is_estimate ? (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">
+                        estimado
+                      </span>
+                    ) : null}
+                    <time
+                      className="text-sm tabular-nums"
+                      dateTime={alert.due_date}
+                    >
+                      {DAY.format(new Date(`${alert.due_date}T00:00:00Z`))}
+                    </time>
+                  </span>
                 ) : null}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">

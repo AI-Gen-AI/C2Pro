@@ -15,6 +15,7 @@ function alert(overrides: Partial<MilestoneAlert> = {}): MilestoneAlert {
     kind: "purchase_limit",
     title: "Comprar antes de",
     due_date: "2027-02-18",
+    is_estimate: false,
     severity: "high",
     band: "fair",
     missing_reason: null,
@@ -124,5 +125,35 @@ describe("ProcurementMilestoneAlerts", () => {
     expect(row.textContent).toContain(
       "No se puede calcular: sin fecha límite confirmada del paquete.",
     );
+  });
+});
+
+describe("ProcurementMilestoneAlerts · estimado", () => {
+  it("marca como estimado el límite que no está confirmado", () => {
+    render(
+      <ProcurementMilestoneAlerts
+        plan={plan([alert({ package_id: "p-est", is_estimate: true })])}
+      />,
+    );
+
+    const item = screen.getByRole("listitem");
+    expect(within(item).getByText("estimado")).toBeInTheDocument();
+  });
+
+  it("no marca nada cuando el límite está confirmado", () => {
+    render(
+      <ProcurementMilestoneAlerts
+        plan={plan([alert({ package_id: "p-conf", is_estimate: false })])}
+      />,
+    );
+
+    expect(screen.queryByText("estimado")).toBeNull();
+  });
+
+  it("una alerta sin el campo se ignora en lugar de mostrarse sin marca", () => {
+    const { is_estimate: _omit, ...withoutFlag } = alert();
+    render(<ProcurementMilestoneAlerts plan={plan([withoutFlag])} />);
+
+    expect(screen.getByText("Sin alertas de compras.")).toBeInTheDocument();
   });
 });
