@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.auth.dependencies import get_current_user
-from src.core.auth.models import User, UserRole
+from src.core.auth.models import User
 from src.core.database import get_session
 from src.core.repositories import (
     get_project_repository as get_core_project_repository,
@@ -108,9 +108,14 @@ def get_upsert_use_case(
 
 
 def require_raci_editor(actor: User = Depends(get_current_user)) -> None:
-    """Escribir en la RACI es editar el proyecto: un lector no puede."""
+    """Escribir en la RACI es editar el proyecto: un lector no puede.
 
-    if actor.role not in (UserRole.ADMIN, UserRole.USER) or not actor.is_active:
+    Se apoya en el mismo contrato `User.can_edit` que el resto de escrituras
+    (presupuesto, documentos), para que el rol de sólo lectura no gane aquí un
+    permiso que no tiene en ninguna otra parte.
+    """
+
+    if not actor.is_active or not actor.can_edit:
         raise HTTPException(403, "Editing RACI assignments requires a project editor")
 
 
