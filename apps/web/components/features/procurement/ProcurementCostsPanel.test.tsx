@@ -243,6 +243,36 @@ describe("pantalla de importes cableada", () => {
     });
   });
 
+  it("desenlaza la línea de coste del paquete abierto", async () => {
+    spies.unlinkLine.mockClear();
+    const user = userEvent.setup();
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
+    const [first] = screen.getAllByRole("button", { name: "Desenlazar" });
+    await user.click(first);
+    expect(spies.unlinkLine).toHaveBeenCalledTimes(1);
+    const [variables] = spies.unlinkLine.mock.calls[0];
+    expect(variables).toMatchObject({ projectId: "proj-1", packageId: "pkg-1" });
+    // La línea que se manda es una de las que el paquete tiene pintadas, no una inventada.
+    expect(["1.1", "1.2"]).toContain(variables.itemCode);
+  });
+
+  it("los avisos de guardando y de fallo viajan en las opciones y al terminar refresca", async () => {
+    spies.setAmount.mockClear();
+    spies.invalidate.mockClear();
+    const user = userEvent.setup();
+    render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1", "pkg-2"]} />);
+    const input = screen.getByLabelText("Importe comprado");
+    await user.clear(input);
+    await user.type(input, "10.00");
+    await user.click(screen.getByRole("button", { name: "Guardar importe" }));
+    const [, options] = spies.setAmount.mock.calls[0];
+    options.onMutate();
+    options.onError();
+    await options.onSettled();
+    // El plan y las líneas de cada paquete abierto se refrescan al terminar.
+    expect(spies.invalidate).toHaveBeenCalled();
+  });
+
   it("mientras carga el plan lo dice y no pinta tablas a medias", () => {
     spies.planLoading = true;
     try {
