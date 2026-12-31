@@ -1,0 +1,204 @@
+"""Refuerzo de autorización en las escrituras de stakeholders.
+
+Editar stakeholders es editar el proyecto: un lector recibe 403 y el editor
+sigue escribiendo. Se prueba la función en aislamiento y el endpoint completo
+con la sesión simulada, sin base de datos.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
+
+import pytest
+import pytest_asyncio
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
+
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User, UserRole
+from src.core.database import get_session
+from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
+from src.stakeholders.adapters.http import router as stakeholders_routes
+from src.stakeholders.adapters.http.router import require_stakeholder_editor
+from src.stakeholders.domain.models import InterestLevel, PowerLevel, Stakeholder
+
+
+def _user(role: UserRole, *, active: bool = True) -> User:
+    return User(id=uuid4(), tenant_id=uuid4(), is_active=active, role=role)
+
+
+def _stakeholder(project_id: UUID, tenant_id: UUID) -> Stakeholder:
+    now = datetime.now(UTC)
+    return Stakeholder(
+        id=uuid4(),
+        project_id=project_id,
+        tenant_id=tenant_id,
+        power_level=PowerLevel.LOW,
+        interest_level=InterestLevel.LOW,
+        approval_status="approved",
+        created_at=now,
+        updated_at=now,
+        name="Ana Pérez",
+    )
+
+
+# ---------------------------------------------------------------------------
+# La comprobación, en aislamiento
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [UserRole.VIEWER, UserRole.API])
+def test_un_lector_no_puede_escribir_stakeholders(role):
+    with pytest.raises(HTTPException) as error:
+        require_stakeholder_editor(_user(role))
+    assert error.value.status_code == 403
+
+
+def test_un_usuario_inactivo_tampoco_aunque_su_rol_sea_editor():
+    with pytest.raises(HTTPException) as error:
+        require_stakeholder_editor(_user(UserRole.USER, active=False))
+    assert error.value.status_code == 403
+
+
+@pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
+def test_un_editor_pasa(role):
+    require_stakeholder_editor(_user(role))
+
+
+def test_las_tres_escrituras_declaran_la_comprobacion():
+    # La comprobación tiene que estar cableada en cada ruta de escritura.
+    writes = [
+        route
+        for route in stakeholders_routes.router.routes
+        if getattr(route, "path", "").endswith("/projects/{project_id}")
+        and "POST" in getattr(route, "methods", set())
+        or getattr(route, "path", "") == "/stakeholders/{stakeholder_id}"
+        and {"PATCH", "DELETE"} & getattr(route, "methods", set())
+    ]
+    assert len(writes) == 3, [route.path for route in writes]
+    for route in writes:
+        assert any(
+            dependency.dependency is require_stakeholder_editor
+            for dependency in route.dependencies
+        ), route.path
+
+
+# ---------------------------------------------------------------------------
+# Los endpoints completos, sin base de datos
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StakeholdersAPI:
+    client: AsyncClient
+    create: AsyncMock
+    update: AsyncMock
+    delete: AsyncMock
+    list_stakeholders: AsyncMock
+    user: User
+    tenant_id: UUID
+    project_id: UUID
+    stakeholder_id: UUID
+
+    async def write_create(self):
+        return await self.client.post(
+            f"/api/v1/stakeholders/projects/{self.project_id}", json={"name": "Ana Pérez"}
+        )
+
+    async def write_update(self):
+        return await self.client.patch(
+            f"/api/v1/stakeholders/{self.stakeholder_id}", json={"role": "Jefa de obra"}
+        )
+
+    async def write_delete(self):
+        return await self.client.delete(f"/api/v1/stakeholders/{self.stakeholder_id}")
+
+    async def read(self):
+        return await self.client.get(f"/api/v1/stakeholders/projects/{self.project_id}")
+
+
+@pytest_asyncio.fixture
+async def stakeholders_api():
+    tenant_id, project_id = uuid4(), uuid4()
+    stakeholder = _stakeholder(project_id, tenant_id)
+    user = User(id=uuid4(), tenant_id=tenant_id, is_active=True, role=UserRole.USER)
+
+    create = AsyncMock()
+    create.execute.return_value = stakeholder
+    update = AsyncMock()
+    update.execute.return_value = stakeholder
+    delete = AsyncMock()
+    delete.execute.return_value = None
+    list_stakeholders = AsyncMock()
+    list_stakeholders.execute.return_value = ([stakeholder], 1)
+
+    app = FastAPI()
+    app.include_router(stakeholders_routes.router, prefix="/api/v1")
+    app.dependency_overrides.update(
+        {
+            get_session: lambda: object(),
+            get_current_tenant_id: lambda: tenant_id,
+            get_current_user_id_with_bearer: lambda: user.id,
+            get_current_user: lambda: user,
+            stakeholders_routes.get_create_use_case: lambda: create,
+            stakeholders_routes.get_update_use_case: lambda: update,
+            stakeholders_routes.get_delete_use_case: lambda: delete,
+            stakeholders_routes.get_list_use_case: lambda: list_stakeholders,
+        }
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield StakeholdersAPI(
+            client=client,
+            create=create,
+            update=update,
+            delete=delete,
+            list_stakeholders=list_stakeholders,
+            user=user,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            stakeholder_id=stakeholder.id,
+        )
+
+
+@pytest.mark.parametrize("role", [UserRole.VIEWER, UserRole.API])
+async def test_por_http_un_lector_no_escribe_y_recibe_403(stakeholders_api, role):
+    stakeholders_api.user.role = role
+    created = await stakeholders_api.write_create()
+    updated = await stakeholders_api.write_update()
+    deleted = await stakeholders_api.write_delete()
+    assert (created.status_code, updated.status_code, deleted.status_code) == (403, 403, 403)
+    stakeholders_api.create.execute.assert_not_awaited()
+    stakeholders_api.update.execute.assert_not_awaited()
+    stakeholders_api.delete.execute.assert_not_awaited()
+
+
+async def test_por_http_un_usuario_inactivo_recibe_403(stakeholders_api):
+    stakeholders_api.user.is_active = False
+    assert (await stakeholders_api.write_create()).status_code == 403
+    assert (await stakeholders_api.write_delete()).status_code == 403
+    stakeholders_api.create.execute.assert_not_awaited()
+    stakeholders_api.delete.execute.assert_not_awaited()
+
+
+@pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
+async def test_por_http_un_editor_escribe(stakeholders_api, role):
+    stakeholders_api.user.role = role
+    created = await stakeholders_api.write_create()
+    updated = await stakeholders_api.write_update()
+    deleted = await stakeholders_api.write_delete()
+    assert (created.status_code, updated.status_code, deleted.status_code) == (201, 200, 204)
+    arguments = stakeholders_api.create.execute.await_args.kwargs
+    assert arguments["tenant_id"] == stakeholders_api.tenant_id
+    assert arguments["user_id"] == stakeholders_api.user.id
+    stakeholders_api.delete.execute.assert_awaited_once()
+
+
+async def test_por_http_un_lector_sigue_leyendo(stakeholders_api):
+    stakeholders_api.user.role = UserRole.VIEWER
+    response = await stakeholders_api.read()
+    assert response.status_code == 200
+    stakeholders_api.list_stakeholders.execute.assert_awaited_once()

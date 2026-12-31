@@ -9,6 +9,8 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.database import get_session
 from src.core.repositories import get_document_repository as get_core_document_repository
 from src.core.security import CurrentTenantId, CurrentUserId
@@ -74,6 +76,18 @@ def get_delete_use_case(
     return DeleteStakeholderUseCase(repository=repo)
 
 
+def require_stakeholder_editor(actor: User = Depends(get_current_user)) -> None:
+    """Escribir en los stakeholders es editar el proyecto: un lector no puede.
+
+    Mismo contrato `User.can_edit` que el resto de escrituras (presupuesto,
+    documentos, compras, RACI), para que el rol de sólo lectura no gane aquí un
+    permiso que no tiene en ninguna otra parte.
+    """
+
+    if not actor.is_active or not actor.can_edit:
+        raise HTTPException(403, "Editing stakeholders requires a project editor")
+
+
 @router.get(
     "/projects/{project_id}",
     response_model=list[StakeholderResponseOut],
@@ -96,6 +110,7 @@ async def list_project_stakeholders(
     "/projects/{project_id}",
     response_model=StakeholderResponseOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_stakeholder_editor)],
     summary="Create stakeholder manually",
 )
 async def create_project_stakeholder(
@@ -130,6 +145,7 @@ async def create_project_stakeholder(
 @router.patch(
     "/{stakeholder_id}",
     response_model=StakeholderResponseOut,
+    dependencies=[Depends(require_stakeholder_editor)],
     summary="Update stakeholder",
 )
 async def update_stakeholder(
@@ -163,6 +179,7 @@ async def update_stakeholder(
     "/{stakeholder_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
+    dependencies=[Depends(require_stakeholder_editor)],
     summary="Delete stakeholder",
 )
 async def delete_stakeholder(
