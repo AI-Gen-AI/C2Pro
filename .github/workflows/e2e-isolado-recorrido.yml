@@ -18,6 +18,12 @@ name: E2E aislado · recorrido del comprador
 # y el informe queda como artefacto `recorrido-comprador-<run>`.
 
 on:
+  # GitHub solo admite `workflow_dispatch` para ficheros que ya están en la rama por defecto, así
+  # que mientras este carril viva en su rama se dispara con el empuje a `test/jan-p0-*`. Cuando
+  # esté en la rama por defecto, el disparo manual queda disponible sin cambiar nada más.
+  push:
+    branches:
+      - "test/jan-p0-*"
   workflow_dispatch:
     inputs:
       gate:
