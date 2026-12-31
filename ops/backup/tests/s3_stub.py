@@ -2,7 +2,9 @@
 """Stub local mínimo de S3, solo para el ensayo de restauración de ops/backup.
 
 Implementa lo justo que usan backup.sh y restore.sh contra R2:
-PutObject, HeadObject, GetObject, ListObjectsV2 y DeleteObjects.
+PutObject, HeadObject, GetObject, ListObjectsV2, DeleteObjects y la subida
+multiparte (CreateMultipartUpload, UploadPart, CompleteMultipartUpload,
+AbortMultipartUpload), que es lo que usa awscli por encima de 8 MB.
 No valida firmas: escucha en 127.0.0.1 y guarda los objetos en --root.
 """
 
@@ -16,6 +18,7 @@ import re
 import sys
 import threading
 import urllib.parse
+import uuid
 from datetime import datetime, timezone
 from email.utils import formatdate
 
@@ -72,12 +75,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._send(status, body, {"Content-Type": "application/xml"})
 
     # -- verbos -------------------------------------------------------------
+    def _parts_dir(self, upload_id: str) -> str:
+        return os.path.join(self.root, ".parts", upload_id)
+
     def do_PUT(self):
-        bucket, key, _ = self._split()
+        bucket, key, query = self._split()
         try:
             path = self._object_path(bucket, key)
         except ValueError:
             return self._error(400, "InvalidRequest")
+        upload_id = (query.get("uploadId") or [""])[0]
+        if upload_id:
+            part = (query.get("partNumber") or [""])[0]
+            if not part.isdigit():
+                return self._error(400, "InvalidPart")
+            directory = self._parts_dir(upload_id)
+            if not os.path.isdir(directory):
+                return self._error(404, "NoSuchUpload")
+            body = self._body()
+            with open(os.path.join(directory, "%05d" % int(part)), "wb") as handle:
+                handle.write(body)
+            self._send(200, b"", {"ETag": '"%s"' % hashlib.md5(body).hexdigest()})
+            return
         body = self._body()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as handle:
@@ -117,7 +136,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not os.path.isfile(path):
                 return self._error(404, "NoSuchKey")
             with open(path, "rb") as handle:
-                self._send(200, handle.read(), {"Content-Type": "application/octet-stream"})
+                data = handle.read()
+            # awscli descarga por rangos en paralelo por encima de 8 MB.
+            header = self.headers.get("Range") or ""
+            match = re.match(r"bytes=(\d*)-(\d*)", header)
+            if match:
+                start_s, end_s = match.groups()
+                total = len(data)
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else total - 1
+                end = min(end, total - 1)
+                if start > end or start >= total:
+                    return self._error(416, "InvalidRange")
+                chunk = data[start:end + 1]
+                self._send(
+                    206,
+                    chunk,
+                    {
+                        "Content-Type": "application/octet-stream",
+                        "Content-Range": "bytes %d-%d/%d" % (start, end, total),
+                    },
+                )
+                return
+            self._send(200, data, {"Content-Type": "application/octet-stream"})
             return
         if "location" in query:
             body = (
@@ -157,8 +198,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = "".join(parts).encode()
         self._send(200, body, {"Content-Type": "application/xml"})
 
+    def _complete_multipart(self, bucket: str, key: str, upload_id: str):
+        directory = self._parts_dir(upload_id)
+        if not os.path.isdir(directory):
+            return self._error(404, "NoSuchUpload")
+        payload = self._body().decode("utf-8", "replace")
+        numbers = [int(n) for n in re.findall(r"<PartNumber>(\d+)</PartNumber>", payload)]
+        if not numbers:
+            numbers = sorted(int(n) for n in os.listdir(directory))
+        path = self._object_path(bucket, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        digest = hashlib.md5()
+        with open(path, "wb") as out:
+            for number in numbers:
+                part_path = os.path.join(directory, "%05d" % number)
+                if not os.path.isfile(part_path):
+                    return self._error(400, "InvalidPart")
+                with open(part_path, "rb") as handle:
+                    chunk = handle.read()
+                out.write(chunk)
+                digest.update(chunk)
+        for name in os.listdir(directory):
+            os.remove(os.path.join(directory, name))
+        os.rmdir(directory)
+        body = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            "<Bucket>%s</Bucket><Key>%s</Key><ETag>\"%s\"</ETag></CompleteMultipartUploadResult>"
+            % (_xml_escape(bucket), _xml_escape(key), digest.hexdigest())
+        ).encode()
+        self._send(200, body, {"Content-Type": "application/xml"})
+
     def do_POST(self):
-        bucket, _key, query = self._split()
+        bucket, key, query = self._split()
+        if key and "uploads" in query:
+            upload_id = uuid.uuid4().hex
+            os.makedirs(self._parts_dir(upload_id), exist_ok=True)
+            body = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<InitiateMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                "<Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId>"
+                "</InitiateMultipartUploadResult>"
+                % (_xml_escape(bucket), _xml_escape(key), upload_id)
+            ).encode()
+            return self._send(200, body, {"Content-Type": "application/xml"})
+        if key and "uploadId" in query:
+            return self._complete_multipart(bucket, key, (query.get("uploadId") or [""])[0])
         if "delete" not in query:
             return self._error(400, "InvalidRequest")
         payload = self._body().decode("utf-8", "replace")
@@ -177,7 +262,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._send(200, body, {"Content-Type": "application/xml"})
 
     def do_DELETE(self):
-        bucket, key, _ = self._split()
+        bucket, key, query = self._split()
+        upload_id = (query.get("uploadId") or [""])[0]
+        if upload_id:
+            directory = self._parts_dir(upload_id)
+            if os.path.isdir(directory):
+                for name in os.listdir(directory):
+                    os.remove(os.path.join(directory, name))
+                os.rmdir(directory)
+            return self._send(204)
         try:
             path = self._object_path(bucket, key)
         except ValueError:

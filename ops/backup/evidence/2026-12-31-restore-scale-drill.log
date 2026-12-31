@@ -1,0 +1,52 @@
+# Ensayo de copia y restauración a escala (plan M-4) — evidencia
+#
+# Fecha: 2026-12-31, 21:26 CET
+# Rama: feat/m4-copias-seguridad-piloto (merge afef1c36 de integration/journey-v1)
+# Comando: PGBIN=<binarios de PostgreSQL 14.25> ops/backup/tests/restore-scale-drill.sh
+# Entorno: PostgreSQL 14.25 desechable (initdb + pg_ctl en /tmp), age 1.2.1,
+#          awscli 1.46.3, Python 3.10, stub local de S3 (tests/s3_stub.py),
+#          Ubuntu 22.04, 2 vCPU, 1 GB de RAM.
+# Datos: sintéticos. 1.000 documentos de 200 KB de texto aleatorio (no
+#        comprimible: es el caso peor; el texto OCR real comprime más).
+#        Base resultante: 223 MB. Volcado: 117 MB.
+# Resultado: SCALE DRILL RESULT: PASS (checks=14)
+#
+# Qué mide: que el ciclo completo funciona y cuánto tarda con una base del
+# tamaño de un piloto, para poder dar un RTO con números en vez de "minutos".
+# Compara origen y destino con huella de contenido (filas, bytes de texto y
+# md5 de todos los identificadores), no solo con el número de filas.
+#
+scale_step=1_initdb
+scale_step=2_sembrar
+scale tsv bytes=204963893
+scale source db_size_bytes=222866779 fingerprint=1004;204800258;257ffece12c374aa13935ece48c255d5|20|1007|2|4|20260403_0003
+CHECK origen sembrado a escala (1000 documentos de 200 KB)     PASS
+scale_step=3_stub_s3
+CHECK stub S3 escuchando en 127.0.0.1:45171                    PASS
+scale_step=4_backup
+2026-12-31T20:26:31Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T202626Z.dump.age bytes=116967810 plain_bytes=116939066 sha256=000ae7d6928307a21a30b057482d59096c50660dbb8975cbe6605591a004ccb4 toc_entries=18 pruned=0 retention_days=14 elapsed_s=12 dump_ms=6740 encrypt_ms=119 upload_ms=5005 prune_ms=351 total_ms=12581
+CHECK backup.sh termina con éxito con la base a escala        PASS
+CHECK objeto y metadatos presentes en el bucket                PASS
+CHECK huella del objeto coincide con la del log                PASS
+CHECK el objeto subido va cifrado (sin cabecera PGDMP)         PASS
+scale_step=5_restore
+2026-12-31T20:26:39Z event=restore_ok target_db=c2pro_scale_restore tables=4 rows=2032 policies=2 alembic=20260403_0003 toc_entries=18 sha256=000ae7d6928307a21a30b057482d59096c50660dbb8975cbe6605591a004ccb4 elapsed_s=7 download_ms=1589 decrypt_ms=210 restore_ms=4791 verify_ms=222 total_ms=7180
+CHECK restore.sh termina con éxito con la base a escala       PASS
+scale restored fingerprint=1004;204800258;257ffece12c374aa13935ece48c255d5|20|1007|2|4|20260403_0003
+scale source documents=1004 · 204800258 · 257ffece12c374aa13935ece48c255d5 tenants=20 analyses=1007 policies=2 indexes=4 alembic=20260403_0003
+CHECK misma huella de documentos (filas|bytes|md5)             PASS
+CHECK mismo número de inquilinos (20)                         PASS
+CHECK mismo número de análisis (1007)                        PASS
+CHECK mismas políticas RLS (2)                                PASS
+CHECK mismos índices (4)                                      PASS
+CHECK misma revisión de Alembic (20260403_0003)               PASS
+CHECK una fila concreta tiene el mismo contenido en origen y destino PASS
+
+MEASURE db_size_bytes=222866779
+MEASURE dump_bytes=116939066 enc_bytes=116967810
+MEASURE backup wall_ms=12658 dump_ms=6740 encrypt_ms=119 upload_ms=5005 prune_ms=351
+MEASURE restore wall_ms=7223 download_ms=1589 decrypt_ms=210 restore_ms=4791 verify_ms=222
+MEASURE throughput dump_mb_s=17.4 restore_mb_s=24.4
+MEASURE rto_seconds_for_this_db=7.2
+
+SCALE DRILL RESULT: PASS (checks=14)
