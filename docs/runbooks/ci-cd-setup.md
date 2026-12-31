@@ -114,6 +114,20 @@ With auto-deploy on `main`, this active ruleset is the repository-side productio
 - **Migration safety in CI**: any PR touching `apps/api/alembic/**` or `supabase/migrations/**` triggers `backend-migrations`, which recreates a scratch Postgres, applies the full chain from zero, and asserts a **single Alembic head** (the dual-head crash-loop of 2026-06 is now a PR-time failure).
 - **Rollback**: use the platform dashboards (Railway → previous deployment → Redeploy; Vercel → Deployments → Promote previous). For migration rollbacks follow `docs/runbooks/RUNBOOK_DATABASE_MIGRATION_AUTHORITY_2026-03-19.md`. Database safety first, backend second, frontend third. Do not retry a failed deploy until root cause is understood.
 
+## Redis: application vs Celery
+
+The API reads three Redis URLs (`apps/api/src/config.py`); Celery resolves them in `apps/api/src/core/tasks/redis_urls.py`.
+
+| Variable | Used by | When unset |
+|---|---|---|
+| `REDIS_URL` | Application Redis: cache, prompt cache, request rate limiting, MCP rate limiting, event bus | Cache, limiter and event bus fall back to per-process memory |
+| `CELERY_BROKER_URL` | Celery broker: task dispatch | `REDIS_URL` |
+| `CELERY_RESULT_BACKEND_URL` | Celery result backend: `AsyncResult` state polling | `CELERY_BROKER_URL`, then `REDIS_URL` |
+
+On Railway both `CELERY_*` variables point at the project's dedicated Redis on the private network (`*.railway.internal`), so `REDIS_URL` stays with the application Redis, which may be a managed instance with a request quota. Defining only `CELERY_BROKER_URL` is enough to keep broker and result backend on the dedicated instance: the result backend follows the broker before falling back to `REDIS_URL`.
+
+If the `CELERY_*` variables are missing, the whole async path (document parsing, coherence scoring, alerts, snapshots) runs over `REDIS_URL`. `.env.example` documents all three for local runs.
+
 ## Release Process
 
 ```bash
