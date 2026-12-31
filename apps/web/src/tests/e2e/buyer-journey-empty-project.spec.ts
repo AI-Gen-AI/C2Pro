@@ -278,8 +278,10 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
       // El árbol llega plegado: sin desplegarlo, el nodo hijo no está en pantalla.
       const expandAll = page.getByTestId("wbs-expand-all-button");
       if ((await expandAll.count()) > 0) await expandAll.first().click();
+      // El árbol llega plegado y el código del nodo lo decide el servidor: se comprueba el nombre,
+      // que es lo que la persona lee en el árbol del proyecto.
       await expect(
-        page.getByTestId("wbs-item-code-1.2"),
+        page.getByTestId("wbs-tree-view").getByText("Estructura metálica", { exact: false }).first(),
         "el nodo aprobado tiene que estar en el árbol del proyecto",
       ).toBeVisible({ timeout: 30_000 });
       console.log("M-5b WBS creada y aprobada");
