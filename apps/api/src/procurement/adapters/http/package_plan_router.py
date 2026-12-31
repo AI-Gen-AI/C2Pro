@@ -23,6 +23,7 @@ from pydantic import (
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from src.alerts.domain.enums import AlertSeverity
 from src.analysis.application.canonical_structured_wbs_links import (
     ImmutableXLSXRowReader,
     ReadStructuredWBSLinksService,
@@ -45,7 +46,12 @@ from src.procurement.domain.package_cost_summary import (
     rollup_by_node,
 )
 from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
+from src.procurement.domain.package_milestone_alerts import MilestoneBand
 from src.procurement.domain.package_status_risk import PackageStatus
+from src.procurement.domain.plan_milestone_alerts import (
+    PlanMilestoneSource,
+    plan_milestone_alerts,
+)
 from src.procurement.domain.plan_projection import (
     Coverage,
     PlanPackage,
@@ -155,6 +161,8 @@ class ProcurementPackageView(_Strict):
 class PurchaseDeadlineView(_Strict):
     package_id: UUID
     buy_by: date | None
+    # «Comprar antes de» puede venir de una estimación de C2Pro: se enseña, pero marcado.
+    is_estimate: bool
     days_remaining: int | None
     band: PurchaseBand | None
     purchased: bool
@@ -172,6 +180,20 @@ class PurchaseCoverageView(_Strict):
     first_open_package_id: UUID | None
 
 
+class PlanMilestoneAlertView(_Strict):
+    package_id: UUID
+    package_reference: str
+    package_name: str
+    kind: str
+    title: str
+    due_date: date | None
+    severity: AlertSeverity
+    band: MilestoneBand
+    missing_reason: str | None
+    # El límite que dispara la alerta es una estimación de C2Pro, no una confirmación.
+    is_estimate: bool = False
+
+
 class ProcurementPlanView(_Strict):
     project_id: UUID
     as_of: date
@@ -181,6 +203,8 @@ class ProcurementPlanView(_Strict):
     # Los tres importes y sus dos comparaciones, por paquete y por nodo de la WBS aprobada.
     package_costs: list[PackageCostsByPackage] = []
     node_costs: list[PackageCostsByNode] = []
+    # Alertas C4 por hito, calculadas al leer el plan. No tocan Salud ni los plazos contractuales.
+    milestone_alerts: list[PlanMilestoneAlertView] = []
 
 
 class NeedActivityOption(_Strict):
@@ -302,8 +326,8 @@ def _project_plan(
         # Solo el límite confirmado y persistido; la vista previa de actividad nunca cuenta.
         buy_by=_confirmed_limit(by_package_id[str(package.id)]),
         lead_days=by_package_id[str(package.id)]["lead_days"],
-        # Criticidad persistida del paquete: sin ella el proyector no puede distinguir el
-        # umbral estándar del crítico y no pinta banda «Justo».
+        # Criticidad persistida del paquete (#1555): sin ella el proyector no puede distinguir
+        # el umbral estándar del crítico y no pinta banda «Justo».
         critical=by_package_id[str(package.id)]["critical"],
     ) for package in packages), as_of=as_of, policy=PurchasePolicy())
     branches = group_purchase_plan_by_wbs(plan=rows, nodes=(ApprovedPlanNode(
@@ -347,12 +371,29 @@ def _project_plan(
         )
         for node_id, summary in rollup_by_node(by_node).items()
     ]
+    # C4: cada paquete aporta el hito que el plan acredita. Regla de Dirección: lo comprado no
+    # alerta nunca y sin estado registrado se evalúa como no comprado. La criticidad del paquete
+    # ensancha la ventana de «Justo» y viaja con su hito.
+    alerts = plan_milestone_alerts(
+        (PlanMilestoneSource(
+            package_id=row.package.id, reference=row.package.reference,
+            name=by_id[row.package.id].name,
+            # Firme o estimado: si hay límite se evalúa por fecha; «sin evidencia» solo si no lo hay.
+            limit=row.package.shown_limit,
+            lead_days=row.package.lead_days,
+            purchased=row.package.purchased,
+            critical=row.package.critical is True,
+            limit_is_estimate=row.package.limit_is_estimate,
+        ) for row in rows),
+        as_of=as_of, policy=PurchasePolicy(),
+    )
     return ProcurementPlanView(
         project_id=project_id, as_of=as_of, packages=[by_id[row.package.id] for row in rows],
         deadlines=[PurchaseDeadlineView(
-            package_id=row.package.id, buy_by=row.package.confirmed_limit, days_remaining=row.days_remaining,
+            package_id=row.package.id, buy_by=row.package.shown_limit,
+            is_estimate=row.package.limit_is_estimate, days_remaining=row.days_remaining,
             band=row.band, purchased=row.package.purchased,
-            missing_reason="timing_not_confirmed" if row.package.confirmed_limit is None else None,
+            missing_reason="timing_not_confirmed" if row.package.shown_limit is None else None,
         ) for row in rows],
         coverage=[PurchaseCoverageView(
             node_id=branch.node.node_id, code=branch.node.code, name=branch.node.name, depth=branch.depth,
@@ -361,6 +402,12 @@ def _project_plan(
             first_open_package_id=branch.coverage.first_open_limit.package.id if branch.coverage.first_open_limit else None,
         ) for branch in branches],
         package_costs=package_costs, node_costs=node_costs,
+        milestone_alerts=[PlanMilestoneAlertView(
+            package_id=alert.package_id, package_reference=alert.package_reference,
+            package_name=alert.package_name, kind=alert.kind, title=alert.title,
+            due_date=alert.due_date, severity=alert.severity, band=alert.band,
+            missing_reason=alert.missing_reason, is_estimate=alert.is_estimate,
+        ) for alert in alerts],
     )
 
 
