@@ -1,6 +1,6 @@
 # Ensayo de copia y restauración a escala (plan M-4) — evidencia
 #
-# Fecha: 2026-12-31, 23:01 CET
+# Fecha: 2026-12-31, 23:35 CET
 # Rama: feat/m4-copias-seguridad-piloto (merge afef1c36 de integration/journey-v1)
 # Comando: PGBIN=<binarios de PostgreSQL 18.7> ops/backup/tests/restore-scale-drill.sh
 # Entorno: PostgreSQL 18.7 desechable (initdb + pg_ctl en /tmp), age 1.2.1,
@@ -19,21 +19,21 @@
 scale_step=1_initdb
 scale_step=2_sembrar
 scale tsv bytes=204963893
-scale source db_size_bytes=222025407 fingerprint=1004;204800258;72e60eee5c4691d923e32b9cc53cfeba|20|1007|2|4|20260403_0003
+scale source db_size_bytes=222025407 fingerprint=1004;204800258;9d80364037f8fb022bb7534e355f4a05|20|1007|2|4|20260403_0003
 CHECK origen sembrado a escala (1000 documentos de 200 KB)     PASS
 scale_step=3_stub_s3
-CHECK stub S3 escuchando en 127.0.0.1:50585                    PASS
+CHECK stub S3 escuchando en 127.0.0.1:59169                    PASS
 scale_step=4_backup
-2026-12-31T22:01:10Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T220105Z.dump.age bytes=116967443 plain_bytes=116938699 sha256=32f54af7e32c02178dfeb6974aa4eefe3ba9363fd31da716a5211e53a144553b toc_entries=18 pruned=0 retention_days=14 elapsed_s=12 dump_ms=6665 encrypt_ms=121 upload_ms=4984 prune_ms=328 total_ms=12496
+2026-12-31T22:35:04Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T223459Z.dump.age bytes=116964850 plain_bytes=116936106 sha256=2b1cf2cfd1673d121da5d3333076f5eae6567e89d1952990ccb3ba693fe42eeb toc_entries=18 pruned=0 retention_days=14 elapsed_s=12 dump_ms=6853 encrypt_ms=121 upload_ms=4943 prune_ms=345 total_ms=12640
 CHECK backup.sh termina con éxito con la base a escala        PASS
 CHECK objeto y metadatos presentes en el bucket                PASS
 CHECK huella del objeto coincide con la del log                PASS
 CHECK el objeto subido va cifrado (sin cabecera PGDMP)         PASS
 scale_step=5_restore
-2026-12-31T22:01:18Z event=restore_ok target_db=c2pro_scale_restore tables=4 rows=2032 policies=2 alembic=20260403_0003 toc_entries=18 sha256=32f54af7e32c02178dfeb6974aa4eefe3ba9363fd31da716a5211e53a144553b verified=yes elapsed_s=6 guardrails_ms=16 download_ms=1458 decrypt_ms=211 restore_ms=4828 verify_ms=56 total_ms=6906
+2026-12-31T22:35:12Z event=restore_ok target_db=c2pro_scale_restore tables=4 rows=2032 policies=2 alembic=20260403_0003 toc_entries=18 sha256=2b1cf2cfd1673d121da5d3333076f5eae6567e89d1952990ccb3ba693fe42eeb verified=yes elapsed_s=7 guardrails_ms=16 download_ms=1491 decrypt_ms=187 restore_ms=4906 verify_ms=58 total_ms=7000
 CHECK restore.sh termina con éxito con la base a escala       PASS
-scale restored fingerprint=1004;204800258;72e60eee5c4691d923e32b9cc53cfeba|20|1007|2|4|20260403_0003
-scale source documents=1004 · 204800258 · 72e60eee5c4691d923e32b9cc53cfeba tenants=20 analyses=1007 policies=2 indexes=4 alembic=20260403_0003
+scale restored fingerprint=1004;204800258;9d80364037f8fb022bb7534e355f4a05|20|1007|2|4|20260403_0003
+scale source documents=1004 · 204800258 · 9d80364037f8fb022bb7534e355f4a05 tenants=20 analyses=1007 policies=2 indexes=4 alembic=20260403_0003
 CHECK misma huella de documentos (filas|bytes|md5)             PASS
 CHECK mismo número de inquilinos (20)                         PASS
 CHECK mismo número de análisis (1007)                        PASS
@@ -43,10 +43,10 @@ CHECK misma revisión de Alembic (20260403_0003)               PASS
 CHECK una fila concreta tiene el mismo contenido en origen y destino PASS
 
 MEASURE db_size_bytes=222025407
-MEASURE dump_bytes=116938699 enc_bytes=116967443
-MEASURE backup wall_ms=12544 dump_ms=6665 encrypt_ms=121 upload_ms=4984 prune_ms=328
-MEASURE restore wall_ms=6940 download_ms=1458 decrypt_ms=211 restore_ms=4828 verify_ms=56
-MEASURE throughput dump_mb_s=17.5 restore_mb_s=24.2
-MEASURE rto_seconds_for_this_db=6.9
+MEASURE dump_bytes=116936106 enc_bytes=116964850
+MEASURE backup wall_ms=12681 dump_ms=6853 encrypt_ms=121 upload_ms=4943 prune_ms=345
+MEASURE restore wall_ms=7036 download_ms=1491 decrypt_ms=187 restore_ms=4906 verify_ms=58
+MEASURE throughput dump_mb_s=17.1 restore_mb_s=23.8
+MEASURE rto_seconds_for_this_db=7.0
 
 SCALE DRILL RESULT: PASS (checks=14)

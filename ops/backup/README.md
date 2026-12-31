@@ -105,12 +105,15 @@ de Alembic. El log deja el tiempo de cada fase en milisegundos y un campo
 
 Guardarraíles, para que nadie restaure encima de la base buena por error:
 
-- **Sin huella no se restaura.** Si falta el sha256, no tiene formato de sha256 o
-  no coincide con el fichero, `restore.sh` para antes de descifrar. Vale también
-  cuando se baja el `.meta.json` y no está. Para el caso excepcional de restaurar
-  algo que no se puede verificar existe `--allow-unverified`, que lo permite y
-  deja `restore_unverified reason=...` en el log y `verified=no` en la línea de
-  resultado.
+- **Sin huella no se restaura.** Si falta el sha256, no tiene formato o el
+  `.meta.json` no se puede bajar, `restore.sh` para antes de descifrar. Para el
+  caso excepcional de restaurar un fichero que no se puede verificar existe
+  `--allow-unverified`, que lo permite y deja `restore_unverified reason=...` en
+  el log y `verified=no` en la línea de resultado.
+- **Una huella que no coincide no se salta nunca**, con flag ni sin él: o el
+  fichero está corrupto o no es el que dice el metadato. Para eso no hay
+  excepción, y por eso `--allow-unverified` solo cubre la huella ausente o mal
+  formada.
 - El nombre de la base sale de la ruta de la URL, y se rechaza cualquier URL con
   `dbname=` u `options=` en la query, porque cambian el destino real. Además se
   comprueba contra el servidor: `select current_database()` tiene que coincidir
@@ -134,7 +137,8 @@ restaura con **`restore.sh` real** en una base nueva y compara con el origen.
 Comprueba los guardarraíles del destino (nombre no descartable, base con tablas,
 `dbname=` en la URL), la integridad del artefacto (sin huella, huella que no
 coincide, metadatos ausentes, objeto truncado) y que `--allow-unverified`
-restaura dejando rastro. Son 40 comprobaciones. El mismo ensayo corre en CI en
+restaura dejando rastro, y que un desajuste de huella no se salta ni con ese
+flag. Son 43 comprobaciones. El mismo ensayo corre en CI en
 la imagen `postgres:18` (`.github/workflows/backup-restore-drill.yml`).
 
 Resultados del 31/12/2026, todo en local (PostgreSQL 18.7, age 1.2.1, awscli
@@ -142,13 +146,13 @@ Resultados del 31/12/2026, todo en local (PostgreSQL 18.7, age 1.2.1, awscli
 
 | Ensayo | Base | Volcado | Copia completa | Restauración completa | Resultado |
 | --- | --- | --- | --- | --- | --- |
-| esquema pequeño | 4 tablas, 10 filas | 7 KB | 3,8 s | 0,8 s | PASS (40 comprobaciones) |
-| a escala | 222 MB, 1.004 documentos | 117 MB | 12,5 s | 6,9 s | PASS (14 comprobaciones) |
+| esquema pequeño | 4 tablas, 10 filas | 7 KB | 3,7 s | 0,7 s | PASS (43 comprobaciones) |
+| a escala | 222 MB, 1.004 documentos | 117 MB | 12,7 s | 7,0 s | PASS (14 comprobaciones) |
 
-Fases medidas en el ensayo a escala: `pg_dump` 6,7 s · cifrado con age 0,12 s ·
-subida 5,0 s · retención 0,33 s · guardarraíles 0,02 s · descarga 1,5 s ·
-descifrado 0,21 s · `pg_restore` 4,8 s · verificación 0,06 s. El volcado sale a
-17,5 MB/s y la restauración a 24 MB/s, con un núcleo cada una. La subida a un
+Fases medidas en el ensayo a escala: `pg_dump` 6,9 s · cifrado con age 0,12 s ·
+subida 4,9 s · retención 0,35 s · guardarraíles 0,02 s · descarga 1,5 s ·
+descifrado 0,19 s · `pg_restore` 4,9 s · verificación 0,06 s. El volcado sale a
+17,1 MB/s y la restauración a 23,8 MB/s, con un núcleo cada una. La subida a un
 stub local no dice nada del ancho de banda de R2: en el piloto habrá que
 volver a medirla.
 
@@ -159,8 +163,8 @@ La del 30/12 queda como histórico
 
 Líneas que citan las dos mitades del criterio de aceptación (ensayo a escala):
 
-- Copia subida: `event=backup_ok ... bytes=116967443 ... dump_ms=6665 encrypt_ms=121 upload_ms=4984 prune_ms=328 total_ms=12496`.
-- Restauración verificada: `event=restore_ok ... tables=4 rows=2032 policies=2 alembic=20260403_0003 verified=yes ... restore_ms=4828 total_ms=6906`, con origen y destino idénticos en huella de contenido (`1004;204800258;...`).
+- Copia subida: `event=backup_ok ... bytes=116964850 ... dump_ms=6853 encrypt_ms=121 upload_ms=4943 prune_ms=345 total_ms=12640`.
+- Restauración verificada: `event=restore_ok ... tables=4 rows=2032 policies=2 alembic=20260403_0003 verified=yes ... restore_ms=4906 total_ms=7000`, con origen y destino idénticos en huella de contenido (`1004;204800258;...`).
 
 ## Pasos que quedan para el orquestador
 
