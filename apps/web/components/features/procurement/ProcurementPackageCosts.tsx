@@ -197,6 +197,9 @@ export function PackageCostsEditor({
   linesError = false,
   contractedParts = null,
   contractedPartsError = false,
+  packageContractedParts = null,
+  onLinkContractedPart,
+  onUnlinkContractedPart,
 }: Readonly<{
   reference: string;
   costs: PackageCosts;
@@ -213,6 +216,12 @@ export function PackageCostsEditor({
   contractedParts?: ContractedPartOption[] | null;
   /** La lectura de las partidas falló: se escribe el código a mano, no se pinta un selector vacío. */
   contractedPartsError?: boolean;
+  /** Códigos de las partidas que ya cuelgan de este paquete; `null` es que aún no han llegado. */
+  packageContractedParts?: string[] | null;
+  /** Enlaza la partida elegida al paquete. Sin esto no se pinta el botón. */
+  onLinkContractedPart?: (itemCode: string) => void;
+  /** Quita del paquete la partida elegida. */
+  onUnlinkContractedPart?: (itemCode: string) => void;
 }>) {
   const ids = useId();
   const [amount, setAmount] = useState(costs.purchased ?? "");
@@ -338,6 +347,29 @@ export function PackageCostsEditor({
             </select>
           )}
         </div>
+        {packageContractedParts !== null && onLinkContractedPart && onUnlinkContractedPart ? (
+          // La partida elegida se enlaza o se quita del paquete por su ruta: el selector no
+          // supone nada sobre lo que ya cuelga del paquete.
+          packageContractedParts.includes(parentCode) ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || parentCode === ""}
+              onClick={() => onUnlinkContractedPart(parentCode)}
+            >
+              Quitar del paquete
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || parentCode === ""}
+              onClick={() => onLinkContractedPart(parentCode)}
+            >
+              Añadir al paquete
+            </Button>
+          )
+        ) : null}
         <Button type="submit" disabled={pending || itemCode.trim() === ""}>
           Enlazar línea
         </Button>

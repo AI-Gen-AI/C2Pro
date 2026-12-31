@@ -31,7 +31,11 @@ import {
 } from "./ProcurementPackageCosts";
 import {
   contractedPartsQueryKey,
+  linkContractedPart,
+  packageContractedPartsQueryKey,
   readContractedParts,
+  readPackageContractedParts,
+  unlinkContractedPart,
 } from "@/lib/api/services/procurement-contracted-parts";
 
 type GeneratedCosts = {
@@ -85,9 +89,12 @@ function OpenPackageCosts({
   failed,
   contractedParts,
   contractedPartsError,
+  packageContractedParts,
   onSaveAmount,
   onLinkCostLine,
   onUnlinkCostLine,
+  onLinkContractedPart,
+  onUnlinkContractedPart,
 }: Readonly<{
   projectId: string;
   packageId: string;
@@ -101,6 +108,9 @@ function OpenPackageCosts({
   onSaveAmount: (amount: Money | null, currency: string) => void;
   onLinkCostLine: (itemCode: string, parentItemCode: string | null) => void;
   onUnlinkCostLine: (itemCode: string) => void;
+  packageContractedParts: string[] | null;
+  onLinkContractedPart: (itemCode: string) => void;
+  onUnlinkContractedPart: (itemCode: string) => void;
 }>) {
   // Cada paquete abierto pide sus líneas por su cuenta: el plan no las trae y una consulta
   // dentro de un map rompería las reglas de hooks.
@@ -111,9 +121,20 @@ function OpenPackageCosts({
       { query: { enabled: Boolean(projectId && packageId) } },
     ),
   );
+  // Las partidas del paquete abierto, por su ruta: es lo que dice qué cuelga ya de él.
+  const parts = useQuery({
+    queryKey: packageContractedPartsQueryKey(projectId, packageId),
+    queryFn: ({ signal }) => readPackageContractedParts(projectId, packageId, signal),
+    enabled: Boolean(projectId && packageId),
+  });
   return (
     <PackageCostsEditor
       reference={reference}
+      packageContractedParts={
+        packageContractedParts ?? (parts.data ? parts.data.map((part) => part.item_code) : null)
+      }
+      onLinkContractedPart={onLinkContractedPart}
+      onUnlinkContractedPart={onUnlinkContractedPart}
       costs={{
         ...costs,
         lines: lines.data?.lines?.map(
@@ -239,6 +260,34 @@ export function ProcurementCostsPanel({
             failed={failed === row.package_id}
             contractedParts={contractedParts.data ?? null}
             contractedPartsError={contractedParts.isError}
+            packageContractedParts={null}
+            onLinkContractedPart={(itemCode) => {
+              // Se enlaza por su ruta y se refresca el paquete: el selector lee de ahí.
+              setPending(row.package_id);
+              setFailed(null);
+              void linkContractedPart(projectId, row.package_id, itemCode)
+                .catch(() => setFailed(row.package_id))
+                .finally(async () => {
+                  setPending(null);
+                  await queryClient.invalidateQueries({
+                    queryKey: packageContractedPartsQueryKey(projectId, row.package_id),
+                  });
+                  await refresh();
+                });
+            }}
+            onUnlinkContractedPart={(itemCode) => {
+              setPending(row.package_id);
+              setFailed(null);
+              void unlinkContractedPart(projectId, row.package_id, itemCode)
+                .catch(() => setFailed(row.package_id))
+                .finally(async () => {
+                  setPending(null);
+                  await queryClient.invalidateQueries({
+                    queryKey: packageContractedPartsQueryKey(projectId, row.package_id),
+                  });
+                  await refresh();
+                });
+            }}
             onSaveAmount={(amount, currency) =>
               saveAmount.mutate(
                 { projectId, packageId: row.package_id, data: { amount, currency } },

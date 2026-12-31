@@ -350,3 +350,56 @@ describe("moneda de cada línea de coste", () => {
     expect(screen.getByText(/sin partida contratada · sin dato/)).toBeInTheDocument();
   });
 });
+
+describe("partida contratada del paquete", () => {
+  const part = { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" };
+
+  it("ofrece añadir al paquete la partida que aún no cuelga de él", async () => {
+    const onLink = vi.fn();
+    const onUnlink = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={EMPTY}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+        contractedParts={[part]}
+        packageContractedParts={[]}
+        onLinkContractedPart={onLink}
+        onUnlinkContractedPart={onUnlink}
+      />,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+    await userEvent.click(screen.getByRole("button", { name: "Añadir al paquete" }));
+
+    expect(onLink).toHaveBeenCalledWith("3.2");
+    expect(onUnlink).not.toHaveBeenCalled();
+  });
+
+  it("cuando la partida ya cuelga del paquete, ofrece quitarla", async () => {
+    const onLink = vi.fn();
+    const onUnlink = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={EMPTY}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+        contractedParts={[part]}
+        packageContractedParts={["3.2"]}
+        onLinkContractedPart={onLink}
+        onUnlinkContractedPart={onUnlink}
+      />,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+    await userEvent.click(screen.getByRole("button", { name: "Quitar del paquete" }));
+
+    expect(onUnlink).toHaveBeenCalledWith("3.2");
+    expect(onLink).not.toHaveBeenCalled();
+  });
+});
+

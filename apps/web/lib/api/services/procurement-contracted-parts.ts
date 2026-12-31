@@ -21,6 +21,10 @@ type ContractedPartsResponse = {
   parts?: ContractedPart[] | null;
 };
 
+function packagePartsUrl(projectId: string, packageId: string): string {
+  return `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/contracted-parts`;
+}
+
 export const contractedPartsQueryKey = (projectId: string) =>
   ["procurement-plan-contracted-parts", projectId] as const;
 
@@ -35,3 +39,46 @@ export async function readContractedParts(
   });
   return body?.parts ?? [];
 }
+
+/** Las partidas que cuelgan de un paquete concreto. */
+export async function readPackageContractedParts(
+  projectId: string,
+  packageId: string,
+  signal?: AbortSignal,
+): Promise<ContractedPart[]> {
+  const body = await orvalApiClient<ContractedPartsResponse>({
+    url: packagePartsUrl(projectId, packageId),
+    method: "GET",
+    signal,
+  });
+  return body?.parts ?? [];
+}
+
+/** Enlaza una partida contratada del proyecto al paquete. Devuelve las del paquete. */
+export async function linkContractedPart(
+  projectId: string,
+  packageId: string,
+  itemCode: string,
+): Promise<ContractedPart[]> {
+  const body = await orvalApiClient<ContractedPartsResponse>({
+    url: packagePartsUrl(projectId, packageId),
+    method: "POST",
+    data: { item_code: itemCode },
+  });
+  return body?.parts ?? [];
+}
+
+/** Quita la partida del paquete. El servidor rechaza si le cuelgan líneas de coste. */
+export async function unlinkContractedPart(
+  projectId: string,
+  packageId: string,
+  itemCode: string,
+): Promise<void> {
+  await orvalApiClient<void>({
+    url: `${packagePartsUrl(projectId, packageId)}/${encodeURIComponent(itemCode)}`,
+    method: "DELETE",
+  });
+}
+
+export const packageContractedPartsQueryKey = (projectId: string, packageId: string) =>
+  ["procurement-package-contracted-parts", projectId, packageId] as const;
