@@ -134,8 +134,11 @@ async def create_project_stakeholder(
             project_id=project_id, user_id=user_id, payload=payload, tenant_id=_tenant_id
         )
     except ValueError as exc:
-        if str(exc) == "source_clause_id_not_found":
+        reason = str(exc)
+        if reason == "source_clause_id_not_found":
             raise HTTPException(status_code=400, detail="source_clause_id not found")
+        if reason == "project_not_found":
+            raise HTTPException(status_code=404, detail="project not found")
         raise
     logger.info(
         "stakeholder_created",
@@ -192,7 +195,12 @@ async def delete_stakeholder(
     _user_id: CurrentUserId,
     delete_use_case: DeleteStakeholderUseCase = Depends(get_delete_use_case),
 ) -> None:
-    await delete_use_case.execute(stakeholder_id=stakeholder_id, tenant_id=tenant_id)
+    try:
+        await delete_use_case.execute(stakeholder_id=stakeholder_id, tenant_id=tenant_id)
+    except ValueError as exc:
+        if str(exc) == "stakeholder_not_found":
+            raise HTTPException(status_code=404, detail="stakeholder not found")
+        raise
     return None
 
 

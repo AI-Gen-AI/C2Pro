@@ -19,8 +19,12 @@ from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User, UserRole
 from src.core.database import get_session
 from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
+from src.stakeholders.adapters.http import approvals_router as approvals_routes
 from src.stakeholders.adapters.http import router as stakeholders_routes
 from src.stakeholders.adapters.http.router import require_stakeholder_editor
+from src.stakeholders.application.create_stakeholder_use_case import CreateStakeholderUseCase
+from src.stakeholders.application.delete_stakeholder_use_case import DeleteStakeholderUseCase
+from src.stakeholders.application.dtos import StakeholderCreateRequest
 from src.stakeholders.domain.models import InterestLevel, PowerLevel, Stakeholder
 
 
@@ -232,3 +236,113 @@ async def test_por_http_un_lector_sigue_leyendo(stakeholders_api):
     response = await stakeholders_api.read()
     assert response.status_code == 200
     stakeholders_api.list_stakeholders.execute.assert_awaited_once()
+
+
+# ---------------------------------------------------------------------------
+# La revisión de un stakeholder también es escritura
+# ---------------------------------------------------------------------------
+
+
+async def test_por_http_un_lector_no_aprueba_ni_corrige_stakeholders():
+    tenant_id = uuid4()
+    user = User(id=uuid4(), tenant_id=tenant_id, is_active=True, role=UserRole.VIEWER)
+    review = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(approvals_routes.router, prefix="/api/v1")
+    app.dependency_overrides.update(
+        {
+            get_session: lambda: object(),
+            get_current_tenant_id: lambda: tenant_id,
+            get_current_user_id_with_bearer: lambda: user.id,
+            get_current_user: lambda: user,
+            approvals_routes.get_review_use_case: lambda: review,
+        }
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.patch(
+            f"/api/v1/approvals/stakeholders/{uuid4()}",
+            json={"status": "APPROVED", "correction_data": {"name": "Otro nombre"}},
+        )
+
+    assert response.status_code == 403
+    review.execute.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# Recurso ajeno o inexistente: 404, nunca 500 ni un 204 que no borra
+# ---------------------------------------------------------------------------
+
+
+async def test_por_http_editar_algo_inexistente_da_404(stakeholders_api):
+    stakeholders_api.update.execute.side_effect = ValueError("stakeholder_not_found")
+    assert (await stakeholders_api.write_update()).status_code == 404
+
+
+async def test_por_http_borrar_algo_inexistente_da_404(stakeholders_api):
+    stakeholders_api.delete.execute.side_effect = ValueError("stakeholder_not_found")
+    assert (await stakeholders_api.write_delete()).status_code == 404
+
+
+async def test_por_http_crear_en_un_proyecto_ajeno_da_404(stakeholders_api):
+    stakeholders_api.create.execute.side_effect = ValueError("project_not_found")
+    assert (await stakeholders_api.write_create()).status_code == 404
+
+
+class _StakeholderRepository:
+    """Repositorio mínimo: lo justo para probar los casos de uso sin base de datos."""
+
+    def __init__(self, *, existing=None, add_error: Exception | None = None) -> None:
+        self.existing = existing
+        self.add_error = add_error
+        self.deleted = False
+        self.committed = False
+        self.added = None
+
+    async def get_by_id(self, stakeholder_id, tenant_id):
+        return self.existing
+
+    async def delete(self, stakeholder_id, tenant_id):
+        self.deleted = True
+
+    async def commit(self):
+        self.committed = True
+
+    async def add(self, stakeholder, tenant_id):
+        if self.add_error is not None:
+            raise self.add_error
+        self.added = stakeholder
+
+    async def refresh(self, stakeholder):
+        return None
+
+
+async def test_borrar_inexistente_avisa_y_no_borra_nada():
+    repository = _StakeholderRepository(existing=None)
+    use_case = DeleteStakeholderUseCase(repository=repository)
+
+    with pytest.raises(ValueError, match="stakeholder_not_found"):
+        await use_case.execute(stakeholder_id=uuid4(), tenant_id=uuid4())
+
+    assert repository.deleted is False
+    assert repository.committed is False
+
+
+async def test_crear_en_proyecto_ajeno_es_proyecto_inexistente():
+    repository = _StakeholderRepository(add_error=PermissionError("outside tenant"))
+    use_case = CreateStakeholderUseCase(
+        repository=repository, document_repository=object()
+    )
+
+    with pytest.raises(ValueError, match="project_not_found"):
+        await use_case.execute(
+            project_id=uuid4(),
+            user_id=uuid4(),
+            payload=StakeholderCreateRequest(name="Ana Pérez"),
+            tenant_id=uuid4(),
+        )
+
+    assert repository.added is None
