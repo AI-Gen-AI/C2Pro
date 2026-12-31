@@ -1,6 +1,6 @@
 # Piloto: cadena de despliegue (Pilot CD)
 
-Estado verificado el 31/12/2026. Complementa el [runbook operativo del piloto](./journey-v1-pilot.md) y el [runbook de CI/CD](./ci-cd-setup.md), que describen el camino de producción y no cubren esta cadena.
+Complementa el [runbook operativo del piloto](./journey-v1-pilot.md) y el [runbook de CI/CD](./ci-cd-setup.md), que describen el camino de producción y no cubren esta cadena. Explica cómo funciona y cómo se comprueba; el estado concreto del piloto se consulta en el run de cada despliegue, no aquí.
 
 ## Qué despliega
 
@@ -32,14 +32,9 @@ Consecuencia práctica: **un run verde de Pilot CD no acredita ningún despliegu
 
 El mensaje "Pilot CD is off" queda en el resumen del run (pestaña Summary), no en el log del paso.
 
-## Estado verificado el 31/12/2026
+## Cómo se acota el commit desplegado
 
-- Los 6 runs de Pilot CD (del 30/12 22:26 UTC al 31/12 14:32 UTC) terminaron `success` con `Deploy Railway pilot`, `Deploy Vercel pilot web` y `Smoke the pilot` en `skipped`, y en el gate los pasos "Require the pilot configuration" a "Wait for green CI on this exact commit" también `skipped`. Conclusión: `PILOT_CD_ENABLED` no es `true` y **Pilot CD no ha desplegado nunca**.
-- El piloto está vivo por otra vía: el despliegue manual con GO de L0 y ejecución de G2 que describe el [runbook operativo](./journey-v1-pilot.md). Fuera de GitHub no queda registro del commit desplegado.
-
-## Cómo se acredita hoy el commit desplegado
-
-La API del piloto **no publica su commit**: no hay endpoint de versión ni cabecera con el SHA, y `RAILWAY_GIT_COMMIT_SHA` no se expone en ninguna respuesta. Las rutas públicas del middleware de tenant son solo `/health`, `/docs`, `/redoc`, `/openapi.json`, `/` y las de auth; cualquier otra, incluida `/api/v1/version`, responde 401 del middleware exista o no la ruta. Un 401 no prueba que el endpoint exista.
+Si el servicio no publica su commit, la acreditación depende de la plataforma. Antes de suponer que una ruta de versión existe, conviene saber que las rutas públicas del middleware de tenant son `/health`, `/docs`, `/redoc`, `/openapi.json`, `/` y las de auth; cualquier otra responde 401 del middleware exista o no la ruta, y **un 401 no prueba que el endpoint exista**.
 
 Método disponible sin acceso a la plataforma: **comparar el OpenAPI que sirve el piloto con el del repo**.
 
@@ -60,9 +55,9 @@ for n in sorted(set(ps) | set(rs)):
 PY
 ```
 
-Resultado del 31/12/2026 contra el tip `c62b65e2`: 166 rutas y 188 operaciones idénticas; de 398 esquemas difieren 4, todos del mismo cambio (merge #1557, alertas C4 del plan de compras). Al piloto le faltan `milestone_alerts` en `ProcurementPlanView`, los esquemas `PlanMilestoneAlertView` y `MilestoneBand`, y `is_estimate` en `PurchaseDeadlineView`. Ese fichero del API no los tiene en `16dcca3e` (31/12 13:26 UTC) y sí en `8a8d5c5a` (31/12 14:32 UTC, merge de #1557). Por tanto el piloto sirve el contrato de `16dcca3e` **o de un commit anterior con el mismo contrato**, y está por detrás del tip.
+El resultado útil de esa comparación son los esquemas que difieren: acotan en qué commits puede estar el despliegue, porque dos commits pueden compartir contrato y el que sirve el piloto estará entre los que producen ese contrato.
 
-Es una cota por contrato, no una lectura del SHA: dos commits pueden compartir contrato. Para acreditar el SHA exacto hace falta la plataforma.
+Es una cota por contrato, no una lectura del SHA. Para acreditar el SHA exacto hace falta, o la plataforma, o que el servicio lo publique.
 
 Con acceso a la plataforma:
 
@@ -72,9 +67,9 @@ Con acceso a la plataforma:
 
 ## Lo que falta para que la cadena sea acreditable
 
-1. Publicar el commit en el servicio: una cabecera o un endpoint de build junto a `/health`. Es un cambio de código y hoy no existe; sin él la acreditación depende de la plataforma.
+1. Publicar el commit en el servicio: una cabecera o un campo de build en `/health`. Sin eso, la acreditación depende de la plataforma.
 2. Decidir si Pilot CD se activa. Mientras siga apagado, todo despliegue del piloto es manual y no queda en el registro de GitHub.
-3. Confirmar con G2 los tres servicios de Railway. Desde fuera, `/api/v1/health/worker` muestra dos colas (`main`, `maintenance`) en un mismo contenedor; el workflow exige además un servicio `scheduler` (`PILOT_RAILWAY_SERVICE_SCHEDULER_ID`) y falla si el valor no identifica exactamente uno.
+3. Confirmar con quien gestione la plataforma que existen los tres servicios de Railway. El workflow exige un servicio `scheduler` además del API y el worker (`PILOT_RAILWAY_SERVICE_SCHEDULER_ID`) y falla si el valor no identifica exactamente uno; que el worker consuma varias colas desde un mismo contenedor no sustituye a ese servicio.
 
 ## Secretos y variables
 
