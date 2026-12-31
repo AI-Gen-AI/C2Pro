@@ -25,6 +25,7 @@ vi.mock("@/stores/auth", () => ({
   useAuthStore: mockedStore,
 }));
 
+
 /** Mock the `/api/runtime/backend-url` lookup that precedes every upload. */
 function mockBackendUrl(apiBaseUrl: string | null): void {
   fetchMock.mockResolvedValueOnce({
@@ -255,7 +256,7 @@ describe("uploadDocument", () => {
     // Las consultas al registro responden vacío; toda subida se queda sin respuesta, también el
     // reintento por el proxy del mismo origen.
     fetchMock.mockImplementation((url: string) =>
-      String(url).endsWith("/documents?limit=100")
+      String(url).includes("/documents?skip=0&limit=100")
         ? Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) })
         : Promise.reject(new TypeError("Failed to fetch")),
     );
@@ -281,7 +282,7 @@ describe("uploadDocument", () => {
     // El registro sólo contiene el documento que ya estaba antes de subir, y el reintento por el
     // proxy tampoco llega.
     fetchMock.mockImplementation((url: string) =>
-      String(url).endsWith("/documents?limit=100")
+      String(url).includes("/documents?skip=0&limit=100")
         ? Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [previous] }) })
         : Promise.reject(new TypeError("Failed to fetch")),
     );
@@ -312,7 +313,7 @@ describe("uploadDocument", () => {
           json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
         });
       }
-      if (target.endsWith("/documents?limit=100")) {
+      if (target.includes("/documents?skip=0&limit=100")) {
         return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
       }
       if (target.startsWith("https://backend.example")) {
@@ -339,17 +340,19 @@ describe("uploadDocument", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
     const { uploadDocument } = await import("./index");
 
-    const seen: string[] = [];
-    fetchMock.mockImplementation((url: string) => {
+    const posts: string[] = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       const target = String(url);
-      seen.push(target);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts.push(target);
+      }
       if (target.includes("backend-url")) {
         return Promise.resolve({
           ok: true,
           json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
         });
       }
-      if (target.endsWith("/documents?limit=100")) {
+      if (target.includes("/documents?skip=0&limit=100")) {
         return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
       }
       return Promise.reject(new TypeError("Failed to fetch"));
@@ -363,7 +366,183 @@ describe("uploadDocument", () => {
     await expect(uploadDocument("proj_live_001", big, "contract")).rejects.toThrow(
       /No se pudo completar la subida/,
     );
-    expect(seen.some((target) => target.startsWith("/api/projects/"))).toBe(false);
+    expect(posts.some((target) => target.startsWith("/api/projects/"))).toBe(false);
+  }, 20_000);
+
+  it("no reintenta si no pudo leer la foto previa del registro: estado desconocido", async () => {
+    // Sin foto previa no se puede distinguir el documento de esta subida de uno anterior. Antes se
+    // reintentaba igualmente y duplicaba el documento que el servidor ya había guardado.
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+
+    const posts: string[] = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const target = String(url);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts.push(target);
+      }
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.includes("/documents?skip=")) {
+        // El registro no se puede leer (por ejemplo, también bloqueado).
+        return Promise.resolve({ ok: false, status: 503, json: vi.fn().mockResolvedValue({}) });
+      }
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      UPLOAD_UNKNOWN_STATE_MESSAGE,
+    );
+    // Ni un solo POST más: reintentar a ciegas duplicaría el documento.
+    expect(posts).toHaveLength(1);
+  }, 15_000);
+
+  it("no reintenta si fallan todas las consultas de reconciliación: estado desconocido", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+
+    let registerReads = 0;
+    const posts: string[] = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const target = String(url);
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts.push(target);
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.includes("/documents?skip=")) {
+        registerReads += 1;
+        // La foto previa se lee; después el registro deja de responder.
+        return registerReads === 1
+          ? Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) })
+          : Promise.resolve({ ok: false, status: 503, json: vi.fn().mockResolvedValue({}) });
+      }
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      UPLOAD_UNKNOWN_STATE_MESSAGE,
+    );
+    expect(posts).toHaveLength(1);
+  }, 20_000);
+
+  it("tras refrescar un 401, la recuperación usa el token nuevo", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument } = await import("./index");
+
+    const postTokens: (string | null)[] = [];
+    let uploadCalls = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const target = String(url);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (method === "POST") {
+        postTokens.push(headers.Authorization ?? null);
+        uploadCalls += 1;
+        // Primera: token caducado. Segunda (reintento con el token nuevo): la red se pierde.
+        if (uploadCalls === 1) {
+          return Promise.resolve({ ok: false, status: 401, json: vi.fn().mockResolvedValue({}) });
+        }
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.includes("/documents?skip=")) {
+        return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
+      }
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+    // El refrescador tiene que venir del MISMO registro de módulos que ./index (afterEach hace
+    // resetModules), o refreshAuthToken no lo vería.
+    const { setAuthTokenRefresher } = await import("./auth-refresh");
+    setAuthTokenRefresher(() => Promise.resolve("tok-nuevo"));
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      /No se pudo completar la subida/,
+    );
+
+    // El último POST (el reintento por el proxy) va con el token refrescado, no con el caducado.
+    expect(postTokens.at(-1)).toBe("Bearer tok-nuevo");
+    const { setAuthTokenRefresher: clearRefresher } = await import("./auth-refresh");
+    clearRefresher(null);
+  }, 20_000);
+
+  it("lee el registro por páginas y encuentra el documento en la última", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
+    const { uploadDocument } = await import("./index");
+
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      id: `doc-viejo-${index}`,
+      filename: `viejo-${index}.pdf`,
+      document_type: "contract",
+      file_size_bytes: 8,
+    }));
+    const secondPage = [
+      {
+        id: "doc-nuevo",
+        filename: "contract.pdf",
+        document_type: "contract",
+        file_size_bytes: 8,
+      },
+    ];
+
+    let uploaded = false;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const target = String(url);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "POST") {
+        // El servidor guarda el documento y el navegador pierde la respuesta.
+        uploaded = true;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (target.includes("backend-url")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+        });
+      }
+      if (target.includes("skip=0&limit=100")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({ items: firstPage, total_count: 101 }),
+        });
+      }
+      if (target.includes("skip=100&limit=100")) {
+        return Promise.resolve({
+          ok: true,
+          json: vi.fn().mockResolvedValue({
+            items: uploaded ? secondPage : [],
+            total_count: uploaded ? 101 : 100,
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ items: [] }) });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+
+    await expect(uploadDocument("proj_live_001", file, "contract")).resolves.toEqual({
+      id: "doc-nuevo",
+      task_id: null,
+    });
   }, 20_000);
 
   it("prefers an explicit fresh auth token override for direct uploads", async () => {

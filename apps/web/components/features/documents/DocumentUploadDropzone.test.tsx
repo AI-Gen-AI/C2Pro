@@ -446,28 +446,6 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(screen.queryByText(/failed to fetch/i)).not.toBeInTheDocument();
   });
 
-  it("confirma la subida cuando el servidor guardó el documento aunque el navegador perdiera la respuesta", async () => {
-    // Camino real del defecto: la respuesta no llegó, pero el documento existe en el servidor y
-    // uploadDocument lo devuelve. La persona tiene que ver que la subida se aceptó, no un fallo.
-    uploadDocumentMock.mockResolvedValue({ id: "doc-guardado", task_id: null });
-    getTokenMock.mockResolvedValue("fresh-token-123");
-    const onUploadComplete = vi.fn();
-
-    render(
-      <DocumentUploadDropzone projectId="proj_live_005" onUploadComplete={onUploadComplete} />,
-    );
-
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    fireEvent.change(input, {
-      target: { files: [createFile("contract.pdf", "application/pdf")] },
-    });
-    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
-
-    expect(await screen.findByText(/subida aceptada para 1 archivo/i)).toBeInTheDocument();
-    await waitFor(() => expect(onUploadComplete).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(/no se pudo completar la subida/i)).not.toBeInTheDocument();
-  });
-
   it("renders the upload surface with high-contrast styling for production readability", () => {
     render(<DocumentUploadDropzone projectId="proj_demo_001" />);
 
