@@ -131,10 +131,14 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert (await http.put(link_url, json=reassign)).status_code == 409
             status_url = f"{path}/packages/{saved['id']}/status-events"
             today = datetime.now(UTC).date()
-            update = {"status": "in_transit", "effective_on": today.isoformat()}
+            # El router fecha con el día del proyecto (Europe/Madrid), no con el de Greenwich:
+            # entre las 23:00 y las 00:00 UTC Madrid ya va un día por delante, y una fecha
+            # «de mañana» en UTC es hoy mismo para el proyecto.
+            project_today = plan._project_today()
+            update = {"status": "in_transit", "effective_on": project_today.isoformat()}
             assert saved["current_status"] is None and saved["status_history"] == []
             assert (await http.post(status_url, json={**update, "actor_id": str(uuid4())})).status_code == 422
-            tomorrow = (today + timedelta(days=1)).isoformat()
+            tomorrow = (project_today + timedelta(days=1)).isoformat()
             assert (await http.post(status_url, json={**update, "effective_on": tomorrow})).status_code == 422
             assert (await http.post(status_url, json={**update, "status": "unknown"})).status_code == 422
             read_only = True
@@ -148,7 +152,7 @@ async def test_procurement_plan_api_exposes_only_operational_scoped_packages(mon
             assert first["actor_id"] == str(owner.author.user_id)
             assert datetime.fromisoformat(first["recorded_at"]).astimezone(UTC).date() == today
             result = await http.post(status_url, json={"status": "awarded",
-                "effective_on": (today - timedelta(days=1)).isoformat()})
+                "effective_on": (project_today - timedelta(days=1)).isoformat()})
             assert result.status_code == 201, result.text
             projected = (await http.get(path)).json()
             current = projected["packages"][0]
