@@ -48,6 +48,12 @@ function isConfirmedServerRejection(error: unknown): boolean {
 }
 
 /** 409: otra persona guardó antes; la versión con la que se hidrató ya no es la del servidor. */
+function versionFrom(value: unknown): number | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const version = (value as { version?: unknown }).version;
+  return typeof version === "number" ? version : undefined;
+}
+
 function isVersionConflict(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const status =
@@ -160,7 +166,7 @@ export default function ProjectSettingsPage() {
     const savedDraft = draftRef.current;
 
     try {
-      await updateProject({
+      const saved = await updateProject({
         projectId,
         data: {
           name: draft.name.trim(),
@@ -177,6 +183,10 @@ export default function ProjectSettingsPage() {
         },
       });
       setSaveMessage("Ajustes guardados.");
+      // La versión del formulario pasa a ser la que devolvió el guardado. Si se quedara en la
+      // anterior, el guardado siguiente viajaría con una versión vieja y el servidor lo tomaría
+      // por un conflicto con uno mismo.
+      versionRef.current = versionFrom(saved) ?? versionRef.current;
       // Solo se limpia la marca si nadie escribió mientras se guardaba: si escribió, sus teclas
       // siguen en el borrador y el formulario sigue sucio.
       if (draftRef.current === savedDraft) {
@@ -188,8 +198,18 @@ export default function ProjectSettingsPage() {
         setSaveError(
           "El proyecto ha cambiado desde que abriste esta pantalla: otra persona guardó antes. Se ha recargado el estado del servidor; revisa los ajustes antes de volver a guardar."
         );
+        // Se recarga de verdad y se toma la versión fresca, sin tocar el borrador: lo escrito se
+        // queda en el formulario para que la persona decida cuándo volver a guardar.
         if (typeof refetch === "function") {
-          void refetch();
+          try {
+            const refetched = await refetch();
+            const freshVersion = versionFrom(refetched?.data);
+            if (freshVersion !== undefined) {
+              versionRef.current = freshVersion;
+            }
+          } catch {
+            // Si la recarga falla, el aviso ya está puesto y el borrador sigue intacto.
+          }
         }
         return;
       }

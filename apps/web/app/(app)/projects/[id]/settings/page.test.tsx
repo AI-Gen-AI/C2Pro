@@ -344,4 +344,71 @@ describe("ProjectSettingsPage", () => {
     );
     expect(refetchMock).toHaveBeenCalled();
   });
+
+  it("el guardado siguiente viaja con la versión que devolvió el servidor", async () => {
+    useParamsMock.mockReturnValue({ id: "p8" });
+    useProjectMock.mockReturnValue({
+      data: { id: "p8", name: "Atlas", status: "active", version: 3 },
+    });
+    updateProjectMutateAsyncMock
+      .mockClear()
+      .mockResolvedValueOnce({ id: "p8", version: 4 })
+      .mockResolvedValueOnce({ id: "p8", version: 5 });
+    renderWithProviders(<ProjectSettingsPage />);
+
+    fireEvent.change(screen.getByLabelText(/nombre del proyecto/i), {
+      target: { value: "Atlas primero" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
+    await waitFor(() => expect(screen.getByText("Ajustes guardados.")).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText(/nombre del proyecto/i), {
+      target: { value: "Atlas segundo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
+
+    // Sin tomar la versión del guardado, este segundo envío iría con la 3 y el servidor lo
+    // tomaría por un conflicto con uno mismo.
+    await waitFor(() =>
+      expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ expected_version: 4 }) }),
+      ),
+    );
+  });
+
+  it("un conflicto de versión recarga, avisa, no pierde lo escrito y sigue con la versión nueva", async () => {
+    useParamsMock.mockReturnValue({ id: "p9" });
+    const refetchMock = vi.fn().mockResolvedValue({
+      isSuccess: true,
+      isError: false,
+      data: { id: "p9", name: "Atlas del servidor", status: "active", version: 7 },
+    });
+    useProjectMock.mockReturnValue({
+      data: { id: "p9", name: "Atlas", status: "active", version: 3 },
+      refetch: refetchMock,
+    });
+    updateProjectMutateAsyncMock
+      .mockClear()
+      .mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({ id: "p9", version: 8 });
+    renderWithProviders(<ProjectSettingsPage />);
+
+    const name = screen.getByLabelText(/nombre del proyecto/i);
+    fireEvent.change(name, { target: { value: "Lo que escribí" } });
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
+
+    expect(await screen.findByTestId("project-save-error")).toHaveTextContent(
+      "El proyecto ha cambiado desde que abriste esta pantalla",
+    );
+    await waitFor(() => expect(refetchMock).toHaveBeenCalled());
+    // El borrador sigue siendo el de la persona, no el que trajo la recarga.
+    expect(name).toHaveValue("Lo que escribí");
+
+    fireEvent.click(screen.getByRole("button", { name: /guardar ajustes del proyecto/i }));
+    await waitFor(() =>
+      expect(updateProjectMutateAsyncMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ expected_version: 7 }) }),
+      ),
+    );
+  });
 });
