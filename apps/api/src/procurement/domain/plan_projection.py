@@ -118,7 +118,10 @@ def _project_row(package: PlanPackage, *, as_of: date, policy: PurchasePolicy) -
 
 def _urgency(row: PlanRow) -> tuple[int, date, str, UUID]:
     rank = 3 if row.package.purchased else _PRIORITY[row.band] if row.band is not None else 4
-    return rank, row.package.confirmed_limit or date.max, row.package.reference, row.package.id
+    # Se ordena por la fecha límite que se enseña —confirmada o estimada—, no sólo por la
+    # confirmada: si no, un paquete con límite estimado anterior se colocaría detrás de uno
+    # confirmado posterior y la lista diría lo contrario de la fecha que muestra cada fila.
+    return rank, row.package.shown_limit or date.max, row.package.reference, row.package.id
 
 
 def project_purchase_plan(
@@ -150,5 +153,5 @@ def summarize_branch(rows: Iterable[PlanRow]) -> BranchCoverage:
     elif all(r.package.status == PackageStatus.PENDING_OFFERS for r in outstanding):
         state = Coverage.PENDING
     dated = (r for r in outstanding if r.days_remaining is not None)
-    first = min(dated, key=lambda r: (r.package.confirmed_limit or date.max, r.package.reference, r.package.id), default=None)
+    first = min(dated, key=lambda r: (r.package.shown_limit or date.max, r.package.reference, r.package.id), default=None)
     return BranchCoverage(state, outstanding, first)
