@@ -20,7 +20,8 @@
 #
 # Opciones:
 #   --sha256 HEX          huella esperada; si falta se toma del .meta.json del objeto
-#   --allow-unverified    restaura aunque no haya huella o no coincida, y lo deja en el log
+#   --allow-unverified    restaura aunque no haya huella (o no tenga formato válido),
+#                         y lo deja en el log. Una huella que no coincide nunca se salta.
 #   --no-owner            restaura sin dueños ni privilegios (clúster sin los roles de origen)
 #   --clean               borra los objetos existentes antes de restaurar
 #   --force               salta los guardarraíles del destino (nombre y base vacía)
@@ -156,8 +157,10 @@ elif [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{64}$ ]]; then
   (( ALLOW_UNVERIFIED == 1 )) || fail "invalid_expected_sha256:${EXPECTED_SHA}"
   log "restore_unverified reason=invalid_expected_sha256 expected=${EXPECTED_SHA} actual=${actual_sha}"
 elif [[ "${EXPECTED_SHA}" != "${actual_sha}" ]]; then
-  (( ALLOW_UNVERIFIED == 1 )) || fail "sha256_mismatch:expected=${EXPECTED_SHA},actual=${actual_sha}"
-  log "restore_unverified reason=sha256_mismatch expected=${EXPECTED_SHA} actual=${actual_sha}"
+  # Un desajuste no se autoriza con ningún flag: o el fichero está corrupto o no
+  # es el que dice el metadato. --allow-unverified cubre no tener huella, no
+  # saltarse una huella que dice otra cosa.
+  fail "sha256_mismatch:expected=${EXPECTED_SHA},actual=${actual_sha}"
 fi
 
 # ---------------------------------------------------------------------------

@@ -293,6 +293,23 @@ check "  motivo citado en el log: sha256_mismatch" \
 check "  no ha restaurado nada en la base destino" \
   "$([[ "$(count_tables c2pro_drill_sha)" == "0" ]] && echo 0 || echo 1)"
 
+# Un desajuste de huella no se salta ni con --allow-unverified.
+createdb c2pro_drill_mismatch
+if bash "${ops_dir}/restore.sh" --file "${object_file}" --allow-unverified \
+  --sha256 "0000000000000000000000000000000000000000000000000000000000000000" \
+  --target-url "postgresql://postgres@127.0.0.1:${PGPORT}/c2pro_drill_mismatch" \
+  --identity-file "${WORK}/age.key" \
+  --workdir "${WORK}/work-neg9" >"${WORK}/neg9.log" 2>&1; then
+  neg9=1
+else
+  neg9=0
+fi
+check "un desajuste de huella falla aunque se pase --allow-unverified" "${neg9}"
+check "  motivo citado en el log: sha256_mismatch" \
+  "$(grep -q 'sha256_mismatch' "${WORK}/neg9.log" && echo 0 || echo 1)"
+check "  no ha restaurado nada en la base destino" \
+  "$([[ "$(count_tables c2pro_drill_mismatch)" == "0" ]] && echo 0 || echo 1)"
+
 # Objeto en el bucket sin su .meta.json: no hay huella que comparar.
 sin_meta_key="db-backups/piloto/c2pro-piloto-sin-meta.dump.age"
 cp "${object_file}" "${WORK}/s3/c2pro-backups/${sin_meta_key}"
