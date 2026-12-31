@@ -234,7 +234,9 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
     await test.step("carga su WBS, la envía a aprobación y la aprueba", async () => {
       await openSection(page, projectId, "wbs");
       await page.setInputFiles("#wbs-import-file", WBS_SOURCE);
-      await page.getByRole("button", { name: "Cargar y revisar" }).click();
+      // La carga de WBS puede ofrecerse en más de un sitio de la página: se usa la primera, que es
+      // la del formulario de estructura.
+      await page.getByRole("button", { name: "Cargar y revisar" }).first().click();
       await expect(
         page.getByRole("heading", { name: new RegExp(`^Vista previa: ${path.basename(WBS_SOURCE)}`) }),
         "la carga de la WBS debe devolver su vista previa",
@@ -246,10 +248,10 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
         "la carga tiene que dejar un borrador gobernado",
       ).toBeVisible({ timeout: 60_000 });
 
-      await page.getByRole("button", { name: "Submit for review" }).click();
+      await page.getByRole("button", { name: "Submit for review" }).first().click();
       const decision = page.getByTestId("governed-wbs-decision-panel");
       await expect(decision, "el borrador enviado abre la decisión de aprobación").toBeVisible({ timeout: 90_000 });
-      await page.getByRole("button", { name: "Approve submitted change set" }).click();
+      await page.getByRole("button", { name: "Approve submitted change set" }).first().click();
       await expect(
         page.getByTestId("wbs-authority-label"),
         "tras aprobar, el proyecto tiene que enseñar su WBS aprobada",

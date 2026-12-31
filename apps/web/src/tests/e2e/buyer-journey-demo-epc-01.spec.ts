@@ -235,9 +235,11 @@ test.describe("M-5 recorrido del comprador (Demo-EPC-01)", () => {
     // La tabla de importes está integrada (#1546): sus tres columnas son parte del recorrido y
     // fallan la prueba si desaparecen. Un importe que no existe se lee «sin dato» con su motivo;
     // nunca una celda vacía ni un cero inventado.
+    // Los importes se pintan en dos tablas (por paquete y por nodo de la WBS): la cabecera existe
+    // una vez en cada una, así que se exige que esté presente, no que sea única.
     for (const header of ["Contratado", "Coste previsto", "Comprado"]) {
       await expect(
-        page.getByRole("columnheader", { name: header }),
+        page.getByRole("columnheader", { name: header }).first(),
         `el plan tiene que enseñar la columna «${header}»`,
       ).toBeVisible({ timeout: 30_000 });
     }
