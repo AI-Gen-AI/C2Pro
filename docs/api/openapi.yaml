@@ -6799,37 +6799,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
-  /api/v1/projects/{project_id}/procurement-plan/contracted-parts:
-    get:
-      tags:
-      - procurement-plan
-      summary: Read Contracted Parts
-      description: "Partidas contratadas del proyecto, para elegir de d\xF3nde cuelga\
-        \ una l\xEDnea de coste."
-      operationId: read_contracted_parts_api_v1_projects__project_id__procurement_plan_contracted_parts_get
-      security:
-      - HTTPBearer: []
-      parameters:
-      - name: project_id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-          title: Project Id
-      responses:
-        '200':
-          description: Successful Response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ContractedParts'
-        '422':
-          description: Validation Error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/costs:
     get:
       tags:
@@ -10109,40 +10078,6 @@ components:
       - scope_key
       - tax_basis
       title: ContractedBudgetUse
-    ContractedPart:
-      properties:
-        item_code:
-          type: string
-          title: Item Code
-        description:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Description
-        amount:
-          type: string
-          title: Amount
-        currency:
-          type: string
-          title: Currency
-      additionalProperties: false
-      type: object
-      required:
-      - item_code
-      - amount
-      - currency
-      title: ContractedPart
-    ContractedParts:
-      properties:
-        parts:
-          items:
-            $ref: '#/components/schemas/ContractedPart'
-          type: array
-          title: Parts
-          default: []
-      additionalProperties: false
-      type: object
-      title: ContractedParts
     ControlCheck:
       properties:
         id:
