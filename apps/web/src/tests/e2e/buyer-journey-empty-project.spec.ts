@@ -317,12 +317,16 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
 
     // ── 9. Lo que el plan deriva de verdad, y lo que todavía no ──────────────────────────
     await test.step("lee el plan con sus datos derivados y declara lo que falta", async () => {
-      // Cobertura por nodo: sale de la WBS aprobada y del paquete, no de un sembrado.
-      const coverage = page.getByText(/^(Cubierto|Parcial|En curso|Pendiente|Sin compras)$/).first();
-      await expect(coverage, "el plan debe enseñar la cobertura de cada nodo").toBeVisible({ timeout: 30_000 });
+      // Cobertura por nodo: sale de la WBS aprobada y del paquete, no de un sembrado. El estado se
+      // pinta dentro de la fila del paquete, así que se lee la lista y se busca el estado en ella.
+      const planList = page.getByRole("list", { name: "Paquetes de compra" });
+      await expect(planList, "el plan debe listar los paquetes del proyecto").toBeVisible({ timeout: 30_000 });
+      const planText = await planList.innerText();
+      const coverageMatch = /(Cubierto|Parcial|En curso|Pendiente|Sin compras)/.exec(planText);
+      expect(coverageMatch, `el plan debe enseñar la cobertura de cada nodo. Leyó: ${planText.slice(0, 400)}`).toBeTruthy();
       testInfo.annotations.push({
         type: "cobertura",
-        description: `primer estado de cobertura visible: ${await coverage.innerText()}`,
+        description: `estado de cobertura que enseña el plan: ${coverageMatch?.[1]}`,
       });
 
       // Importes: las tres columnas son obligatorias. Sin presupuesto aprobado y sin importe
