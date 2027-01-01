@@ -1,16 +1,14 @@
 "use client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { ClerkProvider } from "@clerk/nextjs";
 import { usePathname } from "next/navigation";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { AuthSync } from "@/components/providers/AuthSync";
-import { AuthProvider } from "@/contexts/AuthContext";
-import { DemoModeProvider } from "@/contexts/demo-mode";
+import { ClerkShell } from "@/components/providers/ClerkShell";
 import { createQueryClient } from "@/lib/api/queryClient";
 import "@/lib/api/config";
 import { SentryInit } from "@/components/providers/SentryInit";
+import { isMarketingPath } from "@/lib/marketing-routes";
 import {
   useAppModeStore,
   isExplicitDemoRoute,
@@ -61,17 +59,19 @@ export function Providers({ children }: ProvidersProps) {
   }
 
   return (
-    <ClerkProvider>
+    <>
       <SentryInit />
+      {/* QueryClient por fuera de ClerkShell: AuthSync y el modo demo usan
+          react-query y no pueden quedar sin cliente. */}
       <QueryClientProvider client={client}>
-        <AuthSync>
-          <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-            <AuthProvider>
-              <DemoModeProvider>{children}</DemoModeProvider>
-            </AuthProvider>
-          </ThemeProvider>
-        </AuthSync>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+          {isMarketingPath(pathname) ? (
+            children
+          ) : (
+            <ClerkShell>{children}</ClerkShell>
+          )}
+        </ThemeProvider>
       </QueryClientProvider>
-    </ClerkProvider>
+    </>
   );
 }

@@ -26,7 +26,7 @@ async function login(browser: Browser, emailAddress: string): Promise<AuthContex
   try {
     const page = await context.newPage();
     await setupClerkTestingToken({ page });
-    await page.goto("/");
+    await page.goto("/sign-in");
     await clerk.loaded({ page });
     await clerk.signIn({ page, emailAddress });
     await page.waitForFunction(
