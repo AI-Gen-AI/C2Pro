@@ -23,7 +23,11 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.coherence.graph import nodes
-from src.coherence.graph.state import CoherenceGraphState, EvaluationConfig
+from src.coherence.graph.state import (
+    ClauseWithEmbedding,
+    CoherenceGraphState,
+    EvaluationConfig,
+)
 from src.coherence.models import Clause
 from src.core import database as core_database
 
@@ -32,9 +36,14 @@ PROJECT = UUID("82e70d8a-9b76-4741-b207-543876aaaf8c")
 
 
 def _state(*, clauses: int = 1) -> CoherenceGraphState:
+    built = [Clause(id=f"clause-{i}", text="texto sintético") for i in range(clauses)]
     return CoherenceGraphState(
         project_id=str(PROJECT),
-        clauses=[Clause(id=f"clause-{i}", text="texto sintético") for i in range(clauses)],
+        clauses=built,
+        # `rag_similarity_check_async` sale antes de tocar la base si el estado no
+        # trae cláusulas enriquecidas: sin esto el nodo no llega al camino que
+        # degrada y la prueba no probaría lo que dice probar.
+        enriched_clauses=[ClauseWithEmbedding(clause=c) for c in built],
         config=EvaluationConfig(tenant_id=str(TENANT), include_rag_similarity=True),
     )
 

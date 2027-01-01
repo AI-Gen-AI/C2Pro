@@ -28,13 +28,18 @@ from src.coherence.adapters.persistence.pgvector_embedding_repository import (
     PgvectorEmbeddingRepository,
 )
 from src.coherence.graph import nodes
-from src.coherence.graph.state import CoherenceGraphState, EvaluationConfig
+from src.coherence.graph.state import (
+    ClauseWithEmbedding,
+    CoherenceGraphState,
+    EvaluationConfig,
+)
 from src.coherence.models import Clause
 from src.core import database as core_database
 
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 _PROBE_ROLE = "coherence_rls_probe"
-_PROBE_PASSWORD = "probe-only-scratch-db"
+#: Se genera en cada ejecución: no hay ninguna contraseña escrita en el repositorio.
+_PROBE_PASSWORD = uuid4().hex
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -49,7 +54,8 @@ def _probe_dsn() -> str:
     netloc = f"{_PROBE_ROLE}:{_PROBE_PASSWORD}@{parsed.hostname}"
     if parsed.port:
         netloc += f":{parsed.port}"
-    return urlunparse(parsed._replace(netloc=netloc))
+    # El motor asíncrono necesita el driver explícito en el esquema.
+    return urlunparse(parsed._replace(scheme="postgresql+asyncpg", netloc=netloc))
 
 
 async def _owner_connection() -> asyncpg.Connection:
@@ -112,12 +118,13 @@ async def _create_probe_role() -> None:
             DO $do$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{_PROBE_ROLE}') THEN
-                    CREATE ROLE {_PROBE_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS
-                        PASSWORD '{_PROBE_PASSWORD}';
+                    CREATE ROLE {_PROBE_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
             END $do$
             """
         )
+        # La contraseña cambia en cada ejecución: se fija siempre, no solo al crear.
+        await conn.execute(f"ALTER ROLE {_PROBE_ROLE} PASSWORD '{_PROBE_PASSWORD}'")
         await conn.execute(f"GRANT USAGE ON SCHEMA public TO {_PROBE_ROLE}")
         await conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {_PROBE_ROLE}")
     finally:
@@ -125,9 +132,15 @@ async def _create_probe_role() -> None:
 
 
 def _state(tenant: UUID, project: UUID, clause_id: str) -> CoherenceGraphState:
+    clause = Clause(id=clause_id, text="texto sintético del contrato")
     return CoherenceGraphState(
         project_id=str(project),
-        clauses=[Clause(id=clause_id, text="texto sintético del contrato")],
+        clauses=[clause],
+        # Sin cláusulas enriquecidas `rag_similarity_check_async` sale antes de
+        # consultar la base y la prueba no ejercitaría la consulta RAG.
+        enriched_clauses=[
+            ClauseWithEmbedding(clause=clause, embedding=[0.1] * 1536, document_type="contract")
+        ],
         config=EvaluationConfig(tenant_id=str(tenant), include_rag_similarity=True),
     )
 

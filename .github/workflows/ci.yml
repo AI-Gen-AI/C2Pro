@@ -1149,9 +1149,10 @@ jobs:
           # test_engine users reset THIS sacrificial database, never the N4 scratch DB.
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
-          # Tests collected from tests/integration/analysis/test_n4_*_pg.py before A2
-          # (29). Raise it when suites are added; never lower it to pass.
-          N4_MIN_TESTS: "29"
+          # Tests collected from tests/integration/analysis/test_n4_*_pg.py (29) más la
+          # suite de coherencia con RLS (1). Raise it when suites are added; never
+          # lower it to pass.
+          N4_MIN_TESTS: "30"
           # A3 DevOps: the N4 PG suites are the only CI lane that executes the
           # ledger/runner against real PostgreSQL; collect their coverage so
           # backend-coverage (and Codecov) see it. Only this step uses --cov in
@@ -1166,7 +1167,8 @@ jobs:
             exit 1
           fi
           status=0
-          python -m pytest tests/integration/analysis/test_n4_*_pg.py -q -rs \
+          python -m pytest tests/integration/analysis/test_n4_*_pg.py \
+            tests/integration/coherence/test_coherence_nodes_tenant_rls_pg.py -q -rs \
             --junit-xml=n4-pg-results.xml -o junit_family=xunit2 \
             --cov=src --cov-report= || status=$?
           python - <<'PY'
