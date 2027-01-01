@@ -191,6 +191,68 @@ describe("Plan de compras", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("marks an estimated limit and never leaves empty parentheses", async () => {
+    const savedEvent = {
+      id: "event",
+      status: "in_offers",
+      effective_on: "2026-12-01",
+      recorded_at: "2026-12-01T10:00:00+00:00",
+      actor_id: "actor",
+    };
+    const estimated = {
+      ...saved,
+      id: "estimated",
+      reference: "COM-10",
+      current_status: savedEvent,
+    };
+    const undated = {
+      ...saved,
+      id: "undated-2",
+      reference: "COM-11",
+      current_status: savedEvent,
+    };
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [estimated, undated],
+      deadlines: [
+        {
+          package_id: "estimated",
+          buy_by: "2027-02-20",
+          is_estimate: true,
+          days_remaining: 12,
+          band: "tight",
+          purchased: false,
+          missing_reason: null,
+        },
+        {
+          // Límite sin días calculados: la fila no puede quedar con «()» vacío.
+          package_id: "undated-2",
+          buy_by: "2027-03-15",
+          is_estimate: false,
+          days_remaining: null,
+          band: null,
+          purchased: false,
+          missing_reason: null,
+        },
+      ],
+      coverage: [],
+    });
+    start();
+    const list = within(
+      await screen.findByRole("list", { name: "Paquetes de compra" }),
+    );
+
+    const withEstimate = within(list.getByRole("article", { name: /^COM-10/ }));
+    expect(withEstimate.getByText("Estimado")).toBeVisible();
+    expect(
+      withEstimate.getByText(/Fecha estimada por C2Pro, sin confirmar/),
+    ).toBeVisible();
+
+    const withoutDays = within(list.getByRole("article", { name: /^COM-11/ }));
+    expect(withoutDays.getByText(/2027/)).toBeVisible();
+    expect(withoutDays.queryByText(/\(\)/)).toBeNull();
+  });
+
   it("uses shared order and separates purchase state from urgency when filtering the WBS", async () => {
     const event = {
       id: "event",
@@ -224,6 +286,7 @@ describe("Plan de compras", () => {
         {
           package_id: "overdue",
           buy_by: "2026-12-24",
+          is_estimate: false,
           days_remaining: -2,
           band: "late",
           purchased: false,
@@ -232,6 +295,7 @@ describe("Plan de compras", () => {
         {
           package_id: "open",
           buy_by: "2026-12-29",
+          is_estimate: false,
           days_remaining: 3,
           band: "tight",
           purchased: false,
@@ -240,6 +304,7 @@ describe("Plan de compras", () => {
         {
           package_id: "undated",
           buy_by: null,
+          is_estimate: false,
           days_remaining: null,
           band: null,
           purchased: false,
@@ -304,6 +369,52 @@ describe("Plan de compras", () => {
     );
     expect(list.getAllByRole("article")).toHaveLength(1);
     expect(list.getByRole("article", { name: /^COM-01/ })).toBeVisible();
+  });
+
+  it("marks an estimated limit in the WBS coverage and never calls it overdue", async () => {
+    const estimated = { ...saved, id: "estimated", reference: "COM-20" };
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [estimated],
+      deadlines: [
+        {
+          package_id: "estimated",
+          buy_by: "2026-12-24",
+          is_estimate: true,
+          days_remaining: -2,
+          band: "late",
+          purchased: false,
+          missing_reason: null,
+        },
+      ],
+      coverage: [
+        {
+          node_id: "approved-node",
+          code: "1.2",
+          name: "Montaje",
+          depth: 1,
+          state: "pending",
+          package_ids: ["estimated"],
+          outstanding_package_ids: ["estimated"],
+          first_open_package_id: "estimated",
+        },
+      ],
+    });
+    const user = start();
+    await screen.findByRole("list", { name: "Paquetes de compra" });
+    await user.click(
+      screen.getByRole("button", { name: "Ver cobertura por WBS" }),
+    );
+    const panel = within(
+      screen.getByRole("region", { name: "Cobertura por WBS" }),
+    );
+    await user.click(panel.getByText("1.2 · Montaje"));
+
+    const limit = panel.getByText(/Próximo límite:/).closest("p");
+    expect(limit).toHaveTextContent("Estimado");
+    expect(limit).not.toHaveTextContent("Vencido");
+    // La misma marca en la lista de paquetes pendientes de la rama.
+    expect(panel.getAllByText("Estimado").length).toBeGreaterThanOrEqual(2);
   });
 
   it("does not offer creation from a WBS draft", async () => {

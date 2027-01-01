@@ -1,14 +1,8 @@
 """Rules for editing and confirming purchase timing, independent of storage."""
 
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from uuid import UUID
-
-from src.procurement.domain.package_deadlines import (
-    DeadlineValue,
-    ProcurementTimingOrigin,
-    TimingEvidence,
-)
 
 
 class TimingRevisionConflict(ValueError):
@@ -112,32 +106,3 @@ def confirm_timing(
     )
 
 
-def purchase_limit(
-    *,
-    required_on_site: date | None,
-    lead_days: int | None,
-    confirmed_at: datetime | None,
-    confirmed_by: UUID | None,
-    evidence_origin: ProcurementTimingOrigin | None = None,
-    evidence_ref: str | None = None,
-) -> DeadlineValue | None:
-    """«Comprar antes de»: la fecha en obra menos el plazo acreditado, solo si está confirmado.
-
-    Sin fecha en obra, sin plazo o sin confirmación no hay límite: se devuelve ``None`` y la
-    pantalla dice «sin fecha confirmada», nunca un cero ni una fecha inventada. El origen de
-    la evidencia es el del orden del recorrido cuando consta; si no, la propia confirmación
-    del usuario. Una estimación de C2Pro se marca como tal y no cuenta como límite firme.
-    """
-
-    if required_on_site is None or lead_days is None or confirmed_at is None or confirmed_by is None:
-        return None
-    if type(lead_days) is not int or lead_days < 0:
-        raise ValueError("the approved lead time requires nonnegative calendar days")
-    if confirmed_at.tzinfo is None or confirmed_at.utcoffset() is None:
-        raise ValueError("confirmation time requires a timezone")
-    origin = evidence_origin or ProcurementTimingOrigin.USER_CONFIRMED
-    reference = (evidence_ref or "").strip() or f"confirmación de plazo {confirmed_at.astimezone(UTC).isoformat()}"
-    return DeadlineValue(
-        value=required_on_site - timedelta(days=lead_days),
-        sources=(TimingEvidence(origin=origin, source_ref=reference),),
-    )

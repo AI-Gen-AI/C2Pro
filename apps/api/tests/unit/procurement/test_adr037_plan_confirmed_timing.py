@@ -4,8 +4,14 @@ from datetime import UTC, date, datetime
 from uuid import UUID
 
 from src.procurement.adapters.http import package_plan_router as plan
-from src.procurement.domain.package_deadlines import ProcurementTimingOrigin
-from src.procurement.domain.plan_timing_confirmation import purchase_limit
+from src.procurement.domain.package_deadlines import (
+    NotApplicable,
+    OnSiteDate,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    TimingEvidence,
+)
+from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 
 PROJECT = UUID(int=1)
 PACKAGE = UUID(int=10)
@@ -13,6 +19,7 @@ NODE = UUID(int=20)
 BASELINE = UUID(int=30)
 EDITOR = UUID(int=7)
 CONFIRMED_AT = datetime(2026, 12, 28, 3, 0, tzinfo=UTC)
+NOT_APPLICABLE = NotApplicable(TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "etapa:no-aplica"))
 
 
 def _snapshot(**package: object) -> dict[str, object]:
@@ -35,7 +42,9 @@ def _snapshot(**package: object) -> dict[str, object]:
         "timing_confirmed_by": None,
         "route_order_evidence_origin": None,
         "route_order_evidence_ref": None,
-        "lead_days": None,
+        # Etapas guardadas con su orden y ciclo de compra del proyecto (D4, por defecto 15).
+        "route_steps": None,
+        "purchase_cycle_days": 15,
         "critical": False,
     }
     values.update(package)
@@ -47,52 +56,92 @@ def _snapshot(**package: object) -> dict[str, object]:
     }
 
 
-def test_el_limite_es_la_fecha_en_obra_menos_el_plazo_confirmado():
-    limit = purchase_limit(
-        required_on_site=date(2027, 3, 1),
-        lead_days=40,
-        confirmed_at=CONFIRMED_AT,
-        confirmed_by=EDITOR,
-    )
-    assert limit is not None
-    assert limit.value == date(2027, 1, 20)
-    assert limit.is_estimate is False
-    assert limit.sources[0].origin is ProcurementTimingOrigin.USER_CONFIRMED
+ROUTE_STEPS = [
+    {
+        "stage": "fabrication",
+        "calendar_days": 25,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "plazo confirmado",
+        "predecessors": [],
+    },
+    {
+        "stage": "inspection_or_fat",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
+    {
+        "stage": "transport",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
+    {
+        "stage": "customs",
+        "calendar_days": 0,
+        "evidence_origin": "user_confirmed",
+        "evidence_ref": "no aplica en este paquete",
+        "predecessors": [],
+    },
+]
 
 
-def test_sin_confirmacion_no_hay_limite_aunque_haya_fecha_y_plazo():
-    assert (
-        purchase_limit(
-            required_on_site=date(2027, 3, 1), lead_days=40, confirmed_at=None, confirmed_by=None
+def test_el_limite_es_la_fecha_en_obra_menos_la_cadena_mas_larga():
+    # Ciclo de compra 15 + fabricación 25 = 40 días, con el orden guardado.
+    buy_by = supply_buy_by(
+        SupplyPath(
+            needed_on_site=OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
+            fabrication=ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+            inspection_or_fat=NOT_APPLICABLE,
+            transport=NOT_APPLICABLE,
+            customs=NOT_APPLICABLE,
+            purchase_cycle=ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1")),
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
+            order_evidence=TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
         )
-        is None
     )
-    assert (
-        purchase_limit(
-            required_on_site=date(2027, 3, 1),
-            lead_days=None,
-            confirmed_at=CONFIRMED_AT,
-            confirmed_by=EDITOR,
-        )
-        is None
-    )
-    assert (
-        purchase_limit(
-            required_on_site=None, lead_days=40, confirmed_at=CONFIRMED_AT, confirmed_by=EDITOR
-        )
-        is None
+    assert buy_by.limit is not None and buy_by.lead_days == 40
+    assert buy_by.limit.value == date(2027, 1, 20)
+    assert buy_by.limit.is_estimate is False
+
+
+def test_sin_fecha_sin_ciclo_o_sin_orden_no_hay_limite():
+    base = {
+        "needed_on_site": OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1")),
+        "fabrication": ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+        "inspection_or_fat": NOT_APPLICABLE,
+        "transport": NOT_APPLICABLE,
+        "customs": NOT_APPLICABLE,
+        "order_evidence": TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
+    }
+    orden = {"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()}
+    ciclo = ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1"))
+    assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors=orden)).limit is not None
+    assert supply_buy_by(SupplyPath(**{**base, "needed_on_site": None}, purchase_cycle=ciclo,
+                                    predecessors=orden)).missing_inputs == ("needed_on_site",)
+    assert supply_buy_by(SupplyPath(**base, purchase_cycle=None,
+                                    predecessors=orden)).missing_inputs == ("purchase_cycle",)
+    assert supply_buy_by(SupplyPath(**base, purchase_cycle=ciclo, predecessors=None)).missing_inputs == (
+        "fabrication.predecessors",
     )
 
 
 def test_una_estimacion_de_c2pro_se_marca_y_no_cuenta_como_limite_firme():
-    limit = purchase_limit(
-        required_on_site=date(2027, 3, 1),
-        lead_days=10,
-        confirmed_at=CONFIRMED_AT,
-        confirmed_by=EDITOR,
-        evidence_origin=ProcurementTimingOrigin.C2PRO_ESTIMATE,
+    buy_by = supply_buy_by(
+        SupplyPath(
+            needed_on_site=OnSiteDate(date(2027, 3, 1), TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:1")),
+            fabrication=ProcurementDuration(25, TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:2")),
+            inspection_or_fat=NOT_APPLICABLE,
+            transport=NOT_APPLICABLE,
+            customs=NOT_APPLICABLE,
+            purchase_cycle=ProcurementDuration(15, TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:3")),
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
+            order_evidence=TimingEvidence(ProcurementTimingOrigin.C2PRO_ESTIMATE, "est:4"),
+        )
     )
-    assert limit is not None and limit.is_estimate is True
+    assert buy_by.limit is not None and buy_by.limit.is_estimate is True
 
 
 def test_el_plan_publica_el_limite_confirmado_y_sus_dias_restantes():
@@ -102,7 +151,7 @@ def test_el_plan_publica_el_limite_confirmado_y_sus_dias_restantes():
         timing_confirmed_by=EDITOR,
         route_order_evidence_origin="user_confirmed",
         route_order_evidence_ref="confirmado por el jefe de proyecto",
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
     )
     view = plan._project_plan(snapshot, project_id=PROJECT, as_of=date(2027, 1, 25))
     [deadline] = view.deadlines
@@ -113,7 +162,7 @@ def test_el_plan_publica_el_limite_confirmado_y_sus_dias_restantes():
 
 
 def test_el_plan_no_inventa_limite_cuando_falta_la_confirmacion():
-    snapshot = _snapshot(required_on_site=date(2027, 3, 1), lead_days=40)
+    snapshot = _snapshot(required_on_site=date(2027, 3, 1), route_steps=ROUTE_STEPS)
     view = plan._project_plan(snapshot, project_id=PROJECT, as_of=date(2027, 1, 25))
     [deadline] = view.deadlines
     assert deadline.buy_by is None
@@ -127,7 +176,7 @@ def test_un_paquete_comprado_no_entra_en_el_calendario_ni_lleva_banda():
         required_on_site=date(2027, 3, 1),
         timing_confirmed_at=CONFIRMED_AT,
         timing_confirmed_by=EDITOR,
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
         status_history=[
             {
                 "id": UUID(int=99),
@@ -153,7 +202,7 @@ def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
         timing_confirmed_by=str(EDITOR),
         route_order_evidence_origin="user_confirmed",
         route_order_evidence_ref="confirmado por el jefe de proyecto",
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
         critical=True,
     )
     view = plan._project_plan(snapshot, project_id=PROJECT, as_of=date(2027, 1, 5))
@@ -168,7 +217,7 @@ def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
         timing_confirmed_by=str(EDITOR),
         route_order_evidence_origin="user_confirmed",
         route_order_evidence_ref="confirmado por el jefe de proyecto",
-        lead_days=40,
+        route_steps=ROUTE_STEPS,
         critical=False,
     )
     [standard_deadline] = plan._project_plan(
