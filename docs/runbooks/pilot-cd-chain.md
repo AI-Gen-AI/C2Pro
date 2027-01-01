@@ -66,9 +66,13 @@ PY
 
 El resultado útil de esa comparación son los esquemas que difieren: acotan en qué commits puede estar el despliegue, porque dos commits pueden compartir contrato y el que sirve el piloto estará entre los que producen ese contrato.
 
-Es una cota por contrato, no una lectura del SHA. Para acreditar el SHA exacto hace falta, o la plataforma, o que el servicio lo publique.
+Es una cota por contrato, no una lectura del SHA: acota el conjunto de commits candidatos, no identifica el artefacto que está en marcha. Hay tres fuentes y no valen lo mismo:
 
-**Un SHA publicado por el servicio es una declaración del host, no una prueba independiente del artefacto.** Si el servicio expone el commit con el que dice haber arrancado (por ejemplo, un campo en `/health` leído de una variable de la plataforma), eso dice qué commit cree el host que está sirviendo; vale lo que valga el host. Acreditar que el código en marcha es ese commit exige algo fuera del proceso: comparar el contrato servido con el del repositorio, o leer el despliegue en la plataforma.
+- **El SHA declarado por el servicio.** Dice qué commit cree el host que sirve; vale lo que valga el host y no es prueba independiente del artefacto.
+- **El contrato servido.** Acota candidatos por comparación de esquemas y rutas; no identifica el commit, porque varios commits pueden producir el mismo contrato.
+- **La plataforma de despliegue.** Es la única de las tres que liga un artefacto concreto con un commit. Acreditar la identidad del código en marcha requiere esta, o una comprobación del artefacto fuera del proceso.
+
+En la práctica, un campo de `/health` leído de una variable de la plataforma no cambia esa jerarquía: dice qué commit cree el host que sirve, y acreditar que el código en marcha es ese commit exige la plataforma o una comprobación del artefacto fuera del proceso.
 
 Con acceso a la plataforma:
 
@@ -78,7 +82,7 @@ Con acceso a la plataforma:
 
 ## Lo que falta para que la cadena sea acreditable
 
-1. Desplegar un build que incluya #1570: a partir de ahí `/health` publica el commit y la acreditación no depende de la plataforma. Mientras el despliegue sea anterior, `/health` responde sin el campo y hay que acotar por contrato.
+1. Desplegar un build que incluya #1570: a partir de ahí `/health` publica el commit con el que el servicio dice haber arrancado. Eso mejora la trazabilidad, pero **no sustituye a la plataforma**: sigue siendo una declaración del host y no acredita por sí sola que el artefacto en marcha sea ese commit. Mientras el despliegue sea anterior, `/health` responde sin el campo y solo cabe acotar por contrato.
 2. Decidir si Pilot CD se activa. Mientras siga apagado, todo despliegue del piloto es manual y no queda en el registro de GitHub.
 3. Confirmar con quien gestione la plataforma que existen los tres servicios de Railway. El workflow exige un servicio `scheduler` además del API y el worker (`PILOT_RAILWAY_SERVICE_SCHEDULER_ID`) y falla si el valor no identifica exactamente uno; que el worker consuma varias colas desde un mismo contenedor no sustituye a ese servicio.
 
@@ -121,7 +125,9 @@ Encender la cadena es una decisión de quien gobierna el proyecto; este runbook 
 
 1. Configurar los doce valores obligatorios de la tabla anterior y, si se quieren, los cuatro opcionales.
 2. Poner `PILOT_CD_ENABLED=true`.
-3. Lanzar el workflow (Actions → Pilot CD → Run workflow) o empujar a `integration/journey-v1`, y comprobar en el run que los tres jobs de despliegue se ejecutan y no se saltan.
+3. Lanzar el workflow a mano (Actions → Pilot CD → Run workflow) y comprobar en el run que los tres jobs de despliegue se ejecutan y no se saltan. El mecanismo es manual: empujar a `integration/journey-v1` no dispara un despliegue del piloto.
 4. Para apagar: cualquier otro valor, o borrar la variable. No requiere cambio de código.
 
-Concurrencia: grupo `pilot-cd`, `cancel-in-progress: false`. Un despliegue en curso no se cancela con el siguiente push; el nuevo espera turno.
+Concurrencia: grupo `pilot-cd`, `cancel-in-progress: false`. Un despliegue en curso no se cancela al lanzar el siguiente; el nuevo espera turno.
+
+Modo `BASIC` del workflow: no está acreditado como vía de despliegue del piloto; si se usa, se trata como una ejecución sin evidencia de identidad del artefacto.
