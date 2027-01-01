@@ -31,6 +31,10 @@ class ProjectSyntheticDeclarationDenied(RuntimeError):
     """Do not disclose whether a foreign project or an administrator exists."""
 
 
+class ProjectSyntheticDeclarationNotApplicable(RuntimeError):
+    """The project has customer authorization history: the mark cannot waive it."""
+
+
 class ProjectSyntheticDeclarationBusy(RuntimeError):
     """The declaration could not change while the project was in use."""
 
@@ -66,6 +70,33 @@ async def read_project_synthetic_declared(
         {"tenant": tenant_id, "project": project_id},
     )
     return kind == SyntheticDeclarationKind.DECLARE.value
+
+
+async def project_has_customer_authorization_history(
+    session: AsyncSession, tenant_id: UUID, project_id: UUID
+) -> bool:
+    """True when the project has any customer authorization registered or decided.
+
+    The mark waives the customer authorization only while the project has none: an authorization
+    registered by operation, a grant and a revocation are all client history. So a revocation
+    recorded after the mark prevails over it, and a marked project with history needs a live grant
+    again before anything is sent.
+
+    An unreadable answer keeps the requirement: only an explicit ``False`` means "no history",
+    so the exemption is never granted on a value the query does not produce.
+    """
+    found = await session.scalar(
+        text(
+            """
+            SELECT (EXISTS (SELECT 1 FROM public.project_ai_authorization_events
+                            WHERE tenant_id = :tenant AND project_id = :project)
+                 OR EXISTS (SELECT 1 FROM public.project_ai_customer_authorizations
+                            WHERE tenant_id = :tenant AND project_id = :project))
+            """
+        ),
+        {"tenant": tenant_id, "project": project_id},
+    )
+    return found is not False
 
 
 async def read_project_synthetic_declaration(
@@ -139,6 +170,12 @@ class ProjectSyntheticDeclaration:
             code = getattr(exc.orig, "sqlstate", None)
             if code == "55P03":
                 raise ProjectSyntheticDeclarationBusy() from None
+            if code == "23514":
+                # The trigger refuses to declare a project that has customer authorization
+                # history: a revocation recorded earlier must prevail over the mark.
+                raise ProjectSyntheticDeclarationNotApplicable(
+                    "the project has customer authorization history; the mark cannot waive it"
+                ) from None
             if code in {"42501", "23503"}:
                 raise ProjectSyntheticDeclarationDenied() from None
             raise

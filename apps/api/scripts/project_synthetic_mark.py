@@ -4,6 +4,11 @@ A project marked as synthetic holds no client data, so it does not need the clie
 to send its documents to the AI provider. Everything else in the gate stays: the destination
 attestation (no training, minimum or zero retention) and the project AI administrators.
 
+The mark never applies to a project with customer authorization history: once an authorization is
+registered, granted or revoked for the project, the mark stops waiving it, and a revocation
+prevails over the mark. Declaring such a project is refused, and the gate keeps requiring a live
+grant. A synthetic project must hold synthetic data only: never upload real client documents to it.
+
 Why a command and not a button: the mark must not be something any project member can set for
 their own project, because that would remove the customer authorization without anyone's consent.
 The database trigger only accepts an active tenant administrator as the actor, and this command
@@ -55,6 +60,7 @@ from src.projects.adapters.persistence.project_synthetic_declaration import (
     ProjectSyntheticDeclaration,
     ProjectSyntheticDeclarationBusy,
     ProjectSyntheticDeclarationDenied,
+    ProjectSyntheticDeclarationNotApplicable,
     ProjectSyntheticDeclarationState,
     SyntheticDeclarationKind,
     read_project_synthetic_declaration,
@@ -181,7 +187,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--actor-id", help="the tenant administrator who decides; required unless --show")
     parser.add_argument("--operator", help="who runs this command (name or account); recorded")
-    parser.add_argument("--declare", action="store_true", help="mark the project as synthetic")
+    parser.add_argument(
+        "--declare",
+        action="store_true",
+        help="mark the project as synthetic; refused if it has customer authorization history",
+    )
     parser.add_argument("--withdraw", action="store_true", help="remove the mark")
     parser.add_argument("--reason", help=f"why the mark changes (max {MAX_REASON} chars)")
     parser.add_argument("--show", action="store_true", help="read-only: print the current mark")
@@ -190,7 +200,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run(args: argparse.Namespace) -> int:
+async def _run_with_session(args: argparse.Namespace) -> int:
     from src.core.database import get_session_with_tenant
 
     tenant_id = UUID(str(args.tenant_id))
@@ -231,11 +241,27 @@ async def _run(args: argparse.Namespace) -> int:
             MarkRefused,
             ProjectSyntheticDeclarationDenied,
             ProjectSyntheticDeclarationBusy,
+            ProjectSyntheticDeclarationNotApplicable,
         ) as exc:
             print(f"refused: {exc}", file=sys.stderr)
             return 2
         print(json.dumps({"applied": True, **summary}, ensure_ascii=False))
         return 0
+
+
+async def _run(args: argparse.Namespace) -> int:
+    """Open the database for the whole command.
+
+    The session factory only exists after ``init_db()``: without it every call fails with
+    "Database not initialized" before reaching PostgreSQL, so the command never runs.
+    """
+    from src.core.database import close_db, init_db
+
+    await init_db()
+    try:
+        return await _run_with_session(args)
+    finally:
+        await close_db()
 
 
 def main(argv: list[str] | None = None) -> int:

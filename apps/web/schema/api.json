@@ -1313,7 +1313,7 @@
       "get": {
         "tags": ["Project AI authorization"],
         "summary": "Read Project Ai Authorization",
-        "description": "The project's AI consent state, as the administration screen needs it.\n\n``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the\nlast decision is a grant whose customer authorization is still valid, ``revoked`` after a\nrevocation, and ``expired`` when the grant's authorization is no longer valid. An unknown\nproject answers 404 rather than disclosing whether it exists in another tenant.",
+        "description": "The project's AI consent state, as the administration screen needs it.\n\n``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the\nlast decision is a grant whose customer authorization is still valid, ``revoked`` after a\nrevocation, ``expired`` when the grant's authorization is no longer valid, and ``synthetic``\nwhen the project is declared synthetic and has no customer authorization history, so its\ndocuments need nothing from the client (ADR-038). An unknown project answers 404 rather than\ndisclosing whether it exists in another tenant.",
         "operationId": "read_project_ai_authorization_api_v1_projects__project_id__document_ai_authorization_get",
         "security": [
           {

@@ -35,6 +35,7 @@ from src.core.processing_authority import (
     verify_under_document_lock,
 )
 from src.projects.adapters.persistence.project_synthetic_declaration import (
+    project_has_customer_authorization_history,
     read_project_synthetic_declared,
 )
 
@@ -205,13 +206,20 @@ async def _customer_deadline(
     session: AsyncSession, *, tenant: UUID, project: UUID, path: EgressPath,
     project_synthetic: bool = False,
 ) -> datetime | None:
-    """The live customer consent, or ``None`` when the project is declared synthetic.
+    """The live customer consent, or ``None`` when the project's synthetic mark applies.
 
-    Only the customer authorization is waived by the mark: the destination attestation is checked
-    either way, because it attests the provider account and not the client's permission.
+    Only the customer authorization is waived by the mark, and only while the project has no
+    customer authorization history: a registered authorization, a grant or a revocation is client
+    history, so a revocation recorded after the mark prevails over it and the project needs a live
+    grant again. The destination attestation is checked either way, because it attests the provider
+    account and not the client's permission.
     """
     deadline: datetime | None = None
-    if not project_synthetic:
+    if project_synthetic and not await project_has_customer_authorization_history(
+        session, tenant, project
+    ):
+        deadline = None
+    else:
         deadline = await session.scalar(
             text("""
             SELECT c.valid_until

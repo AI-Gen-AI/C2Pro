@@ -58,7 +58,14 @@ declaración por proyecto, no por documento ni por revisión.
 Qué exime y qué no:
 
 - **Exime** de la exigencia de `project_ai_customer_authorizations` y del evento de concesión: sin
-  autorización registrada, el proyecto marcado puede analizar.
+  autorización registrada, el proyecto marcado puede analizar. Solo mientras el proyecto no tenga
+  **historial de autorización de cliente**: una autorización registrada por operación, una concesión
+  o una revocación son historial del cliente, y desde ese momento la marca deja de eximir. Una
+  revocación posterior a la marca prevalece sobre ella, y declarar un proyecto con historial se
+  rechaza en la base de datos (el trigger devuelve `PROJECT_SYNTHETIC_CUSTOMER_HISTORY`).
+- **Exige datos sintéticos**: un proyecto marcado debe contener solo datos de prueba. Nunca se
+  suben documentos reales de un cliente a un proyecto sintético: la marca supone que no hay cliente
+  cuyos datos salgan, y subirlos la convertiría en una exención sin consentimiento.
 - **No exime** de la atestación del destino (no entrenamiento, retención mínima verificada o nula),
   de la identidad de la credencial y del modelo, ni de las comprobaciones de endpoint y `store`. La
   marca exime el permiso del cliente, no los controles técnicos del proveedor. Tampoco cambia la
@@ -67,7 +74,8 @@ Qué exime y qué no:
 
 Cómo se otorga:
 
-- Solo puede declararla o retirarla un **administrador activo del tenant** (`admin` u `owner`), por
+- Solo puede declararla o retirarla un **administrador activo del tenant** (`admin`; el enum real
+  de `public.users.role` es `admin|user|viewer|api`, no existe `owner`), por
   la vía de operación: `apps/api/scripts/project_synthetic_mark.py` con `--declare` o `--withdraw`,
   `--operator`, `--reason` y `--confirm`. Un miembro del proyecto no puede eximir su propio proyecto:
   el trigger de la base de datos rechaza cualquier otro actor.

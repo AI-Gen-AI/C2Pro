@@ -22,6 +22,7 @@ from src.projects.adapters.persistence.project_ai_authorization import (
     RevocationReason,
 )
 from src.projects.adapters.persistence.project_synthetic_declaration import (
+    project_has_customer_authorization_history,
     read_project_synthetic_declaration,
 )
 
@@ -43,13 +44,24 @@ class _ClosedErrors(APIRoute):
         return guarded
 
 
-def effective_consent(last_kind: str | None, last_reference: object, valid_ids: set[str]) -> str:
+def effective_consent(
+    last_kind: str | None,
+    last_reference: object,
+    valid_ids: set[str],
+    *,
+    synthetic_exempt: bool = False,
+) -> str:
     """The consent state the screen shows, derived from the append-only decisions.
 
+    ``synthetic``: the project is declared synthetic and has no customer authorization history, so
+    its documents are sent without a customer authorization (ADR-038). The mark stops applying as
+    soon as the project has one, so a revocation recorded after it shows as ``revoked``.
     ``never``: no decision recorded. ``revoked``: the last decision is a revocation.
     ``granted``: the last decision is a grant whose customer authorization is valid right now.
     ``expired``: the grant stands but its authorization is no longer valid, so nothing is sent.
     """
+    if synthetic_exempt:
+        return "synthetic"
     if last_kind is None:
         return "never"
     if last_kind == "revoke":
@@ -103,8 +115,10 @@ async def read_project_ai_authorization(
 
     ``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the
     last decision is a grant whose customer authorization is still valid, ``revoked`` after a
-    revocation, and ``expired`` when the grant's authorization is no longer valid. An unknown
-    project answers 404 rather than disclosing whether it exists in another tenant.
+    revocation, ``expired`` when the grant's authorization is no longer valid, and ``synthetic``
+    when the project is declared synthetic and has no customer authorization history, so its
+    documents need nothing from the client (ADR-038). An unknown project answers 404 rather than
+    disclosing whether it exists in another tenant.
     """
     from sqlalchemy import text
 
@@ -168,6 +182,12 @@ async def read_project_ai_authorization(
             {"tenant": tenant_id, "project": project_id},
         )
         synthetic = await read_project_synthetic_declaration(session, tenant_id, project_id)
+        synthetic_exempt = (
+            synthetic.declared
+            and not await project_has_customer_authorization_history(
+                session, tenant_id, project_id
+            )
+        )
 
     is_project_ai_admin = is_admin is not None
     available_ids = {str(row[0]) for row in available}
@@ -175,6 +195,7 @@ async def read_project_ai_authorization(
         last[0] if last is not None else None,
         last[2] if last is not None else None,
         available_ids,
+        synthetic_exempt=synthetic_exempt,
     )
 
     return ProjectAiAuthorizationView(

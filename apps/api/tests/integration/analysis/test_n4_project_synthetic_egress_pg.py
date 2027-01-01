@@ -20,12 +20,20 @@ from sqlalchemy import text
 from src.core.ai import document_egress as guard
 from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 from src.core.processing_authority import bound_authority
-from src.projects.adapters.persistence.project_ai_authorization import ProjectAiAuthorization
+from src.documents.adapters.persistence.project_ai_consent_reader import (
+    read_ai_consent_granted,
+)
+from src.projects.adapters.persistence.project_ai_authorization import (
+    ProjectAiAuthorization,
+    RevocationReason,
+)
 from src.projects.adapters.persistence.project_synthetic_declaration import (
     ProjectSyntheticDeclaration,
     ProjectSyntheticDeclarationBusy,
     ProjectSyntheticDeclarationDenied,
+    ProjectSyntheticDeclarationNotApplicable,
     SyntheticDeclarationKind,
+    read_project_synthetic_declared,
 )
 from tests.integration.analysis.test_n4_document_egress_pg import (
     _KEY,
@@ -317,5 +325,91 @@ async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project
                 ),
                 {"tenant": authority.tenant_id, "project": project},
             ) == 1
+    finally:
+        await engine.dispose()
+
+
+async def test_a_mark_never_exempts_a_project_with_customer_authorization_history(monkeypatch):
+    """La marca solo exime sin historial de cliente: una revocación posterior prevalece.
+
+    El proyecto se marca primero (no hay historial y el envío sale), después el cliente autoriza y
+    revoca. Con la revocación registrada la puerta vuelve a cerrarse aunque la marca siga puesta, la
+    lectura de reintento deja de conceder, y una segunda declaración se rechaza en la base.
+    """
+    authority, project, engine = await _prepare()
+    calls = []
+    try:
+        state, tenant_session = await prepare_document_state(monkeypatch, authority, project, engine)
+        monkeypatch.delenv(guard.CORPUS, raising=False)
+        monkeypatch.setenv(guard.ATTESTATIONS, _attestation())
+        admin = await _seed_user(tenant_session, authority.tenant_id, "admin")
+
+        async def intercepted(request):
+            calls.append(request)
+            return httpx.Response(200, json={"test": "no network"})
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(intercepted), trust_env=False
+        ) as client:
+
+            async def dispatch():
+                with bound_authority(authority):
+                    async with guard.bind_document_egress(state, _PATH):
+                        async with guard.document_wire_guard(
+                            endpoint=_ENDPOINT, model=_MODEL, credential=_KEY, store=False
+                        ):
+                            return await client.post(
+                                _ENDPOINT, json={"input": state["anonymized_text"]}
+                            )
+
+            # 1. Sin historial de cliente, la marca basta.
+            await _declare(
+                tenant_session,
+                tenant=authority.tenant_id,
+                project=project,
+                actor=admin,
+                kind=SyntheticDeclarationKind.DECLARE,
+            )
+            assert (await dispatch()).is_success
+            assert len(calls) == 1
+
+            # 2. El cliente autoriza después de la marca: sigue saliendo, ahora con base de cliente.
+            await _grant_customer_consent(
+                tenant_session, tenant=authority.tenant_id, project=project, actor=admin
+            )
+            assert (await dispatch()).is_success
+            assert len(calls) == 2
+
+            # 3. La revocación posterior prevalece sobre la marca: la puerta se cierra.
+            async with tenant_session(authority.tenant_id) as session:
+                await ProjectAiAuthorization(session).record(
+                    tenant=authority.tenant_id,
+                    project=project,
+                    actor=admin,
+                    revoked_for=RevocationReason.CUSTOMER_WITHDREW,
+                )
+            with pytest.raises(EgressBlocked):
+                await dispatch()
+            assert len(calls) == 2
+            async with tenant_session(authority.tenant_id) as session:
+                assert await read_ai_consent_granted(session, authority.tenant_id, project) is False
+
+            # 4. La marca sigue puesta, pero ya no exime; declararla otra vez se rechaza.
+            async with tenant_session(authority.tenant_id) as session:
+                assert (
+                    await read_project_synthetic_declared(session, authority.tenant_id, project)
+                    is True
+                )
+            with pytest.raises(ProjectSyntheticDeclarationNotApplicable):
+                await _declare(
+                    tenant_session,
+                    tenant=authority.tenant_id,
+                    project=project,
+                    actor=admin,
+                    kind=SyntheticDeclarationKind.DECLARE,
+                )
+            with pytest.raises(EgressBlocked):
+                await dispatch()
+            assert len(calls) == 2
     finally:
         await engine.dispose()

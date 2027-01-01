@@ -12,7 +12,8 @@ validity window. An unreadable answer is ``False``: retrying stays blocked rathe
 documents out without proven consent.
 
 A project declared synthetic (audited mark, ADR-038) needs no customer authorization at all, so
-its documents are not blocked for lack of one.
+its documents are not blocked for lack of one. The mark does not apply once the project has
+customer authorization history: a revocation recorded after the mark prevails over it.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.projects.adapters.persistence.project_synthetic_declaration import (
+    project_has_customer_authorization_history,
     read_project_synthetic_declared,
 )
 
@@ -29,7 +31,9 @@ from src.projects.adapters.persistence.project_synthetic_declaration import (
 async def read_ai_consent_granted(
     session: AsyncSession, tenant_id: UUID, project_id: UUID
 ) -> bool:
-    if await read_project_synthetic_declared(session, tenant_id, project_id):
+    if await read_project_synthetic_declared(
+        session, tenant_id, project_id
+    ) and not await project_has_customer_authorization_history(session, tenant_id, project_id):
         return True
     last = (
         await session.execute(

@@ -29,7 +29,7 @@ import {
 import { apiClient } from "@/lib/api/client";
 import { showToast } from "@/lib/ui/toast";
 
-export type EffectiveConsent = "never" | "granted" | "revoked" | "expired";
+export type EffectiveConsent = "never" | "granted" | "revoked" | "expired" | "synthetic";
 
 export type AvailableAuthorization = {
   id: string;
@@ -56,12 +56,15 @@ export type ProjectAiAuthorizationState = {
 
 const STATE_LABELS: Record<EffectiveConsent, string> = {
   never: "Sin autorizar",
+  synthetic: "Proyecto sintético",
   granted: "Autorizado",
   revoked: "Revocado",
   expired: "Caducado",
 };
 
 const STATE_HELP: Record<EffectiveConsent, string> = {
+  synthetic:
+    "Este proyecto está marcado como sintético, así que sus documentos se envían al proveedor externo de IA sin autorización de cliente. Sigue haciendo falta que el destino de IA del proyecto esté habilitado.",
   never:
     "Este proyecto todavía no ha autorizado el análisis con IA. Los documentos se guardan y se leen, pero no se analizan.",
   granted:
@@ -80,7 +83,9 @@ function formatInstant(value: string | null): string | null {
 }
 
 function StateIcon({ state }: Readonly<{ state: EffectiveConsent }>) {
-  if (state === "granted") return <CheckCircle2 className="h-5 w-5 text-primary" />;
+  if (state === "granted" || state === "synthetic") {
+    return <CheckCircle2 className="h-5 w-5 text-primary" />;
+  }
   if (state === "revoked" || state === "expired") {
     return <ShieldOff className="h-5 w-5 text-destructive" />;
   }
@@ -138,7 +143,9 @@ export default function ProjectAiConsentPage() {
       await apiClient.post(`/projects/${projectId}/document-ai-authorization/revoke`, {
         reason: "customer_withdrew",
       });
-      showToast("Autorización de IA revocada. Los documentos nuevos no se analizarán.");
+      showToast(
+        "Autorización de IA revocada. Desde ahora hace falta una autorización vigente para analizar con IA.",
+      );
       await load();
     } catch {
       showToast("No se pudo revocar la autorización. Inténtalo de nuevo o avisa a soporte.");
@@ -158,7 +165,7 @@ export default function ProjectAiConsentPage() {
         </Button>
         <h1 className="text-3xl font-bold tracking-tight">Autorización de IA</h1>
         <p className="text-muted-foreground">
-          {state?.synthetic_declared
+          {state?.effective === "synthetic"
             ? "Este proyecto está marcado como sintético, así que no necesita autorización de cliente para analizar con IA. Aquí se ve el estado de la autorización de cliente, por si deja de ser un proyecto de prueba."
             : "Permite que C2Pro envíe los documentos de este proyecto al proveedor externo de IA para analizarlos. Se decide una vez por proyecto, no por documento."}
         </p>
@@ -190,10 +197,17 @@ export default function ProjectAiConsentPage() {
                 <p className="flex flex-wrap items-center gap-2 font-medium text-foreground">
                   <Badge variant="outline">Proyecto sintético</Badge>
                   <span>
-                    Este proyecto está marcado como proyecto de prueba con datos sintéticos, así
-                    que no necesita autorización de cliente para analizar con IA.
+                    {state.effective === "synthetic"
+                      ? "Este proyecto está marcado como proyecto de prueba con datos sintéticos, así que no necesita autorización de cliente para analizar con IA."
+                      : "Este proyecto está marcado como proyecto de prueba, pero tiene historial de autorización de cliente: mientras lo tenga, la marca no exime y hace falta una autorización vigente."}
                   </span>
                 </p>
+                {state.effective === "synthetic" ? (
+                  <p data-testid="project-ai-consent-synthetic-no-real-data">
+                    No subas documentos reales a un proyecto sintético: la marca supone que no
+                    contiene datos de ningún cliente.
+                  </p>
+                ) : null}
                 <p>
                   La marca la pone operación y queda registrada
                   {state.synthetic_declared_by ? ` por ${state.synthetic_declared_by}` : ""}

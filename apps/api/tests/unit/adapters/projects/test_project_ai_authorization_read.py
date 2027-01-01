@@ -63,3 +63,12 @@ def test_the_view_model_keeps_identifiers_and_never_evidence_text() -> None:
         "synthetic_declared_at",
         "synthetic_declared_by",
     }
+
+
+def test_a_declared_synthetic_project_without_customer_history_reads_as_synthetic() -> None:
+    """La pantalla necesita saber que la marca exime hoy, no solo que existe."""
+    reference = uuid4()
+
+    assert effective_consent(None, None, set(), synthetic_exempt=True) == "synthetic"
+    # Con historial de cliente la marca no exime: manda la última decisión (aquí, la revocación).
+    assert effective_consent("revoke", reference, {str(reference)}) == "revoked"

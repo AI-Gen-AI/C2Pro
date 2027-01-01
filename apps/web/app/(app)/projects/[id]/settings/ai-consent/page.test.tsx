@@ -119,10 +119,11 @@ describe("ProjectAiConsentPage", () => {
     await waitFor(() => expect(screen.getByTestId("project-ai-consent-error")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /volver a intentar/i })).toBeInTheDocument();
   });
-  it("en un proyecto sintético dice que no necesita autorización de cliente y quién puso la marca", async () => {
+  it("en un proyecto sintético sin historial dice que no necesita autorización de cliente", async () => {
     useParamsMock.mockReturnValue({ id: "proj-ai-1" });
     getMock.mockResolvedValue({
       data: state({
+        effective: "synthetic",
         synthetic_declared: true,
         synthetic_declared_at: "2027-01-01T09:00:00Z",
         synthetic_declared_by: "ops:g2",
@@ -134,9 +135,42 @@ describe("ProjectAiConsentPage", () => {
     await waitFor(() =>
       expect(screen.getByTestId("project-ai-consent-synthetic")).toBeInTheDocument(),
     );
+    expect(screen.getByTestId("project-ai-consent-state")).toHaveTextContent("Proyecto sintético");
+    expect(screen.getByTestId("project-ai-consent-help")).toHaveTextContent(
+      /sin autorización de cliente/i,
+    );
     expect(screen.getByTestId("project-ai-consent-synthetic")).toHaveTextContent(
       /no necesita autorización de cliente/i,
     );
     expect(screen.getByTestId("project-ai-consent-synthetic")).toHaveTextContent("ops:g2");
+    // La marca no es un permiso para subir datos reales.
+    expect(screen.getByTestId("project-ai-consent-synthetic-no-real-data")).toHaveTextContent(
+      /no subas documentos reales/i,
+    );
+  });
+
+  it("con historial de cliente la marca no exime y la pantalla lo dice", async () => {
+    useParamsMock.mockReturnValue({ id: "proj-ai-1" });
+    getMock.mockResolvedValue({
+      data: state({
+        effective: "revoked",
+        last_decision_kind: "revoke",
+        last_decision_at: "2027-01-01T10:00:00Z",
+        synthetic_declared: true,
+        synthetic_declared_at: "2027-01-01T09:00:00Z",
+        synthetic_declared_by: "ops:g2",
+      }),
+    });
+
+    renderWithProviders(<ProjectAiConsentPage />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("project-ai-consent-state")).toHaveTextContent("Revocado"),
+    );
+    expect(screen.getByTestId("project-ai-consent-synthetic")).toHaveTextContent(
+      /la marca no exime/i,
+    );
+    expect(screen.queryByTestId("project-ai-consent-synthetic-no-real-data")).not.toBeInTheDocument();
+    expect(screen.getByTestId("project-ai-consent-help")).toHaveTextContent(/no se analizan/i);
   });
 });

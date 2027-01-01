@@ -943,10 +943,16 @@ paths:
         last decision is a grant whose customer authorization is still valid, ``revoked``
         after a
 
-        revocation, and ``expired`` when the grant''s authorization is no longer valid.
-        An unknown
+        revocation, ``expired`` when the grant''s authorization is no longer valid,
+        and ``synthetic``
 
-        project answers 404 rather than disclosing whether it exists in another tenant.'
+        when the project is declared synthetic and has no customer authorization history,
+        so its
+
+        documents need nothing from the client (ADR-038). An unknown project answers
+        404 rather than
+
+        disclosing whether it exists in another tenant.'
       operationId: read_project_ai_authorization_api_v1_projects__project_id__document_ai_authorization_get
       security:
       - HTTPBearer: []

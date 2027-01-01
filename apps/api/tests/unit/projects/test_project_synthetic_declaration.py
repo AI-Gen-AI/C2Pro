@@ -9,6 +9,7 @@ administrador del tenant, append-only, bloqueo del proyecto) se prueba contra Po
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import sys
 import types
@@ -20,6 +21,7 @@ import pytest
 from src.projects.adapters.persistence.project_synthetic_declaration import (
     ProjectSyntheticDeclarationState,
     SyntheticDeclarationKind,
+    project_has_customer_authorization_history,
     read_project_synthetic_declaration,
     read_project_synthetic_declared,
 )
@@ -77,6 +79,24 @@ async def test_a_withdrawn_mark_or_no_declaration_is_not_synthetic() -> None:
 async def test_an_unreadable_answer_keeps_the_customer_authorization_requirement() -> None:
     """A value the query never produces (garbage, a failed decode) is not an exemption."""
     assert await read_project_synthetic_declared(_Session("DECLARE"), _TENANT, _PROJECT) is False
+
+
+@pytest.mark.asyncio
+async def test_customer_authorization_history_comes_from_both_tables() -> None:
+    """Una autorización registrada, una concesión o una revocación son historial del cliente."""
+    session = _Session(True)
+
+    assert await project_has_customer_authorization_history(session, _TENANT, _PROJECT) is True
+    assert "project_ai_authorization_events" in session.statements[0]
+    assert "project_ai_customer_authorizations" in session.statements[0]
+    assert session.parameters[0] == {"tenant": _TENANT, "project": _PROJECT}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_history_answer_keeps_the_customer_requirement() -> None:
+    """Solo un False explícito abre la exención: un valor que la consulta no produce no la abre."""
+    assert await project_has_customer_authorization_history(_Session(False), _TENANT, _PROJECT) is False
+    assert await project_has_customer_authorization_history(_Session(None), _TENANT, _PROJECT) is True
 
 
 @pytest.mark.asyncio
@@ -176,3 +196,30 @@ def test_the_migration_and_its_supabase_mirror_carry_the_same_sql() -> None:
 
     assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()
     assert migration.down_revision == "20261230_0004"
+
+
+@pytest.mark.asyncio
+async def test_the_command_initializes_the_database_before_opening_a_session(monkeypatch) -> None:
+    """Sin init_db() la fábrica de sesiones no existe y el comando no llega a la base."""
+    script = _load_script()
+    order: list[str] = []
+
+    async def fake_init_db() -> None:
+        order.append("init_db")
+
+    async def fake_close_db() -> None:
+        order.append("close_db")
+
+    @contextlib.asynccontextmanager
+    async def fake_sessions(tenant):
+        order.append("session")
+        yield _Session(None)
+
+    fake_database = types.ModuleType("src.core.database")
+    fake_database.init_db = fake_init_db  # type: ignore[attr-defined]
+    fake_database.close_db = fake_close_db  # type: ignore[attr-defined]
+    fake_database.get_session_with_tenant = fake_sessions  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "src.core.database", fake_database)
+
+    assert await script._run(_args(show=True)) == 0
+    assert order == ["init_db", "session", "close_db"]

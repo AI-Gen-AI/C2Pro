@@ -66,6 +66,18 @@ CREATE FUNCTION public.enforce_project_synthetic_declaration_authority() RETURNS
             RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege',
               MESSAGE = 'PROJECT_SYNTHETIC_ADMIN_REQUIRED';
           END IF;
+          -- The mark waives the customer authorization only while the project has none: an
+          -- authorization registered by operation, a grant or a revocation is client history, and
+          -- a revocation must prevail over the mark.
+          IF NEW.kind = 'declare' AND (
+            EXISTS (SELECT 1 FROM public.project_ai_authorization_events e
+                     WHERE e.tenant_id = NEW.tenant_id AND e.project_id = NEW.project_id)
+            OR EXISTS (SELECT 1 FROM public.project_ai_customer_authorizations c
+                        WHERE c.tenant_id = NEW.tenant_id AND c.project_id = NEW.project_id)
+          ) THEN
+            RAISE EXCEPTION USING ERRCODE = 'check_violation',
+              MESSAGE = 'PROJECT_SYNTHETIC_CUSTOMER_HISTORY';
+          END IF;
           SELECT COALESCE(MAX(declaration_sequence), 0) + 1 INTO NEW.declaration_sequence
             FROM public.project_synthetic_data_declarations
             WHERE tenant_id = NEW.tenant_id AND project_id = NEW.project_id;
