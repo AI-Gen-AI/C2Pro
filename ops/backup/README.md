@@ -123,6 +123,60 @@ Guardarraíles, para que nadie restaure encima de la base buena por error:
 - La base destino tiene que estar vacía de tablas, salvo `--force`.
 - `--no-owner` y `--clean` existen para casos concretos (clúster sin los roles
   originales, o rehacer una base de ensayo); no se usan por defecto.
+- **El destino necesita las extensiones que usa el origen.** El volcado crea
+  `vector` (pgvector) y `pg_stat_statements`, y `pg_restore` va con
+  `--exit-on-error`: sin esos módulos la restauración se para. La imagen del
+  servicio de copias es `postgres:18-bookworm`, que **no** trae pgvector; para
+  restaurar hace falta una imagen que sí lo traiga
+  (`pgvector/pgvector:0.8.7-pg18-bookworm`, la del runbook de restauración) o
+  instalar la extensión en el destino.
+- **Los roles del origen no viajan en el volcado.** Lleva dueños y ACL, pero no
+  crea roles: en la copia del piloto el que falta en un clúster nuevo es
+  `c2pro_admin_ops`, y sin él `pg_restore` se para con
+  `role "c2pro_admin_ops" does not exist` aunque la restauración vaya en una sola
+  transacción. Dos salidas: `--no-owner` (que en `restore.sh` implica también
+  `--no-privileges`, y por tanto pierde dueños y privilegios) o crear los roles
+  sin acceso y repetir, que es lo que hace el `prueba.sh` del runbook.
+
+## Qué no cubre esta copia: los documentos
+
+El volcado es de la base. Los ficheros de los documentos viven en el bucket R2
+`c2pro-documents` (`apps/api/src/config.py:253-259`), que no entra en la copia.
+Sin esos objetos, una restauración deja la base con documentos cuyos bytes no
+existen: cualquier lectura, reproceso o descarga falla, y el fallo aparece
+tarde, cuando alguien abre el documento.
+
+Qué hay en ese bucket, y por qué se puede copiar sin parar la aplicación:
+
+- Cada revisión vive en una clave inmutable direccionada por el SHA-256 de su
+  contenido (`apps/api/src/documents/domain/storage_keys.py:1-13`):
+  `tenants/{tenant}/projects/{project}/documents/{document}/revisions/{sha256}{ext}`.
+  Una revisión nueva no sobrescribe, mueve ni borra la anterior; los documentos
+  anteriores a las revisiones conservan su clave heredada `{id}{ext}`.
+- Al ser contenido direccionado, una copia incremental es idempotente: volver a
+  subir el mismo objeto no cambia nada.
+
+Propuesta para cubrirlo (no está hecho, es tarea aparte):
+
+1. **Versionado del bucket** activado en R2, con una regla de ciclo de vida que
+   no borre versiones antiguas: protege de un borrado o una sobreescritura
+   accidental, que es el caso que la copia de la base no puede arreglar.
+2. **Sincronización periódica** a un prefijo del bucket de copias, con el mismo
+   token y el mismo endpoint que ya usa `backup.sh`:
+   `aws s3 sync s3://c2pro-documents s3://c2pro-piloto-backups/documents/<UTC>/`.
+   `sync` solo sube lo que falta: la primera pasada es completa y las siguientes
+   son baratas.
+3. **Alineación con la copia de la base**: lanzar el `sync` justo después del
+   volcado del mismo día y anotar en el `.meta.json` el prefijo de documentos
+   usado, para restaurar siempre base y objetos del mismo instante.
+4. **Verificación**: comparar número de objetos y bytes totales del prefijo con
+   un listado del origen, y comprobar el SHA-256 de una muestra de claves (la
+   clave ya lleva la huella en el nombre, así que la comprobación es directa).
+5. **Restauración**: primero los objetos al bucket de destino, después la base, y
+   comprobar que cada `storage_url` de la base restaurada tiene su objeto.
+
+Coste: R2 no cobra egreso y el volumen del piloto es pequeño; el gasto real es
+el almacenamiento de la segunda copia.
 
 ## Ensayo local (evidencia)
 
@@ -239,7 +293,11 @@ privados.
 - **Cifrado en origen con age.** R2 no ve el contenido en claro y la clave
   privada nunca está en Railway. No se usa cifrado del lado del servidor de R2
   porque no añade nada sobre esto.
-- **El volcado incluye dueños y privilegios** tal cual están en el origen. Para
-  restaurar en un clúster sin esos roles hace falta `--no-owner`.
+- **El volcado incluye dueños y privilegios** tal cual están en el origen, pero
+  no los roles. En un clúster sin ellos hay dos caminos: `--no-owner` (que
+  implica `--no-privileges`) o crear los roles vacíos y repetir la restauración.
+- **La copia es solo de la base.** Los ficheros de los documentos viven en el
+  bucket R2 `c2pro-documents` y no entran en el volcado: ver «Qué no cubre esta
+  copia».
 - **La base del piloto es Postgres de Railway.** Si el piloto pasa a Supabase
   gestionado, el script sigue valiendo cambiando solo `BACKUP_DATABASE_URL`.
