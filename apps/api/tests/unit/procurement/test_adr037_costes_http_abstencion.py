@@ -62,7 +62,7 @@ async def test_leer_importes_de_un_paquete_sin_moneda_no_supone_eur():
 
 
 @pytest.mark.asyncio
-async def test_una_partida_contratada_negativa_deja_los_importes_sin_dato_y_no_rompe_la_ficha():
+async def test_un_ajuste_negativo_suma_en_la_ficha_en_vez_de_tumbarla():
     package_id = uuid4()
     row = {
         "amount": D("90.00"),
@@ -71,14 +71,15 @@ async def test_una_partida_contratada_negativa_deja_los_importes_sin_dato_y_no_r
             ("contracted", "3.2", D("1000.00"), None, "EUR"),
             ("contracted", "3.3", D("-200.00"), None, "EUR"),
             ("cost_baseline", "3.2.1", D("70.00"), "3.2", "EUR"),
+            ("cost_baseline", "3.3.1", D("-20.00"), "3.3", "EUR"),
         ],
     }
     detail = await plan.read_package_costs(package_id=package_id, repo=_repo(rows={package_id: row}))
     assert detail.currency == "EUR"
-    assert detail.contracted is None and detail.forecast is None
-    assert detail.purchased is None and detail.margin_vs_contracted is None
-    # La línea de coste se sigue viendo: lo que no se puede es sumar la partida.
-    assert [line.item_code for line in detail.lines] == ["3.2.1"]
+    assert detail.contracted == D("800.00")
+    assert detail.forecast == D("50.00")
+    assert detail.margin_vs_contracted == D("710.00")
+    assert [line.item_code for line in detail.lines] == ["3.2.1", "3.3.1"]
 
 
 @pytest.mark.asyncio
