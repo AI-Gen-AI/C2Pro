@@ -18,6 +18,7 @@ import { Pj01RunRecorder } from "./support/pj01/run-recorder";
 import { uploadDocumentThroughUi } from "./support/pj01/upload";
 
 const FIXTURE_DIR = path.join(process.cwd(), "src", "tests", "e2e", "test-data", "triplet");
+const PJ01_DIR = path.join(process.cwd(), "src", "tests", "e2e", "test-data", "pj01");
 const OUT_DIR = path.join(process.cwd(), "capturas-primera-sesion");
 
 const DESKTOP = { width: 1440, height: 900 };
