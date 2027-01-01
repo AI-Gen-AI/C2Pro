@@ -129,6 +129,53 @@ async def test_write_heartbeat_reports_false_when_the_write_never_reaches_redis(
     assert await ops_heartbeat.write_heartbeat() is False
 
 
+class _FailingPool:
+    async def disconnect(self) -> None:
+        raise ConnectionError("pool disconnect failed")
+
+
+class _BadClose(_FakeRedis):
+    async def close(self) -> None:
+        raise ConnectionError("close failed")
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_survives_a_failing_cleanup(monkeypatch) -> None:
+    """A close or a disconnect that throws must not turn a real beat into a failure."""
+
+    client = _BadClose()
+    client.connection_pool = _FailingPool()
+    _install_client(monkeypatch, client)
+
+    assert await ops_heartbeat.write_heartbeat() is True
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_reports_false_when_the_client_cannot_be_built(monkeypatch) -> None:
+    def factory(url: str) -> _FakeRedis:
+        raise ConnectionError("no client")
+
+    monkeypatch.setattr(ops_heartbeat, "_redis_client", factory)
+
+    assert await ops_heartbeat.write_heartbeat() is False
+
+
+def test_redis_client_targets_the_configured_url(monkeypatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_from_url(url: str, **kwargs: Any) -> Any:
+        seen["url"] = url
+        seen["kwargs"] = kwargs
+        return object()
+
+    monkeypatch.setattr(ops_heartbeat.redis, "from_url", fake_from_url)
+
+    assert ops_heartbeat._redis_client("redis://cache:6379/0") is not None
+    assert seen["url"] == "redis://cache:6379/0"
+    assert seen["kwargs"]["socket_connect_timeout"] == 5
+    assert seen["kwargs"]["decode_responses"] is False
+
+
 @pytest.mark.asyncio
 async def test_write_heartbeat_reports_false_without_a_redis_url(monkeypatch) -> None:
     class _NoRedis:
