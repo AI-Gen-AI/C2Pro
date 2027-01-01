@@ -107,9 +107,13 @@
 #     PILOT_SMOKE_PROJECT_ID           Optional: a project seeded for the smoke,
 #                                      whose WBS plan and procurement plan are
 #                                      read and required to carry data. When it is
-#                                      absent, the smoke creates (or reuses) its
-#                                      own project and checks the read path
-#                                      without requiring seeded data.
+#                                      absent the smoke creates (or reuses) its
+#                                      own project and runs in BASIC mode: it
+#                                      checks that the endpoints answer with the
+#                                      right shape, and both the job summary and
+#                                      a warning state that the functional gate is
+#                                      NOT accredited. Only the seeded form
+#                                      accredits it.
 #
 # WHY THIS FILE CHANGES NOTHING ELSE
 #   It is additive: no existing workflow, trigger, secret or platform setting is

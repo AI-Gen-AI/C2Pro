@@ -15,7 +15,10 @@ journey still happen on the pilot we just deployed?
      (packages). With PILOT_SMOKE_PROJECT_ID the project is one seeded for the
      smoke and both plans must carry data; without it the smoke creates (or
      reuses) its own project, so the read path is still exercised end to end and
-     nothing depends on data loaded by another flow.
+     nothing depends on data loaded by another flow. That second form is a BASIC
+     smoke: it checks that the endpoints answer with the right shape, it does not
+     accredit reading a populated plan, and it says so in its output and in the
+     job summary. Only the seeded form accredits the functional gate.
 
 Standard library only: the runner has Python 3 and nothing else is installed.
 Every ambiguity fails closed. The session JWT is held in memory and never
@@ -280,7 +283,8 @@ def smoke_project(base: str, bearer: dict[str, str], projects: list[dict[str, An
     return project_id, False
 
 
-def check_api_plan(base: str, jwt: str) -> None:
+def check_api_plan(base: str, jwt: str) -> tuple[bool, int, int]:
+    """Check the plan read path. Returns (accredited, wbs_items, packages)."""
     bearer = {"Authorization": f"Bearer {jwt}"}
 
     try:
@@ -316,7 +320,10 @@ def check_api_plan(base: str, jwt: str) -> None:
         raise SmokeError(f"/projects/{project_id}/wbs returned no items list")
     if seeded and items <= 0:
         raise SmokeError(f"the seeded project's WBS plan has no items: total_items={items}")
-    print(f"PASS WBS plan /projects/{project_id}/wbs items={items}")
+    print(
+        f"PASS WBS plan /projects/{project_id}/wbs items={items}"
+        + ("" if seeded else " (basic: shape only, not accredited)")
+    )
 
     _, procurement, _ = request(base + f"/projects/{project_id}/procurement-plan", headers=bearer)
     if not isinstance(procurement, dict):
@@ -330,7 +337,24 @@ def check_api_plan(base: str, jwt: str) -> None:
         raise SmokeError(f"/projects/{project_id}/procurement-plan returned no packages list")
     if seeded and not packages:
         raise SmokeError("the seeded project's procurement plan has no packages")
-    print(f"PASS procurement plan /projects/{project_id}/procurement-plan packages={len(packages)}")
+    print(
+        f"PASS procurement plan /projects/{project_id}/procurement-plan packages={len(packages)}"
+        + ("" if seeded else " (basic: shape only, not accredited)")
+    )
+    return seeded, items, len(packages)
+
+
+def write_step_summary(title: str, detail: str, sha: str) -> None:
+    """Best effort: the run's accreditation state is stated, never inferred."""
+    path = os.getenv("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = [f"### {title}", "", f"- commit: `{sha or '(unknown)'}`", f"- {detail}", ""]
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+    except OSError:
+        pass
 
 
 def main() -> int:
@@ -342,12 +366,29 @@ def main() -> int:
         check_web()
         secret = require_env("PILOT_CLERK_SECRET_KEY")
         jwt = sign_in(secret, require_env("PILOT_CLERK_TEST_EMAIL"))
-        check_api_plan(base, jwt)
+        jwt = sign_in(secret, require_env("PILOT_CLERK_TEST_EMAIL"))
+        accredited, wbs_items, packages = check_api_plan(base, jwt)
     except SmokeError as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         print(f"::error::Pilot smoke failed: {exc}", file=sys.stderr)
         return 1
-    print("Pilot smoke PASS")
+    if accredited:
+        detail = f"seeded fixture: WBS items={wbs_items}, procurement packages={packages}"
+        print(f"Pilot smoke PASS (accredited). {detail}")
+        write_step_summary("Pilot smoke: PASS (accredited)", detail, sha)
+        return 0
+    detail = (
+        "no seeded fixture (PILOT_SMOKE_PROJECT_ID is not set): the WBS and procurement "
+        "plans may be empty"
+    )
+    print(f"Pilot smoke BASIC PASS (not functionally accredited). {detail}", file=sys.stderr)
+    print(
+        "::warning::Pilot smoke is BASIC, not accredited: it checked that the plan endpoints "
+        "answer with the right shape, not that a populated plan can be read. Set "
+        "PILOT_SMOKE_PROJECT_ID to a seeded project to accredit the functional gate.",
+        file=sys.stderr,
+    )
+    write_step_summary("Pilot smoke: BASIC pass (not accredited)", detail, sha)
     return 0
 
 
