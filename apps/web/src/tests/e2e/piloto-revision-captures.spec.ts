@@ -405,9 +405,20 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
       : await evaluateCoherence(page, projectId);
     const alertasTrasCoherencia = await readAlertsSummary(page, projectId);
     console.log(`PILOTO_ALERTAS_TRAS_COHERENCIA ${JSON.stringify(alertasTrasCoherencia)}`);
-    await openSection(page, projectId, "documents");
+    // La guía solo sabe que hay hallazgos pendientes si su lectura de alertas responde. Contra el
+    // servidor de desarrollo esa primera lectura puede caerse (el proxy compila la ruta bajo
+    // demanda) y entonces la guía daría la revisión por hecha. Se recarga hasta que responda: es
+    // esperar datos, no forzar el estado.
+    let progress = "";
+    for (let intento = 0; intento < 8; intento += 1) {
+      await openSection(page, projectId, "documents");
+      if (await page.getByTestId("buyer-first-session").count()) {
+        progress = (await page.getByTestId("first-session-progress").innerText()).trim();
+        if (progress === "Paso 4 de 6") break;
+      }
+      await page.waitForTimeout(3_000);
+    }
     await expect(page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
-    const progress = (await page.getByTestId("first-session-progress").innerText()).trim();
     testInfo.annotations.push({
       type: "estado-2",
       description: `coherencia: ${rules.join(", ") || "sin avisos"}; la guía dice «${progress}»`,
