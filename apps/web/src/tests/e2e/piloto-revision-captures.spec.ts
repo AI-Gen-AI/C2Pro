@@ -1,0 +1,278 @@
+/**
+ * Capturas 02 y 06 contra el PILOTO: el estado de revisión de la guía de la primera sesión.
+ *
+ * El carril aislado no puede producirlo (no publica `selective_reviews` ni avisos con metadatos),
+ * así que estas dos se capturan donde el pipeline real sí genera hallazgos: la deployment del
+ * piloto, con la IA real y sin ningún sembrado.
+ *
+ * Nada se sustituye: si la guía no se queda en «Paso 4 de 6», la prueba lo anota y falla, y se
+ * declara en la PR.
+ */
+import path from "node:path";
+
+import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+
+import { approveSyntheticReviewThroughUi } from "./support/nightly-synthetic-review";
+import { openProjects, signInWithClerk } from "./support/p0b-auth";
+import { Pj01RunRecorder } from "./support/pj01/run-recorder";
+import { uploadDocumentThroughUi } from "./support/pj01/upload";
+
+const FIXTURE_DIR = path.join(process.cwd(), "src", "tests", "e2e", "test-data", "triplet");
+const OUT_DIR = path.join(process.cwd(), "capturas-primera-sesion");
+
+const DESKTOP = { width: 1440, height: 900 };
+const MOBILE = { width: 390, height: 844 };
+
+const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+const projectName = `Capturas piloto ${runTag}`;
+const projectCode = `CP${runTag}`;
+
+// La IA real tarda: se da margen de sobra a cada documento.
+const DOCUMENT_BUDGET_MS = 900_000;
+
+/** Los dos contratos del triplete. */
+const CONTRACTS = ["triplet-contract.docx", "contract-a.pdf"];
+
+async function openSection(page: Page, projectId: string, section: string): Promise<void> {
+  await page.goto(`/projects/${projectId}/${section}`);
+  await expect(page.locator("#main-content")).toBeVisible({ timeout: 30_000 });
+}
+
+function documentRow(page: Page, filename: string) {
+  return page
+    .getByTestId(/^document-row-/)
+    .filter({ has: page.getByTestId("document-name").filter({ hasText: filename }) });
+}
+
+async function expectDocumentState(page: Page, filename: string, state: RegExp): Promise<void> {
+  await expect(
+    documentRow(page, filename).getByTestId("document-status-badge"),
+    `${filename} debe llegar a ${state}`,
+  ).toHaveText(state, { timeout: DOCUMENT_BUDGET_MS });
+}
+
+async function createProject(page: Page, kind: string): Promise<string> {
+  const name = projectName(kind);
+  await openProjects(page);
+  await page.goto("/projects/new");
+  await expect(page).toHaveURL(/\/projects\?create=1/, { timeout: 30_000 });
+  const wizard = page.getByRole("dialog", { name: "Crear proyecto" });
+  await expect(wizard, "el asistente de creación debe abrirse").toBeVisible();
+  await wizard.getByTestId("project-name-input").fill(name);
+  await wizard.getByTestId("project-code-input").fill(projectCode(kind));
+  await wizard.getByTestId("project-type-select").selectOption("building");
+  await wizard.getByRole("button", { name: "Siguiente paso" }).click();
+  await wizard.getByTestId("client-name-input").fill("Cliente sintético de las capturas");
+  await wizard.getByTestId("currency-select").selectOption("EUR");
+  await wizard.getByRole("button", { name: "Revisar proyecto" }).click();
+  await expect(wizard.getByTestId("review-name")).toHaveText(name);
+  await wizard.getByRole("button", { name: "Crear proyecto", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/documents/, { timeout: 60_000 });
+  await expect(page.getByTestId("documents-page")).toBeVisible({ timeout: 30_000 });
+  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})\//)?.[1];
+  if (!projectId) throw new Error("FS_CAPTURAS_PROJECT_ID_UNRESOLVED");
+  console.log(`capturas: proyecto ${kind} ${name} id=${projectId}`);
+  return projectId;
+}
+
+/** Las tres familias, con dos contratos distintos: cada contrato deja su hallazgo. */
+const DOCUMENTS = [
+  { file: path.join(FIXTURE_DIR, "triplet-contract.docx"), type: "contract" },
+  { file: path.join(PJ01_DIR, "contract-a.pdf"), type: "contract" },
+  { file: path.join(FIXTURE_DIR, "triplet-budget.xlsx"), type: "budget" },
+  { file: path.join(FIXTURE_DIR, "triplet-schedule.xlsx"), type: "schedule" },
+] as const;
+
+async function uploadTriplet(page: Page, projectId: string): Promise<Record<string, string>> {
+  const recorder = Pj01RunRecorder.fromEnv();
+  const uploaded: Record<string, string> = {};
+  for (const document of DOCUMENTS) {
+    const result = await uploadDocumentThroughUi(page, recorder, {
+      projectId,
+      filePath: document.file,
+      documentType: document.type,
+    });
+    uploaded[path.basename(document.file)] = result.documentId;
+    console.log(`capturas: subido ${path.basename(document.file)} document=${result.documentId}`);
+  }
+  await openSection(page, projectId, "documents");
+  for (const document of DOCUMENTS) {
+    await expectDocumentState(page, path.basename(document.file), /analy[sz]ed|parsed|analiz|procesad|revisi/i);
+  }
+  return uploaded;
+}
+
+/**
+ * Siembra dos hallazgos pendientes para poder fotografiar el estado 02.
+ *
+ * SOLO EVIDENCIA Y SOLO SI SE PIDE (`CAPTURE_SEED_FINDINGS=1`). Con el adaptador sintético N4 no
+ * quedan decisiones pendientes tras aprobar el contrato y la coherencia no levanta avisos, así que
+ * la guía salta del paso 3 al 5. Los hallazgos sembrados van marcados en la base con
+ * `seeded_for_captures` y el motivo; en producción los produce la IA real. Nunca se presenta esta
+ * pantalla como si viniera del modelo.
+ */
+// En el piloto NO se siembra nada: los hallazgos los produce la IA real. Si no aparecen, el
+// estado no se reproduce y se declara.
+
+/**
+ * Evalúa la coherencia del triplete: es el producto quien levanta los avisos, y de ellos salen los
+ * hallazgos que la guía cuenta como pendientes de decidir. Sin esto la guía no tiene nada que
+ * revisar y salta del paso 3 al 5.
+ */
+async function evaluateCoherence(page: Page, projectId: string): Promise<string[]> {
+  await openSection(page, projectId, "coherence");
+  const evaluate = page.getByRole("button", { name: /^evaluar coherencia$/i });
+  await expect(evaluate, "el triplete completo habilita la evaluación").toBeEnabled({ timeout: 90_000 });
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/coherence\/evaluate/.test(response.url()),
+    { timeout: 180_000 },
+  );
+  await evaluate.click();
+  const response = await answered;
+  expect(response.status(), "la evaluación de coherencia debe aceptarse").toBeLessThan(300);
+  const body = (await response.json()) as { alerts?: { rule_id?: string; severity?: string }[] };
+  const rules = (body.alerts ?? []).map((alert) => `${alert.rule_id ?? "?"}(${alert.severity ?? "?"})`);
+  console.log(`capturas: coherencia ${rules.join(", ") || "sin avisos"}`);
+  return rules;
+}
+
+/** Aprueba en la cola de revisión los hallazgos pendientes de un contrato. */
+async function decideFindings(page: Page, projectId: string, filename: string): Promise<boolean> {
+  await openSection(page, projectId, "documents");
+  const row = documentRow(page, filename);
+  const cta = row.getByTestId("document-review-cta");
+  if ((await cta.count()) === 0) return false;
+  const listed = await page.evaluate(async (id) => {
+    const token = await window.Clerk?.session?.getToken();
+    const response = await fetch(`/api/v1/projects/${id}/documents?limit=100`, {
+      headers: { Authorization: `Bearer ${token ?? ""}` },
+    });
+    const payload = (await response.json()) as { items?: { id: string; filename: string }[] };
+    return payload.items ?? [];
+  }, projectId);
+  const match = listed.find((item) => item.filename === filename);
+  if (!match) throw new Error(`FS_CAPTURAS_DOCUMENT_NOT_LISTED: ${filename}`);
+  const response = await approveSyntheticReviewThroughUi(page, {
+    projectId,
+    documentId: match.id,
+    expectedGeneration: 1,
+    openReview: () => cta.first().click(),
+  });
+  expect(response.status(), `la decisión de ${filename} debe aceptarse`).toBeLessThan(300);
+  return true;
+}
+
+async function approveWbs(page: Page, projectId: string): Promise<void> {
+  await openSection(page, projectId, "wbs");
+  await expect(page.getByTestId("governed-wbs-change-sets-panel")).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel("New change set title").fill("WBS de la primera sesión");
+  await page.getByRole("button", { name: "Create draft" }).first().click();
+  const tree = page.getByTestId("governed-wbs-candidate-tree");
+  await page.getByLabel("Candidate node code").fill("1");
+  await page.getByLabel("Candidate node name").fill("Obra de la primera sesión");
+  await page.getByRole("button", { name: "Add candidate node" }).click();
+  await expect(tree).toContainText("Obra de la primera sesión", { timeout: 60_000 });
+  await page.getByLabel("Candidate node code").fill("1.2");
+  await page.getByLabel("Candidate node name").fill("Estructura metálica");
+  await page.getByLabel("Candidate parent").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Add candidate node" }).click();
+  await expect(tree).toContainText("Estructura metálica", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Submit for review" }).click();
+  await expect(page.getByTestId("governed-wbs-decision-panel")).toBeVisible({ timeout: 90_000 });
+  await page.getByRole("button", { name: "Approve submitted change set" }).click();
+  // El rótulo de autoridad se pinta en inglés («Approved WBS Baseline #1») y por eso no sirve como
+  // prueba de que la WBS quedó aprobada: se comprueba la autoridad de verdad, por API.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (id) => {
+          const token = await window.Clerk?.session?.getToken();
+          const response = await fetch(`/api/v1/projects/${id}/wbs`, {
+            headers: { Authorization: `Bearer ${token ?? ""}` },
+          });
+          const body = (await response.json()) as { authority?: { approved?: boolean } };
+          return Boolean(body?.authority?.approved);
+        }, projectId),
+      { timeout: 120_000, message: "la WBS debe quedar aprobada de verdad, no solo en el rótulo" },
+    )
+    .toBe(true);
+}
+
+async function registerPackage(page: Page, projectId: string): Promise<void> {
+  await openSection(page, projectId, "procurement-plan");
+  await expect(page.getByRole("heading", { name: "Paquetes" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Nuevo paquete" }).click();
+  const form = page
+    .locator("form")
+    .filter({ has: page.getByRole("heading", { name: "Nuevo paquete de compra" }) });
+  await expect(form).toBeVisible({ timeout: 30_000 });
+  await form.getByLabel("Referencia").fill("FS-P01");
+  await form.getByLabel("Nombre del paquete").fill("Estructura metálica de la nave");
+  await form.locator('select[name="node"]').selectOption({ label: "1.2 · Estructura metálica" });
+  await form.getByRole("button", { name: "Guardar paquete" }).click();
+  await expect(page.getByText("Paquete registrado.")).toBeVisible({ timeout: 60_000 });
+}
+
+async function shoot(page: Page, name: string): Promise<void> {
+  const file = path.join(OUT_DIR, `${name}.png`);
+  await page.screenshot({ path: file, fullPage: true });
+  console.log(`capturas: ${file}`);
+}
+
+async function cleanPage(
+  browser: Browser,
+  viewport: { width: number; height: number },
+  baseURL: string,
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport, baseURL, locale: "es-ES", timezoneId: "Europe/Madrid" });
+  const page = await context.newPage();
+  await signInWithClerk(page);
+  return { context, page };
+}
+
+
+test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
+  test("captura el paso de revisión en escritorio y móvil", async ({ browser, baseURL }, testInfo) => {
+    test.setTimeout(3_600_000);
+    const site = baseURL ?? "https://c2pro-jv1-uat-aigen.vercel.app";
+
+    const desktop = await cleanPage(browser, DESKTOP, site);
+    const page = desktop.page;
+
+    const projectId = await createProject(page, "piloto");
+    const uploads = await uploadTriplet(page, projectId);
+    for (const name of CONTRACTS) {
+      const decided = await decideFindings(page, projectId, name);
+      console.log(`capturas-piloto: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
+    }
+    const rules = await evaluateCoherence(page, projectId);
+    await openSection(page, projectId, "documents");
+    await expect(page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
+    const progress = (await page.getByTestId("first-session-progress").innerText()).trim();
+    testInfo.annotations.push({
+      type: "estado-2",
+      description: `coherencia: ${rules.join(", ") || "sin avisos"}; la guía dice «${progress}»`,
+    });
+    if (progress !== "Paso 4 de 6") {
+      throw new Error(
+        `PILOTO_ESTADO_02_NO_REPRODUCIDO: la guía dice «${progress}» con coherencia ${rules.join(", ") || "sin avisos"}`,
+      );
+    }
+    await expect(page.getByTestId("first-session-step-review")).toHaveAttribute("data-state", "now");
+    await expect(page.getByTestId("first-session-action-review")).toHaveText("Abrir la revisión");
+    await shoot(page, "02-escritorio-revision");
+    await desktop.context.close();
+
+    const mobile = await cleanPage(browser, MOBILE, site);
+    await openSection(mobile.page, projectId, "documents");
+    await expect(mobile.page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
+    await expect(mobile.page.getByTestId("first-session-progress")).toHaveText("Paso 4 de 6", { timeout: 120_000 });
+    await shoot(mobile.page, "06-movil-revision");
+    await mobile.context.close();
+
+    testInfo.annotations.push({
+      type: "capturas",
+      description: JSON.stringify({ proyecto: projectId, carpeta: OUT_DIR, coherencia: rules }),
+    });
+  });
+});

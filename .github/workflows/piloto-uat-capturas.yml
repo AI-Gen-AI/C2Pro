@@ -1,0 +1,64 @@
+# Capturas 02 y 06 de la guía de la primera sesión, contra el PILOTO con IA real.
+#
+# El carril aislado no puede producirlas: no publica `selective_reviews` ni avisos con metadatos,
+# así que la guía nunca se detiene en el paso de revisión. Aquí sí, porque el análisis es real.
+# No se siembra nada: si los hallazgos no aparecen, la prueba falla y se declara en la PR.
+name: Piloto UAT · capturas de revisión
+
+on:
+  push:
+    branches:
+      - 'test/jan-fs-piloto-*'
+  workflow_dispatch:
+
+concurrency:
+  group: piloto-capturas-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  capturas:
+    name: Capturas 02 y 06 contra el piloto
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      PILOT_VERCEL_BYPASS_SECRET: ${{ secrets.PILOT_VERCEL_BYPASS_SECRET }}
+      PILOT_BASE_URL: https://c2pro-jv1-uat-aigen.vercel.app
+      PLAYWRIGHT_BASE_URL: https://c2pro-jv1-uat-aigen.vercel.app
+      PLAYWRIGHT_SKIP_WEBSERVER: '1'
+      E2E_CLERK_USER_EMAIL: testuser@c2pro.com
+      BUYER_JOURNEY_AI_GATE: real
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-node-web
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Capturas del estado de revisión
+        id: capturas
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
+        run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list,json
+
+      - name: Artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: piloto-capturas-revision-${{ github.run_id }}
+          path: |
+            apps/web/capturas-primera-sesion
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+          if-no-files-found: warn
