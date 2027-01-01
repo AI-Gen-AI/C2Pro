@@ -6,17 +6,19 @@ con la sesión simulada, sin base de datos.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import jwt
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 
+from src.config import settings
 from src.core.auth.dependencies import get_current_user
-from src.core.auth.models import User, UserRole
+from src.core.auth.models import Tenant, User, UserRole
 from src.core.database import get_session
 from src.core.security import get_current_tenant_id, get_current_user_id_with_bearer
 from src.stakeholders.adapters.http import approvals_router as approvals_routes
@@ -363,3 +365,214 @@ async def test_por_http_una_clausula_inexistente_es_un_400_no_un_500(stakeholder
     assert (await stakeholders_api.write_create()).status_code == 400
     stakeholders_api.update.execute.side_effect = ValueError("source_clause_id_not_found")
     assert (await stakeholders_api.write_update()).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Composición real: token de verdad, autenticación de verdad
+# ---------------------------------------------------------------------------
+
+
+class _Result:
+    def __init__(self, value) -> None:
+        self._value = value
+
+    def scalar_one_or_none(self):
+        return self._value
+
+
+class _Session:
+    """Sesión simulada: sólo responde las dos consultas de get_current_user."""
+
+    def __init__(self, results) -> None:
+        self._results = list(results)
+
+    async def execute(self, *_args, **_kwargs):
+        return _Result(self._results.pop(0))
+
+
+def _mint_token(user: User) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user.id),
+        "tenant_id": str(user.tenant_id),
+        "email": "prueba@c2pro.test",
+        "role": user.role.value,
+        "type": "access",
+        "iat": now,
+        "exp": now + timedelta(minutes=30),
+    }
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def _tenant_from_token(request: Request) -> UUID:
+    return UUID(_claims(request.headers.get("authorization"))["tenant_id"])
+
+
+def _user_from_token(request: Request) -> UUID:
+    return UUID(_claims(request.headers.get("authorization"))["sub"])
+
+
+def _claims(authorization: str | None) -> dict:
+    """Las claims salen del token, como en el middleware real."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Not authenticated")
+    return jwt.decode(
+        authorization[7:], settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
+    )
+
+
+@dataclass
+class RealAuthAPI:
+    client: AsyncClient
+    create: AsyncMock
+    update: AsyncMock
+    delete: AsyncMock
+    list_stakeholders: AsyncMock
+    tenant_id: UUID
+    project_id: UUID
+    stakeholder_id: UUID
+    current: dict[str, User | None]
+
+    def sign_in(self, user: User | None) -> None:
+        """Fija la cuenta que la sesión simulada devuelve para este token."""
+        self.current["user"] = user
+
+    def headers(self, user: User | None) -> dict[str, str]:
+        return {"Authorization": f"Bearer {_mint_token(user)}"} if user else {}
+
+    async def write_create(self, user: User | None):
+        return await self.client.post(
+            f"/api/v1/stakeholders/projects/{self.project_id}",
+            json={"name": "Ana Pérez"},
+            headers=self.headers(user),
+        )
+
+    async def write_update(self, user: User | None):
+        return await self.client.patch(
+            f"/api/v1/stakeholders/{self.stakeholder_id}",
+            json={"role": "Jefa de obra"},
+            headers=self.headers(user),
+        )
+
+    async def write_delete(self, user: User | None):
+        return await self.client.delete(
+            f"/api/v1/stakeholders/{self.stakeholder_id}", headers=self.headers(user)
+        )
+
+    async def read(self, user: User | None):
+        return await self.client.get(
+            f"/api/v1/stakeholders/projects/{self.project_id}", headers=self.headers(user)
+        )
+
+
+@pytest_asyncio.fixture
+async def real_auth_api(monkeypatch):
+    tenant_id, project_id = uuid4(), uuid4()
+    stakeholder = _stakeholder(project_id, tenant_id)
+    tenant = Tenant(
+        id=tenant_id, name="Tenant de prueba", slug="tenant-prueba", is_active=True
+    )
+    current: dict[str, User | None] = {"user": None}
+
+    create = AsyncMock()
+    create.execute.return_value = stakeholder
+    update = AsyncMock()
+    update.execute.return_value = stakeholder
+    delete = AsyncMock()
+    delete.execute.return_value = None
+    list_stakeholders = AsyncMock()
+    list_stakeholders.execute.return_value = ([stakeholder], 1)
+
+    # Doble sólo de infraestructura (Redis), nunca del control examinado.
+    async def _not_revoked(_token: str) -> bool:
+        return False
+
+    monkeypatch.setattr("src.core.auth.dependencies.is_token_revoked_async", _not_revoked)
+
+    def _session():
+        # Las dos consultas reales de get_current_user: tenant y usuario.
+        return _Session([tenant, current["user"]])
+
+    app = FastAPI()
+    app.include_router(stakeholders_routes.router, prefix="/api/v1")
+    app.dependency_overrides.update(
+        {
+            # Contexto de la petición: sale del mismo token, como el middleware real.
+            get_current_tenant_id: _tenant_from_token,
+            get_current_user_id_with_bearer: _user_from_token,
+            get_session: _session,
+            stakeholders_routes.get_create_use_case: lambda: create,
+            stakeholders_routes.get_update_use_case: lambda: update,
+            stakeholders_routes.get_delete_use_case: lambda: delete,
+            stakeholders_routes.get_list_use_case: lambda: list_stakeholders,
+        }
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield RealAuthAPI(
+            client=client,
+            create=create,
+            update=update,
+            delete=delete,
+            list_stakeholders=list_stakeholders,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            stakeholder_id=stakeholder.id,
+            current=current,
+        )
+
+
+def _account(tenant_id: UUID, role: UserRole, *, active: bool = True) -> User:
+    return User(id=uuid4(), tenant_id=tenant_id, is_active=active, role=role)
+
+
+@pytest.mark.parametrize("role", [UserRole.VIEWER, UserRole.API])
+async def test_composicion_real_un_lector_recibe_403(real_auth_api, role):
+    user = _account(real_auth_api.tenant_id, role)
+    real_auth_api.sign_in(user)
+
+    assert (await real_auth_api.write_create(user)).status_code == 403
+    assert (await real_auth_api.write_update(user)).status_code == 403
+    assert (await real_auth_api.write_delete(user)).status_code == 403
+    real_auth_api.create.execute.assert_not_awaited()
+    real_auth_api.update.execute.assert_not_awaited()
+    real_auth_api.delete.execute.assert_not_awaited()
+
+
+@pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
+async def test_composicion_real_un_editor_escribe(real_auth_api, role):
+    user = _account(real_auth_api.tenant_id, role)
+    real_auth_api.sign_in(user)
+
+    assert (await real_auth_api.write_create(user)).status_code == 201
+    assert (await real_auth_api.write_update(user)).status_code == 200
+    assert (await real_auth_api.write_delete(user)).status_code == 204
+    arguments = real_auth_api.create.execute.await_args.kwargs
+    assert arguments["tenant_id"] == real_auth_api.tenant_id
+    assert arguments["user_id"] == user.id
+
+
+async def test_composicion_real_una_cuenta_inactiva_no_escribe(real_auth_api):
+    user = _account(real_auth_api.tenant_id, UserRole.USER, active=False)
+    real_auth_api.sign_in(user)
+
+    # La autenticación real corta antes: cuenta inactiva, 401.
+    assert (await real_auth_api.write_create(user)).status_code == 401
+    real_auth_api.create.execute.assert_not_awaited()
+
+
+async def test_composicion_real_sin_credenciales_no_escribe(real_auth_api):
+    response = await real_auth_api.write_create(None)
+    assert response.status_code in (401, 403)
+    real_auth_api.create.execute.assert_not_awaited()
+
+
+async def test_composicion_real_un_lector_sigue_leyendo(real_auth_api):
+    user = _account(real_auth_api.tenant_id, UserRole.VIEWER)
+    real_auth_api.sign_in(user)
+
+    response = await real_auth_api.read(user)
+    assert response.status_code == 200
+    real_auth_api.list_stakeholders.execute.assert_awaited_once()
