@@ -84,3 +84,48 @@ jobs:
             apps/web/test-results
           retention-days: 7
           if-no-files-found: warn
+
+  capturas-rama:
+    # El despliegue del piloto sirve `integration/journey-v1`, que NO trae la guía de la primera
+    # sesión (esta PR está abierta). Aquí se sirve el código de ESTA rama en el runner y se apunta
+    # al API del piloto: la guía existe y la IA es la real, con los hallazgos ya publicados.
+    name: Capturas 02 y 06 con el código de la rama y el API del piloto
+    if: vars.PILOT_RUN_CAPTURAS_RAMA == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      NEXT_PUBLIC_API_URL: /api
+      BACKEND_URL: https://c2pro-integrated-uat-api-pilot.up.railway.app/api/v1
+      PLAYWRIGHT_BASE_URL: http://localhost:3100
+      PILOT_CAPTURE_PROJECT_ID: ${{ vars.PILOT_CAPTURE_PROJECT_ID }}
+      PILOT_DOCUMENTOS: ${{ vars.PILOT_DOCUMENTOS }}
+      PILOT_SKIP_UPLOAD: 'true'
+      PILOT_SKIP_COHERENCE: 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-node-web
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Capturas con el código de la rama
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list
+
+      - name: Artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: piloto-capturas-rama-${{ github.run_id }}
+          path: |
+            apps/web/capturas-primera-sesion
+            apps/web/test-results
+          retention-days: 7
+          if-no-files-found: warn

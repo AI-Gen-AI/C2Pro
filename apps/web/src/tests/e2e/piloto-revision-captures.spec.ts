@@ -378,7 +378,14 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
       const decided = await decideFindings(page, projectId, name);
       console.log(`capturas-piloto: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
     }
-    const rules = await evaluateCoherence(page, projectId);
+    // Repetir la evaluación de coherencia añade avisos duplicados al proyecto del piloto sin aportar
+    // nada: si ya se evaluó en un pase anterior, se cita ese pase y no se vuelve a lanzar.
+    const saltarCoherencia = ["1", "true", "yes", "si", "sí"].includes(
+      (process.env.PILOT_SKIP_COHERENCE ?? "").trim().toLowerCase(),
+    );
+    const rules = saltarCoherencia
+      ? (console.log("capturas-piloto: coherencia ya evaluada en el pase anterior; no se repite"), [] as string[])
+      : await evaluateCoherence(page, projectId);
     const alertasTrasCoherencia = await readAlertsSummary(page, projectId);
     console.log(`PILOTO_ALERTAS_TRAS_COHERENCIA ${JSON.stringify(alertasTrasCoherencia)}`);
     await openSection(page, projectId, "documents");
