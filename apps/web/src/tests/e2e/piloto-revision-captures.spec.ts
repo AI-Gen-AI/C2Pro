@@ -288,7 +288,11 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     );
     // En el proyecto del piloto los documentos ya están subidos: con PILOT_SKIP_UPLOAD=1 no se
     // vuelven a subir (cada subida añade filas y dispara análisis que cuestan presupuesto).
-    const uploads = process.env.PILOT_SKIP_UPLOAD === "1"
+    // La variable del repo llega como «true», no como «1»: comparar solo con "1" volvía a subir el
+    // triplete en cada pasada y gastaba presupuesto del piloto.
+    const uploads = ["1", "true", "yes", "si", "sí"].includes(
+      (process.env.PILOT_SKIP_UPLOAD ?? "").trim().toLowerCase(),
+    )
       ? ({} as Record<string, string>)
       : await uploadTriplet(page, projectId);
     for (const name of CONTRACTS) {

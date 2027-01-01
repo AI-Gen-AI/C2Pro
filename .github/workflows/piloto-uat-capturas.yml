@@ -47,10 +47,16 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Reintento del análisis del contrato
+        if: vars.PILOT_RUN_RETRY == 'true'
         working-directory: apps/web
         env:
           PILOT_RETRY_DOCUMENT: ${{ vars.PILOT_RETRY_DOCUMENT }}
         run: ./node_modules/.bin/playwright test --project=piloto-reintento --workers=1 --reporter=list
+
+      - name: Diagnóstico del paso de la guía
+        if: vars.PILOT_RUN_DIAGNOSTICO == 'true'
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-diagnostico --workers=1 --reporter=list
 
       - name: Capturas del estado de revisión
         id: capturas
