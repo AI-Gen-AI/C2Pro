@@ -14,8 +14,20 @@ START_PATTERN = re.compile(
 )
 DURATION_PATTERN = re.compile(
     r"\bThe\s+Contractor\s+shall\s+complete\s+(?:the\s+whole\s+of\s+)?the\s+Works\b"
-    r"[^.!?]{0,350}?\bwithin\s+(?:(?P<words>[a-zA-Z -]{1,70})\s*\(\s*(?P<parenthesized>[0-9]{1,4})\s*\)|(?P<plain>[0-9]{1,4}))"
+    r"(?P<between>[^.!?]{0,350}?)"
+    r"\bwithin\s+(?:(?P<words>[a-zA-Z -]{1,70})\s*\(\s*(?P<parenthesized>[0-9]{1,4})\s*\)|(?P<plain>[0-9]{1,4}))"
     r"\s+(?:calendar\s+)?days\s+from\s+the\s+Commencement\s+Date\s*\.", re.I,
+)
+# Texto entre «the Works» y «within»: solo vale si sigue hablando del conjunto. Un alcance parcial
+# («for Lot A», «of Phase 1») o una condición («if the permit is granted») fijan el plazo de una parte
+# o de un supuesto, no el del conjunto, y compararlos con el Taking-Over general afirmaría un retraso
+# contractual que el contrato no dice.
+_PARTIAL_SCOPE = re.compile(
+    r"\b(?:lot|phase|section|part|stage|package|zone|area|portion|milestone|element|item)s?\b", re.I
+)
+_CONDITION = re.compile(
+    r"\b(?:if|unless|once|when|whenever|conditional(?:ly)?|provided|subject\s+to|in\s+the\s+event)\b",
+    re.I,
 )
 _QUALIFIED = re.compile(r"\b(?:except|unless|not|subject\s+to|provided\s+that|notwithstanding|however|but)\b", re.I)
 _SMALL = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
@@ -49,6 +61,9 @@ def commencement(quote: str) -> date | None:
 def completion_days(quote: str) -> int | None:
     match = DURATION_PATTERN.fullmatch(quote.strip())
     if match is None or _QUALIFIED.search(quote):
+        return None
+    between = match.group("between") or ""
+    if _PARTIAL_SCOPE.search(between) or _CONDITION.search(between):
         return None
     days = int(match.group("parenthesized") or match.group("plain"))
     if not 1 <= days <= 9999:
