@@ -43,6 +43,8 @@ El mensaje "Pilot CD is off" queda en el resumen del run (pestaña Summary), no 
 
 Si el servicio no publica su commit, la acreditación depende de la plataforma. Antes de suponer que una ruta de versión existe, conviene saber que las rutas públicas del middleware de tenant son `/health`, `/api/v1/health`, `/docs`, `/redoc`, `/openapi.json`, `/api/v1/openapi.json`, `/`, `/api/v1/projects/health` y las de auth (`apps/api/src/core/middleware/tenant_isolation.py:140-155`); cualquier otra responde 401 del middleware exista o no la ruta, y **un 401 no prueba que el endpoint exista**. El comando de abajo usa `/api/v1/openapi.json`, que sí está en esa lista.
 
+Desde #1570 (01/01/2027) el API publica el commit en `/health`: `curl -s <host>/api/v1/health` devuelve `{"status": "ok", "commit": "<sha>"}` tomado de `RAILWAY_GIT_COMMIT_SHA` (y de `GIT_COMMIT_SHA`, `SOURCE_VERSION` o `COMMIT_SHA` si la plataforma usa otro nombre), o `"unknown"` si el host no lo publica. Es una declaración de la plataforma sobre el build, no una prueba del artefacto: para eso sigue valiendo la comparación de contrato. En un despliegue anterior a #1570 el campo no aparece y `/health` responde solo `{"status": "ok"}`.
+
 Método disponible sin acceso a la plataforma: **comparar el OpenAPI que sirve el piloto con el del repo**.
 
 ```bash
@@ -76,7 +78,7 @@ Con acceso a la plataforma:
 
 ## Lo que falta para que la cadena sea acreditable
 
-1. Publicar el commit en el servicio: una cabecera o un campo de build en `/health`. Sin eso, la acreditación depende de la plataforma.
+1. Desplegar un build que incluya #1570: a partir de ahí `/health` publica el commit y la acreditación no depende de la plataforma. Mientras el despliegue sea anterior, `/health` responde sin el campo y hay que acotar por contrato.
 2. Decidir si Pilot CD se activa. Mientras siga apagado, todo despliegue del piloto es manual y no queda en el registro de GitHub.
 3. Confirmar con quien gestione la plataforma que existen los tres servicios de Railway. El workflow exige un servicio `scheduler` además del API y el worker (`PILOT_RAILWAY_SERVICE_SCHEDULER_ID`) y falla si el valor no identifica exactamente uno; que el worker consuma varias colas desde un mismo contenedor no sustituye a ese servicio.
 
