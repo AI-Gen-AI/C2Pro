@@ -320,6 +320,10 @@ def check_api_plan(base: str, jwt: str) -> tuple[bool, int, int]:
         raise SmokeError(f"/projects/{project_id}/wbs returned no items list")
     if seeded and items <= 0:
         raise SmokeError(f"the seeded project's WBS plan has no items: total_items={items}")
+    if seeded and not plan.get("items"):
+        raise SmokeError(
+            f"the seeded project's WBS plan reports total_items={items} but returned no items"
+        )
     print(
         f"PASS WBS plan /projects/{project_id}/wbs items={items}"
         + ("" if seeded else " (basic: shape only, not accredited)")
@@ -365,7 +369,6 @@ def main() -> int:
         check_health(base)
         check_web()
         secret = require_env("PILOT_CLERK_SECRET_KEY")
-        jwt = sign_in(secret, require_env("PILOT_CLERK_TEST_EMAIL"))
         jwt = sign_in(secret, require_env("PILOT_CLERK_TEST_EMAIL"))
         accredited, wbs_items, packages = check_api_plan(base, jwt)
     except SmokeError as exc:
