@@ -32,6 +32,8 @@ jobs:
       PLAYWRIGHT_BASE_URL: https://c2pro-jv1-uat-aigen.vercel.app
       PLAYWRIGHT_SKIP_WEBSERVER: '1'
       E2E_CLERK_USER_EMAIL: testuser@c2pro.com
+      # Proyecto del piloto que YA tiene la autorización de IA registrada.
+      PILOT_CAPTURE_PROJECT_ID: ${{ vars.PILOT_CAPTURE_PROJECT_ID }}
       BUYER_JOURNEY_AI_GATE: real
     steps:
       - name: Checkout

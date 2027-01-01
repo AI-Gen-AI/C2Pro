@@ -240,7 +240,11 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     const desktop = await cleanPage(browser, DESKTOP, site);
     const page = desktop.page;
 
-    const projectId = await createProject(page, "piloto");
+    // La autorización de IA del piloto es POR PROYECTO: un proyecto recién creado nace bloqueado.
+    // Si se indica un proyecto ya autorizado, se usa ese en vez de crear otro.
+    const existingProject = process.env.PILOT_CAPTURE_PROJECT_ID?.trim();
+    const projectId = existingProject ? existingProject : await createProject(page, "piloto");
+    console.log(`capturas-piloto: proyecto ${projectId}${existingProject ? " (existente)" : " (nuevo)"}`);
     const uploads = await uploadTriplet(page, projectId);
     for (const name of CONTRACTS) {
       const decided = await decideFindings(page, projectId, name);
