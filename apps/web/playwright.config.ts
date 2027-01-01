@@ -340,6 +340,27 @@ export default defineConfig({
       },
     },
     {
+      // Capturas 02 y 06 contra el piloto: el estado de revisión necesita la IA real, que es la
+      // única que publica revisiones selectivas y avisos con metadatos. Sin sembrado.
+      name: "piloto-capturas-revision",
+      testMatch: [/(^|[\\/])piloto-revision-captures\.spec\.ts$/],
+      use: {
+        ...devices["Desktop Chrome"],
+        actionTimeout: 120_000,
+        navigationTimeout: 120_000,
+        ...(process.env.PILOT_VERCEL_BYPASS_SECRET
+          ? {
+              extraHTTPHeaders: {
+                "x-vercel-protection-bypass": process.env.PILOT_VERCEL_BYPASS_SECRET,
+                "x-vercel-set-bypass-cookie": "true",
+              },
+            }
+          : {}),
+      },
+      dependencies: ["global-setup"],
+      metadata: { suite: "PILOTO-CAPTURAS-REVISION", type: "pilot-evidence" },
+    },
+    {
       // JAN-FS-EVIDENCIA: las seis capturas de la primera sesión. Crea sus proyectos por la
       // interfaz y usa un perfil limpio por viewport; no comparte estado con ninguna otra suite.
       name: "capturas-primera-sesion",
