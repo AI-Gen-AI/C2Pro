@@ -293,6 +293,36 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     // Se siembra después de evaluar: la evaluación es la que deja avisos reales del proyecto de
     // los que copiar la forma, y sin ellos el mapeo del producto descarta los sembrados.
     seedPendingFindings(reviewId, reviewUploads["triplet-contract.docx"]);
+    // Diagnóstico: qué devuelve de verdad el listado de avisos que alimenta el contador de la guía.
+    const alertsDebug = await page.evaluate(async (id) => {
+      const token = await window.Clerk?.session?.getToken();
+      const response = await fetch(`/api/v1/alerts/projects/${id}`, {
+        headers: { Authorization: `Bearer ${token ?? ""}` },
+      });
+      const body: any = await response.json().catch(() => null);
+      const reviews = (body?.selective_reviews ?? []) as any[];
+      const items = (body?.items ?? []) as any[];
+      return {
+        status: response.status,
+        selectiveReviews: reviews.map((row) => ({
+          documentId: row.document_id,
+          revisionId: row.document_revision_id,
+          findingCount: row.finding_count,
+          counts: row.counts,
+        })),
+        alerts: items.slice(0, 15).map((alert) => ({
+          id: alert.id,
+          ruleId: alert.rule_id,
+          severity: alert.severity,
+          approvalStatus: alert.approval_status,
+          severityStatus: alert.severity_status,
+          metaKeys: Object.keys(alert.alert_metadata ?? {}),
+          revision: alert.alert_metadata?.document_revision_id ?? null,
+          seeded: alert.alert_metadata?.seeded_for_captures ?? false,
+        })),
+      };
+    }, reviewId);
+    console.log(`DIAGNOSTICO_ALERTAS ${JSON.stringify(alertsDebug)}`);
     await openSection(page, reviewId, "documents");
     const reviewGuide = page.getByTestId("buyer-first-session");
     await expect(reviewGuide.getByRole("heading", { name: "Tu primera sesión" })).toBeVisible({
