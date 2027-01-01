@@ -630,6 +630,29 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
     )
 
 
+class ContractedPart(_Strict):
+    item_code: str
+    description: str | None = None
+    # Decimal como en las líneas de coste: el repositorio ya lo deja en céntimos, y una partida
+    # negativa (un ajuste del presupuesto) se lee en vez de tumbar la lista entera.
+    amount: Decimal
+    currency: str
+
+
+class ContractedParts(_Strict):
+    parts: list[ContractedPart] = []
+
+
+@router.get("/contracted-parts", response_model=ContractedParts,
+            responses={404: {"description": "Project not found"}})
+async def read_contracted_parts(
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ContractedParts:
+    """Partidas contratadas del proyecto, para elegir de dónde cuelga una línea de coste."""
+
+    return ContractedParts(parts=[ContractedPart(**part) for part in await repo.read_contracted_parts()])
+
+
 @router.get("/packages/{package_id}/costs", response_model=PackageCostsDetail,
             responses={404: {"description": "Package not found"}})
 async def read_package_costs(
@@ -688,6 +711,64 @@ async def unlink_package_cost_line(
 ) -> Response:
     if not await repo.unlink_cost_line(package_id, item_code):
         raise HTTPException(404, "That cost line is not linked to this package")
+    await repo.db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class ContractedPartLink(_Strict):
+    item_code: str
+
+
+@router.get("/packages/{package_id}/contracted-parts", response_model=ContractedParts,
+            responses={404: {"description": "Package not found"}})
+async def read_package_contracted_parts(
+    package_id: UUID, repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ContractedParts:
+    """Partidas contratadas que cuelgan de este paquete, para elegirlas en el editor."""
+
+    if package_id not in await repo.read_cost_rows(package_id):
+        raise HTTPException(404, "Package not found")
+    return ContractedParts(parts=[
+        ContractedPart(**part) for part in await repo.read_package_contracted_parts(package_id)
+    ])
+
+
+@router.post("/packages/{package_id}/contracted-parts", status_code=status.HTTP_201_CREATED,
+             response_model=ContractedParts, dependencies=[Depends(require_package_plan_editor)],
+             responses={404: {"description": "Package not found"},
+                        409: {"description": "That part is already linked to this package"},
+                        422: {"description": "The project has no contracted part with that code"}})
+async def link_package_contracted_part(
+    package_id: UUID, body: ContractedPartLink, actor: User = Depends(get_current_user),
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> ContractedParts:
+    if package_id not in await repo.read_cost_rows(package_id):
+        raise HTTPException(404, "Package not found")
+    outcome = await repo.link_contracted_part(package_id, item_code=body.item_code, actor_id=actor.id)
+    if outcome == "unknown_part":
+        raise HTTPException(422, "The project has no contracted part with that code")
+    if outcome == "already_linked":
+        raise HTTPException(409, "That part is already linked to this package")
+    parts = ContractedParts(parts=[
+        ContractedPart(**part) for part in await repo.read_package_contracted_parts(package_id)
+    ])
+    await repo.db.commit()
+    return parts
+
+
+@router.delete("/packages/{package_id}/contracted-parts/{item_code}", status_code=status.HTTP_204_NO_CONTENT,
+               dependencies=[Depends(require_package_plan_editor)],
+               responses={404: {"description": "That part is not linked to this package"},
+                          409: {"description": "That part still has cost lines linked"}})
+async def unlink_package_contracted_part(
+    package_id: UUID, item_code: str,
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> Response:
+    outcome = await repo.unlink_contracted_part(package_id, item_code)
+    if outcome == "has_cost_lines":
+        raise HTTPException(409, "That part still has cost lines linked to this package")
+    if outcome == "not_linked":
+        raise HTTPException(404, "That part is not linked to this package")
     await repo.db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
