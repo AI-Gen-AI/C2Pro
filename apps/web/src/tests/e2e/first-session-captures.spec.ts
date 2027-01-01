@@ -29,6 +29,8 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 
 import { approveSyntheticReviewThroughUi } from "./support/nightly-synthetic-review";
 import { openProjects, signInWithClerk } from "./support/p0b-auth";
+import { execFileSync } from "node:child_process";
+
 import { Pj01RunRecorder } from "./support/pj01/run-recorder";
 import { uploadDocumentThroughUi } from "./support/pj01/upload";
 
@@ -98,20 +100,46 @@ const DOCUMENTS = [
   { file: path.join(FIXTURE_DIR, "triplet-schedule.xlsx"), type: "schedule" },
 ] as const;
 
-async function uploadTriplet(page: Page, projectId: string): Promise<void> {
+async function uploadTriplet(page: Page, projectId: string): Promise<Record<string, string>> {
   const recorder = Pj01RunRecorder.fromEnv();
+  const uploaded: Record<string, string> = {};
   for (const document of DOCUMENTS) {
     const result = await uploadDocumentThroughUi(page, recorder, {
       projectId,
       filePath: document.file,
       documentType: document.type,
     });
+    uploaded[path.basename(document.file)] = result.documentId;
     console.log(`capturas: subido ${path.basename(document.file)} document=${result.documentId}`);
   }
   await openSection(page, projectId, "documents");
   for (const document of DOCUMENTS) {
     await expectDocumentState(page, path.basename(document.file), /analy[sz]ed|parsed|analiz|procesad|revisi/i);
   }
+  return uploaded;
+}
+
+/**
+ * Siembra dos hallazgos pendientes para poder fotografiar el estado 02.
+ *
+ * SOLO EVIDENCIA Y SOLO SI SE PIDE (`CAPTURE_SEED_FINDINGS=1`). Con el adaptador sintético N4 no
+ * quedan decisiones pendientes tras aprobar el contrato y la coherencia no levanta avisos, así que
+ * la guía salta del paso 3 al 5. Los hallazgos sembrados van marcados en la base con
+ * `seeded_for_captures` y el motivo; en producción los produce la IA real. Nunca se presenta esta
+ * pantalla como si viniera del modelo.
+ */
+function seedPendingFindings(projectId: string, documentId: string): void {
+  if (process.env.CAPTURE_SEED_FINDINGS !== "1") {
+    console.log("capturas: sin sembrado (CAPTURE_SEED_FINDINGS!=1)");
+    return;
+  }
+  const repoRoot = path.resolve(process.cwd(), "..", "..");
+  const output = execFileSync(
+    "python",
+    ["scripts/seed_capture_review_findings.py", "--project-id", projectId, "--document-id", documentId],
+    { cwd: path.join(repoRoot, "apps", "api"), encoding: "utf8", env: process.env },
+  );
+  console.log(output.trim());
 }
 
 /**
@@ -240,7 +268,7 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
 
     // 02. Tres familias leídas y dos hallazgos sin decidir.
     const reviewId = await createProject(page, "revisión");
-    await uploadTriplet(page, reviewId);
+    const reviewUploads = await uploadTriplet(page, reviewId);
     // «Evaluar coherencia» exige los tres huecos en estado listo, y un contrato pendiente de
     // aprobación deja el suyo en «pendiente de aprobación». Se decide primero en la cola de
     // revisión, igual que hace el recorrido del comprador; después la coherencia sí se evalúa.
@@ -248,6 +276,7 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
       const decided = await decideFindings(page, reviewId, name);
       console.log(`capturas: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
     }
+    seedPendingFindings(reviewId, reviewUploads["triplet-contract.docx"]);
     const reviewRules = await evaluateCoherence(page, reviewId);
     await openSection(page, reviewId, "documents");
     const reviewGuide = page.getByTestId("buyer-first-session");

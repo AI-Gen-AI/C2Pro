@@ -160,6 +160,9 @@ jobs:
         working-directory: apps/web
         env:
           PLAYWRIGHT_WEBSERVER_MODE: production
+          # Estado 02: con el adaptador sintético no quedan hallazgos pendientes, así que se
+          # siembran dos y se declara en el informe y en la PR. Van marcados en la base.
+          CAPTURE_SEED_FINDINGS: "1"
         run: ./node_modules/.bin/playwright test --project=capturas-primera-sesion --workers=1
 
       - name: Log del backend (siempre)
