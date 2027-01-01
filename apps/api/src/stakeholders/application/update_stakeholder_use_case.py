@@ -38,7 +38,7 @@ class UpdateStakeholderUseCase:
 
         stakeholder = await self.repository.get_by_id(stakeholder_id, tenant_id=scoped_tenant_id)
         if stakeholder is None:
-            raise ValueError("Stakeholder not found")
+            raise ValueError("stakeholder_not_found")
 
         if payload.name is not None:
             stakeholder.name = payload.name

@@ -88,7 +88,12 @@ class CreateStakeholderUseCase:
             updated_at=now,
         )
 
-        await self.repository.add(stakeholder, tenant_id=scoped_tenant_id)
+        try:
+            await self.repository.add(stakeholder, tenant_id=scoped_tenant_id)
+        except PermissionError as exc:
+            # El repositorio sólo lo lanza cuando el proyecto no es de este tenant
+            # (o no existe): para quien pregunta, el proyecto no está.
+            raise ValueError("project_not_found") from exc
         await self.repository.commit()
         await self.repository.refresh(stakeholder)
         return stakeholder
