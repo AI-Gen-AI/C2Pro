@@ -124,7 +124,9 @@ The API reads three Redis URLs (`apps/api/src/config.py`); Celery resolves them 
 | `CELERY_BROKER_URL` | Celery broker: task dispatch | `REDIS_URL` |
 | `CELERY_RESULT_BACKEND_URL` | Celery result backend: `AsyncResult` state polling | `CELERY_BROKER_URL`, then `REDIS_URL` |
 
-On Railway both `CELERY_*` variables point at the project's dedicated Redis on the private network (`*.railway.internal`), so `REDIS_URL` stays with the application Redis, which may be a managed instance with a request quota. Defining only `CELERY_BROKER_URL` is enough to keep broker and result backend on the dedicated instance: the result backend follows the broker before falling back to `REDIS_URL`.
+The intended configuration on Railway is that both `CELERY_*` variables point at the project's dedicated Redis on the private network (`*.railway.internal`), so `REDIS_URL` stays with the application Redis, which may be a managed instance with a request quota. Defining only `CELERY_BROKER_URL` is enough to keep broker and result backend on the dedicated instance: the result backend follows the broker before falling back to `REDIS_URL`.
+
+**This is the target configuration, not a verified state.** The live values are not recorded in this repository: they live in the Railway project, and only someone with access to it can read them. To verify, open the API and worker services and check the three variables. What the repository does guarantee is the code path above, which is what runs when a variable is set or missing.
 
 If the `CELERY_*` variables are missing, the whole async path (document parsing, coherence scoring, alerts, snapshots) runs over `REDIS_URL`. `.env.example` documents all three for local runs.
 
