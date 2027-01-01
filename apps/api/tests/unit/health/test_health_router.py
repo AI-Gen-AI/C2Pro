@@ -180,8 +180,11 @@ async def test_project_health_does_not_present_coverage_of_a_superseded_approval
     assert body["single_document_coverage"] is None
     assert body["single_document_evidence_granularity"] is None
     assert body["single_document_classification_method_version"] is None
-    # Everything else the project owns is still there.
-    assert len(body["dimensions"]) == 4
+    # Everything else the project owns is still there: the dimension the snapshot carries,
+    # its score and the composite are untouched.
+    assert [item["dimension"] for item in body["dimensions"]] == ["contract"]
+    assert body["dimensions"][0]["score"] == 88
+    assert body["composite_score"] == 88
 
 
 @pytest.mark.asyncio
