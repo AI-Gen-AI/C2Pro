@@ -361,6 +361,26 @@ export default defineConfig({
       metadata: { suite: "PILOTO-REINTENTO", type: "pilot-evidence" },
     },
     {
+      // Crea el proyecto del recorrido en el piloto (solo creación, sin subir nada).
+      name: "piloto-crear-proyecto",
+      testMatch: [/(^|[\\/])piloto-crear-proyecto\.spec\.ts$/],
+      use: {
+        ...devices["Desktop Chrome"],
+        actionTimeout: 120_000,
+        navigationTimeout: 120_000,
+        ...(process.env.PILOT_VERCEL_BYPASS_SECRET
+          ? {
+              extraHTTPHeaders: {
+                "x-vercel-protection-bypass": process.env.PILOT_VERCEL_BYPASS_SECRET,
+                "x-vercel-set-bypass-cookie": "true",
+              },
+            }
+          : {}),
+      },
+      dependencies: ["global-setup"],
+      metadata: { suite: "PILOTO-PROYECTO", type: "pilot-evidence" },
+    },
+    {
       // Diagnóstico del paso de la guía en el piloto: solo lee y escribe el estado en el log.
       name: "piloto-diagnostico",
       testMatch: [/(^|[\\/])piloto-diagnostico-guia\.spec\.ts$/],

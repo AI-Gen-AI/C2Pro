@@ -93,10 +93,24 @@ const DOCUMENTS = [
   { file: path.join(FIXTURE_DIR, "triplet-schedule.xlsx"), type: "schedule" },
 ] as const;
 
+/**
+ * Qué documentos se suben. En el piloto el DOCX no se puede analizar (el motor review_global_v1
+ * necesita mapa físico de páginas y el DOCX no lo tiene), así que el recorrido se hace con PDF y
+ * XLSX: `PILOT_DOCUMENTOS=contract-a.pdf,triplet-budget.xlsx,triplet-schedule.xlsx`.
+ */
+function documentsToUpload(): ReadonlyArray<{ file: string; type: string }> {
+  const only = (process.env.PILOT_DOCUMENTOS ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (only.length === 0) return DOCUMENTS;
+  return DOCUMENTS.filter((document) => only.includes(path.basename(document.file)));
+}
+
 async function uploadTriplet(page: Page, projectId: string): Promise<Record<string, string>> {
   const recorder = Pj01RunRecorder.fromEnv();
   const uploaded: Record<string, string> = {};
-  for (const document of DOCUMENTS) {
+  for (const document of documentsToUpload()) {
     const result = await uploadDocumentThroughUi(page, recorder, {
       projectId,
       filePath: document.file,
@@ -106,7 +120,7 @@ async function uploadTriplet(page: Page, projectId: string): Promise<Record<stri
     console.log(`capturas: subido ${path.basename(document.file)} document=${result.documentId}`);
   }
   await openSection(page, projectId, "documents");
-  for (const document of DOCUMENTS) {
+  for (const document of documentsToUpload()) {
     await expectDocumentState(page, path.basename(document.file), /analy[sz]ed|parsed|analiz|procesad|revisi/i);
   }
   return uploaded;
@@ -295,7 +309,8 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     )
       ? ({} as Record<string, string>)
       : await uploadTriplet(page, projectId);
-    for (const name of CONTRACTS) {
+    const contratos = CONTRACTS.filter((name) => documentsToUpload().some((d) => path.basename(d.file) === name));
+    for (const name of contratos) {
       const decided = await decideFindings(page, projectId, name);
       console.log(`capturas-piloto: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
     }

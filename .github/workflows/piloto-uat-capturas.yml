@@ -53,6 +53,11 @@ jobs:
           PILOT_RETRY_DOCUMENT: ${{ vars.PILOT_RETRY_DOCUMENT }}
         run: ./node_modules/.bin/playwright test --project=piloto-reintento --workers=1 --reporter=list
 
+      - name: Crear el proyecto del recorrido
+        if: vars.PILOT_RUN_CREATE_PROJECT == 'true'
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-crear-proyecto --workers=1 --reporter=list
+
       - name: Diagnóstico del paso de la guía
         if: vars.PILOT_RUN_DIAGNOSTICO == 'true'
         working-directory: apps/web
@@ -64,6 +69,7 @@ jobs:
         working-directory: apps/web
         env:
           PILOT_SKIP_UPLOAD: ${{ vars.PILOT_SKIP_UPLOAD }}
+          PILOT_DOCUMENTOS: ${{ vars.PILOT_DOCUMENTOS }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
         run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list,json
 
