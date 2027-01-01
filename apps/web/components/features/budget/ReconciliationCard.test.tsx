@@ -42,23 +42,27 @@ describe("ReconciliationCard", () => {
       />,
     );
 
-    expect(screen.getByText("Budget reconciliation")).toBeInTheDocument();
-    expect(screen.getByText("Stated total")).toBeInTheDocument();
-    expect(screen.getByText("1,500")).toBeInTheDocument();
-    expect(screen.getByText("Computed from line items")).toBeInTheDocument();
-    expect(screen.getByText("1,200")).toBeInTheDocument();
-    expect(screen.getByText("Contract base")).toBeInTheDocument();
-    expect(screen.getByText("1,600")).toBeInTheDocument();
-    expect(screen.getByText("20.0% delta")).toBeInTheDocument();
-    expect(screen.getByText("Source: DET-BUD-SUM")).toBeInTheDocument();
+    expect(screen.getByText("Conciliación del presupuesto")).toBeInTheDocument();
+    expect(screen.getByText("Total declarado")).toBeInTheDocument();
+    expect(screen.getByText("1.500")).toBeInTheDocument();
+    expect(screen.getByText("Suma de partidas")).toBeInTheDocument();
+    expect(screen.getByText("1.200")).toBeInTheDocument();
+    expect(screen.getByText("Base del contrato")).toBeInTheDocument();
+    expect(screen.getByText("1.600")).toBeInTheDocument();
+    expect(screen.getByText("20,0 % de desviación")).toBeInTheDocument();
+    expect(
+      screen.getByText("Fuente: comprobación automática del presupuesto"),
+    ).toBeInTheDocument();
+    // Un código de regla no se enseña a un comprador.
+    expect(screen.queryByText(/DET-BUD-SUM/)).toBeNull();
   });
 
   it("renders no reconciliation block when the category lacks all required totals", () => {
     render(<ReconciliationCard category={baseBudgetCategory} />);
 
-    expect(screen.queryByText("Budget reconciliation")).not.toBeInTheDocument();
-    expect(screen.queryByText("1,200")).not.toBeInTheDocument();
-    expect(screen.queryByText("1,500")).not.toBeInTheDocument();
+    expect(screen.queryByText("Conciliación del presupuesto")).not.toBeInTheDocument();
+    expect(screen.queryByText("1.200")).not.toBeInTheDocument();
+    expect(screen.queryByText("1.500")).not.toBeInTheDocument();
   });
 
   // #860: structured budget lines are unavailable -> say so, never show a clean result.
@@ -80,7 +84,7 @@ describe("ReconciliationCard", () => {
     expect(screen.getByText("Budget line reconciliation unavailable")).toBeInTheDocument();
     expect(screen.getByText(/not evaluated/i)).toBeInTheDocument();
     expect(screen.getByText(/pending a structured budget model/i)).toBeInTheDocument();
-    expect(screen.queryByText("Computed from line items")).not.toBeInTheDocument();
+    expect(screen.queryByText("Suma de partidas")).not.toBeInTheDocument();
   });
 
   it("never assembles reconciliation figures from conflict totals while lines are unavailable", () => {
@@ -97,8 +101,8 @@ describe("ReconciliationCard", () => {
     );
 
     expect(screen.getByTestId("budget-reconciliation-unavailable")).toBeInTheDocument();
-    expect(screen.queryByText("Computed from line items")).not.toBeInTheDocument();
-    expect(screen.queryByText("1,200")).not.toBeInTheDocument();
+    expect(screen.queryByText("Suma de partidas")).not.toBeInTheDocument();
+    expect(screen.queryByText("1.200")).not.toBeInTheDocument();
     expect(screen.queryByText(/delta/i)).not.toBeInTheDocument();
   });
 });

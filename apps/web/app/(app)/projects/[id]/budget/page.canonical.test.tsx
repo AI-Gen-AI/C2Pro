@@ -345,11 +345,11 @@ describe("ProjectBudgetPage", () => {
     renderWithProviders(<ProjectBudgetPage />);
 
     expect(
-      await screen.findByText("Budget reconciliation"),
+      await screen.findByText("Conciliación del presupuesto"),
     ).toBeInTheDocument();
     expect(getDashboardSummaryMock).toHaveBeenCalledWith("proj-real-budget");
-    expect(screen.getByText("20.0% delta")).toBeInTheDocument();
-    expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.getByText("20,0 % de desviación")).toBeInTheDocument();
+    expect(screen.getByText("1.200")).toBeInTheDocument();
   });
 });
 
