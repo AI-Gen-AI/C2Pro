@@ -23,17 +23,17 @@ const BADGE_COPY: Record<
 > = {
   "coherence-v1": {
     label: "(v1)",
-    ariaLabel: "v1 coherence score",
+    ariaLabel: "Índice de coherencia v1",
     className: "border-emerald-300 bg-emerald-50 text-emerald-800",
     tooltip:
-      "v1 uses weighted finding severity, confidence, and project scope to produce a defensible coherence score.",
+      "La versión 1 pondera la gravedad, la confianza y el alcance de cada hallazgo para obtener un índice de coherencia defendible.",
   },
   "coherence-v2": {
     label: "(v2)",
-    ariaLabel: "v2 evidence-aware coherence score",
+    ariaLabel: "Índice de coherencia v2 basado en evidencia",
     className: "border-sky-300 bg-sky-50 text-sky-800",
     tooltip:
-      "v2 is the evidence-aware, tri-axis score (coherence + completeness + technical reliability) from ADR-009.",
+      "La versión 2 es el índice basado en evidencia y en tres ejes (coherencia, completitud y fiabilidad técnica) del ADR-009.",
   },
 };
 

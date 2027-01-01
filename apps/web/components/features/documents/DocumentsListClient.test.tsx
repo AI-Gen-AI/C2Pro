@@ -30,6 +30,8 @@ const groups = [
       doc("pending-doc", "processing", "analysis_pending"),
       doc("analyzed-doc", "parsed", "analyzed"),
       doc("legacy-doc", "parsed"),
+      doc("queued-doc", "queued"),
+      doc("stored-doc", "stored_for_review"),
     ],
   },
 ] as unknown as ProjectDocumentsGroup[];
@@ -45,6 +47,8 @@ describe("DocumentsListClient", () => {
     expect(row("analyzed-doc.pdf")).toHaveTextContent("Analyzed");
     expect(row("legacy-doc.pdf")).toHaveTextContent("Parsed");
     expect(row("legacy-doc.pdf")).not.toHaveTextContent("Analyzed");
+    expect(row("queued-doc.pdf")).toHaveTextContent("Uploaded");
+    expect(row("stored-doc.pdf")).toHaveTextContent("Uploaded");
     expect(screen.getByLabelText("Analyzed documents")).toHaveTextContent("1");
   });
 });

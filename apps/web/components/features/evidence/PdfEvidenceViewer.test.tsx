@@ -11,16 +11,19 @@ vi.mock("@/components/evidence/pdf/PDFViewer", () => ({
     file,
     initialPage,
     activeHighlightId,
+    quoteHighlight,
   }: {
     file: string;
     initialPage?: number;
     activeHighlightId?: string | null;
+    quoteHighlight?: { page: number | null; text: string } | null;
   }) => (
     <div
       data-testid="react-pdf-viewer-proxy"
       data-file={file}
       data-page={String(initialPage ?? 1)}
       data-active-highlight={activeHighlightId ?? "none"}
+      data-quote={quoteHighlight?.text ?? "none"}
     />
   ),
 }));
@@ -126,7 +129,7 @@ describe("S3-01 RED - PdfEvidenceViewer", () => {
       />,
     );
 
-    expect(screen.getByText(/loading pdf viewer/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando el visor del documento/i)).toBeInTheDocument();
   });
 
   it("[S3-01-RED-UNIT-02] does not eagerly render pdf page container on initial paint", async () => {
@@ -511,4 +514,61 @@ describe("S3-01 RED - PdfEvidenceViewer", () => {
     await waitFor(() => expect(viewer).toHaveAttribute("data-page", "1"));
   });
 
+});
+
+describe("JV1-F1 - a finding's quote opens the PDF on its page, highlighted", () => {
+  it("opens on the quote's page and hands the quote to the viewer", async () => {
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    render(
+      <PdfEvidenceViewer
+        fileUrl="/api/documents/doc-1/download"
+        highlights={[]}
+        activeHighlightId={null}
+        onHighlightClick={vi.fn()}
+        quote={{ page: 14, text: "Las penalizaciones no tendrán límite." }}
+      />,
+    );
+    const viewer = await screen.findByTestId("react-pdf-viewer-proxy");
+    expect(viewer).toHaveAttribute("data-page", "14");
+    expect(viewer).toHaveAttribute("data-quote", "Las penalizaciones no tendrán límite.");
+  });
+
+  it("F6: another citation of the same document moves to its page without changing the file", async () => {
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    const props = { fileUrl: "/api/documents/doc-1/download", highlights: [], activeHighlightId: null, onHighlightClick: vi.fn() };
+    const view = render(<PdfEvidenceViewer {...props} quote={{ page: 14, text: "Primera cita" }} />);
+    expect(await screen.findByTestId("react-pdf-viewer-proxy")).toHaveAttribute("data-page", "14");
+    view.rerender(<PdfEvidenceViewer {...props} quote={{ page: 40, text: "Segunda cita" }} />);
+    await waitFor(() => expect(screen.getByTestId("react-pdf-viewer-proxy")).toHaveAttribute("data-page", "40"));
+    expect(screen.getByTestId("react-pdf-viewer-proxy")).toHaveAttribute("data-file", props.fileUrl);
+  });
+
+  it("without a quote it opens on page 1 as before", async () => {
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    render(
+      <PdfEvidenceViewer fileUrl="/api/documents/doc-1/download" highlights={[]} activeHighlightId={null}
+        onHighlightClick={vi.fn()} />,
+    );
+    const viewer = await screen.findByTestId("react-pdf-viewer-proxy");
+    expect(viewer).toHaveAttribute("data-page", "1");
+    expect(viewer).toHaveAttribute("data-quote", "none");
+  });
+
+  it("lists the raw cited chunks only outside pilot mode, and never shows their ids when hidden", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_MODE", "production");
+    const PdfEvidenceViewer = await loadPdfEvidenceViewer();
+    const highlights: PdfHighlight[] = [{
+      id: "11111111-1111-4111-8111-111111111111", clauseId: "22222222-2222-4222-8222-222222222222",
+      page: 4, text: "ARTICLE 1 DEFINITIONS; INTERPRETATION 1.1", severity: "high",
+    }];
+    const file = "/api/documents/live-doc/download";
+    const view = render(<PdfEvidenceViewer fileUrl={file} highlights={highlights} activeHighlightId={null} onHighlightClick={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText("Texto citado del documento")).toBeInTheDocument());
+    view.unmount();
+    render(<PdfEvidenceViewer fileUrl={file} highlights={highlights} activeHighlightId={null} onHighlightClick={vi.fn()} hideCitedText />);
+    await screen.findByTestId("react-pdf-viewer-proxy");
+    expect(screen.queryByText("Texto citado del documento")).toBeNull();
+    expect(screen.queryByText(/22222222/)).toBeNull();
+    expect(screen.queryByText(/ARTICLE 1/)).toBeNull();
+  });
 });

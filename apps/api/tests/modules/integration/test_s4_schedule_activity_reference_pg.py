@@ -12,7 +12,6 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import openpyxl
@@ -128,8 +127,9 @@ async def test_a_real_activity_originates_a_pointer_that_the_endpoint_verifies_a
 
     clauses = _contract(uuid4(), uuid4())
     [provisional] = cross_document_assessment(clauses, schedule_planned_finish=loaded).provisional
+    assert provisional.rule_id == "DET-CRS-SCHDEAD", f"Expected DET-CRS-SCHDEAD, got {provisional.rule_id}"
     alert = _provisional_deviation_alert(
-        SimpleNamespace(evidence=provisional.evidence, source_clause_id=provisional.source_clause_id, delta=provisional.delta),
+        provisional,
         clauses,
     )
     create = _coherence_alert_to_create(project_id=w["project"], alert=alert, clauses=clauses, persisted_clause_documents={})

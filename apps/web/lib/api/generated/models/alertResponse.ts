@@ -37,7 +37,11 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { AlertResponseAcceptanceSource } from "./alertResponseAcceptanceSource";
 import type { AlertResponseAffectedEntities } from "./alertResponseAffectedEntities";
+import type { AlertResponseAlertMetadata } from "./alertResponseAlertMetadata";
+import type { AlertResponseApprovalStatus } from "./alertResponseApprovalStatus";
+import type { AlertResponseCoherenceFacts } from "./alertResponseCoherenceFacts";
 import type { AlertResponseEvidenceStatus } from "./alertResponseEvidenceStatus";
 import type { AlertResponseSeverityProposed } from "./alertResponseSeverityProposed";
 import type { AlertResponseSeverityStatus } from "./alertResponseSeverityStatus";
@@ -53,6 +57,9 @@ export interface AlertResponse {
   severity: string;
   severity_status?: AlertResponseSeverityStatus;
   severity_proposed?: AlertResponseSeverityProposed;
+  approval_status?: AlertResponseApprovalStatus;
+  acceptance_source?: AlertResponseAcceptanceSource;
+  alert_metadata?: AlertResponseAlertMetadata;
   finding_source?: FindingSourceResponse | null;
   message: string;
   status: string;
@@ -61,6 +68,7 @@ export interface AlertResponse {
   detection_evidence?: DetectionEvidenceResponse | null;
   evidence_status?: AlertResponseEvidenceStatus;
   economic_discrepancy_key?: string | null;
+  coherence_facts?: AlertResponseCoherenceFacts;
   economic_impact_accounting?: string | null;
   related_rule_codes?: string[];
   severity_qualification?: string | null;

@@ -5,10 +5,14 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import { ProjectDeadlines } from "@/components/features/alerts/ProjectDeadlines";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
 import { isInternalIdentifier, severityLevel } from "@/lib/alerts/alert-presentation";
+import { provisionalAlertFields, type ProvisionalAlertSource } from "@/lib/pilot-review/alert-contract";
 import {
   getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey,
   reviewAlertApiV1AlertsAlertIdReviewPost,
@@ -17,6 +21,10 @@ import {
 } from "@/lib/api/generated/alerts/alerts";
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useQueryClient } from "@tanstack/react-query";
+import { COHERENCE_UNAVAILABLE_NOTE, isSystemGatingAlert } from "@/lib/alerts/alert-presentation";
+import { AlertsRegister } from "@/components/features/pilot/AlertsRegister";
+import { DocumentSelector } from "@/components/features/pilot/DocumentSelector";
+import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
 
 const SEVERITY_MAP: Record<string, ReviewAlert["severity"]> = {
   critical: "critical",
@@ -33,7 +41,7 @@ const STATUS_MAP: Record<string, ReviewAlert["status"]> = {
   rejected: "rejected",
 };
 
-function mapAlertToReviewAlert(alert: {
+function mapAlertToReviewAlert(alert: ProvisionalAlertSource & {
   id: string;
   category: string;
   severity: string;
@@ -112,6 +120,7 @@ function mapAlertToReviewAlert(alert: {
     ...(alert.detection_evidence?.quote
       ? { evidenceQuote: alert.detection_evidence.quote }
       : {}),
+    ...provisionalAlertFields(alert),
     ...(structuredSourcesOf(alert.detection_evidence?.structured_sources).length
       ? { structuredSources: structuredSourcesOf(alert.detection_evidence?.structured_sources) }
       : {}),
@@ -122,11 +131,14 @@ export default function AlertsPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const queryClient = useQueryClient();
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const pilot = usePilotFindings(id, { documentId });
   const { data, isLoading, error } =
     useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
 
-  const alerts = useMemo(() => 
-    (data?.items ?? []).map(mapAlertToReviewAlert),
+  const gatingAlert = (data?.items ?? []).some((item) => isSystemGatingAlert(item));
+  const alerts = useMemo(() =>
+    (data?.items ?? []).filter((item) => !isSystemGatingAlert(item) && item.rule_code !== "contract_deadline").map(mapAlertToReviewAlert),
     [data?.items]
   );
 
@@ -174,24 +186,42 @@ export default function AlertsPage() {
     [refreshProjectState],
   );
 
-  if (isLoading) {
+  const deadlines = <ProjectDeadlines projectId={id} mode="alerts" />;
+
+  if (isLoading || error) {
     return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading alerts…
+      <div className="space-y-6">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-24 text-muted-foreground">Cargando las alertas…</div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
+            {friendlyError(error, "No se pudieron cargar las alertas")}
+            <TechnicalDetail error={error} />
+          </div>
+        )}
+        {deadlines}
       </div>
     );
   }
 
-  if (error) {
+  if (pilot.report?.selective || pilot.needsDocumentChoice) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive">
-        {error instanceof Error ? error.message : "Failed to load alerts"}
+      <div className="space-y-4">
+        <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
+          required={pilot.needsDocumentChoice ?? false} />
+        {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
+        {deadlines}
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {gatingAlert ? (
+        <p role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="coherence-unavailable-note">
+          {COHERENCE_UNAVAILABLE_NOTE}
+        </p>
+      ) : null}
       <AlertReviewCenter
         projectId={id}
         alerts={alerts}
@@ -199,6 +229,7 @@ export default function AlertsPage() {
         onReject={rejectAlert}
         onResolve={resolveAlert}
       />
+      {deadlines}
     </div>
   );
 }

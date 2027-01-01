@@ -155,8 +155,31 @@ class AlertMapper:
         metadata = Alert.normalize_metadata(alert.alert_metadata)
         finding = AlertMapper._finding_payload(alert, metadata)
         severity_status, severity_proposed = AlertMapper._severity_assessment(metadata, finding)
+        from src.analysis.domain.selective_review import (
+            CANDIDATE,
+            acceptance_source,
+            marker,
+            published_coverage_fields,
+        )
+
+        selective = marker(metadata)
+        public_fields = {}
+        if selective is not None and selective.get("kind") == CANDIDATE:
+            public_metadata: dict[str, object] = {key: metadata[key] for key in (
+                "epc_control_id", "finding_type", "negotiation_ask", "document_id",
+                "document_revision_id", "quotes", "coverage_notice", "description",
+            ) if key in metadata}
+            public_metadata["control_coverage"] = published_coverage_fields(metadata.get("control_coverage"))
+            public_metadata["finding_hash"] = selective.get("finding_hash")
+            public_metadata["hitl_review_row_id"] = metadata.get("hitl_review_row_id")
+            public_fields = {
+                "approval_status": str(alert.approval_status.value).upper(),
+                "alert_metadata": public_metadata,
+                "acceptance_source": acceptance_source(selective.get("decision")),
+            }
         return AlertResponse.model_validate(
             {
+                **public_fields,
                 "id": alert.id,
                 "project_id": alert.project_id,
                 "tenant_id": tenant_id,
@@ -179,6 +202,8 @@ class AlertMapper:
                 ),
                 "evidence_status": AlertMapper._evidence_status(metadata),
                 "economic_discrepancy_key": metadata.get("economic_discrepancy_key"),
+                "coherence_facts": metadata.get("coherence_facts")
+                if isinstance(metadata.get("coherence_facts"), dict) else None,
                 "economic_impact_accounting": metadata.get("economic_impact_accounting"),
                 "related_rule_codes": metadata.get("related_rule_codes", []),
                 "severity_qualification": metadata.get("severity_qualification"),

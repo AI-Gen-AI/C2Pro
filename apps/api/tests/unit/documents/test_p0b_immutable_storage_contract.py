@@ -25,7 +25,8 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
+from sqlalchemy.exc import IntegrityError
 
 from src.documents.application.delete_document_use_case import DeleteDocumentUseCase
 from src.documents.application.document_source import (
@@ -575,3 +576,109 @@ def test_processing_task_forwards_the_pinned_revision_to_the_worker() -> None:
     # #711: a plain producer message carries no generation/authority; the
     # worker acquires its own fenced authority.
     process.assert_awaited_once_with(document_id, revision_id, generation=None, authority=None)
+
+
+# --- delete blocked by provenance rows (punto 5 del encargo de demo) ------------------------
+
+
+class _DriverError(Exception):
+    """Lo que expone el driver: el SQLSTATE es lo que decide si el borrado se explica o revienta."""
+
+    def __init__(self, message: str, sqlstate: str = "23503") -> None:
+        super().__init__(message)
+        self.sqlstate = sqlstate
+        self.pgcode = sqlstate
+
+
+def _fk_violation(constraint: str, sqlstate: str = "23503") -> IntegrityError:
+    """What PostgreSQL raises when a row still references the document's revision."""
+    return IntegrityError(
+        "DELETE FROM documents",
+        {},
+        _DriverError(
+            'update or delete on table "documents" violates foreign key constraint '
+            f'"{constraint}" on table "otra"',
+            sqlstate=sqlstate,
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("constraint", "expected"),
+    [
+        ("fk_n4_runs_revision", "registro de análisis de IA"),
+        ("fk_hitl_finding_decisions_revision", "decisiones de revisión humana"),
+        ("extracted_from_document_id", "interesados extraídos"),
+        ("fk_wbs_import_sources_revision", "importación de WBS"),
+    ],
+)
+async def test_delete_blocked_by_a_provenance_row_is_a_409_with_its_own_reason(
+    tmp_path: Path, constraint: str, expected: str
+) -> None:
+    """Antes: cualquier violación que no fuera la de WBS salía como 500 y el usuario veía
+    "Request failed with status code 500". Ahora cada una se explica y no se borra ningún objeto."""
+    storage, doc_repo, rev_repo = _MemoryStorage(tmp_path), _DocumentRepo(), _RevisionRepo()
+    tenant_id = uuid4()
+    _, document = await _upload(
+        storage, doc_repo, rev_repo, tenant_id=tenant_id, project_id=uuid4(), content=b"%PDF A"
+    )
+    doc_repo.fail_delete = _fk_violation(constraint)
+    objects_before = dict(storage.objects)
+
+    with pytest.raises(HTTPException) as raised:
+        await _delete_use_case(storage, doc_repo, document).execute(document.id, uuid4(), tenant_id)
+
+    assert raised.value.status_code == 409
+    assert expected in str(raised.value.detail)
+    assert storage.objects == objects_before
+    assert storage.deleted_prefixes == [] and storage.deleted_files == []
+
+
+@pytest.mark.asyncio
+async def test_delete_blocked_by_an_unrecognized_constraint_is_never_a_500(tmp_path: Path) -> None:
+    storage, doc_repo, rev_repo = _MemoryStorage(tmp_path), _DocumentRepo(), _RevisionRepo()
+    tenant_id = uuid4()
+    _, document = await _upload(
+        storage, doc_repo, rev_repo, tenant_id=tenant_id, project_id=uuid4(), content=b"%PDF A"
+    )
+    doc_repo.fail_delete = _fk_violation("alguna_restriccion_no_prevista")
+
+    with pytest.raises(HTTPException) as raised:
+        await _delete_use_case(storage, doc_repo, document).execute(document.id, uuid4(), tenant_id)
+
+    assert raised.value.status_code == 409
+    assert "no se puede borrar" in str(raised.value.detail) or "impiden borrarlo" in str(raised.value.detail)
+    assert storage.deleted_prefixes == [] and storage.deleted_files == []
+
+
+@pytest.mark.asyncio
+async def test_delete_of_an_errored_document_still_succeeds_and_removes_its_objects(tmp_path: Path) -> None:
+    """El caso de la demo: el documento en error se borra cuando nada lo referencia."""
+    storage, doc_repo, rev_repo = _MemoryStorage(tmp_path), _DocumentRepo(), _RevisionRepo()
+    tenant_id = uuid4()
+    _, document = await _upload(
+        storage, doc_repo, rev_repo, tenant_id=tenant_id, project_id=uuid4(), content=b"%PDF A"
+    )
+    doc_repo.documents[document.id].upload_status = DocumentStatus.ERROR
+
+    await _delete_use_case(storage, doc_repo, document).execute(document.id, uuid4(), tenant_id)
+
+    assert document.id not in doc_repo.documents
+    assert storage.objects == {}
+
+
+@pytest.mark.asyncio
+async def test_a_non_foreign_key_integrity_error_still_fails_loudly(tmp_path: Path) -> None:
+    """Solo una clave foránea se traduce a 409. Cualquier otra violación sigue siendo un fallo real."""
+    storage, doc_repo, rev_repo = _MemoryStorage(tmp_path), _DocumentRepo(), _RevisionRepo()
+    tenant_id = uuid4()
+    _, document = await _upload(
+        storage, doc_repo, rev_repo, tenant_id=tenant_id, project_id=uuid4(), content=b"%PDF A"
+    )
+    doc_repo.fail_delete = _fk_violation("uq_algo", sqlstate="23505")
+
+    with pytest.raises(IntegrityError):
+        await _delete_use_case(storage, doc_repo, document).execute(document.id, uuid4(), tenant_id)
+
+    assert storage.deleted_prefixes == [] and storage.deleted_files == []

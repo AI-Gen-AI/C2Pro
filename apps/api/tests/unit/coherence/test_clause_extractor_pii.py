@@ -12,6 +12,7 @@ from src.core.ai.anthropic_wrapper import AnthropicWrapper
 from src.core.ai.llm_client import LLMResponse
 from src.core.ai.model_router import ModelTier
 from src.core.privacy.anonymizer import AnonymizedResult
+from tests.support.document_egress_fakes import admit_mock_wrapper
 
 
 @pytest.mark.asyncio
@@ -19,6 +20,7 @@ async def test_clause_extractor_anonymizes_clause_before_llm_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """TS-SEC-CLAUSE-PII-001: raw clause PII must never reach the LLM transport."""
+    admit_mock_wrapper(monkeypatch)
     wrapper = object.__new__(AnthropicWrapper)
     wrapper.total_requests = 0
     wrapper.cache_hits = 0

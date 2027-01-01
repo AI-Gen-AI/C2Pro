@@ -1,0 +1,19 @@
+# JV1 B1 contract-only exposure: severity weights per finding (policy weights, versioned).
+# These are explicit policy coefficients, NOT a statistical calibration; they are
+# reported through `revision` so any score can be traced to them. Score per dimension
+# is round(100 * (1 - exp(-sum(weights of its distinct findings)))); higher = MORE exposure, 0 = none identified.
+revision: JV1-B1-POLICY-V1
+calibrated: true
+severity:
+  LOW: 0.02
+  MEDIUM: 0.06
+  HIGH: 0.12
+  CRITICAL: 0.25
+materiality_scale: 1.0
+dimension_weights:
+  SCOPE: 0.20
+  BUDGET: 0.20
+  LEGAL: 0.15
+  TIME: 0.15
+  QUALITY: 0.15
+  TECHNICAL: 0.15

@@ -4,6 +4,7 @@ Tenant RLS session and actor come from the Clerk-authenticated principal; the cl
 neither. The decision binds the exact candidate (id + version + hash) shown to the reviewer.
 These routes cannot approve costs, dates, a WBS baseline, Health or Coherence.
 """
+
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -26,6 +27,7 @@ from src.core.database import get_session_with_tenant
 from src.core.tenants.types import require_tenant_id
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.storage.factory import build_storage_service
+from src.health.domain.source_approval import HealthSourceUse
 
 router = APIRouter(tags=["Structured source trust"])
 
@@ -36,6 +38,7 @@ class RequestStructuredSourceTrustBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     idempotency_key: str = Field(min_length=8, max_length=128)
     reason: str = Field(min_length=1, max_length=2000)
+    health_use: HealthSourceUse | None = None
 
 
 class StructuredSourceTrustRequestResponse(BaseModel):
@@ -50,7 +53,8 @@ class StructuredSourceTrustRequestResponse(BaseModel):
     replayed: bool
     row_count: int
     content_digest: str
-    source_assessment: Literal["NOT_ASSESSED"] = "NOT_ASSESSED"
+    health_use: HealthSourceUse | None = None
+    source_assessment: Literal["NOT_ASSESSED", "HEALTH_USE_PROPOSED"] = "NOT_ASSESSED"
 
 
 class DecideStructuredSourceTrustBody(BaseModel):
@@ -77,7 +81,8 @@ class StructuredSourceTrustDecisionResponse(BaseModel):
     authority: Literal["EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST"] = (
         "EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST"
     )
-    source_assessment: Literal["NOT_ASSESSED"] = "NOT_ASSESSED"
+    health_use: HealthSourceUse | None = None
+    source_assessment: Literal["NOT_ASSESSED", "HEALTH_USE_APPROVED"] = "NOT_ASSESSED"
 
 
 async def get_structured_trust_session(
@@ -127,6 +132,7 @@ async def request_structured_source_trust(
             actor_user_id=current_user.id,
             idempotency_key=body.idempotency_key,
             reason=body.reason,
+            **({"health_use": body.health_use} if body.health_use is not None else {}),
         )
     except StructuredTrustError as exc:
         raise _http(exc) from exc
@@ -142,6 +148,8 @@ async def request_structured_source_trust(
         replayed=receipt.replayed,
         row_count=receipt.row_count,
         content_digest=receipt.content_digest,
+        health_use=receipt.health_use,
+        source_assessment="HEALTH_USE_PROPOSED" if receipt.health_use else "NOT_ASSESSED",
     )
 
 
@@ -186,6 +194,10 @@ async def decide_structured_source_trust(
         independent=receipt.independent,
         replayed=receipt.replayed,
         event_id=receipt.event_id,
+        health_use=receipt.health_use,
+        source_assessment="HEALTH_USE_APPROVED"
+        if receipt.health_use and receipt.decision == "APPROVE"
+        else "NOT_ASSESSED",
     )
 
 

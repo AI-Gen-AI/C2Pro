@@ -1,14 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle2, Clock, FileText, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileText, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { DocumentType } from "@/lib/api/generated/models";
 import type { DocumentInfo } from "@/types/document";
+import { selectiveStatusLabel } from "@/lib/pilot-review/selective-status";
 
 export type TripletSlotType = Extract<DocumentType, "contract" | "budget" | "schedule">;
-export type TripletSlotState = "missing" | "processing" | "awaiting_approval" | "ready";
+/**
+ * `analyzed`: a B1 (selective review) contract. Its findings exist and are decided one by one, so it is present for
+ * coherence purposes and is never "pending approval".
+ */
+export type TripletSlotState =
+  | "missing"
+  | "processing"
+  | "stored_for_review"
+  | "awaiting_approval"
+  | "analyzed"
+  | "ready"
+  | "error";
 
 export type TripletSlot = {
   type: TripletSlotType;
@@ -40,8 +52,23 @@ function isReadyStatus(status: unknown): boolean {
   return ["analyzed", "parsed"].includes(String(status ?? "").toLowerCase());
 }
 
+/**
+ * A document whose processing or analysis ended in a fault, or whose automatic retry was
+ * exhausted (`failed_retryable`). It is never "in process": the summary has to show the same
+ * failure the document row shows, or the two views contradict each other.
+ */
+function isFailedStatus(document: Pick<DocumentInfo, "status" | "lifecycleStatus">): boolean {
+  const lifecycle = String(document.lifecycleStatus ?? "").toLowerCase();
+  return (
+    lifecycle === "failed_retryable" ||
+    lifecycle === "error" ||
+    String(document.status ?? "").toLowerCase() === "error"
+  );
+}
+
 export function deriveTripletChecklist(
   documents: Pick<DocumentInfo, "type" | "status" | "lifecycleStatus">[],
+  options: { selective?: boolean } = {},
 ): TripletChecklistState {
   const slots = REQUIRED_SLOTS.map(({ type, label }) => {
     const matchingDocuments = documents.filter((document) => document.type === type);
@@ -55,21 +82,29 @@ export function deriveTripletChecklist(
       state: hasReadyDocument
         ? "ready"
         : matchingDocuments.some((document) => isAwaitingApprovalStatus(document.lifecycleStatus))
-          ? "awaiting_approval"
-          : matchingDocuments.length > 0
-            ? "processing"
-            : "missing",
+          ? options.selective && type === "contract" ? "analyzed" : "awaiting_approval"
+          : matchingDocuments.length === 0
+            ? "missing"
+            : matchingDocuments.every((document) => document.status === "stored_for_review")
+              ? "stored_for_review"
+              : matchingDocuments.some((document) => isFailedStatus(document))
+                ? "error"
+                : "processing",
     } satisfies TripletSlot;
   });
 
   return {
     slots,
-    complete: slots.every((slot) => slot.state === "ready"),
+    complete: slots.every((slot) => slot.state === "ready" || slot.state === "analyzed"),
   };
 }
 
 type TripletChecklistProps = {
   documents: DocumentInfo[];
+  /** B1 run: a contract awaiting approval is shown as analysed. */
+  selective?: boolean;
+  /** B1 run: decisions still pending, shown next to the analysed contract. */
+  pendingDecisions?: number | null;
   compact?: boolean;
   coherenceHref?: string;
   onUploadType?: (type: TripletSlotType) => void;
@@ -77,11 +112,27 @@ type TripletChecklistProps = {
   evaluatePending?: boolean;
 };
 
-function stateLabel(state: TripletSlotState): string {
+export function stateLabel(state: TripletSlotState): string {
   if (state === "ready") return "Listo";
+  if (state === "error") return "Error";
+  if (state === "analyzed") return "Análisis completado";
   if (state === "processing") return "En proceso";
+  if (state === "stored_for_review") return "Fuente guardada";
   if (state === "awaiting_approval") return "Pendiente de aprobación";
-  return "Falta";
+  return "No subido";
+}
+
+function slotText(slot: TripletSlot, pendingDecisions: number | null | undefined): string {
+  return slot.state === "analyzed" ? selectiveStatusLabel(pendingDecisions) : stateLabel(slot.state);
+}
+
+/** One sentence per document type whose processing failed; null when nothing failed. */
+export function failedSourcesNotice(checklist: TripletChecklistState): string | null {
+  const failed = checklist.slots.filter((slot) => slot.state === "error");
+  if (failed.length === 0) return null;
+  const names = failed.map((slot) => `el ${slot.label.toLowerCase()}`).join(" y ");
+  const plural = failed.length > 1;
+  return `${names.charAt(0).toUpperCase()}${names.slice(1)} ${plural ? "no se pudieron analizar" : "no se pudo analizar"}. Revisa ${plural ? "los documentos" : "el documento"} en Documentos: mientras siga en error, la fuente no cuenta como analizada y no se evalúa la coherencia.`;
 }
 
 /** One sentence per document type that waits for a decision; null when nothing does. */
@@ -94,13 +145,18 @@ export function awaitingApprovalNotice(checklist: TripletChecklistState): string
 }
 
 function stateVariant(state: TripletSlotState) {
-  if (state === "ready") return "default";
+  if (state === "error") return "destructive";
+  if (state === "ready" || state === "analyzed") return "default";
   if (state === "processing" || state === "awaiting_approval") return "secondary";
   return "outline";
 }
 
 function SlotIcon({ state }: { state: TripletSlotState }) {
-  if (state === "ready") {
+  if (state === "error") {
+    return <AlertTriangle className="h-4 w-4 text-destructive" />;
+  }
+
+  if (state === "ready" || state === "analyzed") {
     return <CheckCircle2 className="h-4 w-4 text-primary" />;
   }
 
@@ -113,20 +169,23 @@ function SlotIcon({ state }: { state: TripletSlotState }) {
 
 export function TripletChecklist({
   documents,
+  selective = false,
+  pendingDecisions,
   compact = false,
   coherenceHref,
   onUploadType,
   onEvaluateCoherence,
   evaluatePending = false,
 }: TripletChecklistProps) {
-  const checklist = deriveTripletChecklist(documents);
+  const checklist = deriveTripletChecklist(documents, { selective });
   const notice = awaitingApprovalNotice(checklist);
+  const failedNotice = failedSourcesNotice(checklist);
 
   if (compact) {
     return (
-      <section className="rounded-lg border bg-card p-4" aria-label="Tríada de documentos obligatoria">
+      <section className="rounded-lg border bg-card p-4" aria-label="Documentos para evaluar la coherencia">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
+          <h2 className="text-sm font-semibold">Documentos para evaluar la coherencia</h2>
           <Badge variant={checklist.complete ? "default" : "outline"}>
             {checklist.complete ? "Completa" : "Incompleta"}
           </Badge>
@@ -136,11 +195,16 @@ export function TripletChecklist({
             <div key={slot.type} className="flex items-center gap-2 text-sm">
               <SlotIcon state={slot.state} />
               <span>
-                {slot.label}: {stateLabel(slot.state).toLowerCase()}
+                {slot.label}: {slotText(slot, pendingDecisions).toLowerCase()}
               </span>
             </div>
           ))}
         </div>
+        {failedNotice ? (
+          <p role="status" data-testid="triplet-failed" className="mt-3 text-sm text-destructive">
+            {failedNotice}
+          </p>
+        ) : null}
         {notice ? (
           <p role="status" data-testid="triplet-awaiting-approval" className="mt-3 text-sm text-amber-900">
             {notice}
@@ -157,7 +221,7 @@ export function TripletChecklist({
           <CheckCircle2 className="h-5 w-5 text-primary" />
           <div>
             <h2 className="text-sm font-semibold">
-              Tríada completa: ejecuta la auditoría de coherencia
+              Documentos disponibles para evaluar la coherencia
             </h2>
             <p className="text-sm text-muted-foreground">
               La evidencia del contrato, el presupuesto y el cronograma está lista.
@@ -183,11 +247,11 @@ export function TripletChecklist({
   }
 
   return (
-    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Tríada de documentos obligatoria">
+    <section className="rounded-2xl border bg-card/80 p-4 shadow-sm" aria-label="Documentos para evaluar la coherencia">
       <div className="mb-4 flex flex-col gap-1">
-        <h2 className="text-sm font-semibold">Tríada de documentos obligatoria</h2>
+        <h2 className="text-sm font-semibold">Documentos para evaluar la coherencia</h2>
         <p className="text-sm text-muted-foreground">
-          Sube el contrato, el presupuesto y el cronograma antes de ejecutar la auditoría de coherencia.
+          Puedes revisar el contrato por separado. Añade el presupuesto y el cronograma para evaluar la coherencia.
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
@@ -198,7 +262,7 @@ export function TripletChecklist({
                 <SlotIcon state={slot.state} />
                 <span className="font-medium">{slot.label}</span>
               </div>
-              <Badge variant={stateVariant(slot.state)}>{stateLabel(slot.state)}</Badge>
+              <Badge variant={stateVariant(slot.state)}>{slotText(slot, pendingDecisions)}</Badge>
             </div>
             {slot.state === "missing" ? (
               <Button
@@ -215,6 +279,15 @@ export function TripletChecklist({
           </div>
         ))}
       </div>
+      {failedNotice ? (
+        <p
+          role="status"
+          data-testid="triplet-failed"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          {failedNotice}
+        </p>
+      ) : null}
       {notice ? (
         <p
           role="status"

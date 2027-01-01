@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { ProjectPhase } from "./projectPhase";
 
 /**
  * Create project payload.
@@ -46,6 +47,7 @@ export interface ProjectCreateRequest {
   code?: string | null;
   description?: string | null;
   project_type?: string;
+  phase?: ProjectPhase | null;
   location?: string | null;
   client_name?: string | null;
   budget_planned?: number | null;

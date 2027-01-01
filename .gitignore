@@ -150,3 +150,6 @@ scripts/legacy/
 # Local-only private dataset inventories (never commit: private client paths and project names)
 docs/ABENGOA_FILES_MAP.md
 docs/ABENGOA_PROJECTS_DB.json
+
+# Evidencia del ensayo de copias/restauración (ops/backup), sí se versiona
+!ops/backup/evidence/*.log

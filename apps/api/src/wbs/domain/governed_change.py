@@ -25,6 +25,8 @@ from src.wbs.domain.governance import (
 )
 
 MAX_EVIDENCE_REF_LENGTH = 500
+MIN_WBS_LEVELS = 1
+MAX_WBS_LEVELS = 5
 
 
 class RetirementDisposition(StrEnum):
@@ -68,6 +70,29 @@ def dense_order_violations(nodes: Sequence[CandidateNode]) -> list[str]:
             where = "top level" if parent is None else f"children of {parent}"
             violations.append(f"sibling sort_order of the {where} must be 1..{len(orders)}, got {sorted(orders)}")
     return violations
+
+
+def exceeds_wbs_level_limit(nodes: Sequence[CandidateNode], max_levels: int) -> bool:
+    """Count from top-level nodes (level 1), not the implicit project root or display codes.
+
+    Existing structural validation rejects duplicates, cycles and orphans independently.
+    The visited set keeps this check bounded even for a malformed candidate.
+    """
+    children: dict[UUID | None, list[UUID]] = defaultdict(list)
+    for node in nodes:
+        children[node.parent_id].append(node.node_id)
+
+    pending = [(node_id, 1) for node_id in children[None]]
+    seen: set[UUID] = set()
+    while pending:
+        node_id, level = pending.pop()
+        if node_id in seen:
+            continue
+        if level > max_levels:
+            return True
+        seen.add(node_id)
+        pending.extend((child_id, level + 1) for child_id in children[node_id])
+    return False
 
 
 def normalize_evidence_refs(refs: Iterable[str]) -> list[str]:

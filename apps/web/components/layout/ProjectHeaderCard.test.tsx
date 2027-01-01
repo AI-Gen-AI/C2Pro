@@ -12,14 +12,8 @@ vi.mock("@/hooks/useProject", () => ({
   useProject: (...args: unknown[]) => useProjectMock(...args),
 }));
 
-vi.mock("./ProjectTabs", () => ({
-  ProjectTabs: ({ projectId }: { projectId: string }) => (
-    <div>Tabs for {projectId}</div>
-  ),
-}));
-
 describe("ProjectHeaderCard", () => {
-  it("renders the fetched project name while preserving tab routing by id", () => {
+  it("renders the fetched project name for the requested project", () => {
     useProjectMock.mockReturnValue({
       data: {
         id: "proj_real_001",
@@ -31,6 +25,6 @@ describe("ProjectHeaderCard", () => {
 
     expect(screen.getByText("Atlas Ridge")).toBeInTheDocument();
     expect(screen.queryByText("proj_real_001")).not.toBeInTheDocument();
-    expect(screen.getByText("Tabs for proj_real_001")).toBeInTheDocument();
+    expect(useProjectMock).toHaveBeenCalledWith("proj_real_001");
   });
 });

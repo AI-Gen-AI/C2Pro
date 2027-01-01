@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from src.alerts.application.dtos import AlertResponse
 from src.alerts.application.mappers import AlertMapper
 from src.alerts.application.ports.alert_repository import IAlertRepository
+from src.alerts.domain.contract_deadline import require_generic_alert
 from src.alerts.domain.enums import AlertSeverity
 from src.alerts.domain.models import Alert
 
@@ -52,6 +53,12 @@ class ResolveAlertUseCase:
         if not alert:
             raise AlertNotFoundError(f"Alert {alert_id} not found")
 
+        from src.alerts.domain.enums import ApprovalStatus
+        from src.analysis.domain.selective_review import marker
+
+        if marker(alert.alert_metadata or {}) is not None and alert.approval_status == ApprovalStatus.PENDING:
+            raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="Confirma o descarta primero la alerta propuesta.")
+        require_generic_alert(alert.rule_id)
         self._validate_resolution(alert, resolution, root_cause)
 
         normalized_root_cause = (root_cause or "").strip() or None

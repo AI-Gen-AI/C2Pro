@@ -48,13 +48,23 @@ export function ProjectListTable({
 
   function formatStatus(status?: string | null): string {
     if (!status) {
-      return "Draft";
+      return "Borrador";
     }
 
-    return status
-      .split("_")
-      .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-      .join(" ");
+    const labels: Record<string, string> = {
+      draft: "Borrador",
+      active: "Activo",
+      completed: "Completado",
+      archived: "Archivado",
+      on_hold: "En pausa",
+    };
+    return (
+      labels[status] ??
+      status
+        .split("_")
+        .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+        .join(" ")
+    );
   }
 
   function formatUpdatedAt(value?: string | null): string {
@@ -67,7 +77,7 @@ export function ProjectListTable({
       return "—";
     }
 
-    return date.toLocaleDateString();
+    return date.toLocaleDateString("es-ES");
   }
 
   function renderTrendDelta(
@@ -101,8 +111,8 @@ export function ProjectListTable({
     return (
       <EmptyState
         icon={FolderOpen}
-        title="No projects yet"
-        description="Create your first project to start tracking coherence, documents, and alerts."
+        title="Aún no hay proyectos"
+        description="Cree su primer proyecto para empezar a seguir la coherencia, los documentos y las alertas."
       />
     );
   }
@@ -110,39 +120,36 @@ export function ProjectListTable({
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full" aria-label="Project list">
+        <table className="w-full" aria-label="Listado de proyectos">
           <thead className="border-b bg-muted/30">
             <tr>
               <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                ID
-              </th>
-              <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Project
+                Proyecto
               </th>
               {showDescription ? (
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Description
+                  Descripción
                 </th>
               ) : null}
               {showCode ? (
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Code
+                  Código
                 </th>
               ) : null}
               <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Status
+                Estado
               </th>
               <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Coherence Score
+                Puntuación de coherencia
               </th>
               <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Alerts
+                Alertas
               </th>
               <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Updated
+                Actualizado
               </th>
               <th className="px-4 py-4 text-right text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                Actions
+                Acciones
               </th>
             </tr>
           </thead>
@@ -152,13 +159,10 @@ export function ProjectListTable({
                 key={project.id}
                 className="transition-colors hover:bg-muted/20"
               >
-                <td className="px-4 py-4 font-mono text-xs text-muted-foreground">
-                  {project.id}
-                </td>
                 <td className="px-4 py-4">
                   {editingProjectId === project.id ? (
                     <Input
-                      aria-label="Project name"
+                      aria-label="Nombre del proyecto"
                       value={editDraft?.name ?? project.name}
                       onChange={(event) =>
                         onEditDraftChange?.("name", event.target.value)
@@ -177,7 +181,7 @@ export function ProjectListTable({
                   <td className="px-4 py-4 text-sm text-muted-foreground">
                     {editingProjectId === project.id ? (
                       <Input
-                        aria-label="Project description"
+                        aria-label="Descripción del proyecto"
                         value={editDraft?.description ?? (project.description ?? "")}
                         onChange={(event) =>
                           onEditDraftChange?.("description", event.target.value)
@@ -192,7 +196,7 @@ export function ProjectListTable({
                   <td className="px-4 py-4 font-mono text-xs text-muted-foreground">
                     {editingProjectId === project.id ? (
                       <Input
-                        aria-label="Project code"
+                        aria-label="Código del proyecto"
                         value={editDraft?.code ?? (project.code ?? "")}
                         onChange={(event) =>
                           onEditDraftChange?.("code", event.target.value)
@@ -236,9 +240,9 @@ export function ProjectListTable({
                           size="sm"
                           onClick={onSaveEdit}
                           disabled={isSaving}
-                          aria-label="Save project changes"
+                          aria-label="Guardar cambios del proyecto"
                         >
-                          Save
+                          Guardar
                         </Button>
                         <Button
                           type="button"
@@ -246,9 +250,9 @@ export function ProjectListTable({
                           variant="outline"
                           onClick={onCancelEdit}
                           disabled={isSaving}
-                          aria-label={`Cancel editing ${project.name}`}
+                          aria-label={`Cancelar edición de ${project.name}`}
                         >
-                          Cancel
+                          Cancelar
                         </Button>
                       </>
                     ) : (
@@ -258,18 +262,18 @@ export function ProjectListTable({
                           size="sm"
                           variant="outline"
                           onClick={() => onQuickView?.(project)}
-                          aria-label={`Quick view ${project.name}`}
+                          aria-label={`Vista rápida de ${project.name}`}
                         >
-                          Quick View
+                          Vista rápida
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           onClick={() => onStartEdit?.(project)}
-                          aria-label={`Edit ${project.name}`}
+                          aria-label={`Editar ${project.name}`}
                         >
-                          Edit
+                          Editar
                         </Button>
                       </>
                     )}

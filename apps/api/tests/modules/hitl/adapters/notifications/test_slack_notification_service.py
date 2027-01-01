@@ -64,15 +64,12 @@ class TestSlackNotificationServiceUnit:
             assert call_args[0][0] == webhook_url
             payload = call_args[1]["json"]
 
-            # Verify Slack message format
-            assert "text" in payload or "blocks" in payload
-            if "text" in payload:
-                assert test_review_item.item_type in payload["text"]
-            if "blocks" in payload:
-                # Verify structured message contains key info
-                blocks_str = str(payload["blocks"])
-                assert message in blocks_str
-                assert str(test_review_item.item_id) in blocks_str
+            wire = str(payload)
+            assert "Review required. Open the C2Pro dashboard." in wire
+            assert str(test_review_item.item_id) in wire
+            assert test_review_item.item_type not in wire
+            assert message not in wire
+            assert "Contract_2026_Q1.pdf" not in wire
 
     @pytest.mark.asyncio
     async def test_send_escalation_alert_uses_urgent_formatting(self, test_review_item):
@@ -159,7 +156,7 @@ class TestSlackNotificationServiceUnit:
 
             # Verify key details are present
             assert str(test_review_item.item_id) in payload_str
-            assert test_review_item.item_type in payload_str
+            assert test_review_item.item_type not in payload_str
             assert "0.65" in payload_str  # Confidence
             assert "HIGH" in payload_str  # Impact level
 

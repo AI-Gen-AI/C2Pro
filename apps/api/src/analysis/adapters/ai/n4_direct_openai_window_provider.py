@@ -109,6 +109,7 @@ class DirectOpenAIN4WindowProvider:
             raise FallbackUnavailable("Worst-case cost exceeds committed per-window escrow")
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(N4_OPENAI_TIMEOUT_SECONDS, connect=15), follow_redirects=False,
+            trust_env=False,
         ) as client:
             receipt = await _invoke(self.route, request, key=key, client=client)
         # The runner settles the complete measured cost, including overruns,

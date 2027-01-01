@@ -15,10 +15,19 @@ from src.documents.application.document_coverage import (
     record_revision_document_coverage,
     record_revision_parsed_text_digest,
 )
-from src.documents.application.document_source import fetch_source_file, resolve_source_revision
+from src.documents.application.document_source import (
+    fetch_source_file,
+    parse_rag_source,
+    rag_source_proof,
+    resolve_source_revision,
+)
 from src.documents.application.page_span_lineage import record_revision_page_spans
 from src.documents.domain.models import DocumentStatus, DocumentType
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.document_repository import IDocumentRepository
 from src.documents.ports.entity_extraction_service import IEntityExtractionService
 from src.documents.ports.file_parser_service import IFileParserService
@@ -159,6 +168,8 @@ class ParseDocumentUseCase:
         document = await self.document_repository.get_by_id(scoped_tenant_id, document_id)
         if not document:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or access denied.")
+        if is_health_schedule_csv(document.document_type, getattr(document, "filename", None)):
+            raise HTTPException(status_code=409, detail="Schedule CSV uses the version review flow.")
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source is parsed only by the deterministic WBS importer.
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=WBS_ANALYSIS_EXCLUDED_DETAIL)
@@ -187,7 +198,9 @@ class ParseDocumentUseCase:
             )
 
             # 4. Parse the document file
-            parsed_payload = await self.file_parser_service.parse_document_file(document, file_path)
+            parsed_payload, corpus_snapshot = await parse_rag_source(
+                parser=self.file_parser_service, document=document, file_path=file_path, revision=revision,
+            )
 
             # 5. Extract entities (Stakeholders, WBS, BOM)
             await self.entity_extraction_service.extract_entities_from_document(
@@ -204,6 +217,7 @@ class ParseDocumentUseCase:
                 # Lane C / C3a: stamped with the revision just parsed, so this
                 # replaces only that revision's chunks and readers can scope them.
                 revision_id=revision.revision_id if revision is not None else None,
+                **rag_source_proof(revision, corpus_snapshot),
             )
 
             # 7. Extract parsed_text and store in document_metadata

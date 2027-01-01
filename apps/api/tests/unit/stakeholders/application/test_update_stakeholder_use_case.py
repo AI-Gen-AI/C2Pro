@@ -76,7 +76,7 @@ class TestUpdateStakeholderUseCase:
         uc = UpdateStakeholderUseCase(repository=repo, document_repository=doc_repo)
         payload = StakeholderUpdateRequest(name="X")
 
-        with pytest.raises(ValueError, match="Stakeholder not found"):
+        with pytest.raises(ValueError, match="stakeholder_not_found"):
             await uc.execute(stakeholder_id=uuid4(), user_id=uuid4(), payload=payload, tenant_id=uuid4())
 
     @pytest.mark.asyncio

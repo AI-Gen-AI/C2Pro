@@ -208,6 +208,9 @@ class Evidence(BaseModel):
     structured_sources: list[StructuredSourceRef] = Field(default_factory=list)
     economic_discrepancy_key: str | None = None
     contract_source: dict[str, str] | None = None
+    # Additive: typed, source-derived values of a cross-document finding (amounts, dates, days, item name)
+    # so a UI can present it without parsing ``message``. Absent for findings with no structured values.
+    facts: dict[str, Any] | None = None
     # Additional fields can be added here in future iterations, e.g., confidence, page_number.
 
 
@@ -424,6 +427,10 @@ class DashboardSummary(BaseModel):
     score_missing_dimensions: list[str] | None = None
     last_updated: datetime
     categories_v2: "CoherenceV2Payload | None" = None
+    # ADR-034 Enmienda 1: the trusted projection read by Coherence may include
+    # findings C2Pro accepted without a human. Additive; default keeps v1 clients unchanged.
+    includes_auto_accepted: bool = False
+    includes_auto_accepted_label: str | None = None
     # #714 trusted vs projected (additive). `coherence_score`/`global_score`
     # stay the canonical TRUSTED score; exports/reports use only those.
     # trusted_score is coherence_score's named alias (validator below).

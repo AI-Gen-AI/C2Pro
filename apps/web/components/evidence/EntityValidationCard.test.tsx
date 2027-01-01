@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { englishFindings } from "@/src/tests/english-sweep";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,9 +31,9 @@ describe("EntityValidationCard — active evidence is observable", () => {
       />,
     );
 
-    expect(screen.getByText("Not measured")).toBeInTheDocument();
-    expect(screen.getByText("Exact location unavailable")).toBeInTheDocument();
-    expect(screen.queryByText(/100% - High/)).not.toBeInTheDocument();
+    expect(screen.getByText("Sin medir")).toBeInTheDocument();
+    expect(screen.getByText("Ubicación exacta no disponible")).toBeInTheDocument();
+    expect(screen.queryByText(/100% - Alta/)).not.toBeInTheDocument();
   });
 
   it("shows source section without claiming technical verification", () => {
@@ -49,9 +50,9 @@ describe("EntityValidationCard — active evidence is observable", () => {
         onReject={vi.fn()}
       />,
     );
-    expect(screen.getByText("Source section 4.1.2")).toBeInTheDocument();
-    expect(screen.getByText("Technical requirement not verified")).toBeInTheDocument();
-    expect(screen.getByText("Not measured")).toBeInTheDocument();
+    expect(screen.getByText("Sección de origen 4.1.2")).toBeInTheDocument();
+    expect(screen.getByText("Requisito técnico sin verificar")).toBeInTheDocument();
+    expect(screen.getByText("Sin medir")).toBeInTheDocument();
   });
 
   it("does not mark an inactive card as active", () => {
@@ -67,20 +68,20 @@ describe("EntityValidationCard — only persistable decisions are actionable", (
   it("a clause (no approval resource) is inspection only: no Approve/Reject, no false 'validated' wording", () => {
     render(<EntityValidationCard entity={{ ...clause, confidence: 65, approvalResourceType: null }} onApprove={vi.fn()} onReject={vi.fn()} />);
 
-    expect(screen.queryByRole("button", { name: /^approve$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^reject$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^aprobar$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^rechazar$/i })).not.toBeInTheDocument();
     expect(screen.getByTestId("entity-inspection-only")).toBeInTheDocument();
-    expect(screen.getByTestId("entity-inspection-note")).toHaveTextContent(/nothing is saved from here/i);
-    expect(screen.queryByText(/pending review/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("entity-inspection-note")).toHaveTextContent(/no se guarda nada/i);
+    expect(screen.queryByText(/pendiente de revisión/i)).not.toBeInTheDocument();
   });
 
   it("a supported entity uses ONE confirmation, calls the handler once and closes only after it resolves", async () => {
     const onApprove = vi.fn().mockResolvedValue(undefined);
     render(<EntityValidationCard entity={supported} onApprove={onApprove} onReject={vi.fn()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^aprobar$/i }));
     expect(onApprove).not.toHaveBeenCalled();
-    expect(screen.getByText(/shown as approved only after the server/i)).toBeInTheDocument();
+    expect(screen.getByText(/solo se mostrará como aprobado cuando el servidor/i)).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("entity-approve-confirm"));
 
     await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
@@ -89,13 +90,15 @@ describe("EntityValidationCard — only persistable decisions are actionable", (
   });
 
   it("keeps the dialog open and shows the reason when the server did not save the decision", async () => {
-    const onApprove = vi.fn().mockRejectedValue(new Error("The server did not save the decision. Nothing was changed; try again."));
+    const onApprove = vi.fn().mockRejectedValue(Object.assign(new Error("The server did not save the decision."), { status: 502 }));
     render(<EntityValidationCard entity={supported} onApprove={onApprove} onReject={vi.fn()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^aprobar$/i }));
     await userEvent.click(screen.getByTestId("entity-approve-confirm"));
 
-    expect(await screen.findByTestId("entity-decision-error")).toHaveTextContent(/did not save the decision/i);
+    const failure = await screen.findByTestId("entity-decision-error");
+    expect(failure).toHaveTextContent(/No se pudo guardar la decisión/i);
+    expect(failure).not.toHaveTextContent(/did not save/i); // the raw server text is never shown
     expect(screen.getByTestId("entity-approve-confirm")).toBeInTheDocument();
   });
 
@@ -103,11 +106,20 @@ describe("EntityValidationCard — only persistable decisions are actionable", (
     const onApprove = vi.fn().mockResolvedValue(undefined);
     render(<EntityValidationCard entity={{ ...supported, confidence: 65 }} onApprove={onApprove} onReject={vi.fn()} />);
 
-    await userEvent.click(screen.getByRole("button", { name: /^approve$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^aprobar$/i }));
     expect(screen.getByTestId("entity-approve-confirm")).toBeDisabled();
     await userEvent.type(screen.getByTestId("entity-approval-note"), "Checked against the source.");
     await userEvent.click(screen.getByTestId("entity-approve-confirm"));
 
     await waitFor(() => expect(onApprove).toHaveBeenCalledWith("clause-b", "Checked against the source."));
+  });
+});
+
+describe("EntityValidationCard — language sweep", () => {
+  it("shows no English text in the card, the approve dialog or the reject dialog", async () => {
+    const { container } = render(<EntityValidationCard entity={{ ...clause, confidence: 95, approvalResourceType: "stakeholders" }} onApprove={vi.fn()} onReject={vi.fn()} />);
+    expect(englishFindings(container)).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: /^aprobar$/i }));
+    expect(englishFindings(document.body)).toEqual([]);
   });
 });

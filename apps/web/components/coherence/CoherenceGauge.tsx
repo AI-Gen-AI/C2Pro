@@ -12,11 +12,11 @@ function getScoreColor(score: number) {
 }
 
 function getScoreLabel(score: number) {
-  if (score >= 85) return 'Excellent';
-  if (score >= 70) return 'Good';
-  if (score >= 55) return 'Acceptable';
-  if (score >= 40) return 'At Risk';
-  return 'Critical';
+  if (score >= 85) return 'Excelente';
+  if (score >= 70) return 'Bien';
+  if (score >= 55) return 'Aceptable';
+  if (score >= 40) return 'En riesgo';
+  return 'Crítico';
 }
 
 interface CoherenceGaugeProps {
@@ -25,6 +25,8 @@ interface CoherenceGaugeProps {
   dataPointsChecked: number;
   calculatedAt?: string;
   className?: string;
+  /** Some of the six areas have no evidence: the ring is a partial index, never a "Bien" verdict. */
+  partial?: { covered: number; total: number };
 }
 
 export function CoherenceGauge({
@@ -33,10 +35,14 @@ export function CoherenceGauge({
   dataPointsChecked,
   calculatedAt,
   className,
+  partial,
 }: CoherenceGaugeProps) {
   const animatedScore = useCountUp(score);
-  const color = getScoreColor(score);
-  const label = getScoreLabel(score);
+  const isPartial = partial !== undefined && partial.covered < partial.total;
+  const color = isPartial ? 'hsl(220, 9%, 46%)' : getScoreColor(score);
+  const label = isPartial
+    ? `Índice parcial · calculado con ${partial.covered} de ${partial.total} áreas`
+    : getScoreLabel(score);
 
   const gaugeData = useMemo(
     () => [{ name: 'score', value: score, fill: color }],
@@ -50,7 +56,8 @@ export function CoherenceGauge({
         className
       )}
       role="img"
-      aria-label={`Coherence Score: ${score}/100, ${label}`}
+      aria-label={`Índice de coherencia: ${score}/100, ${label}`}
+      data-partial={isPartial ? 'true' : undefined}
     >
       <div className="relative h-[180px] w-[180px]">
         <ResponsiveContainer width="100%" height="100%">
@@ -85,25 +92,25 @@ export function CoherenceGauge({
       </div>
 
       <span
-        className="rounded-full px-3.5 py-1 text-xs font-semibold"
+        className="rounded-full px-3.5 py-1 text-center text-xs font-semibold"
         style={{ color, backgroundColor: `${color}1a` }}
       >
         {label}
       </span>
 
       <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-        Based on{' '}
+        Calculado sobre{' '}
         <span className="font-mono font-semibold">{documentsAnalyzed}</span>{' '}
-        documents and{' '}
+        {documentsAnalyzed === 1 ? 'documento' : 'documentos'} y{' '}
         <span className="font-mono font-semibold">
           {dataPointsChecked.toLocaleString()}
         </span>{' '}
-        data points
+        puntos de datos
       </p>
 
       {calculatedAt && (
         <div className="font-mono text-[10px] text-muted-foreground">
-          v3.2 engine &middot; {calculatedAt}
+          motor v3.2 &middot; {calculatedAt}
         </div>
       )}
     </div>

@@ -52,3 +52,13 @@ describe("alert presentation (JV1-A30d)", () => {
     expect(hasActiveScoreWithheldAlert(undefined)).toBe(false);
   });
 });
+
+describe("isSystemGatingAlert (F5)", () => {
+  it("matches the AUDIT_INCOMPLETE rule and the withheld message, never a contract finding", async () => {
+    const { isSystemGatingAlert } = await import("./alert-presentation");
+    expect(isSystemGatingAlert({ rule_code: "AUDIT_INCOMPLETE" })).toBe(true);
+    expect(isSystemGatingAlert({ message: "Coherence Score withheld: missing dimensions SCOPE" })).toBe(true);
+    expect(isSystemGatingAlert({ rule_code: "AI_EXTRACTED", message: "Penalty without cap" })).toBe(false);
+    expect(isSystemGatingAlert(null)).toBe(false);
+  });
+});

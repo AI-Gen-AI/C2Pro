@@ -1,8 +1,10 @@
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { CoherenceClient } from "@/components/coherence/CoherenceClient";
+import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { getDashboardSummary } from "@/lib/api/services/dashboard";
 import { auth } from "@clerk/nextjs/server";
-import { BarChart3 } from "lucide-react";
+import Link from "next/link";
+import { REQUEST_TIMEOUT_MESSAGE, isRequestTimeoutError } from "@/lib/api/auth-refresh";
 import { CoherenceActions } from "./coherence-actions";
 
 export default async function ProjectCoherencePage({
@@ -17,6 +19,9 @@ export default async function ProjectCoherencePage({
 
   let summary: DashboardSummary | null = null;
   let loadError: string | null = null;
+  // No Clerk session/token is a different situation from "the project has no documents yet":
+  // the user must sign in again, uploading documents would not help.
+  let noSession = false;
 
   try {
     if (process.env.NODE_ENV !== "production" && scenario) {
@@ -32,13 +37,19 @@ export default async function ProjectCoherencePage({
             Authorization: `Bearer ${token}`,
           },
         });
+      } else {
+        noSession = true;
       }
     }
   } catch (error) {
-    loadError =
-      error instanceof Error
-        ? error.message
-        : "Could not load coherence data right now.";
+    if ((error as { status?: number } | null)?.status === 401) {
+      noSession = true;
+    } else {
+      // The raw error text is backend/network English: the screen says it in Spanish.
+      loadError = isRequestTimeoutError(error)
+        ? REQUEST_TIMEOUT_MESSAGE.replace(/\.$/, "")
+        : "No se han podido cargar los datos de coherencia ahora mismo";
+    }
   }
 
   return (
@@ -47,22 +58,27 @@ export default async function ProjectCoherencePage({
 
       {loadError ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {loadError}. Verify the backend service is available and try again.
+          {loadError}. Comprueba que el servicio esté disponible e inténtalo de nuevo.
         </div>
       ) : null}
 
-      {!loadError && !summary ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-card py-16 text-center">
-          <BarChart3 className="mb-3 h-10 w-10 text-muted-foreground/50" />
-          <h3 className="text-sm font-medium text-foreground">
-            No coherence data yet
-          </h3>
-          <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Upload and analyze documents for this project to generate coherence
-            scores.
-          </p>
+      {noSession ? (
+        <div
+          role="alert"
+          data-testid="coherence-no-session"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning"
+        >
+          <span>
+            No hemos podido verificar tu sesión, así que no se muestran los datos de
+            coherencia. Vuelve a iniciar sesión para verlos.
+          </span>
+          <Link href="/sign-in" className="font-semibold underline">
+            Iniciar sesión
+          </Link>
         </div>
       ) : null}
+
+      {!loadError && !noSession && !summary ? <CoherenceNotReadyCard projectId={id} /> : null}
 
       {summary ? <CoherenceClient summary={summary} /> : null}
     </div>

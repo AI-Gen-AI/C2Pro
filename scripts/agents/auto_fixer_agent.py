@@ -25,6 +25,7 @@ from typing import Literal
 from anthropic import Anthropic
 from github import Github, Auth
 from langgraph.graph import StateGraph, END
+from langsmith import tracing_context
 
 import base as gh_base  # local module
 
@@ -307,7 +308,9 @@ def main() -> None:
         run_id=args.run_id,
         head_sha=args.head_sha,
     )
-    result = compiled.invoke(initial_state)
+    # Source code, PR diffs and run logs must never enter LangSmith traces.
+    with tracing_context(enabled=False, parent=False):
+        result = compiled.invoke(initial_state)
     if result.pr_url:
         print(f"[auto-fixer] Done. PR: {result.pr_url}")
     else:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import inspect
+import os
 import traceback
 from typing import Any
 from uuid import UUID, uuid4
@@ -171,12 +172,16 @@ async def _persist_node_error(state: ProjectState, result: NodeResult[object]) -
             )
             await session.flush()
     except Exception as exc:  # noqa: BLE001 - error-event persistence is best-effort.
-        logger.warning(
-            "node_error_persist_failed",
-            node=result.node,
-            error=str(exc),
-            exc_info=True,
-        )
+        if result.node == "risk_extractor" and os.getenv("C2PRO_N4_ENGINE") == "review_global_v1":
+            # A DB exception may include the failed SQL and sensitive parameters.
+            logger.warning("node_error_persist_failed", node=result.node, error_type=type(exc).__name__)
+        else:
+            logger.warning(
+                "node_error_persist_failed",
+                node=result.node,
+                error=str(exc),
+                exc_info=True,
+            )
 
 
 async def _is_feature_v3_coherence_llm_enabled(state: ProjectState) -> bool:

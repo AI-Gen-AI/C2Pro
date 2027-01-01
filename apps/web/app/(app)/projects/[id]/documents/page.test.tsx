@@ -23,6 +23,16 @@ vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
 
+let selectiveByDocument = new Map<string, { documentId: string; revisionId: string; pendingDecisions: number | null }>();
+vi.mock("@/lib/pilot-review/use-selective-run", () => ({
+  useSelectiveRun: () => ({
+    selective: selectiveByDocument.size > 0,
+    isLoading: false,
+    byDocument: selectiveByDocument,
+    pendingDecisions: [...selectiveByDocument.values()].reduce((sum, s) => sum + (s.pendingDecisions ?? 0), 0),
+  }),
+}));
+
 vi.mock("@/hooks/useProject", () => ({
   useProject: (...args: unknown[]) => useProjectMock(...args),
 }));
@@ -94,6 +104,7 @@ describe("ProjectDocumentsPage", () => {
     hasPermissionMock.mockReset();
     hasPermissionMock.mockReturnValue(true);
     pushMock.mockReset();
+    selectiveByDocument = new Map();
     useProjectDocumentsMock.mockReset();
     useProjectMock.mockReset();
     mutateAsyncMock.mockReset();
@@ -141,7 +152,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.getByText("No hay documentos en este proyecto"),
+      screen.getByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Contract Amendment v2.pdf"),
@@ -173,7 +184,7 @@ describe("ProjectDocumentsPage", () => {
     });
 
     expect(
-      screen.queryByText("No hay documentos en este proyecto"),
+      screen.queryByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Ningún documento coincide con los filtros actuales")).toBeInTheDocument();
     expect(screen.getByText("Mostrando 0 de 1 documentos")).toBeInTheDocument();
@@ -210,8 +221,29 @@ describe("ProjectDocumentsPage", () => {
     expect(screen.getByText("Schedule.xlsx")).toBeInTheDocument();
     expect(screen.getByText("Mostrando 2 de 2 documentos")).toBeInTheDocument();
     expect(
-      screen.queryByText("No hay documentos en este proyecto"),
+      screen.queryByText("Aún no has subido documentos. Sube el contrato para iniciar la revisión."),
     ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [1, "<1 KB"],
+    [51, "<1 KB"],
+    [512, "<1 KB"],
+    [1023, "<1 KB"],
+    [1024, "1 KB"],
+    [2048, "2 KB"],
+    [1024 * 1024, "1.0 MB"],
+    [undefined, "Unknown size"],
+  ])("shows %s bytes as %s in the Documents table", (fileSize, expected) => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-size", name: "Sintetico.xlsx", type: "schedule", status: "parsed", fileSize }],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const row = within(screen.getByTestId("document-row-doc-size"));
+    expect(row.getByRole("cell", { name: expected })).toBeInTheDocument();
   });
 
   it("labels a real technical_spec document distinctly instead of Other", () => {
@@ -414,8 +446,9 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(screen.getByTestId("document-row-doc_review")).toHaveTextContent("Requiere revisión");
+    expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/pendiente de aprobación/i);
     expect(
-      screen.getByText("Analysis completed and is waiting for a human review decision."),
+      screen.getByText("Análisis completado. Revisa los hallazgos que requieren tu decisión."),
     ).toBeInTheDocument();
     // Never "Analysis has not started" -- analysis ran and is paused on a human.
     expect(screen.getByTestId("document-row-doc_review")).not.toHaveTextContent(/not started/i);
@@ -457,6 +490,36 @@ describe("ProjectDocumentsPage", () => {
     expect(reviewLink).toHaveTextContent("Revisar (2)");
   });
 
+  it("B1: a selective-review contract says 'Análisis completado · N decisiones pendientes', never 'Requiere revisión'", () => {
+    selectiveByDocument = new Map([["doc_b1", { documentId: "doc_b1", revisionId: "rev_1", pendingDecisions: 4 }]]);
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [
+        {
+          id: "doc_b1",
+          name: "Contract.pdf",
+          type: "contract",
+          fileSize: 2048,
+          uploadedAt: new Date("2026-03-18T09:00:00Z"),
+          status: "processing",
+          lifecycleStatus: "review_required",
+          statusDetail: "Analysis completed and is waiting for a human review decision.",
+          retryable: false,
+          reviewCount: 1,
+        },
+      ],
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    const row = screen.getByTestId("document-row-doc_b1");
+    expect(row).toHaveTextContent("Análisis completado · 4 decisiones pendientes");
+    expect(row).not.toHaveTextContent(/requiere revisión|pendiente de aprobación/i);
+    expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
+  });
+
   it("shows an exhausted retryable analysis as a durable failure with a Retry action and stops polling (#712)", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [
@@ -479,7 +542,7 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Hay que reintentar");
+    expect(screen.getByTestId("document-row-doc_retry")).toHaveTextContent("Análisis no completado");
     expect(
       screen.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeInTheDocument();
@@ -506,12 +569,12 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Falta autorizar presupuesto de IA");
+    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de contract-1\.9mb\.pdf/i })).not.toBeInTheDocument();
   });
 
-  it("shows an N4 budget block as Budget required without offering blind Retry", () => {
+  it("shows an N4 budget block as a blocked state without offering blind Retry", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [
         {
@@ -531,8 +594,8 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta autorizar presupuesto de IA");
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("AI budget authorization required");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Sin tope aprobado no se analiza nada");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });
@@ -613,22 +676,60 @@ describe("ProjectDocumentsPage", () => {
     );
   });
 
-  it("shows the backend error state when documents fail to load", () => {
+  it("does not turn an unavailable document list into a false empty project", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
+      hasData: false,
       loading: false,
-      error: new Error("boom"),
-      refetch: vi.fn(),
+      error: new Error("Internal document source unavailable"),
+      refetch,
     });
 
     render(<ProjectDocumentsPage />);
 
-    expect(
-      screen.getByText("No se pudieron cargar los documentos: boom"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar los documentos");
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aún no has subido documentos/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Volver a cargar los documentos" }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(apiClientPostMock).not.toHaveBeenCalled();
   });
 
-  it("shows the loading state while documents are being fetched", () => {
+  it("keeps an already-read empty list, and the open upload dialog, when a refresh fails", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [],
+      hasData: true,
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch,
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    // La lista se leyó vacía: se puede subir, y el diálogo está abierto con su contenido.
+    fireEvent.click(screen.getByRole("button", { name: /subir documento/i }));
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+
+    // Con el diálogo abierto el resto de la página queda fuera del árbol accesible, así que
+    // se busca por texto: lo que importa es que la página sigue montada y avisa de lectura previa.
+    const retry = screen.getByText("Volver a cargar los documentos").closest("button");
+    expect(retry).not.toBeNull();
+    fireEvent.click(retry!);
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId("documents-page")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+    expect(screen.getByText(/Se muestra la última lista disponible/)).toBeInTheDocument();
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("announces the initial read without displaying zero counts or upload actions", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
       loading: true,
@@ -638,7 +739,32 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByText("Cargando documentos...")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando documentos...");
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+  });
+
+  it("labels cached documents as a previous read when an update fails", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc_synthetic", name: "Demo-EPC.pdf", type: "contract", status: "parsed", fileSize: 1 }],
+      hasData: true,
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch: vi.fn(),
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Se muestra la última lista disponible");
+    expect(screen.getByRole("link", { name: "Demo-EPC.pdf" })).toBeInTheDocument();
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("still shows the upload next step when a successful read returns an empty project", () => {
+    useProjectDocumentsMock.mockReturnValue({ documents: [], loading: false, error: null, refetch: vi.fn() });
+    render(<ProjectDocumentsPage />);
+    expect(screen.getByText(/Aún no has subido documentos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Subir documento" })).toBeInTheDocument();
   });
 
   it("navigates back to the project overview", () => {
@@ -936,7 +1062,90 @@ describe("ProjectDocumentsPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /reintentar el procesamiento de budget\.xlsx/i }));
 
-    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith("worker unavailable"));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
+      "No se pudo reintentar el procesamiento. Inténtalo más tarde.",
+    ));
+    expect(showToastMock).not.toHaveBeenCalledWith("worker unavailable");
+  });
+
+  it("shows a safe dated failure and suppresses retry when the new contract denies it", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "doc_budget_failure", name: "Presupuesto.xlsx", type: "budget",
+        status: "error", lifecycleStatus: "error", retryable: true,
+        statusDetail: "Traceback: synthetic private stack",
+        processingFailure: {
+          code: "N4_BUDGET_EXCEEDED", message: "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.",
+          failed_at: "2026-12-21T08:30:00Z", retryable: false,
+        },
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const notice = screen.getByTestId("document-processing-failure");
+    expect(notice).toHaveTextContent("Límite de gasto de IA alcanzado");
+    expect(notice).toHaveTextContent("Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.");
+    expect(notice.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T08:30:00Z");
+    expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reintentar el procesamiento/i })).not.toBeInTheDocument();
+  });
+
+  it("uses the existing reprocess route for a retryable failure and refreshes on a conflict", async () => {
+    apiClientPostMock.mockRejectedValueOnce({
+      response: { status: 409, data: { detail: "Traceback: synthetic private stack" } },
+    });
+    const refetch = vi.fn();
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "doc_timeout", name: "Contrato.pdf", type: "contract",
+        status: "processing", lifecycleStatus: "failed_retryable", retryable: false,
+        processingFailure: {
+          code: "PROCESSING_TIME_LIMIT", message: "El procesamiento superó el tiempo máximo; puedes reintentarlo.",
+          failed_at: null, retryable: true,
+        },
+      }], loading: false, error: null, refetch,
+    });
+    render(<ProjectDocumentsPage />);
+    const notice = screen.getByTestId("document-processing-failure");
+    expect(notice.querySelector("time")).toBeNull();
+    const retry = screen.getByRole("button", { name: /reintentar el procesamiento de contrato/i });
+    expect(retry).toHaveTextContent("Reintentar");
+    fireEvent.click(retry);
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(apiClientPostMock).toHaveBeenCalledWith("/projects/proj_real_001/documents/doc_timeout/reprocess");
+    expect(showToastMock).toHaveBeenCalledWith("Este documento ya no admite el reintento. Revisa su estado.");
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.stringMatching(/traceback/i));
+    await waitFor(() => expect(screen.queryByText("Procesando…")).not.toBeInTheDocument());
+  });
+
+  it("uses the acknowledged current retry status, not the ordinary Subido label", () => {
+    const getState = (retryInProgress: boolean, status = "queued", lifecycleStatus = "uploaded") => ({
+      documents: [{
+        id: "retry_pending", name: "Contrato.pdf", type: "contract", status, lifecycleStatus,
+        retryable: true, retryInProgress,
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    useProjectDocumentsMock.mockReturnValue(getState(true));
+    const { rerender } = render(<ProjectDocumentsPage />);
+    const row = screen.getByTestId("document-row-retry_pending");
+    expect(within(row).getByTestId("document-status-badge")).toHaveTextContent("Procesando…");
+    expect(within(row).getByTestId("document-status-detail")).toHaveTextContent("Aún no ha empezado");
+    expect(within(row).queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+    useProjectDocumentsMock.mockReturnValue(getState(false, "parsed", "analyzed"));
+    rerender(<ProjectDocumentsPage />);
+    expect(within(row).getByTestId("document-status-badge")).toHaveTextContent("Analizado");
+    expect(within(row).queryByText("Procesando…")).not.toBeInTheDocument();
+  });
+
+  it("never echoes an unknown technical detail from an older backend", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        id: "legacy_error", name: "Contrato.pdf", type: "contract", status: "error",
+        statusDetail: "Traceback: synthetic private stack", retryable: false,
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    expect(screen.getByTestId("document-status-detail")).toHaveTextContent("El procesamiento no se completó.");
+    expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
   });
 
   // PJ-01 G1: a revision of an existing document must be uploadable from the browser. The
@@ -951,6 +1160,26 @@ describe("ProjectDocumentsPage", () => {
     status: "parsed",
     lifecycleStatus: "analyzed",
   };
+
+  it("shows the stored CSV and its version action without false analysis progress", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{
+        ...analyzedContract, id: "doc-csv", name: "Plan.CSV", type: "schedule", extension: "csv",
+        status: "stored_for_review", lifecycleStatus: "uploaded", retryable: false, retryInProgress: false,
+        statusDetail: "Schedule source stored. Request review for this exact version.",
+      }], loading: false, error: null, refetch: vi.fn(),
+    });
+    render(<ProjectDocumentsPage />);
+    const row = within(screen.getByTestId("document-row-doc-csv"));
+    expect(row.getByTestId("document-status-badge")).toHaveTextContent("Fuente guardada");
+    const checklist = within(screen.getByRole("region", { name: "Documentos para evaluar la coherencia" }));
+    expect(checklist.getByText("Fuente guardada")).toBeInTheDocument();
+    expect(checklist.queryByText("En proceso")).not.toBeInTheDocument();
+    expect(row.getByTestId("document-status-detail")).toHaveTextContent("Cronograma CSV guardado. Puedes pedir la validación de esta versión.");
+    expect(row.getByTestId("document-request-trust")).toBeInTheDocument();
+    expect(screen.queryByText("Analysis progress for proj_real_001")).not.toBeInTheDocument();
+    expect(row.queryByRole("button", { name: /reintentar/i })).not.toBeInTheDocument();
+  });
 
   it("offers a new-version upload on every document row", () => {
     useProjectDocumentsMock.mockReturnValue({
@@ -986,10 +1215,10 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.queryByRole("button", { name: /solicitar aprobación de confianza para contract\.pdf/i }),
+      screen.queryByRole("button", { name: /pedir validación del documento contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para budget\.xlsx/i }));
-    const dialog = await screen.findByRole("dialog", { name: /solicitar aprobación de confianza para budget\.xlsx/i });
+    fireEvent.click(screen.getByRole("button", { name: /pedir validación del documento budget\.xlsx/i }));
+    const dialog = await screen.findByRole("dialog", { name: /pedir validación del documento budget\.xlsx/i });
     expect(within(dialog).getByText(/no aprueba costes, fechas, una línea base del wbs/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByTestId("document-request-trust-confirm"));
 
@@ -1028,9 +1257,9 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(
-      screen.queryByRole("button", { name: /releer las filas de origen de contract\.pdf/i }),
+      screen.queryByRole("button", { name: /actualizar partidas del excel de contract\.pdf/i }),
     ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /releer las filas de origen de 03_presupuesto_epc\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /actualizar partidas del excel de 03_presupuesto_epc\.xlsx/i }));
     const dialog = await screen.findByTestId("document-reextract-dialog");
     fireEvent.click(within(dialog).getByTestId("document-reextract-confirm"));
 
@@ -1043,7 +1272,7 @@ describe("ProjectDocumentsPage", () => {
     expect(config.params).toEqual({ expected_revision_id: "rev-current", expected_blob_hash: "hash-current" });
   });
 
-  it("hides 'Re-extract rows' from users without document-management permission", () => {
+  it("hides document actions without document-management permission", () => {
     hasPermissionMock.mockReturnValue(false);
     const budget = { ...analyzedContract, id: "doc_budget_001", name: "03_Presupuesto_EPC.xlsx", type: "budget" };
     useProjectDocumentsMock.mockReturnValue({ documents: [budget], loading: false, error: null, refetch: vi.fn() });
@@ -1051,6 +1280,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
 
     expect(screen.queryByTestId("document-reextract-source")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("document-request-trust")).not.toBeInTheDocument();
   });
 
   it("surfaces a refused trust request without navigating", async () => {
@@ -1064,7 +1294,7 @@ describe("ProjectDocumentsPage", () => {
     });
 
     render(<ProjectDocumentsPage />);
-    fireEvent.click(screen.getByRole("button", { name: /solicitar aprobación de confianza para plan\.xlsx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /pedir validación del documento plan\.xlsx/i }));
     fireEvent.click(await screen.findByTestId("document-request-trust-confirm"));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
