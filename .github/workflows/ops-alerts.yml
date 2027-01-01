@@ -1,0 +1,126 @@
+# Operational alerts for the pilot (M-3 follow-up).
+#
+# WHAT IT DOES
+#   Every 15 minutes it probes the pilot API and publishes the result where a
+#   person will actually see it: one GitHub issue, reopened with a new comment
+#   only when the alert set changes, and closed with a recovery note when the
+#   pilot is back inside its thresholds. It also fails its own run while there
+#   is an alert, so the run list is a second signal.
+#
+# WHAT IT MEASURES
+#   - liveness, readiness (database, Redis) and worker queues, over the same
+#     public health endpoints the deploy smoke already uses;
+#   - the scheduler heartbeat (GET /health/scheduler), the only way to notice
+#     that beat stopped without a task ever running;
+#   - real traffic: 5xx rate and p95 latency from GET /api/v1/health/telemetry,
+#     the API's own rolling window (see ops/watchdog/c2pro_watchdog.py for the
+#     thresholds: 5 % of 5xx over >= 20 requests, p95 >= 3 s, probe >= 5 s);
+#   - a probe that answers but is slow, as a symptom on its own.
+#
+# WHY GITHUB ISSUES AND NOT A NEW SERVICE
+#   The pilot has no on-call mailbox and no paging service, and this task does
+#   not add a paid one. The repository already notifies its watchers by mail
+#   when an issue opens or a run fails, so the issue is the channel; the
+#   optional webhook (PILOT_ALERT_WEBHOOK_URL, the same secret Pilot CD uses for
+#   deploy failures) is the second one when it is configured.
+#
+# WHAT TO CONFIGURE (Settings -> Secrets and variables -> Actions)
+#   Variables
+#     PILOT_API_URL            Pilot API base URL, e.g. https://<pilot-api-host>.
+#                              Already used by Pilot CD; nothing new to invent.
+#   Secrets
+#     OPS_TELEMETRY_TOKEN      The same value as the API service's
+#                              OPS_TELEMETRY_TOKEN. Without it the traffic
+#                              numbers are unavailable and the report says so.
+#     PILOT_ALERT_WEBHOOK_URL  Optional: receives one JSON line per run with
+#                              alerts (Slack-compatible: the payload carries
+#                              "text").
+#
+# SAFE BY DEFAULT
+#   Read-only: GETs on health and telemetry, plus issue bookkeeping. It cannot
+#   deploy, restart or change the pilot. Without PILOT_API_URL the job stops
+#   with a clear message and opens no issue.
+#
+# NO PRIVATE DATA
+#   The report holds endpoint states, counts and latency. No tenant, no user,
+#   no document and no request body, which is what makes it safe in a public
+#   repository.
+#
+# WHY THIS FILE IS ON main AND RUNS CODE FROM integration/journey-v1
+#   GitHub only runs scheduled workflows from the default branch, so the cron
+#   has to live here or it never fires. The watchdog itself (ops/watchdog, its
+#   tests and the runbook) lives on integration/journey-v1, where the pilot's
+#   work happens, so the checkout pins that branch instead of the default one.
+#   The workflow stays a thin caller: nothing else of the pilot's code is
+#   needed here.
+
+name: Ops alerts (piloto)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ops-alerts
+  cancel-in-progress: false
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  watchdog:
+    name: Sondear el piloto y avisar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the branch that holds the watchdog
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The scheduled workflow must live on the default branch; the scripts
+          # and their tests live with the pilot's work.
+          ref: integration/journey-v1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Tests del watchdog
+        run: |
+          python -m pip install --quiet --disable-pip-version-check --only-binary=:all: "pytest==9.1.1"
+          python -m pytest ops/watchdog/tests -q
+
+      - name: Sondear el piloto
+        id: probe
+        env:
+          C2PRO_API_URL: ${{ vars.PILOT_API_URL }}
+          C2PRO_OPS_TOKEN: ${{ secrets.OPS_TELEMETRY_TOKEN }}
+          C2PRO_ALERT_WEBHOOK_URL: ${{ secrets.PILOT_ALERT_WEBHOOK_URL }}
+          # The report path is fixed inside this directory: no path comes from
+          # a command line.
+          C2PRO_REPORT_DIR: ${{ runner.temp }}
+        run: python ops/watchdog/c2pro_watchdog.py
+
+      - name: Publicar la alerta como incidencia
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f "$RUNNER_TEMP/alertas.json" ]; then
+            python ops/watchdog/alert_issue.py < "$RUNNER_TEMP/alertas.json"
+          else
+            echo "El sondeo no dejó informe: revisa el paso anterior." >&2
+            exit 1
+          fi
+
+      - name: Resumen del sondeo
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/alertas.txt" ]; then
+            cat "$RUNNER_TEMP/alertas.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
