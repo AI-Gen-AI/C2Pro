@@ -51,4 +51,7 @@ export interface ProjectAiAuthorizationView {
   caller_is_project_ai_admin: boolean;
   available_authorizations?: ProjectAiAuthorizationViewAvailableAuthorizationsItem[];
   assigned_admins?: number;
+  synthetic_declared?: boolean;
+  synthetic_declared_at?: string | null;
+  synthetic_declared_by?: string | null;
 }

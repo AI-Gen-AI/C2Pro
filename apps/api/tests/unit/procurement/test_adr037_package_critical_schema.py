@@ -40,8 +40,10 @@ def test_migration_chains_to_the_live_head_and_keeps_a_single_head():
     assert parents["20261230_0003"] == [PREVIOUS_HEAD]
     referenced = {parent for values in parents.values() for parent in values}
     heads = sorted(revision for revision in revisions if revision not in referenced)
-    # La cabeza la mueve el ciclo de compra (20270101_0001), que cuelga de esta migración.
-    assert heads == ["20270101_0001"]
+    # La cabeza la mueve cada migración nueva; la última, la provisión mensual de topes N4
+    # (20270101_0002), que cuelga de la marca de proyecto sintético (20270101_0001).
+    assert heads == ["20270101_0002"]
+    assert parents["20270101_0002"] == ["20270101_0001"]
 
 
 def test_the_flag_is_additive_and_never_null():

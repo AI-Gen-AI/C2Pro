@@ -235,7 +235,7 @@ def _rollover_migration() -> Any:
         Path(__file__).resolve().parents[2]
         / "alembic"
         / "versions"
-        / "20270101_0001_n4_budget_rollovers.py"
+        / "20270101_0002_n4_budget_rollovers.py"
     )
     spec = importlib.util.spec_from_file_location("n4_budget_rollovers_migration", path)
     assert spec is not None and spec.loader is not None

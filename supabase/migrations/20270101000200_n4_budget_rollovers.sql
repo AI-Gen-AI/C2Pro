@@ -1,4 +1,4 @@
--- Mirror of 20270101_0001_n4_budget_rollovers.py
+-- Mirror of 20270101_0002_n4_budget_rollovers.py
 CREATE TABLE public.n4_budget_rollovers (
     tenant_id uuid NOT NULL,
     period_key varchar(16) NOT NULL,

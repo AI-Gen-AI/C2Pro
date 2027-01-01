@@ -13,7 +13,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
 }) => {
   mkdirSync(screenshotDir, { recursive: true });
 
-  await page.goto("/demo/coherence-v1");
+  await page.goto("/demo/coherence-v1?qa=1");
 
   // No computable index: ONE card says what Coherencia does and what is missing (no empty index tables).
   await expect(page.getByTestId("coherence-not-ready")).toBeVisible();
@@ -32,7 +32,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
   });
 
   await page
-    .getByRole("button", { name: /copiar mensaje: audit_incomplete: schedule and budget evidence missing/i })
+    .getByRole("button", { name: /copiar mensaje: falta la evidencia de cronograma y presupuesto/i })
     .click();
   await expect(page.getByText(/^copiado$/i)).toBeVisible();
   await page.screenshot({
@@ -40,7 +40,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     path: path.join(screenshotDir, "phase9-alert-copy.png"),
   });
 
-  await page.getByRole("button", { name: /show v0 historical row/i }).click();
+  await page.getByRole("button", { name: /ver fila histórica v0/i }).click();
   // ADR-009 Phase F canonicalizes score_version: legacy v0/v1 values both
   // render the same "Índice de coherencia v1" badge until the DB backfill lands.
   await expect(page.getByLabel(/índice de coherencia v1/i)).toBeVisible();
@@ -49,9 +49,9 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     path: path.join(screenshotDir, "phase9-v0-historical.png"),
   });
 
-  await page.getByRole("button", { name: /supply schedule and budget/i }).click();
+  await page.getByRole("button", { name: /añadir cronograma y presupuesto/i }).click();
 
-  await expect(page.getByText(/coherence score v1 is active/i).first()).toBeVisible();
+  await expect(page.getByText(/el índice de coherencia v1 está activo/i).first()).toBeVisible();
   await expect(page.getByLabel(/índice de coherencia v1/i)).toBeVisible();
   await expect(page.getByText(/82/)).toBeVisible();
   await expect(page.getByTestId("coherence-not-ready")).toHaveCount(0);
@@ -59,7 +59,7 @@ test("contract-only audit shows AUDIT_INCOMPLETE then full triplet unlocks v1 sc
     fullPage: true,
     path: path.join(screenshotDir, "phase9-v1-fresh.png"),
   });
-  await expect(page.getByRole("region", { name: /email template preview/i })).toBeVisible();
+  await expect(page.getByRole("region", { name: /previsualización del correo/i })).toBeVisible();
   await page.screenshot({
     fullPage: true,
     path: path.join(screenshotDir, "phase9-email-template-preview.png"),

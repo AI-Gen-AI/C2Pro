@@ -62,7 +62,14 @@ def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
 
 def test_budget_candidate_has_a_single_global_alembic_head() -> None:
     scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
-    assert scripts.get_heads() == ["20270101_0001"]
+    # La cabeza la mueve cada migración nueva que se apoya en la cadena; la última, la
+    # provisión mensual de topes N4 (20270101_0002), que cuelga de la marca de proyecto
+    # sintético (ADR-038, 20270101_0001).
+    assert scripts.get_heads() == ["20270101_0002"]
+    rollovers = scripts.get_revision("20270101_0002")
+    assert rollovers is not None and rollovers.down_revision == "20270101_0001"
+    synthetic = scripts.get_revision("20270101_0001")
+    assert synthetic is not None and synthetic.down_revision == "20261230_0004"
     critical = scripts.get_revision("20261230_0003")
     assert critical is not None and critical.down_revision == "20261230_0002"
     audit = scripts.get_revision("20261230_0002")
