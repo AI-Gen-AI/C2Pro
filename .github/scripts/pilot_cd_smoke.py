@@ -11,8 +11,11 @@ journey still happen on the pilot we just deployed?
      secret is sent when it is configured).
   3. Anonymous API reads are refused.
   4. A test user can sign in (Clerk) and the API accepts the session.
-  5. That user can read the plan of the synthetic project: the WBS tree and the
-     procurement plan (packages).
+  5. That user can read a project's plan: the WBS tree and the procurement plan
+     (packages). With PILOT_SMOKE_PROJECT_ID the project is one seeded for the
+     smoke and both plans must carry data; without it the smoke creates (or
+     reuses) its own project, so the read path is still exercised end to end and
+     nothing depends on data loaded by another flow.
 
 Standard library only: the runner has Python 3 and nothing else is installed.
 Every ambiguity fails closed. The session JWT is held in memory and never
@@ -34,6 +37,9 @@ CLERK_API = "https://api.clerk.com/v1"
 TIMEOUT = 20
 HEALTH_ATTEMPTS = 3
 REQUIRED_QUEUE_PREFIXES = ("document_ingestion", "analysis", "maintenance")
+# Project the smoke creates for itself when PILOT_SMOKE_PROJECT_ID is not set.
+SMOKE_PROJECT_CODE = "PILOT-CD-SMOKE"
+SMOKE_PROJECT_NAME = "Pilot CD smoke"
 
 
 class SmokeError(RuntimeError):
@@ -243,6 +249,37 @@ def sign_in(secret: str, email: str) -> str:
     return jwt
 
 
+def project_list(base: str, bearer: dict[str, str]) -> list[dict[str, Any]]:
+    _, body, _ = request(base + "/projects", headers=bearer)
+    projects = body.get("items") if isinstance(body, dict) else body
+    if not isinstance(projects, list):
+        raise SmokeError(f"/projects returned no list: {str(body)[:300]}")
+    return [item for item in projects if isinstance(item, dict)]
+
+
+def smoke_project(base: str, bearer: dict[str, str], projects: list[dict[str, Any]]) -> tuple[str, bool]:
+    """The project the plan read is checked against, and whether it is a seeded one."""
+    configured = (os.getenv("PILOT_SMOKE_PROJECT_ID") or "").strip()
+    if configured:
+        return configured, True
+    for item in projects:
+        if item.get("code") == SMOKE_PROJECT_CODE:
+            return str(item.get("id")), False
+    status, body, _ = request(
+        base + "/projects",
+        method="POST",
+        headers=bearer,
+        body={"name": SMOKE_PROJECT_NAME, "code": SMOKE_PROJECT_CODE},
+        accept=(200, 201),
+    )
+    created = body if isinstance(body, dict) else {}
+    project_id = str(created.get("id") or created.get("project_id") or "")
+    if not project_id:
+        raise SmokeError(f"POST /projects created no project: HTTP {status} {str(body)[:300]}")
+    print(f"created the smoke project {project_id} (code {SMOKE_PROJECT_CODE})")
+    return project_id, False
+
+
 def check_api_plan(base: str, jwt: str) -> None:
     bearer = {"Authorization": f"Bearer {jwt}"}
 
@@ -255,17 +292,17 @@ def check_api_plan(base: str, jwt: str) -> None:
     else:
         raise SmokeError("anonymous /projects was accepted; the pilot API is not enforcing auth")
 
-    _, body, _ = request(base + "/projects", headers=bearer)
-    projects = body.get("items") if isinstance(body, dict) else body
-    if not isinstance(projects, list):
-        raise SmokeError(f"/projects returned no list: {str(body)[:300]}")
-    project_id = require_env("PILOT_SMOKE_PROJECT_ID")
-    if project_id not in {str(item.get("id")) for item in projects if isinstance(item, dict)}:
-        raise SmokeError(
-            f"the signed-in user cannot see the synthetic project {project_id} "
-            f"({len(projects)} project(s) visible)"
-        )
-    print(f"PASS /projects authenticated, {len(projects)} project(s), synthetic project visible")
+    projects = project_list(base, bearer)
+    project_id, seeded = smoke_project(base, bearer, projects)
+    if project_id not in {str(item.get("id")) for item in projects}:
+        # A project created a moment ago may not be in the first page.
+        projects = project_list(base, bearer)
+        if project_id not in {str(item.get("id")) for item in projects}:
+            raise SmokeError(
+                f"the signed-in user cannot see the smoke project {project_id} "
+                f"({len(projects)} project(s) visible)"
+            )
+    print(f"PASS /projects authenticated, {len(projects)} project(s), smoke project visible")
 
     _, plan, _ = request(base + f"/projects/{project_id}/wbs", headers=bearer)
     if not isinstance(plan, dict):
@@ -273,8 +310,12 @@ def check_api_plan(base: str, jwt: str) -> None:
     if str(plan.get("project_id")) != project_id:
         raise SmokeError(f"the plan belongs to project {plan.get('project_id')}, not {project_id}")
     items = plan.get("total_items")
-    if not isinstance(items, int) or items <= 0:
-        raise SmokeError(f"the synthetic project's WBS plan has no items: total_items={items}")
+    if not isinstance(items, int):
+        raise SmokeError(f"/projects/{project_id}/wbs returned no total_items: {str(plan)[:300]}")
+    if not isinstance(plan.get("items"), list):
+        raise SmokeError(f"/projects/{project_id}/wbs returned no items list")
+    if seeded and items <= 0:
+        raise SmokeError(f"the seeded project's WBS plan has no items: total_items={items}")
     print(f"PASS WBS plan /projects/{project_id}/wbs items={items}")
 
     _, procurement, _ = request(base + f"/projects/{project_id}/procurement-plan", headers=bearer)
@@ -285,8 +326,10 @@ def check_api_plan(base: str, jwt: str) -> None:
             f"the procurement plan belongs to project {procurement.get('project_id')}, not {project_id}"
         )
     packages = procurement.get("packages")
-    if not isinstance(packages, list) or not packages:
-        raise SmokeError("the synthetic project's procurement plan has no packages")
+    if not isinstance(packages, list):
+        raise SmokeError(f"/projects/{project_id}/procurement-plan returned no packages list")
+    if seeded and not packages:
+        raise SmokeError("the seeded project's procurement plan has no packages")
     print(f"PASS procurement plan /projects/{project_id}/procurement-plan packages={len(packages)}")
 
 

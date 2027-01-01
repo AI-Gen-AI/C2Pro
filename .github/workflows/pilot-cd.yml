@@ -104,8 +104,12 @@
 #                                      pilot tenant. Omitted, the smoke uses the
 #                                      user's only membership and fails if the
 #                                      user has more than one.
-#     PILOT_SMOKE_PROJECT_ID           Synthetic project whose WBS plan and
-#                                      procurement plan are read.
+#     PILOT_SMOKE_PROJECT_ID           Optional: a project seeded for the smoke,
+#                                      whose WBS plan and procurement plan are
+#                                      read and required to carry data. When it is
+#                                      absent, the smoke creates (or reuses) its
+#                                      own project and checks the read path
+#                                      without requiring seeded data.
 #
 # WHY THIS FILE CHANGES NOTHING ELSE
 #   It is additive: no existing workflow, trigger, secret or platform setting is
@@ -213,7 +217,6 @@ jobs:
           [ -n "${API_URL:-}" ]           || missing="$missing PILOT_API_URL"
           [ -n "${WEB_URL:-}" ]           || missing="$missing PILOT_WEB_URL"
           [ -n "${CLERK_EMAIL:-}" ]       || missing="$missing PILOT_CLERK_TEST_EMAIL"
-          [ -n "${SMOKE_PROJECT:-}" ]     || missing="$missing PILOT_SMOKE_PROJECT_ID"
           if [ -n "$missing" ]; then
             echo "::error::Pilot CD is enabled but its configuration is incomplete:$missing"
             exit 1
