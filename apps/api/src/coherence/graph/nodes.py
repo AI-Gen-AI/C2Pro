@@ -289,7 +289,7 @@ async def _load_context_embeddings(
 
             from src.core.database import _session_factory
 
-            from ...adapters.persistence.pgvector_embedding_repository import (
+            from ..adapters.persistence.pgvector_embedding_repository import (
                 PgvectorEmbeddingRepository,
             )
 
@@ -881,7 +881,7 @@ async def _load_rag_similarity_pairs(state: CoherenceGraphState) -> list[CrossCl
 
     from src.core.database import _session_factory
 
-    from ...adapters.persistence.pgvector_embedding_repository import (
+    from ..adapters.persistence.pgvector_embedding_repository import (
         PgvectorEmbeddingRepository,
     )
 

@@ -49,8 +49,52 @@ async def test_write_heartbeat_stores_the_payload_with_a_ttl(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_write_heartbeat_is_a_no_op_without_cache(monkeypatch) -> None:
+async def test_write_heartbeat_initialises_the_cache_this_process_never_set_up(monkeypatch) -> None:
+    """Beat and the workers never run the API lifespan, so they must initialise it.
+
+    This is the pilot symptom: ``get_cache_service()`` answered ``None`` in the
+    worker, every beat returned ``skipped`` and ``/health/scheduler`` reported a
+    scheduler that had stopped. The cache is not simulated here: what is pinned
+    is that the task asks for the initialisation itself instead of giving up.
+    """
+
+    cache = _FakeCache()
+    initialised: list[int] = []
+
+    async def _init() -> Any:
+        initialised.append(1)
+        return cache
+
     monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", _init)
+
+    assert await ops_heartbeat.write_heartbeat({"at": "x", "host": "h"}) is True
+    assert initialised == [1]
+    assert cache.written == [
+        (ops_heartbeat.HEARTBEAT_CACHE_KEY, {"at": "x", "host": "h"}, ops_heartbeat.HEARTBEAT_TTL_SECONDS)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_does_not_reinitialise_an_existing_cache(monkeypatch) -> None:
+    cache = _FakeCache()
+
+    async def _init() -> Any:
+        raise AssertionError("the cache was already initialised")
+
+    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: cache)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", _init)
+
+    assert await ops_heartbeat.write_heartbeat({"at": "x", "host": "h"}) is True
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_is_a_no_op_when_the_cache_cannot_be_initialised(monkeypatch) -> None:
+    async def _init() -> Any:
+        raise ConnectionError("redis unreachable")
+
+    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", _init)
 
     assert await ops_heartbeat.write_heartbeat() is False
 
