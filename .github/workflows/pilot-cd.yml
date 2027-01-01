@@ -45,7 +45,10 @@
 #   Clerk keys. The pilot is served at the stable alias in PILOT_WEB_URL, and
 #   after the deployment is READY this workflow points that alias at it, so the
 #   smoke tests the build it just created and not the previous one. PILOT_WEB_URL
-#   has to be that stable alias (a host), not a per-deployment URL.
+#   has to be that stable alias (a host), not a per-deployment URL, and the host
+#   is allow-listed in PILOT_WEB_ALIAS_ALLOWLIST (fixed in this file, not read
+#   from a variable): the alias write is a remote effect, so it is guarded the
+#   same way as the project id.
 #
 # SAFE BY DEFAULT
 #   It is OFF until someone turns it on: every run starts with the gate job,
@@ -135,6 +138,12 @@ env:
   # here, not read from a variable, so the guard cannot be satisfied by the same
   # value it is checking.
   PILOT_VERCEL_PROJECT_ALLOWLIST: "prj_S2IOAK2CF7ZvNG5DYomeoVEB36mk"
+  # The only web host this workflow may re-point. Fixed here, not read from a
+  # variable, for the same reason as the Vercel project allowlist: a guard
+  # cannot be satisfied by the value it checks. This workflow writes the alias
+  # (POST /v2/deployments/{id}/aliases), so the host has to be allow-listed
+  # before anything is touched.
+  PILOT_WEB_ALIAS_ALLOWLIST: "c2pro-jv1-uat-aigen.vercel.app"
   # Production project names, refused by name as a second line of defence behind
   # the allow-listed project ids.
   PRODUCTION_RAILWAY_PROJECT_NAMES: "c2pro-api"
@@ -209,6 +218,16 @@ jobs:
             echo "::error::Pilot CD is enabled but its configuration is incomplete:$missing"
             exit 1
           fi
+          # The smoke only mints sessions against a development instance, so a
+          # key that cannot do that has to stop the run here, not after the
+          # deployment has already moved the pilot.
+          case "${CLERK_KEY:-}" in
+            sk_test_*|test_*) ;;
+            *)
+              echo "::error::CLERK_KEY is not a Clerk development key (sk_test_...): the smoke would refuse it after deploying. Nothing was deployed."
+              exit 1
+              ;;
+          esac
 
       - name: Refuse to deploy to production hosts
         if: steps.switch.outputs.deploy == 'true'
@@ -217,7 +236,14 @@ jobs:
           WEB_URL: ${{ vars.PILOT_WEB_URL }}
         run: |
           set -euo pipefail
-          host_of() { local u="${1#*://}"; u="${u%%/*}"; echo "${u%%:*}"; }
+          # Normalize before comparing: the host is case-insensitive and a
+          # trailing dot names the same host, so a literal match is not a guard.
+          host_of() {
+            local u="${1#*://}"
+            u="${u%%/*}"
+            u="${u%%:*}"
+            printf '%s' "$u" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//'
+          }
           for url in "$API_URL" "$WEB_URL"; do
             case "$(host_of "$url")" in
               c2pro.io|www.c2pro.io|c2pro-production.up.railway.app)
@@ -226,6 +252,36 @@ jobs:
                 ;;
             esac
           done
+
+      - name: Require the pilot web alias
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
+        run: |
+          set -euo pipefail
+          lower="$(printf '%s' "${WEB_URL:-}" | tr '[:upper:]' '[:lower:]')"
+          case "$lower" in
+            http://*|https://*) ;;
+            *)
+              echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') must be an http(s) URL."
+              exit 1
+              ;;
+          esac
+          host="${lower#*://}"
+          host="${host%%/*}"
+          host="${host%%\?*}"
+          host="${host%%#*}"
+          host="${host%%:*}"
+          host="$(printf '%s' "$host" | sed 's/\.$//')"
+          allowed=0
+          for candidate in $PILOT_WEB_ALIAS_ALLOWLIST; do
+            if [ "$host" = "$candidate" ]; then allowed=1; fi
+          done
+          if [ "$allowed" -ne 1 ]; then
+            echo "::error::PILOT_WEB_URL ('$WEB_URL') names '$host', which is not an allow-listed pilot alias ($PILOT_WEB_ALIAS_ALLOWLIST). This workflow re-points that alias, so it refuses to run with any other host."
+            exit 1
+          fi
+          echo "Pilot web alias: $host"
 
       - name: Checkout the target commit
         if: steps.switch.outputs.deploy == 'true'
@@ -581,11 +637,27 @@ jobs:
           # per-deployment URL. A preview deployment does not move that alias on
           # its own, so without this step the pilot would keep serving the
           # previous build and the smoke would test it and pass.
-          alias_host="${WEB_URL#*://}"; alias_host="${alias_host%%/*}"
-          if [ -z "$alias_host" ] || [ "$alias_host" = "$WEB_URL" ]; then
-            echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') is not an http(s) URL; it has to be the pilot's stable alias."
+          #
+          # The alias this step writes is the one in PILOT_WEB_ALIAS_ALLOWLIST,
+          # never a value read from a variable: the gate has already checked
+          # that PILOT_WEB_URL names it, and it is checked again here, so the
+          # write cannot land on another host even if the gate were bypassed.
+          alias_host="$(printf '%s' "${WEB_URL:-}" | tr '[:upper:]' '[:lower:]')"
+          alias_host="${alias_host#*://}"
+          alias_host="${alias_host%%/*}"
+          alias_host="${alias_host%%\?*}"
+          alias_host="${alias_host%%#*}"
+          alias_host="${alias_host%%:*}"
+          alias_host="$(printf '%s' "$alias_host" | sed 's/\.$//')"
+          allowed_alias=""
+          for candidate in $PILOT_WEB_ALIAS_ALLOWLIST; do
+            if [ "$alias_host" = "$candidate" ]; then allowed_alias="$candidate"; fi
+          done
+          if [ -z "$allowed_alias" ]; then
+            echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') names '$alias_host', which is not an allow-listed pilot alias ($PILOT_WEB_ALIAS_ALLOWLIST). Nothing was re-pointed."
             exit 1
           fi
+          alias_host="$allowed_alias"
           alias_resp="$(curl -sS -X POST "${api}/v2/deployments/${dep_id}/aliases${team_q}" \
             -H "Authorization: Bearer ${VERCEL_TOKEN}" \
             -H 'Content-Type: application/json' \
