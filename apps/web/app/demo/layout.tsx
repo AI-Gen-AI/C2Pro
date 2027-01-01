@@ -1,7 +1,12 @@
-'use client';
-
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { DemoBanner } from "@/components/layout/DemoBanner";
+
+// La demo pública enseña datos de ejemplo: no debe indexarse ni competir en
+// resultados con las páginas de producto.
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default function DemoLayout({ children }: { children: ReactNode }) {
   return (
