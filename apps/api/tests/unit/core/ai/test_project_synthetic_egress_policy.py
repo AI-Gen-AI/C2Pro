@@ -39,20 +39,20 @@ def attestation(path: EgressPath = EgressPath.N4_GLOBAL, **changes: object) -> s
     return json.dumps({path.value: item})
 
 
-def allow(*, consent: bool, project_synthetic: bool, config: str | None, **changes: object):
-    return authorize_wire(
-        path=EgressPath.N4_GLOBAL,
-        synthetic=False,
-        consent_enabled=consent,
-        project_synthetic=project_synthetic,
-        attestation_json=config,
-        endpoint=_OPENAI,
-        model="gpt-fixture",
-        credential=_KEY,
-        store=False,
-        now=_NOW,
-        **changes,
-    )
+def allow(*, consent: bool, project_synthetic: bool, config: str | None, **overrides: object):
+    arguments: dict[str, object] = {
+        "path": EgressPath.N4_GLOBAL,
+        "synthetic": False,
+        "consent_enabled": consent,
+        "project_synthetic": project_synthetic,
+        "attestation_json": config,
+        "endpoint": _OPENAI,
+        "model": "gpt-fixture",
+        "credential": _KEY,
+        "store": False,
+        "now": _NOW,
+    }
+    return authorize_wire(**(arguments | overrides))
 
 
 def test_the_mark_admits_a_send_without_a_customer_authorization() -> None:

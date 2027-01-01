@@ -20,8 +20,8 @@ import pytest
 from src.projects.adapters.persistence.project_synthetic_declaration import (
     ProjectSyntheticDeclarationState,
     SyntheticDeclarationKind,
-    read_project_synthetic_declared,
     read_project_synthetic_declaration,
+    read_project_synthetic_declared,
 )
 
 _API_ROOT = Path(__file__).resolve().parents[3]
@@ -42,7 +42,7 @@ class _Session:
         self.parameters.append(parameters or {})
         return self.value
 
-    def execute(self, statement: object, parameters: dict[str, object] | None = None):
+    async def execute(self, statement: object, parameters: dict[str, object] | None = None):
         self.statements.append(str(statement))
         self.parameters.append(parameters or {})
         value = self.value
