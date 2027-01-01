@@ -65,6 +65,17 @@ KNOWN_EVENT_TYPES: frozenset[str] = frozenset(
         # later ingestion that loads the project's events validates them as
         # ProjectEvent, and an unregistered type used to fail the whole document.
         "selective_review.findings_auto_accepted",
+        # S5 selective review: a human decided one finding, and the coverage
+        # notice decision of one risk. Both are written straight through the ORM
+        # (``selective_review``), so they must be registered for the same reason:
+        # a single human decision otherwise breaks the next ingestion of that
+        # project, which loads and validates every event.
+        "selective_review.finding_decided",
+        "selective_review.coverage_decided",
+        # ProjectGraph: a cross-document comparison observed source-cited
+        # discrepancies. Provisional and not scored; appended by
+        # ``project_graph_tasks`` through the ORM.
+        "project_graph.source_discrepancies_observed",
     }
 )
 RESERVED_EVENT_PREFIXES: tuple[str, ...] = ("procurement.", "stakeholder.")
