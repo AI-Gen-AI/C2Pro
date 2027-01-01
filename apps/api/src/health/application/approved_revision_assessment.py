@@ -208,19 +208,40 @@ def enqueue(project: UUID, tenant: UUID, approval: ApprovedRevision) -> None:
         logger.warning("health_assessment_enqueue_failed", project_id=str(project), exc_info=True)
 
 
+def carries_coverage(snapshot: ProjectSnapshot | None) -> bool:
+    """True when the snapshot holds a single-document coverage that a caller could present."""
+    if snapshot is None:
+        return False
+    vector = snapshot.health_vector if isinstance(snapshot.health_vector, dict) else {}
+    return vector.get("single_document_coverage") is not None
+
+
 async def enqueue_if_pending(
     project: UUID, tenant: UUID, latest: ProjectSnapshot | None
-) -> None:
-    """Called by the Health GET: read the approval, enqueue when it is not assessed. Nothing else."""
+) -> bool:
+    """Called by the Health GET: read the approval, enqueue when it is not assessed.
+
+    Returns True when the coverage in ``latest`` belongs to a superseded approval, so the caller does
+    not present it as current. A dispatch failure does not change that answer: the read endpoint never
+    fails because of recovery, and it never shows an older revision's coverage as current because the
+    broker is unavailable.
+    """
     from src.core.database import get_session_with_tenant
 
     try:
         async with get_session_with_tenant(tenant) as db:
             approval = await latest_approval(db, project, tenant)
-        if approval is not None and not is_assessed(latest, approval):
-            enqueue(project, tenant, approval)
     except Exception:  # noqa: BLE001 - a read endpoint never fails because of recovery
         logger.warning("health_assessment_dispatch_failed", project_id=str(project), exc_info=True)
+        return False
+    if approval is None or is_assessed(latest, approval):
+        return False
+    superseded = carries_coverage(latest)
+    try:
+        enqueue(project, tenant, approval)
+    except Exception:  # noqa: BLE001 - the answer still holds without the dispatch
+        logger.warning("health_assessment_dispatch_failed", project_id=str(project), exc_info=True)
+    return superseded
 
 
 async def enqueue_after_approval(project: UUID, tenant: UUID, artifact: UUID) -> None:
@@ -237,6 +258,7 @@ async def enqueue_after_approval(project: UUID, tenant: UUID, artifact: UUID) ->
 
 __all__ = [
     "ASSESSED_REVISION_KEY",
+    "carries_coverage",
     "enqueue_after_approval",
     "enqueue_if_pending",
     "insufficient_data_vector",

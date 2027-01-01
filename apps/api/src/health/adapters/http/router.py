@@ -91,16 +91,36 @@ async def get_project_health(
         )
 
     snapshot = await repository.latest(project_id, tenant_id)
-    # Read-only apart from this: an approved revision without its assessment is (re)enqueued.
-    await enqueue_if_pending(project_id, tenant_id, snapshot)
+    # Read-only apart from this: an approved revision without its assessment is (re)enqueued, and the
+    # answer tells us whether the coverage in the snapshot belongs to a superseded approval.
+    superseded_coverage = await enqueue_if_pending(project_id, tenant_id, snapshot)
     if snapshot is None:
         return _insufficient_data_vector(project_id, tenant_id)
     vector = HealthVector.model_validate(snapshot.health_vector)
+    if superseded_coverage:
+        vector = _without_superseded_coverage(vector)
     if vector.b10 is not None:
         return vector.model_copy(
             update={"b10": expire_snapshot_forecasts(vector.b10, now=datetime.now(UTC))}
         )
     return vector.model_copy(update={"b10": unassessed_historical_b10(snapshot.captured_at)})
+
+
+def _without_superseded_coverage(vector: HealthVector) -> HealthVector:
+    """Drop a coverage assessed for an earlier approval, keeping every other Health datum.
+
+    After approving a revision its assessment runs on the worker. Until it lands, the snapshot still
+    carries the previous revision's coverage; presenting it as current would let a decision rest on
+    evidence about a different revision. The rest of the vector (dimensions, composite, b10) is the
+    project's own and is returned untouched.
+    """
+    return vector.model_copy(
+        update={
+            "single_document_coverage": None,
+            "single_document_evidence_granularity": None,
+            "single_document_classification_method_version": None,
+        }
+    )
 
 
 def _insufficient_data_vector(project_id: UUID, tenant_id: TenantId) -> HealthVector:

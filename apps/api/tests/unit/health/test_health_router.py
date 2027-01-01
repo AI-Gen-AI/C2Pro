@@ -134,6 +134,56 @@ async def test_project_health_returns_latest_snapshot_vector() -> None:
 
 
 @pytest.mark.asyncio
+async def test_project_health_does_not_present_coverage_of_a_superseded_approval(
+    monkeypatch,
+) -> None:
+    """An approval waiting for its assessment must not show the previous revision's coverage."""
+    from src.coherence.models import Clause as CoverageClause
+    from src.health.application.health_engine import assemble_health_vector
+    from src.health.application.single_document_coverage import assess_single_document_coverage
+    from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+
+    project_id, tenant_id = uuid4(), uuid4()
+    coverage = assess_single_document_coverage(
+        [CoverageClause(id="c-0", text="The Contractor shall pay 100 EUR.", data={})],
+        [],
+        granularity=EvidenceGranularity.CLAUSE,
+    )
+    vector = assemble_health_vector(
+        project_id,
+        tenant_id,
+        signals=[],
+        prior_composite=None,
+        single_document_coverage=coverage,
+        single_document_evidence_granularity=EvidenceGranularity.CLAUSE,
+        single_document_classification_method_version=HEALTH_METHOD_CLAUSE_V2,
+    )
+    snapshot = _snapshot(project_id, tenant_id, 88)
+    snapshot.health_vector = vector.model_dump(mode="json")
+
+    async def _superseded(*_args, **_kwargs) -> bool:
+        return True
+
+    monkeypatch.setattr(
+        "src.health.adapters.http.router.enqueue_if_pending", _superseded
+    )
+    app = _app(_SnapshotRepo(snapshot), tenant_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/api/v1/projects/{project_id}/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    # The coverage belongs to an earlier approval: it is not current, so it is not presented.
+    assert body["single_document_coverage"] is None
+    assert body["single_document_evidence_granularity"] is None
+    assert body["single_document_classification_method_version"] is None
+    # Everything else the project owns is still there.
+    assert len(body["dimensions"]) == 4
+
+
+@pytest.mark.asyncio
 async def test_project_health_is_tenant_scoped() -> None:
     """A project this tenant does not own is 404 — never a 200 empty vector."""
     project_id = uuid4()

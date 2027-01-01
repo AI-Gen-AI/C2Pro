@@ -9,9 +9,10 @@ from src.coherence.application.approved_evaluation import ApprovedRevision
 from src.health.application import approved_revision_assessment as ara
 
 
-def _snapshot(revision=None):
+def _snapshot(revision=None, *, coverage=False):
     counts = {ara.ASSESSED_REVISION_KEY: str(revision)} if revision else {}
-    return Mock(counts=counts)
+    vector = {"single_document_coverage": {"status": "complete"}} if coverage else {}
+    return Mock(counts=counts, health_vector=vector)
 
 
 @pytest.fixture
@@ -72,3 +73,47 @@ async def test_no_approval_never_dispatches(wiring, monkeypatch):
 async def test_a_broker_outage_never_breaks_the_read(monkeypatch):
     monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
     await ara.enqueue_if_pending(uuid4(), uuid4(), None)  # must not raise
+
+
+@pytest.mark.asyncio
+async def test_a_superseded_coverage_is_reported_as_stale(wiring):
+    """Approved B, assessed A: the caller must not present A's coverage as current."""
+    _, enqueue = wiring
+    superseded = await ara.enqueue_if_pending(
+        uuid4(), uuid4(), _snapshot(uuid4(), coverage=True)
+    )
+    assert superseded is True
+    enqueue.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_an_approval_without_any_coverage_yet_is_not_stale(wiring):
+    """Nothing to hide: the snapshot never had a coverage to present."""
+    _, enqueue = wiring
+    assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot()) is False
+    enqueue.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_an_assessed_approval_is_never_stale(wiring):
+    approval, enqueue = wiring
+    assert (
+        await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot(approval.revision_id, coverage=True))
+        is False
+    )
+    enqueue.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_broker_outage_does_not_hide_the_stale_coverage(wiring, monkeypatch):
+    """The answer survives a dispatch failure: the read endpoint still says the coverage is stale."""
+    _, _enqueue = wiring
+    monkeypatch.setattr(ara, "enqueue", Mock(side_effect=RuntimeError("broker down")))
+    assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot(uuid4(), coverage=True)) is True
+
+
+@pytest.mark.asyncio
+async def test_carries_coverage_reads_the_vector_only():
+    assert ara.carries_coverage(None) is False
+    assert ara.carries_coverage(_snapshot()) is False
+    assert ara.carries_coverage(_snapshot(coverage=True)) is True
