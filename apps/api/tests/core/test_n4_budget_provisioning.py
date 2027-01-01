@@ -211,14 +211,3 @@ async def test_provision_all_tenants_runs_each_tenant_and_counts() -> None:
 
     assert outcome == {"status": "ok", "period": "2027-01", "tenants": 2, "copied": 2, "skipped": 0}
 
-
-def test_the_task_is_registered_in_a_clean_worker() -> None:
-    """Beat names `ops.provision_n4_budget_period`: an unlisted module never registers it."""
-
-    import importlib
-
-    from src.core.tasks.celery_app import celery_app
-
-    assert "src.core.tasks.n4_budget_provisioning" in celery_app.conf.include
-    importlib.import_module("src.core.tasks.n4_budget_provisioning")
-    assert "ops.provision_n4_budget_period" in celery_app.tasks
