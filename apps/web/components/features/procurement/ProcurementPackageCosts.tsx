@@ -380,9 +380,9 @@ export function PackageCostsEditor({
           Enlazar línea
         </Button>
         {parentNotInPackage ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <output className="text-sm text-muted-foreground">
             Esa partida no está enlazada a este paquete: añádela antes de colgar la línea de ella.
-          </p>
+          </output>
         ) : null}
       </form>
       ) : null}

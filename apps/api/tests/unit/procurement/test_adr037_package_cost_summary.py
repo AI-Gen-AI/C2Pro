@@ -84,8 +84,9 @@ def test_codes_and_amounts_are_validated():
         CostLine("3.2", 1.0)  # type: ignore[arg-type]
     with pytest.raises(CostLineError):
         CostLine("3.2", D("1"), "3.2")
+    not_a_number = D("NaN")
     with pytest.raises(CostLineError):
-        CostLine("3.2", D("NaN"))
+        CostLine("3.2", not_a_number)
 
 
 def test_a_negative_adjustment_is_a_valid_amount_and_sums():
