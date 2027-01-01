@@ -53,6 +53,11 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
         run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list,json
 
+      - name: Reintento del análisis del contrato
+        if: always()
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-reintento --workers=1 --reporter=list
+
       - name: Artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
