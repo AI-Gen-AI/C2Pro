@@ -45,6 +45,9 @@ const projectCode = (kind: string): string => `FS${kind.slice(0, 2).toUpperCase(
 
 const DOCUMENT_BUDGET_MS = 240_000;
 
+/** Los dos contratos del triplete: cada uno deja su hallazgo en la cola de revisión. */
+const CONTRACTS = ["triplet-contract.docx", "contract-a.pdf"];
+
 async function openSection(page: Page, projectId: string, section: string): Promise<void> {
   await page.goto(`/projects/${projectId}/${section}`);
   await expect(page.locator("#main-content")).toBeVisible({ timeout: 30_000 });
@@ -238,6 +241,13 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     // 02. Tres familias leídas y dos hallazgos sin decidir.
     const reviewId = await createProject(page, "revisión");
     await uploadTriplet(page, reviewId);
+    // «Evaluar coherencia» exige los tres huecos en estado listo, y un contrato pendiente de
+    // aprobación deja el suyo en «pendiente de aprobación». Se decide primero en la cola de
+    // revisión, igual que hace el recorrido del comprador; después la coherencia sí se evalúa.
+    for (const name of CONTRACTS) {
+      const decided = await decideFindings(page, reviewId, name);
+      console.log(`capturas: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
+    }
     const reviewRules = await evaluateCoherence(page, reviewId);
     await openSection(page, reviewId, "documents");
     const reviewGuide = page.getByTestId("buyer-first-session");
@@ -266,8 +276,12 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     // 03. Primera sesión completada.
     const completeId = await createProject(page, "completa");
     await uploadTriplet(page, completeId);
+    for (const name of CONTRACTS) {
+      const decided = await decideFindings(page, completeId, name);
+      console.log(`capturas: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
+    }
     const completeRules = await evaluateCoherence(page, completeId);
-    for (const name of ["triplet-contract.docx", "contract-a.pdf"]) {
+    for (const name of CONTRACTS) {
       const decided = await decideFindings(page, completeId, name);
       console.log(`capturas: hallazgos de ${name} decididos=${decided ? "sí" : "no había"}`);
     }
