@@ -35,4 +35,30 @@ describe("LocaleLang", () => {
 
     expect(document.documentElement.lang).toBe("es");
   });
+
+  it("al navegar de /en a / y al acceso, el idioma sigue a la ruta y no se queda en inglés", () => {
+    // Render inicial: el layout raíz sirve es. Después, la misma instancia recibe el idioma de cada
+    // ruta, que es lo que ocurre en una navegación de cliente sin recargar.
+    document.documentElement.lang = "es";
+    const { rerender } = render(<LocaleLang locale="en" />); // /en
+    expect(document.documentElement.lang).toBe("en");
+
+    rerender(<LocaleLang locale="es" />); // / (portada en español)
+    expect(document.documentElement.lang).toBe("es");
+
+    rerender(<LocaleLang locale="es" />); // acceso
+    expect(document.documentElement.lang).toBe("es");
+  });
+
+  it("y de vuelta: del acceso a /en vuelve a declarar inglés", () => {
+    document.documentElement.lang = "es";
+    const { rerender } = render(<LocaleLang locale="es" />); // acceso
+    expect(document.documentElement.lang).toBe("es");
+
+    rerender(<LocaleLang locale="en" />); // /en
+    expect(document.documentElement.lang).toBe("en");
+
+    rerender(<LocaleLang locale="es" />); // /
+    expect(document.documentElement.lang).toBe("es");
+  });
 });
