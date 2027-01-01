@@ -183,6 +183,9 @@ async function createProject(page: Page, kind: string): Promise<string> {
 const DOCUMENTS = [
   { file: path.join(FIXTURE_DIR, "triplet-contract.docx"), type: "contract" },
   { file: path.join(PJ01_DIR, "contract-a.pdf"), type: "contract" },
+  // Contrato sintético con cláusulas que el motor debe marcar como bloqueantes (responsabilidad
+  // ilimitada, penalización sin tope, sin seguro): es lo que hace que el paso 4 exista.
+  { file: path.join(PJ01_DIR, "contract-critical.pdf"), type: "contract" },
   { file: path.join(FIXTURE_DIR, "triplet-budget.xlsx"), type: "budget" },
   { file: path.join(FIXTURE_DIR, "triplet-schedule.xlsx"), type: "schedule" },
 ] as const;
