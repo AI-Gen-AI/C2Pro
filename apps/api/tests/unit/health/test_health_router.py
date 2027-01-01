@@ -139,9 +139,9 @@ async def test_project_health_does_not_present_coverage_of_a_superseded_approval
 ) -> None:
     """An approval waiting for its assessment must not show the previous revision's coverage."""
     from src.coherence.models import Clause as CoverageClause
-    from src.health.application.health_engine import assemble_health_vector
     from src.health.application.single_document_coverage import assess_single_document_coverage
     from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.health_vector import HealthVector
     from src.health.domain.single_document_coverage import EvidenceGranularity
 
     project_id, tenant_id = uuid4(), uuid4()
@@ -150,17 +150,18 @@ async def test_project_health_does_not_present_coverage_of_a_superseded_approval
         [],
         granularity=EvidenceGranularity.CLAUSE,
     )
-    vector = assemble_health_vector(
-        project_id,
-        tenant_id,
-        signals=[],
-        prior_composite=None,
-        single_document_coverage=coverage,
-        single_document_evidence_granularity=EvidenceGranularity.CLAUSE,
-        single_document_classification_method_version=HEALTH_METHOD_CLAUSE_V2,
+    # The stored snapshot still carries the coverage assessed for the earlier approval.
+    stored = HealthVector.model_validate(_snapshot(project_id, tenant_id, 88).health_vector)
+    stored = stored.model_copy(
+        update={
+            "single_document_coverage": coverage,
+            "single_document_evidence_granularity": EvidenceGranularity.CLAUSE,
+            "single_document_classification_method_version": HEALTH_METHOD_CLAUSE_V2,
+        }
     )
-    snapshot = _snapshot(project_id, tenant_id, 88)
-    snapshot.health_vector = vector.model_dump(mode="json")
+    snapshot = _snapshot(project_id, tenant_id, 88).model_copy(
+        update={"health_vector": stored.model_dump(mode="json")}
+    )
 
     async def _superseded(*_args, **_kwargs) -> bool:
         return True
