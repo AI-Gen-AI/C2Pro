@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthenticatedPdfSource, PDF_STALL_TIMEOUT_MS, clearPdfCache } from "./AuthenticatedPdfSource";
+import { env } from "@/config/env";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = vi.hoisted(() => ({
@@ -209,6 +210,25 @@ describe("viewer-scoped authenticated PDF", () => {
     await screen.findByTestId("source");
     expect(fetchPdf).toHaveBeenCalledTimes(2);
     expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+  });
+
+  it("con la API en otro origen y una respuesta distinta de 200 hace una sola petición", async () => {
+    // La API configurada es absoluta y de otro origen: la descarga no pasa por el proxy de Vercel,
+    // así que no hay destino alternativo al que reintentar. Un 500 se queda en un solo intento.
+    const external = "https://api.pilot.example.com/api/v1";
+    const previous = env.API_BASE_URL;
+    env.API_BASE_URL = external;
+    directBase.resolve.mockResolvedValue(external);
+    const absolute = external + "/documents/synthetic/download?revision_id=r1";
+    fetchPdf.mockImplementationOnce(async () => ({status:500}));
+    try {
+      render(viewer(absolute));
+      await screen.findByRole("alert");
+      expect(fetchPdf).toHaveBeenCalledTimes(1);
+      expect(fetchPdf.mock.calls[0][0]).toBe(absolute);
+    } finally {
+      env.API_BASE_URL = previous;
+    }
   });
 
   it("sin destino alternativo no duplica la petición", async () => {
