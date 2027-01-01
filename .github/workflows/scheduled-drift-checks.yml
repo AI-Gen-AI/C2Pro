@@ -96,3 +96,26 @@ jobs:
           retention-days: 3
           name: scheduled-drift-check-report
           path: apps/api/scheduled-drift-checks.xml
+
+  # Safety net for the pilot's operational alerts.
+  #
+  # `.github/workflows/ops-alerts.yml` owns the 15-minute schedule, but GitHub
+  # does not always fire a scheduled workflow (many schedules in the same
+  # repository, platform load), and an alert that depends on a cron that never
+  # runs is not an alert. This job asks for one run every six hours, from a
+  # schedule that has been firing, so the pilot is probed even when its own
+  # cron stays quiet. It only dispatches: the probe, the thresholds and the
+  # issue all stay in ops-alerts.yml.
+  ops-alerts-safety-net:
+    name: Relanzar las alertas del piloto
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Disparar ops-alerts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run ops-alerts.yml --repo "$REPO" --ref main
