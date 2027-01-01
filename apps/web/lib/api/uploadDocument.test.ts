@@ -456,4 +456,33 @@ describe("uploadDocument", () => {
     // Aceptada no se repite: un único POST.
     expect(posts).toBe(1);
   });
+
+  it("un 500 que sí llega con CORS se informa con su código: no es un estado desconocido", async () => {
+    // Contrato con el arreglo del backend (#1574): cuando el 500 sale con cabeceras CORS el
+    // navegador sí lee la respuesta, así que la persona ve el código y no «no sabemos».
+    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          headers: new Headers({ "access-control-allow-origin": "https://c2pro.io" }),
+          json: vi.fn().mockResolvedValue({ error_code: "INTERNAL_SERVER_ERROR" }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    const error = await uploadDocument("proj_live_001", file, "contract").catch((e: Error) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("500");
+    expect((error as Error).message).not.toBe(UPLOAD_UNKNOWN_STATE_MESSAGE);
+    expect((error as Error).name).not.toBe("UploadUnknownStateError");
+  });
 });
