@@ -10,6 +10,9 @@ Same rule the read endpoint derives for the screen (``effective_consent``): the 
 decision is a grant, and the authorization it references is registered, not revoked and inside its
 validity window. An unreadable answer is ``False``: retrying stays blocked rather than sending
 documents out without proven consent.
+
+A project declared synthetic (audited mark, ADR-038) needs no customer authorization at all, so
+its documents are not blocked for lack of one.
 """
 from __future__ import annotations
 
@@ -18,10 +21,16 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.projects.adapters.persistence.project_synthetic_declaration import (
+    read_project_synthetic_declared,
+)
+
 
 async def read_ai_consent_granted(
     session: AsyncSession, tenant_id: UUID, project_id: UUID
 ) -> bool:
+    if await read_project_synthetic_declared(session, tenant_id, project_id):
+        return True
     last = (
         await session.execute(
             text(

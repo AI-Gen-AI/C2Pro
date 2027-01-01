@@ -59,4 +59,7 @@ def test_the_view_model_keeps_identifiers_and_never_evidence_text() -> None:
         "caller_is_project_ai_admin",
         "available_authorizations",
         "assigned_admins",
+        "synthetic_declared",
+        "synthetic_declared_at",
+        "synthetic_declared_by",
     }

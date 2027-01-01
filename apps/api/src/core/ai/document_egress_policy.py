@@ -23,6 +23,10 @@ class EgressPath(StrEnum):
 class EgressBasis(StrEnum):
     CUSTOMER_AUTHORIZATION = "customer_authorization"
     VERIFIED_CORPUS = "verified_corpus"
+    # The project is declared synthetic/test (audited mark, ADR-038): there is no client whose
+    # authorization to obtain, so only the customer consent is waived. The destination
+    # attestation still applies.
+    PROJECT_SYNTHETIC = "project_synthetic"
 
 
 class EgressBlocked(RuntimeError):
@@ -134,6 +138,7 @@ def authorize_wire(
     credential: str,
     store: bool | None,
     now: datetime,
+    project_synthetic: bool = False,
 ) -> EgressBasis:
     """Require explicit proof for the destination that is about to receive document data."""
     provider = _ENDPOINTS[path].get(endpoint)
@@ -147,7 +152,7 @@ def authorize_wire(
         raise EgressBlocked()
     if synthetic:
         return EgressBasis.VERIFIED_CORPUS
-    if not consent_enabled:
+    if not consent_enabled and not project_synthetic:
         raise EgressBlocked()
     attestation = _path_attestation(path, attestation_json)
     digest = attestation["credential_sha256"]
@@ -164,7 +169,9 @@ def authorize_wire(
         or not compare_digest(digest, sha256(credential.encode("utf-8")).hexdigest())
     ):
         raise EgressBlocked()
-    return EgressBasis.CUSTOMER_AUTHORIZATION
+    return (
+        EgressBasis.PROJECT_SYNTHETIC if project_synthetic else EgressBasis.CUSTOMER_AUTHORIZATION
+    )
 
 
 def require_usable_attestation(path: EgressPath, raw: str | None, now: datetime) -> None:

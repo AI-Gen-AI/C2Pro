@@ -34,6 +34,9 @@ from src.core.processing_authority import (
     current_authority,
     verify_under_document_lock,
 )
+from src.projects.adapters.persistence.project_synthetic_declaration import (
+    read_project_synthetic_declared,
+)
 
 logger = structlog.get_logger()
 ATTESTATIONS = "C2PRO_GRAPH_AI_PROCESSOR_ATTESTATIONS"
@@ -82,7 +85,8 @@ def require_document_egress_context() -> None:
 
 
 def require_live_customer_evidence(deadline: datetime | None) -> None:
-    # None is reserved for a verified synthetic fixture, not missing evidence.
+    # None is reserved for a verified synthetic fixture or a project declared synthetic, not for
+    # missing evidence.
     if deadline is not None and datetime.now(UTC) >= deadline:
         raise EgressBlocked()
 
@@ -136,7 +140,9 @@ async def _projection_verified(state: Mapping[str, Any]) -> None:
 
 
 @asynccontextmanager
-async def _locked_disclosure(scope: _Disclosure) -> AsyncIterator[tuple[bool, datetime | None]]:
+async def _locked_disclosure(
+    scope: _Disclosure,
+) -> AsyncIterator[tuple[bool, bool, datetime | None]]:
     auth = scope.authority
     if current_authority() != auth:
         raise EgressBlocked()
@@ -171,10 +177,16 @@ async def _locked_disclosure(scope: _Disclosure) -> AsyncIterator[tuple[bool, da
                 raise EgressBlocked()
             await verify_under_document_lock(session, auth)
             synthetic = is_corpus_revision(blob_hash=blob, operator_json=os.getenv(CORPUS))
+            # A project marked synthetic is audited in the same transaction as the send, so the
+            # mark cannot change between this read and the dispatch below.
+            project_synthetic = not synthetic and await read_project_synthetic_declared(
+                session, auth.tenant_id, scope.project_id,
+            )
             deadline = None if synthetic else await _customer_deadline(
                 session, tenant=auth.tenant_id, project=scope.project_id, path=scope.path,
+                project_synthetic=project_synthetic,
             )
-            yield synthetic, deadline
+            yield synthetic, project_synthetic, deadline
     except (SQLAlchemyError, ProcessingAuthorityLost):
         raise EgressBlocked() from None
 
@@ -191,32 +203,42 @@ async def _lock_project(session: AsyncSession, *, tenant: UUID, project: UUID) -
 
 async def _customer_deadline(
     session: AsyncSession, *, tenant: UUID, project: UUID, path: EgressPath,
-) -> datetime:
-    deadline = await session.scalar(
-        text("""
-        SELECT c.valid_until
-        FROM (
-            SELECT kind, customer_authorization_ref
-            FROM public.project_ai_authorization_events
-            WHERE tenant_id=:tenant AND project_id=:project
-            ORDER BY project_sequence DESC LIMIT 1
-        ) latest
-        JOIN public.project_ai_customer_authorizations c
-          ON c.tenant_id=:tenant AND c.project_id=:project
-          AND c.id=latest.customer_authorization_ref
-        WHERE latest.kind='grant' AND c.revoked_at IS NULL
-          AND c.valid_from <= clock_timestamp() AND clock_timestamp() < c.valid_until
-        """), {"tenant": tenant, "project": project},
-    )
-    if not isinstance(deadline, datetime):
-        raise EgressBlocked()
+    project_synthetic: bool = False,
+) -> datetime | None:
+    """The live customer consent, or ``None`` when the project is declared synthetic.
+
+    Only the customer authorization is waived by the mark: the destination attestation is checked
+    either way, because it attests the provider account and not the client's permission.
+    """
+    deadline: datetime | None = None
+    if not project_synthetic:
+        deadline = await session.scalar(
+            text("""
+            SELECT c.valid_until
+            FROM (
+                SELECT kind, customer_authorization_ref
+                FROM public.project_ai_authorization_events
+                WHERE tenant_id=:tenant AND project_id=:project
+                ORDER BY project_sequence DESC LIMIT 1
+            ) latest
+            JOIN public.project_ai_customer_authorizations c
+              ON c.tenant_id=:tenant AND c.project_id=:project
+              AND c.id=latest.customer_authorization_ref
+            WHERE latest.kind='grant' AND c.revoked_at IS NULL
+              AND c.valid_from <= clock_timestamp() AND clock_timestamp() < c.valid_until
+            """), {"tenant": tenant, "project": project},
+        )
+        if not isinstance(deadline, datetime):
+            raise EgressBlocked()
     require_usable_attestation(path, os.getenv(ATTESTATIONS), datetime.now(UTC))
     require_live_customer_evidence(deadline)
     return deadline
 
 
 @asynccontextmanager
-async def _locked_rag(scope: _RagDisclosure) -> AsyncIterator[tuple[bool, datetime | None]]:
+async def _locked_rag(
+    scope: _RagDisclosure,
+) -> AsyncIterator[tuple[bool, bool, datetime | None]]:
     worker = scope.worker
     if current_authority() != worker:
         raise EgressBlocked()
@@ -248,10 +270,14 @@ async def _locked_rag(scope: _RagDisclosure) -> AsyncIterator[tuple[bool, dateti
                 synthetic = source.parsed_from_verified_corpus and is_corpus_revision(
                     blob_hash=blob, operator_json=os.getenv(CORPUS),
                 )
+            project_synthetic = not synthetic and await read_project_synthetic_declared(
+                session, scope.tenant_id, scope.project_id,
+            )
             deadline = None if synthetic else await _customer_deadline(
                 session, tenant=scope.tenant_id, project=scope.project_id, path=scope.path,
+                project_synthetic=project_synthetic,
             )
-            yield synthetic, deadline
+            yield synthetic, project_synthetic, deadline
     except (SQLAlchemyError, ProcessingAuthorityLost):
         raise EgressBlocked() from None
 
@@ -314,7 +340,7 @@ async def document_wire_guard(
     if scope is None:
         raise EgressBlocked()
     locked = _locked_rag(scope) if isinstance(scope, _RagDisclosure) else _locked_disclosure(scope)
-    async with locked as (synthetic, deadline):
+    async with locked as (synthetic, project_synthetic, deadline):
         basis = authorize_wire(
             path=scope.path,
             synthetic=synthetic,
@@ -325,6 +351,7 @@ async def document_wire_guard(
             credential=credential,
             store=store,
             now=datetime.now(UTC),
+            project_synthetic=project_synthetic,
         )
         logger.info(
             "document_ai_dispatch_authorized",
@@ -332,6 +359,7 @@ async def document_wire_guard(
             project_id=str(scope.project_id),
             path=scope.path.value,
             basis=basis.value,
+            project_synthetic=project_synthetic,
         )
         require_live_customer_evidence(deadline)
         yield deadline

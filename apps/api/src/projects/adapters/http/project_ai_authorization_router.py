@@ -21,6 +21,9 @@ from src.projects.adapters.persistence.project_ai_authorization import (
     ProjectAiGrantDenied,
     RevocationReason,
 )
+from src.projects.adapters.persistence.project_synthetic_declaration import (
+    read_project_synthetic_declaration,
+)
 
 
 class _ClosedErrors(APIRoute):
@@ -73,6 +76,12 @@ class ProjectAiAuthorizationView(BaseModel):
     caller_is_project_ai_admin: bool
     available_authorizations: list[dict[str, str]] = []
     assigned_admins: int = 0
+    # A project declared synthetic/test does not need the customer authorization (ADR-038). The
+    # mark is audited; who set it is shown only to the project's AI administrators, like the
+    # evidence locators.
+    synthetic_declared: bool = False
+    synthetic_declared_at: str | None = None
+    synthetic_declared_by: str | None = None
 
 
 class GrantProjectAi(BaseModel):
@@ -158,6 +167,7 @@ async def read_project_ai_authorization(
             ),
             {"tenant": tenant_id, "project": project_id},
         )
+        synthetic = await read_project_synthetic_declaration(session, tenant_id, project_id)
 
     is_project_ai_admin = is_admin is not None
     available_ids = {str(row[0]) for row in available}
@@ -189,6 +199,17 @@ async def read_project_ai_authorization(
             for row in available
         ],
         assigned_admins=int(admins or 0),
+        synthetic_declared=synthetic.declared,
+        synthetic_declared_at=(
+            synthetic.declared_at.isoformat()
+            if synthetic.declared and synthetic.declared_at is not None
+            else None
+        ),
+        synthetic_declared_by=(
+            synthetic.operator_identity
+            if synthetic.declared and is_project_ai_admin
+            else None
+        ),
     )
 
 
