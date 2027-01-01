@@ -392,4 +392,39 @@ describe("uploadDocument", () => {
       name: "UploadUnknownStateError",
     });
   });
+
+  it("si la sesión cambia mientras se refresca, la subida no se repite bajo otra identidad", async () => {
+    const { uploadDocument } = await import("./index");
+    const { setAuthContext, setAuthTokenRefresher } = await import("./auth-refresh");
+
+    setAuthContext({ userId: "u1", sessionId: "s1", orgId: null, tenantId: "tenant-001" });
+
+    let posts = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts += 1;
+        return Promise.resolve({ ok: false, status: 401, json: vi.fn().mockResolvedValue({}) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    setAuthTokenRefresher(async () => {
+      // Otra persona inicia sesión mientras se refresca el token.
+      setAuthContext({ userId: "u2", sessionId: "s2", orgId: null, tenantId: "tenant-001" });
+      return "tok-otra-sesion";
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toMatchObject({
+      name: "AuthContextChangedError",
+    });
+    // Un único POST: la subida no se repite con las credenciales de otra sesión.
+    expect(posts).toBe(1);
+
+    setAuthTokenRefresher(null);
+    setAuthContext(null);
+  });
 });
