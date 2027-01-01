@@ -219,6 +219,28 @@ export default defineConfig({
       },
     },
     {
+      // PILOTO UAT: el mismo recorrido M-5b contra la deployment real. Sin webServer
+      // (PLAYWRIGHT_SKIP_WEBSERVER=1), con la cabecera de bypass de Vercel y con la identidad de
+      // Clerk resuelta por la API (en el piloto el formulario tiene CAPTCHA y no se puede usar).
+      name: "piloto-uat",
+      testMatch: [/(^|[\\/])buyer-journey-empty-project\.spec\.ts$/],
+      use: {
+        ...devices["Desktop Chrome"],
+        actionTimeout: 90_000,
+        navigationTimeout: 90_000,
+        ...(process.env.PILOT_VERCEL_BYPASS_SECRET
+          ? {
+              extraHTTPHeaders: {
+                "x-vercel-protection-bypass": process.env.PILOT_VERCEL_BYPASS_SECRET,
+                "x-vercel-set-bypass-cookie": "true",
+              },
+            }
+          : {}),
+      },
+      dependencies: ["global-setup"],
+      metadata: { suite: "PILOTO-UAT-RECORRIDO", type: "pilot-evidence" },
+    },
+    {
       // G1 PILOT: read-only Clerk A/B against a deployed Railway API, no HITL writes.
       // It is NOT part of an ordinary UI suite, isolated S7 fixture, or UAT sign-off.
       name: "pilot-clerk-readonly",

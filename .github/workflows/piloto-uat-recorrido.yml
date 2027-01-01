@@ -1,0 +1,101 @@
+# Recorrido del comprador contra el PILOTO desplegado (https://c2pro-jv1-uat-aigen.vercel.app).
+#
+# Qué es distinto del carril aislado: aquí no se levanta nada en local. El navegador habla con la
+# deployment real, con su base de datos, su worker y su proveedor de IA. El acceso pasa por la
+# protección de Vercel con la cabecera de bypass, y la identidad de Clerk se resuelve por la API
+# de Clerk (ticket), no por el formulario: en el piloto el formulario exige CAPTCHA y ahí no se
+# puede usar.
+#
+# Este carril es EVIDENCIA del piloto, no sustituye a la aceptación ni fusiona nada.
+name: Piloto UAT · recorrido
+
+on:
+  push:
+    branches:
+      - 'test/jan-p0-piloto-*'
+  workflow_dispatch:
+
+concurrency:
+  group: piloto-uat-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  recorrido:
+    name: Recorrido contra el piloto
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      PILOT_VERCEL_BYPASS_SECRET: ${{ secrets.PILOT_VERCEL_BYPASS_SECRET }}
+      PILOT_BASE_URL: https://c2pro-jv1-uat-aigen.vercel.app
+      PLAYWRIGHT_BASE_URL: https://c2pro-jv1-uat-aigen.vercel.app
+      PLAYWRIGHT_SKIP_WEBSERVER: '1'
+      E2E_CLERK_USER_EMAIL: testuser@c2pro.com
+      BUYER_JOURNEY_AI_GATE: real
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Antes de gastar minutos: ¿la instancia de Clerk del repo es la del piloto? ¿el bypass
+      # entra? ¿existe la identidad de prueba en esa instancia?
+      - name: Instancia de Clerk, bypass e identidad
+        run: |
+          set -euo pipefail
+          node -e '
+            const key = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "";
+            if (!key.startsWith("pk_")) { console.log("pk_ausente"); process.exit(1); }
+            const body = key.replace(/^pk_(test|live)_/, "");
+            const domain = Buffer.from(body, "base64").toString("utf8").split("$")[0];
+            console.log("clerk_frontend_api=" + domain);
+            console.log("modo=" + (key.startsWith("pk_test_") ? "development" : "production"));
+          '
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            -H "x-vercel-protection-bypass: ${PILOT_VERCEL_BYPASS_SECRET}" \
+            "${PILOT_BASE_URL}/sign-in")
+          echo "piloto_sign_in_http=${code}"
+          test "${code}" = "200" || { echo "::error::El piloto no responde con la cabecera de bypass"; exit 1; }
+          usuarios=$(curl -fsS "https://api.clerk.com/v1/users?email_address=${E2E_CLERK_USER_EMAIL}" \
+            -H "Authorization: Bearer ${CLERK_SECRET_KEY}" | jq 'length')
+          echo "usuarios_de_prueba_en_la_instancia=${usuarios}"
+          test "${usuarios}" -ge 1 || { echo "::error::La identidad de prueba no existe en la instancia de Clerk del repo"; exit 1; }
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-node-web
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Recorrido M-5b contra el piloto
+        id: recorrido
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-uat-results.json
+        run: ./node_modules/.bin/playwright test --project=piloto-uat --workers=1 --reporter=list,json
+
+      - name: Resumen del informe
+        if: always()
+        working-directory: apps/web
+        run: |
+          report=playwright-report/piloto-uat-results.json
+          if [ -f "$report" ]; then
+            jq -r '"pruebas=\(.stats.expected) inesperadas=\(.stats.unexpected) omitidas=\(.stats.skipped) duración=\(.stats.duration)ms", (.suites[]?.specs[]? | "  - \(.title): \(.ok)")' "$report" || cat "$report"
+          else
+            echo "el informe no existe: el paso del recorrido no llegó a ejecutarse"
+          fi
+
+      - name: Artifacts del recorrido
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: piloto-uat-recorrido-${{ github.run_id }}
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+          if-no-files-found: warn
