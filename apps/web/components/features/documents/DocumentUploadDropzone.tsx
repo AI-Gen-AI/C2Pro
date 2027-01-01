@@ -73,6 +73,10 @@ function isUnknownUploadState(error: unknown): boolean {
   return error instanceof Error && error.name === "UploadUnknownStateError";
 }
 
+function isAcceptedWithoutDetails(error: unknown): boolean {
+  return error instanceof Error && error.name === "UploadAcceptedWithoutDetailsError";
+}
+
 function formatUploadFailureMessage(error: unknown): string {
   // Estado incierto: no se sabe si el servidor guardó el archivo. El mensaje lo dice tal cual y
   // no se adorna con «no se pudo completar», que afirmaría algo que no consta.
@@ -191,25 +195,42 @@ export function DocumentUploadDropzone({
     // only requests that have not been accepted if a later request fails, so
     // retrying cannot create duplicate documents/revisions for earlier successes.
     const acceptedUploads: StagedUpload[] = [];
+    let acceptedWithoutDetails = 0;
     try {
       for (const staged of stagedUploads) {
         const { file, documentType } = staged;
         setStatusMessage(`Subiendo: ${file.name}`);
         const freshToken = await getToken();
-        await uploadDocument(
-          projectId,
-          file,
-          documentType,
-          freshToken ? { token: freshToken } : undefined,
-        );
+        try {
+          await uploadDocument(
+            projectId,
+            file,
+            documentType,
+            freshToken ? { token: freshToken } : undefined,
+          );
+        } catch (error) {
+          // 2xx con cuerpo ilegible: el servidor aceptó, así que el archivo sale de la cola. No se
+          // vuelve a subir; se pide mirar la lista para saber cuál es.
+          if (!isAcceptedWithoutDetails(error)) {
+            throw error;
+          }
+          acceptedWithoutDetails += 1;
+        }
         acceptedUploads.push(staged);
       }
       setMessage(
-        `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
+        acceptedWithoutDetails > 0
+          ? `Subida aceptada para ${stagedUploads.length} archivo(s). De ${acceptedWithoutDetails} no se pudo leer la respuesta del servidor: revisa la lista de documentos. Aún falta que se procesen.`
+          : `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
       );
       setStatusMessage("Subida aceptada");
       setStagedUploads([]);
-      onUploadComplete?.();
+      // El registro se refresca siempre; si el refresco falla, no cambia lo que ya se ha dicho.
+      try {
+        onUploadComplete?.();
+      } catch {
+        setStatusMessage("Subida aceptada; no se pudo refrescar la lista");
+      }
     } catch (error) {
       if (acceptedUploads.length > 0) {
         const remainingCount = stagedUploads.length - acceptedUploads.length;
@@ -225,13 +246,21 @@ export function DocumentUploadDropzone({
         setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes`);
         // A partial success refreshes the document register but MUST NOT close
         // the parent's upload dialog: its remaining staged files need retry.
-        onPartialUploadAccepted?.();
+        try {
+          onPartialUploadAccepted?.();
+        } catch {
+          setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes (no se pudo refrescar la lista)`);
+        }
       } else if (isUnknownUploadState(error)) {
         // Ni aceptada ni fallida: se refresca el registro para que se pueda comprobar y el
         // diálogo sigue abierto con el archivo preparado, sin reintentar a ciegas.
         setMessage(formatUploadFailureMessage(error));
         setStatusMessage("Lista actualizada: comprueba si el archivo llegó antes de reintentar");
-        onPartialUploadAccepted?.();
+        try {
+          onPartialUploadAccepted?.();
+        } catch {
+          setStatusMessage("Comprueba si el archivo llegó antes de reintentar (no se pudo refrescar la lista)");
+        }
       } else {
         setMessage(formatUploadFailureMessage(error));
         setStatusMessage("");

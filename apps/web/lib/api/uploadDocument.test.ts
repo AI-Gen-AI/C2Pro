@@ -427,4 +427,33 @@ describe("uploadDocument", () => {
     setAuthTokenRefresher(null);
     setAuthContext(null);
   });
+
+  it("202 con cuerpo ilegible: la subida está aceptada y se dice así, sin reintentar", async () => {
+    const { uploadDocument, UPLOAD_ACCEPTED_UNREADABLE_MESSAGE } = await import("./index");
+
+    let posts = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts += 1;
+        // 2xx: el servidor aceptó. El cuerpo llega cortado o ilegible.
+        return Promise.resolve({
+          ok: true,
+          status: 202,
+          json: vi.fn().mockRejectedValue(new SyntaxError("Unexpected end of JSON input")),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toMatchObject({
+      name: "UploadAcceptedWithoutDetailsError",
+      message: UPLOAD_ACCEPTED_UNREADABLE_MESSAGE,
+    });
+    // Aceptada no se repite: un único POST.
+    expect(posts).toBe(1);
+  });
 });

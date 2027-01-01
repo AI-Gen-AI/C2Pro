@@ -536,4 +536,67 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
     expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
   });
+
+  it("respuesta aceptada con cuerpo ilegible: sale de la cola, se dice aceptada y se pide revisar la lista", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "El servidor aceptó la subida, pero no se pudo leer su respuesta. Revisa la lista de documentos antes de volver a subir el archivo.",
+        ),
+        { name: "UploadAcceptedWithoutDetailsError" },
+      ),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+
+    render(
+      <DocumentUploadDropzone projectId="proj_ilegible" onUploadComplete={onUploadComplete} />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("aceptado.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/subida aceptada para 1 archivo\(s\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo leer la respuesta del servidor/i)).toBeInTheDocument();
+    // El archivo aceptado sale de la cola: no se vuelve a subir.
+    expect(screen.queryByText("aceptado.pdf")).not.toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el refresco de la lista falla, el estado incierto se sigue diciendo y la interfaz no se rompe", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn(() => {
+      throw new Error("el refresco falló");
+    });
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_roto"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no sabemos si la subida llegó: el servidor no respondió/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo refrescar la lista/i)).toBeInTheDocument();
+    // El archivo sigue preparado y no se ha reintentado solo.
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+  });
 });

@@ -259,6 +259,21 @@ export const UPLOAD_UNKNOWN_STATE_MESSAGE =
  * Error con nombre propio para que la interfaz distinga «no sabemos» de un fallo con código: en el
  * primer caso se refresca el registro y no se cierra el diálogo; en el segundo se informa y ya está.
  */
+export const UPLOAD_ACCEPTED_UNREADABLE_MESSAGE =
+  "El servidor aceptó la subida, pero no se pudo leer su respuesta. Revisa la lista de documentos antes de volver a subir el archivo.";
+
+/**
+ * El servidor contestó 2xx (aceptada) pero el cuerpo no se pudo leer. No es un fallo: la subida
+ * está aceptada y el archivo llegó. Lo que falta es el identificador del documento, así que se dice
+ * eso y se pide mirar la lista, en vez de dar la subida por fallida e invitar a repetirla.
+ */
+export class UploadAcceptedWithoutDetailsError extends Error {
+  constructor(cause?: unknown) {
+    super(UPLOAD_ACCEPTED_UNREADABLE_MESSAGE, { cause });
+    this.name = "UploadAcceptedWithoutDetailsError";
+  }
+}
+
 export class UploadUnknownStateError extends Error {
   constructor(cause?: unknown) {
     super(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause });
@@ -378,7 +393,12 @@ export async function uploadDocument(
     return throwUploadFailure(response, requestKey, explicitIsCurrentSession);
   }
 
-  return response.json();
+  try {
+    return (await response.json()) as UploadedDocument;
+  } catch (error) {
+    // 2xx con cuerpo ilegible: aceptada, sin detalles.
+    throw new UploadAcceptedWithoutDetailsError(error);
+  }
 }
 
 /**
