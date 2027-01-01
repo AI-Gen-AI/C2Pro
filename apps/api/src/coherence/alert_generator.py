@@ -347,6 +347,13 @@ class AlertGenerator:
             "low": AlertSeverity.LOW,
         }
 
+        from src.analysis.domain.selective_review import enabled, proposed_severity
+
+        if enabled() and risk_item.get("severity") is None:
+            proposed = proposed_severity(risk_item)
+            if proposed is not None:
+                return severity_mapping[proposed.lower()]
+
         for field in ("severity", "impact_level", "impact"):
             value = risk_item.get(field)
             if isinstance(value, str):

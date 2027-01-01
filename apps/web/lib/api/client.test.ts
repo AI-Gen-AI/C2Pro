@@ -64,6 +64,12 @@ vi.mock("axios/dist/browser/axios.cjs", () => ({
 }));
 
 import {
+  setAuthTokenRefresher,
+  isRequestTimeoutError,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  LONG_REQUEST_TIMEOUT_MS,
+} from "./auth-refresh";
+import {
   apiClient,
   orvalApiClient,
   resetAuthFailureStateForTests,
@@ -90,11 +96,17 @@ vi.mock("@/lib/ui/toast", () => ({
   showToast: mockedToast,
 }));
 
+const createCallArgs = mockedAxiosModule.create.mock.calls.map(
+  (call) => (call as unknown as unknown[])[0],
+);
+
 describe("apiClient auth interceptor", () => {
   let redirectSpy: () => void;
   let currentPathname = "/";
 
   afterEach(() => {
+    setAuthTokenRefresher(null);
+    mockedAxiosClient.request.mockReset();
     mockedStore.clear.mockClear();
     mockedToast.mockClear();
     setBrowserLocationAdapterForTests(null);
@@ -197,7 +209,7 @@ describe("apiClient auth interceptor", () => {
     });
 
     expect(mockedStore.clear).toHaveBeenCalledTimes(1);
-    expect(mockedToast).toHaveBeenCalledWith("Session expired or invalid");
+    expect(mockedToast).toHaveBeenCalledWith("Tu sesión ha caducado. Vuelve a iniciar sesión.");
     expect(redirectSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -212,7 +224,7 @@ describe("apiClient auth interceptor", () => {
     });
 
     expect(mockedStore.clear).toHaveBeenCalledTimes(1);
-    expect(mockedToast).toHaveBeenCalledWith("Session expired or invalid");
+    expect(mockedToast).toHaveBeenCalledWith("Tu sesión ha caducado. Vuelve a iniciar sesión.");
     expect(redirectSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -260,5 +272,137 @@ describe("apiClient auth interceptor", () => {
     expect(mockedStore.clear).toHaveBeenCalledTimes(1);
     expect(mockedToast).not.toHaveBeenCalled();
     expect(redirectSpy).not.toHaveBeenCalled();
+  });
+
+  describe("401 refresh-and-retry", () => {
+    type Rejected = (error: unknown) => Promise<unknown>;
+
+    it("refreshes the token and replays the request once, without signing the user out", async () => {
+      currentPathname = "/projects";
+      setAuthTokenRefresher(vi.fn().mockResolvedValue("fresh-token"));
+      mockedAxiosClient.request.mockResolvedValue({ data: { ok: true } });
+
+      const config = { headers: {} as Record<string, string>, url: "/projects" };
+      const result = await (getRejectedHandler() as unknown as Rejected)({
+        response: { status: 401 },
+        config,
+      });
+
+      expect(result).toEqual({ data: { ok: true } });
+      expect(mockedAxiosClient.request).toHaveBeenCalledTimes(1);
+      expect(mockedAxiosClient.request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _authRetried: true,
+          headers: expect.objectContaining({ Authorization: "Bearer fresh-token" }),
+        }),
+      );
+      expect(mockedStore.clear).not.toHaveBeenCalled();
+      expect(mockedToast).not.toHaveBeenCalled();
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
+
+    it("signs out with the Spanish toast only when the retried request is also rejected with 401", async () => {
+      currentPathname = "/projects";
+      const refresher = vi.fn().mockResolvedValue("fresh-token");
+      setAuthTokenRefresher(refresher);
+      const rejected = getRejectedHandler() as unknown as Rejected;
+      // The replay goes back through the interceptor, exactly as axios does.
+      mockedAxiosClient.request.mockImplementation((cfg: unknown) =>
+        rejected({ response: { status: 401 }, config: cfg }),
+      );
+
+      await expect(
+        rejected({ response: { status: 401 }, config: { headers: {} } }),
+      ).rejects.toMatchObject({ response: { status: 401 } });
+
+      expect(refresher).toHaveBeenCalledTimes(1);
+      expect(mockedAxiosClient.request).toHaveBeenCalledTimes(1);
+      expect(mockedStore.clear).toHaveBeenCalledTimes(1);
+      expect(mockedToast).toHaveBeenCalledWith(
+        "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+      );
+      expect(redirectSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("signs out immediately when the token cannot be refreshed", async () => {
+      currentPathname = "/projects";
+      setAuthTokenRefresher(vi.fn().mockResolvedValue(null));
+
+      await expect(
+        (getRejectedHandler() as unknown as Rejected)({
+          response: { status: 401 },
+          config: { headers: {} },
+        }),
+      ).rejects.toMatchObject({ response: { status: 401 } });
+
+      expect(mockedAxiosClient.request).not.toHaveBeenCalled();
+      expect(redirectSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("shares one refresh between concurrent 401s", async () => {
+      currentPathname = "/projects";
+      const refresher = vi.fn().mockResolvedValue("fresh-token");
+      setAuthTokenRefresher(refresher);
+      mockedAxiosClient.request.mockResolvedValue({ data: 1 });
+      const rejected = getRejectedHandler() as unknown as Rejected;
+
+      await Promise.all([
+        rejected({ response: { status: 401 }, config: { headers: {} } }),
+        rejected({ response: { status: 401 }, config: { headers: {} } }),
+        rejected({ response: { status: 401 }, config: { headers: {} } }),
+      ]);
+
+      expect(refresher).toHaveBeenCalledTimes(1);
+      expect(mockedAxiosClient.request).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("request timeout", () => {
+    it("creates the client with a 30 s default timeout", () => {
+      expect(DEFAULT_REQUEST_TIMEOUT_MS).toBe(30_000);
+      expect(createCallArgs[0]).toMatchObject({ timeout: 30_000 });
+    });
+
+    it("widens the timeout for blob downloads and FormData uploads only", async () => {
+      const handler = (
+        apiClient as unknown as {
+          interceptors: {
+            request: {
+              handlers: Array<{
+                fulfilled: (c: Record<string, unknown>) => Promise<Record<string, unknown>>;
+              }>;
+            };
+          };
+        }
+      ).interceptors.request.handlers[0].fulfilled;
+
+      const json = await handler({ headers: {}, timeout: 30_000 });
+      const blob = await handler({ headers: {}, timeout: 30_000, responseType: "blob" });
+      const upload = await handler({ headers: {}, timeout: 30_000, data: new FormData() });
+      const explicit = await handler({ headers: {}, timeout: 5_000, responseType: "blob" });
+
+      expect(json.timeout).toBe(30_000);
+      expect(blob.timeout).toBe(LONG_REQUEST_TIMEOUT_MS);
+      expect(upload.timeout).toBe(LONG_REQUEST_TIMEOUT_MS);
+      expect(explicit.timeout).toBe(5_000);
+    });
+
+    it("recognises axios and fetch timeouts", () => {
+      expect(isRequestTimeoutError({ code: "ECONNABORTED" })).toBe(true);
+      expect(isRequestTimeoutError({ name: "RequestTimeoutError" })).toBe(true);
+      expect(isRequestTimeoutError(new Error("boom"))).toBe(false);
+    });
+
+    it("does not sign the user out on a timeout", async () => {
+      currentPathname = "/projects";
+      const error = { code: "ECONNABORTED", message: "timeout of 30000ms exceeded" };
+
+      await expect(
+        (getRejectedHandler() as unknown as (e: unknown) => Promise<unknown>)(error),
+      ).rejects.toBe(error);
+
+      expect(mockedStore.clear).not.toHaveBeenCalled();
+      expect(redirectSpy).not.toHaveBeenCalled();
+    });
   });
 });

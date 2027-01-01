@@ -33,6 +33,6 @@ describe("PQ-HITL-06 structured source links", () => {
     expect(links[0].href).toBe(
       "/projects/p%2F..%2Fx/evidence?documentId=doc%3Fx%3D1&revisionId=rev%26y%3D2&highlightId=c%231",
     );
-    expect(links[0].label).toBe("Inspect cited clause §5.2");
+    expect(links[0].label).toBe("Ver la cláusula citada §5.2");
   });
 });

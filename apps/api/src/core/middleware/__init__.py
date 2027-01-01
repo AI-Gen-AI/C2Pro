@@ -18,6 +18,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "RequestLoggingMiddleware":  ("src.core.middleware.request_logging", "RequestLoggingMiddleware"),
     "RateLimitMiddleware":       ("src.core.middleware.rate_limiter", "RateLimitMiddleware"),
     "APIContractMiddleware":     ("src.core.middleware.api_contract", "APIContractMiddleware"),
+    "UnhandledErrorMiddleware":  ("src.core.middleware.unhandled_errors", "UnhandledErrorMiddleware"),
     "ClerkAuthMiddleware":       ("src.core.middleware.clerk_auth", "ClerkAuthMiddleware"),
     "ClerkTokenVerificationError": ("src.core.middleware.clerk_auth", "ClerkTokenVerificationError"),
     "ClerkUser":                 ("src.core.middleware.clerk_auth", "ClerkUser"),

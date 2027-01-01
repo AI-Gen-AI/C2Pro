@@ -43,6 +43,13 @@ const nextConfig = {
     );
     return config;
   },
+  async redirects() {
+    return [
+      { source: "/projects/:id/schedule", destination: "/projects/:id/schedule/changes", permanent: false },
+      { source: "/projects/:id/changes", destination: "/projects/:id/schedule/changes", permanent: false },
+      { source: "/projects/:id/changes/:documentId/:revisionId", destination: "/projects/:id/schedule/changes/:documentId/:revisionId", permanent: false },
+    ];
+  },
   async rewrites() {
     return [
       {

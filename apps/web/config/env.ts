@@ -58,6 +58,11 @@ export const env = {
   COHERENCE_BASE_URL,
   IS_DEMO: process.env.NEXT_PUBLIC_APP_MODE === "demo",
   IS_DEV: process.env.NODE_ENV === "development",
+  /**
+   * Pilot: the evidence screen shows the document and its highlighted quote only. The relationship graph /
+   * 3D view and the extracted-data panel are hidden (not removed) while this is "1".
+   */
+  PILOT_EVIDENCE_MINIMAL: process.env.NEXT_PUBLIC_C2PRO_PILOT_EVIDENCE_MINIMAL === "1",
   FEATURE_INTERNAL_DASHBOARDS:
     process.env.NEXT_PUBLIC_FEATURE_INTERNAL_DASHBOARDS === "true",
   FEATURE_PHASE2_MODULES:

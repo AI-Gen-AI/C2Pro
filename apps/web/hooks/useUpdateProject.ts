@@ -12,6 +12,8 @@ export function useUpdateProject() {
       mutation: {
         onSettled: async () => {
           await queryClient.invalidateQueries({ queryKey: ["projects"] });
+          // The project header (Resumen "Fase" badge) reads ["project", id].
+          await queryClient.invalidateQueries({ queryKey: ["project"] });
         },
       },
     },

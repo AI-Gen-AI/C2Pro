@@ -27,97 +27,97 @@ const NODES: AnalysisNode[] = [
   {
     id: "document_ingestion",
     name: "N1",
-    description: "Document Ingestion",
+    description: "Carga de los documentos",
     status: "pending",
   },
   {
     id: "pii_anonymizer",
     name: "N2",
-    description: "PII Anonymization",
+    description: "Anonimización de datos personales",
     status: "pending",
   },
   {
     id: "router",
     name: "N3",
-    description: "Analysis Router",
+    description: "Selección del tipo de análisis",
     status: "pending",
   },
   {
     id: "risk_extractor",
     name: "N4",
-    description: "Risk Extraction",
+    description: "Extracción de riesgos",
     status: "pending",
   },
   {
     id: "wbs_extractor",
     name: "N5",
-    description: "WBS Extraction",
+    description: "Extracción del desglose (WBS)",
     status: "pending",
   },
   {
     id: "stakeholder_extractor",
     name: "N6",
-    description: "Stakeholder Extraction",
+    description: "Identificación de partes interesadas",
     status: "pending",
   },
   {
     id: "raci_generator",
     name: "N7",
-    description: "RACI Generator",
+    description: "Generación de la matriz RACI",
     status: "pending",
   },
   {
     id: "coherence_scorer",
     name: "N8",
-    description: "Coherence Scoring",
+    description: "Cálculo del índice de coherencia",
     status: "pending",
   },
   {
     id: "budget_parser",
     name: "N9",
-    description: "Budget Parsing",
+    description: "Lectura del presupuesto",
     status: "pending",
   },
   {
     id: "knowledge_graph_builder",
     name: "N10",
-    description: "Knowledge Graph",
+    description: "Mapa de relaciones entre documentos",
     status: "pending",
   },
   {
     id: "decision_intelligence",
     name: "N11",
-    description: "Decision Intelligence",
+    description: "Análisis de decisiones",
     status: "pending",
   },
   {
     id: "critique",
     name: "N12",
-    description: "Quality Critique",
+    description: "Control de calidad",
     status: "pending",
   },
   {
     id: "human_interrupt",
     name: "N13",
-    description: "Human-in-the-Loop",
+    description: "Revisión humana",
     status: "pending",
   },
   {
     id: "citation_validator",
     name: "N15",
-    description: "Citation Validation",
+    description: "Validación de citas",
     status: "pending",
   },
   {
     id: "final_assembler",
     name: "N16",
-    description: "Final Assembly",
+    description: "Ensamblado final",
     status: "pending",
   },
   {
     id: "save_to_db",
     name: "N17",
-    description: "Persistence",
+    description: "Guardado",
     status: "pending",
   },
 ];
@@ -125,22 +125,22 @@ const NODES: AnalysisNode[] = [
 const USER_FACING_STAGES: ProgressStage[] = [
   {
     id: "reading",
-    name: "Reading documents",
+    name: "Lectura de documentos",
     range: [1, 3],
   },
   {
     id: "extracting",
-    name: "Extracting & cross-checking",
+    name: "Extracción y contraste",
     range: [4, 11],
   },
   {
     id: "quality",
-    name: "Quality review",
+    name: "Revisión de calidad",
     range: [12, 15],
   },
   {
     id: "finalizing",
-    name: "Finalizing",
+    name: "Finalización",
     range: [16, 17],
   },
 ];
@@ -169,9 +169,9 @@ function statusForStage(stage: ProgressStage, currentStage: ProgressStage | null
 }
 
 function statusBadgeLabel(hasError: boolean, isComplete: boolean): string {
-  if (hasError) return "Failed";
-  if (isComplete) return "Completed";
-  return "In Progress";
+  if (hasError) return "Error";
+  if (isComplete) return "Completado";
+  return "En curso";
 }
 
 function progressHeadline(
@@ -180,9 +180,9 @@ function progressHeadline(
   currentStage: ProgressStage | null,
 ): string {
   if (error) return error;
-  if (isComplete) return "Completed";
-  if (currentStage) return `Currently: ${currentStage.name}`;
-  return "Starting...";
+  if (isComplete) return "Completado";
+  if (currentStage) return `En curso: ${currentStage.name}`;
+  return "Iniciando...";
 }
 
 interface AnalysisProgressTrackerProps {
@@ -214,7 +214,7 @@ export function AnalysisProgressTracker({
 
     const { token } = useAuthStore.getState();
     if (!token) {
-      const message = "Session expired";
+      const message = "La sesión ha caducado";
       setLocalError(message);
       handleAuthErrorStatus(401);
       if (onError) onError(message);
@@ -267,8 +267,8 @@ export function AnalysisProgressTracker({
     eventSource.onerror = () => {
       const hasToken = !!useAuthStore.getState().token;
       const message = hasToken
-        ? "Processing stream interrupted"
-        : "Session expired";
+        ? "Se interrumpió el seguimiento del procesamiento"
+        : "La sesión ha caducado";
       setLocalError(message);
       if (!hasToken) {
         handleAuthErrorStatus(401);
@@ -289,9 +289,9 @@ export function AnalysisProgressTracker({
     <div className="space-y-6 rounded-xl border bg-card p-6 shadow-sm">
       <div className="flex items-center justify-between">
         <div className="space-y-1">
-          <h3 className="text-lg font-semibold">Analysis Progress</h3>
+          <h3 className="text-lg font-semibold">Progreso del análisis</h3>
           <p className="text-sm text-muted-foreground">
-            Track document reading, extraction, quality review, and finalization.
+            Sigue la lectura de documentos, la extracción, la revisión de calidad y la finalización.
           </p>
         </div>
         <Badge
@@ -342,7 +342,7 @@ export function AnalysisProgressTracker({
 
       <details className="rounded-lg border bg-muted/20 p-3 text-sm">
         <summary className="cursor-pointer font-medium text-muted-foreground">
-          Technical detail
+          Detalle técnico
         </summary>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-9">
           {nodes.map((node) => (

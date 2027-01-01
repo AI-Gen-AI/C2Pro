@@ -1,0 +1,19 @@
+{
+  "score": null,
+  "band": "no_data",
+  "reason_code": "schedule_missing",
+  "reason_text": "No hay un cronograma con fechas de fin por hito. Sube uno para poder comparar las fechas.",
+  "confidence": "insufficient",
+  "inputs": {
+    "approved_baseline": null,
+    "history": null,
+    "forecast_update_due_at": null,
+    "milestones": [],
+    "inventory_complete": false,
+    "completion_milestone_id": null,
+    "delay_threshold_days": 30,
+    "largest_delay_days": null
+  },
+  "caps_applied": [],
+  "formula_version": "adr-036-pilot-v1"
+}

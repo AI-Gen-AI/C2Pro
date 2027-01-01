@@ -3,11 +3,13 @@
  *
  * With the AI provider deterministic the analysis is "not assessed" and the pipeline pauses at the
  * mandatory human review (`review_required`). This harness does what an authorized person does —
- * opens the review from the document row, approves the item in the review queue and confirms the
- * dialog — and never calls the approval endpoint itself. The gate is not bypassed: the document
+ * opens the review from the document row, checks the source and confirms each synthetic finding,
+ * then approves the item and confirms the dialog — never calling the approval endpoint itself. The gate is not bypassed: the document
  * only finishes analysis because the application accepted a real human decision.
  */
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+
+import { approveSyntheticReviewThroughUi } from "../nightly-synthetic-review";
 
 import { clickProjectTab } from "./health";
 import type { Pj01RunRecorder } from "./run-recorder";
@@ -51,27 +53,22 @@ export async function approvePendingReviewThroughUi(
     );
     throw new Error(`PJ01_REVIEW_CTA_MISSING: ${label}`);
   }
-  await reviewLink.first().click();
-  await expect(page.getByTestId("review-page")).toBeVisible({ timeout: 30_000 });
-
-  const approve = page.locator('[data-testid^="approve-"]');
-  await expect(approve.first(), `${label}: a review item with an approve action`).toBeVisible({ timeout: 60_000 });
-  const pending = await approve.count();
-  if (pending !== 1) {
-    recorder.violation("REVIEW_QUEUE_UNEXPECTED_ITEMS", `${label}: ${pending} items await a decision, expected exactly 1`);
-  }
-  await expect(approve.first()).toBeEnabled({ timeout: 120_000 });
-  await recorder.screenshot(page, `review-${label.replace(/\s+/g, "-")}`);
-
-  const approved = page.waitForResponse(
-    (response: Response) =>
-      response.request().method() === "POST" && /\/hitl\/queue\/[^/]+\/approve/.test(new URL(response.url()).pathname),
-    { timeout: 120_000 },
-  );
-  await approve.first().click();
-  await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-  await page.getByRole("button", { name: /confirm approve/i }).click();
-  const response = await approved;
+  const response = await approveSyntheticReviewThroughUi(page, {
+    projectId,
+    documentId,
+    expectedGeneration,
+    openReview: () => reviewLink.first().click(),
+    beforeFinalApproval: async () => {
+      const pending = await page.locator('[data-testid^="approve-"]').count();
+      if (pending !== 1) {
+        recorder.violation(
+          "REVIEW_QUEUE_UNEXPECTED_ITEMS",
+          label + ": " + pending + " items await a decision, expected exactly 1",
+        );
+      }
+      await recorder.screenshot(page, "review-" + label.replace(/\s+/g, "-"));
+    },
+  });
   if (!response.ok()) {
     const body = (await response.text().catch(() => "")).slice(0, 300);
     throw new Error(`PJ01_REVIEW_APPROVAL_REJECTED: ${label}: HTTP ${response.status()} ${body}`);

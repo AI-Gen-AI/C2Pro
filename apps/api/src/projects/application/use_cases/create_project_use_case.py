@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from src.projects.domain.models import Project, ProjectStatus, ProjectType
+from src.projects.domain.models import Project, ProjectPhase, ProjectStatus, ProjectType
 from src.projects.ports.project_repository import ProjectRepository
 
 logger = structlog.get_logger()
@@ -39,6 +39,7 @@ class CreateProjectUseCase:
         currency: str = "EUR",
         start_date: datetime | None = None,
         end_date: datetime | None = None,
+        project_phase: ProjectPhase | None = None,
     ) -> Project:
         """
         Create a new project.
@@ -81,6 +82,7 @@ class CreateProjectUseCase:
             code=code,
             project_type=project_type,
             status=ProjectStatus.DRAFT,
+            project_phase=project_phase,
             estimated_budget=estimated_budget,
             currency=currency,
             start_date=start_date,

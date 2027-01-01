@@ -1,0 +1,32 @@
+# Pack sectorial: plantas de generación, almacenamiento e infraestructura eléctrica.
+# Se carga solo cuando la configuración del proyecto lo pide; nunca por defecto.
+# Conocimiento genérico del sector; sin datos de ningún contrato ni oráculo.
+
+schema: c2pro-playbook-pack-v1
+version: "1.1"
+id: energia_planta
+label: Plantas de generación, almacenamiento y conexión a red
+additions:
+  - control: EPC-04
+    check:
+      - Retrasos de la conexión a red, subestación o línea de evacuación no imputables al contratista y su prórroga.
+  - control: EPC-06
+    check:
+      - Ajuste de las pruebas por limitaciones de vertido del operador de red o falta de recurso (irradiación, viento) durante el ensayo.
+      - Definición del índice de rendimiento y de la disponibilidad, y su base de datos meteorológica.
+  - control: EPC-13
+    check:
+      - Línea de evacuación, servidumbres, cruzamientos y accesos fuera de la parcela principal.
+      - Equipos principales comprados por el cliente (módulos, inversores, aerogeneradores, baterías, transformadores) — descarga, custodia, retrasos y defectos.
+    red_flags:
+      - Alcance de la conexión a red o de las servidumbres a cargo del contratista sin control sobre ellas.
+  - control: EPC-14
+    check:
+      - Separación entre terminación mecánica y recepción provisional, y recepción ficta si falta la red o la energización por causa ajena.
+      - Quién paga la energía de la red consumida antes de la recepción y la conservación de una planta terminada sin conexión.
+    critical_triggers:
+      - Sin recepción ficta cuando la planta está terminada y la red o la energización no dependen del contratista.
+  - control: EPC-15
+    check:
+      - Garantías de fabricantes que corren mientras la planta espera la conexión.
+      - Defectos en serie de equipos repetidos (módulos, seguidores, inversores, aerogeneradores, baterías).

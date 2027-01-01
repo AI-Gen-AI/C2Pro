@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from typing import Any, ParamSpec, Protocol, TypeVar
 from uuid import uuid4
 
+from src.core.ai.document_egress import has_document_egress_scope
 from src.core.ai.langsmith_client import LangSmithClient
 from src.core.ai.usage_logger import AIUsageLogRecord
 
@@ -220,7 +221,7 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
             started_at = time.perf_counter()
             token = _TRACE_CONTEXT.set(None)
 
-            if resolved_client.enabled and span_client is not None:
+            if not has_document_egress_scope() and resolved_client.enabled and span_client is not None:
                 tags = resolved_client.build_tags(
                     task_type=task_type,
                     tenant_id=tenant_id,
@@ -319,7 +320,7 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
             started_at = time.perf_counter()
             token = _TRACE_CONTEXT.set(None)
 
-            if resolved_client.enabled and span_client is not None:
+            if not has_document_egress_scope() and resolved_client.enabled and span_client is not None:
                 tags = resolved_client.build_tags(
                     task_type=task_type,
                     tenant_id=tenant_id,

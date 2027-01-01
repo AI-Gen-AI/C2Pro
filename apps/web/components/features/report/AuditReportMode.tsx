@@ -77,7 +77,7 @@ export function AuditReportMode({ projectId }: { projectId: string }) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        Loading audit report...
+        Cargando el informe de auditoría...
       </div>
     );
   }
@@ -85,7 +85,7 @@ export function AuditReportMode({ projectId }: { projectId: string }) {
   if (error) {
     return (
       <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-        {error instanceof Error ? error.message : "Could not load audit report."}
+        {error instanceof Error ? error.message : "No se pudo cargar el informe de auditoría."}
       </div>
     );
   }
@@ -93,7 +93,7 @@ export function AuditReportMode({ projectId }: { projectId: string }) {
   if (!payload) {
     return (
       <div className="rounded-md border border-dashed bg-card p-6 text-sm text-muted-foreground">
-        Project identity is not available for this report.
+        La identidad del proyecto no está disponible para este informe.
       </div>
     );
   }

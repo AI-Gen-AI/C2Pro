@@ -9,19 +9,19 @@ import Link from "next/link";
 
 const REASON_COPY: Record<string, string> = {
   insufficient_active_weight:
-    "Not enough categories have qualifying evidence to compute a reliable global score yet.",
+    "Todavía no hay suficientes categorías con evidencia válida para calcular un índice global fiable.",
   pending_documents:
-    "Upload the project documents to begin the analysis.",
+    "Sube los documentos del proyecto para empezar el análisis.",
   no_v1_data:
-    "No prior coherence run is available for this project yet.",
+    "Este proyecto aún no tiene ninguna evaluación de coherencia previa.",
   contract_pending_approval:
-    "The contract is awaiting approval. Nothing was evaluated, and no Score exists until it is decided.",
+    "El contrato está pendiente de aprobación. No se ha evaluado nada y no habrá índice hasta que se decida.",
   contract_rejected:
-    "The contract source was rejected. Nothing was evaluated; upload and approve a replacement to get a Score.",
+    "Se rechazó el contrato. No se ha evaluado nada: sube y aprueba uno nuevo para obtener el índice.",
   not_evaluated:
-    "This project has not been evaluated yet. No Score exists, and none is assumed.",
+    "Este proyecto aún no se ha evaluado. No existe ningún índice y no se supone ninguno.",
   scored_categories_only:
-    "Coherence has been computed only on the categories that meet the evidence threshold.",
+    "La coherencia se ha calculado solo con las categorías que alcanzan el umbral de evidencia.",
 };
 
 export interface CoherenceEmptyStateProps {
@@ -32,7 +32,7 @@ export interface CoherenceEmptyStateProps {
 export function CoherenceEmptyState({ reason, projectId }: CoherenceEmptyStateProps) {
   const detail =
     (reason && REASON_COPY[reason]) ||
-    "Upload the missing documents to compute the project's coherence.";
+    "Sube los documentos que faltan para calcular la coherencia del proyecto.";
 
   return (
     <section
@@ -41,11 +41,11 @@ export function CoherenceEmptyState({ reason, projectId }: CoherenceEmptyStatePr
       role="status"
       aria-live="polite"
     >
-      <h2 className="text-lg font-semibold">Pending evidence</h2>
+      <h2 className="text-lg font-semibold">Evidencia pendiente</h2>
       <p className="text-sm leading-relaxed">{detail}</p>
       {reason ? (
         <p className="text-xs uppercase tracking-wider text-amber-800/70 dark:text-amber-200/70">
-          Reason: <span data-testid="empty-state-reason">{reason}</span>
+          Motivo: <span data-testid="empty-state-reason">{reason}</span>
         </p>
       ) : null}
       <Link
@@ -53,7 +53,7 @@ export function CoherenceEmptyState({ reason, projectId }: CoherenceEmptyStatePr
         href={`/projects/${projectId}/documents`}
         className="mt-2 inline-flex items-center rounded-md bg-amber-900 px-3 py-1.5 text-sm font-medium text-amber-50 transition-colors hover:bg-amber-800 dark:bg-amber-100 dark:text-amber-900 dark:hover:bg-amber-200"
       >
-        Upload missing documents
+        Subir los documentos que faltan
       </Link>
     </section>
   );

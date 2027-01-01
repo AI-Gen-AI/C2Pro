@@ -89,7 +89,7 @@ export function HighlightLayer({
                 onClick={() => {
                   onHighlightClick?.(highlight.id, highlight.entityId);
                 }}
-                title={highlight.label || `Entity: ${highlight.entityId}`}
+                title={highlight.label || "Elemento resaltado"}
               />
             );
           })}

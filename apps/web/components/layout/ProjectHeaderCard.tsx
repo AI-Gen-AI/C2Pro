@@ -4,7 +4,6 @@
  */
 'use client';
 
-import { ProjectTabs } from "@/components/layout/ProjectTabs";
 import { useProject } from "@/hooks/useProject";
 
 interface ProjectHeaderCardProps {
@@ -18,10 +17,9 @@ export function ProjectHeaderCard({ projectId }: ProjectHeaderCardProps) {
   return (
     <div className="rounded-md border bg-card p-4">
       <div className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-        Project
+        Proyecto
       </div>
       <h2 className="text-lg font-semibold">{projectName}</h2>
-      <ProjectTabs projectId={projectId} />
     </div>
   );
 }

@@ -1,0 +1,313 @@
+"""Sembrado sintético de la demo Demo-EPC-01: fecha en obra, confirmación y etapas.
+
+Escribe en los paquetes que ya existan en el proyecto (por su referencia: P-01…P-06) los
+datos que necesita el calendario del plan, con los valores exactos del fichero
+``04-Paquetes-compra-Demo-EPC-01.xlsx`` (versión 2) y de su ficha de datos:
+
+* ``required_on_site``, ``timing_confirmed_by``, ``timing_confirmed_at`` y
+  ``need_activity_key``.
+* ``amount`` y ``amount_currency`` (solo los paquetes con pedido).
+* ``route_order_evidence_origin`` y ``route_order_evidence_ref`` (los dos o ninguno).
+* Una fila por etapa en ``procurement_package_route_steps``, con sus días, su origen, su
+  referencia y sus predecesoras.
+
+No crea paquetes ni toca la WBS: si un paquete no existe, se para y lo dice. Todo el
+contenido es ficticio. Sin ``--confirm`` no escribe nada.
+
+Uso::
+
+    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+        --tenant-id <UUID> --project-id <UUID> --dry-run
+    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+        --tenant-id <UUID> --project-id <UUID> --confirm
+
+Códigos de salida: 0 correcto (o simulación), 1 argumentos o datos inválidos, 2 el
+proyecto o algún paquete no existe.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+# La ficha de la demo trae nombres, no identificadores. Este es el usuario sintético al que
+# se atribuyen las confirmaciones de fecha; se puede sustituir con --confirmed-by.
+DEMO_CONFIRMING_USER = UUID("00000000-0000-4000-8000-0000000d3e01")
+
+STAGES = ("fabrication", "transport", "inspection_or_fat", "customs")
+ORIGINS = ("approved_source", "user_confirmed", "supplier_confirmed", "c2pro_estimate")
+
+
+@dataclass(frozen=True, slots=True)
+class Stage:
+    stage: str
+    days: int
+    origin: str
+    reference: str
+    predecessors: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.stage not in STAGES:
+            raise ValueError(f"etapa no admitida: {self.stage}")
+        if self.origin not in ORIGINS:
+            raise ValueError(f"origen no admitido: {self.origin}")
+        if type(self.days) is not int or self.days < 0:
+            raise ValueError("los días de una etapa son enteros no negativos")
+        if not self.reference.strip():
+            raise ValueError("una etapa requiere referencia")
+
+
+@dataclass(frozen=True, slots=True)
+class DemoPackage:
+    reference: str
+    required_on_site: date | None
+    confirmed_at: date | None
+    activity_key: str | None
+    amount: str | None
+    currency: str
+    order_origin: str | None
+    order_reference: str | None
+    stages: tuple[Stage, ...]
+
+    def __post_init__(self) -> None:
+        if (self.order_origin is None) != (self.order_reference is None):
+            raise ValueError(f"{self.reference}: origen y referencia de la evidencia van juntos")
+        if self.order_origin is not None and self.order_origin not in ORIGINS:
+            raise ValueError(f"{self.reference}: origen de evidencia no admitido")
+        if (self.required_on_site is None) != (self.confirmed_at is None):
+            raise ValueError(f"{self.reference}: fecha en obra y confirmación van juntas")
+
+    @property
+    def lead_days(self) -> int:
+        return sum(stage.days for stage in self.stages)
+
+    @property
+    def purchase_limit(self) -> date | None:
+        if self.required_on_site is None:
+            return None
+        return date.fromordinal(self.required_on_site.toordinal() - self.lead_days)
+
+
+def _stage(stage: str, days: int, origin: str, reference: str, *predecessors: str) -> Stage:
+    return Stage(stage, days, origin, reference, tuple(predecessors))
+
+
+# Valores exactos de 04-Paquetes-compra-Demo-EPC-01 (versión 2) y de su ficha, hoja «Etapas».
+DEMO_PACKAGES: tuple[DemoPackage, ...] = (
+    DemoPackage(
+        "P-01", date(2027, 3, 16), date(2026, 11, 10), "A6", "3600000", "EUR",
+        "approved_source", "Pedido PF-2026-0142",
+        (
+            _stage("fabrication", 85, "approved_source", "Pedido PF-2026-0142, condición de entrega FCA"),
+            _stage("inspection_or_fat", 5, "approved_source", "Acta FAT PF-2026-0142-FAT", "fabrication"),
+            _stage("transport", 30, "approved_source", "Pedido PF-2026-0142, cláusula de transporte", "inspection_or_fat"),
+        ),
+    ),
+    DemoPackage(
+        "P-02", date(2027, 5, 3), date(2026, 11, 18), "A9", None, "EUR", None, None,
+        (
+            _stage("fabrication", 60, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante"),
+            _stage("inspection_or_fat", 5, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "fabrication"),
+            _stage("transport", 25, "c2pro_estimate", "Estimación C2Pro a partir del catálogo del fabricante", "inspection_or_fat"),
+        ),
+    ),
+    DemoPackage(
+        "P-03", date(2027, 2, 22), date(2026, 11, 18), "A5", None, "EUR", None, None,
+        (
+            _stage("fabrication", 30, "supplier_confirmed", "Acta de adjudicación AD-2026-011, plazo de fabricación"),
+            _stage("transport", 15, "supplier_confirmed", "Acta de adjudicación AD-2026-011, entrega en obra", "fabrication"),
+        ),
+    ),
+    DemoPackage(
+        "P-04", date(2027, 1, 13), date(2026, 11, 18), "A4", None, "EUR", None, None,
+        (
+            _stage("fabrication", 15, "user_confirmed", "Confirmación del jefe de obra, 18/11/2026"),
+            _stage("transport", 22, "user_confirmed", "Confirmación del jefe de obra, 18/11/2026", "fabrication"),
+        ),
+    ),
+    DemoPackage("P-05", None, None, None, None, "EUR", None, None, ()),
+    DemoPackage(
+        "P-06", date(2026, 12, 10), date(2026, 11, 12), "A2", "50000", "EUR",
+        "user_confirmed", "Pedido SUM-2026-0087",
+        (
+            _stage("fabrication", 8, "user_confirmed", "Pedido SUM-2026-0087"),
+            _stage("transport", 7, "user_confirmed", "Pedido SUM-2026-0087", "fabrication"),
+        ),
+    ),
+)
+
+_UPDATE_PACKAGE = """
+UPDATE public.procurement_packages
+   SET required_on_site = :required_on_site,
+       timing_confirmed_by = :confirmed_by,
+       timing_confirmed_at = :confirmed_at,
+       need_activity_key = :activity_key,
+       amount = :amount,
+       amount_currency = :currency,
+       route_order_evidence_origin = :order_origin,
+       route_order_evidence_ref = :order_reference
+ WHERE tenant_id = :tenant AND project_id = :project AND reference = :reference
+RETURNING id
+"""
+
+_UPSERT_STAGE = """
+INSERT INTO public.procurement_package_route_steps
+    (id, tenant_id, project_id, package_id, stage, calendar_days, evidence_origin, evidence_ref,
+     predecessors, recorded_at, recorded_by)
+VALUES (:id, :tenant, :project, :package, :stage, :days, :origin, :reference, :predecessors, now(), :recorded_by)
+ON CONFLICT (tenant_id, project_id, package_id, stage)
+DO UPDATE SET calendar_days = EXCLUDED.calendar_days,
+              evidence_origin = EXCLUDED.evidence_origin,
+              evidence_ref = EXCLUDED.evidence_ref,
+              predecessors = EXCLUDED.predecessors,
+              recorded_at = now(),
+              recorded_by = EXCLUDED.recorded_by
+"""
+
+
+class DemoSeedRefused(RuntimeError):
+    """El proyecto o un paquete no existen: no se inventan."""
+
+
+def plan() -> list[dict[str, Any]]:
+    return [
+        {
+            "reference": item.reference,
+            "required_on_site": item.required_on_site.isoformat() if item.required_on_site else None,
+            "confirmed_at": (
+                datetime.combine(item.confirmed_at, datetime.min.time(), tzinfo=UTC).isoformat()
+                if item.confirmed_at
+                else None
+            ),
+            "activity_key": item.activity_key,
+            "amount": item.amount,
+            "currency": item.currency,
+            "order_origin": item.order_origin,
+            "order_reference": item.order_reference,
+            "lead_days": item.lead_days,
+            "purchase_limit": item.purchase_limit.isoformat() if item.purchase_limit else None,
+            "stages": [
+                {
+                    "stage": stage.stage,
+                    "days": stage.days,
+                    "origin": stage.origin,
+                    "reference": stage.reference,
+                    "predecessors": list(stage.predecessors),
+                }
+                for stage in item.stages
+            ],
+        }
+        for item in DEMO_PACKAGES
+    ]
+
+
+async def apply_plan(session: Any, *, tenant: UUID, project: UUID, confirmed_by: UUID) -> dict[str, Any]:
+    from sqlalchemy import text
+
+    scope = {"tenant": tenant, "project": project}
+    if not await session.scalar(
+        text("SELECT EXISTS(SELECT 1 FROM projects WHERE id = :project AND tenant_id = :tenant)"), scope
+    ):
+        raise DemoSeedRefused("el proyecto no existe en este tenant")
+    updated: list[str] = []
+    stages = 0
+    for item in DEMO_PACKAGES:
+        package_id = await session.scalar(
+            text(_UPDATE_PACKAGE),
+            {
+                **scope,
+                "reference": item.reference,
+                "required_on_site": item.required_on_site,
+                "confirmed_by": confirmed_by if item.confirmed_at else None,
+                "confirmed_at": (
+                    datetime.combine(item.confirmed_at, datetime.min.time(), tzinfo=UTC)
+                    if item.confirmed_at
+                    else None
+                ),
+                "activity_key": item.activity_key,
+                "amount": item.amount,
+                "currency": item.currency,
+                "order_origin": item.order_origin,
+                "order_reference": item.order_reference,
+            },
+        )
+        if package_id is None:
+            raise DemoSeedRefused(f"el paquete {item.reference} no existe en el proyecto")
+        for stage in item.stages:
+            await session.execute(
+                text(_UPSERT_STAGE),
+                {
+                    **scope,
+                    "id": uuid4(),
+                    "package": package_id,
+                    "stage": stage.stage,
+                    "days": stage.days,
+                    "origin": stage.origin,
+                    "reference": stage.reference,
+                    "predecessors": list(stage.predecessors),
+                    "recorded_by": confirmed_by,
+                },
+            )
+            stages += 1
+        updated.append(item.reference)
+    return {"packages": updated, "stages": stages}
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tenant-id", required=True)
+    parser.add_argument("--project-id", required=True)
+    parser.add_argument("--confirmed-by", default=str(DEMO_CONFIRMING_USER),
+                        help="usuario sintético al que se atribuyen las confirmaciones")
+    parser.add_argument("--dry-run", action="store_true", help="imprime el plan y no escribe")
+    parser.add_argument("--confirm", action="store_true", help="obligatorio para escribir")
+    return parser
+
+
+async def _run(args: argparse.Namespace) -> int:
+    tenant = UUID(str(args.tenant_id))
+    project = UUID(str(args.project_id))
+    if args.dry_run or not args.confirm:
+        print(json.dumps({"dry_run": True, "project_id": str(project), "packages": plan()}, ensure_ascii=False))
+        if not args.dry_run:
+            print("error: sin --confirm no se escribe nada", file=sys.stderr)
+            return 3
+        return 0
+
+    from src.core.database import close_db, get_session_with_tenant, init_db
+
+    await init_db()
+    try:
+        async with get_session_with_tenant(tenant) as session:
+            try:
+                summary = await apply_plan(
+                    session, tenant=tenant, project=project, confirmed_by=UUID(str(args.confirmed_by))
+                )
+            except DemoSeedRefused as exc:
+                await session.rollback()
+                print(f"refused: {exc}", file=sys.stderr)
+                return 2
+            await session.commit()
+    finally:
+        await close_db()
+    print(json.dumps({"applied": True, **summary}, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return asyncio.run(_run(args))
+    except (ValueError, TypeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

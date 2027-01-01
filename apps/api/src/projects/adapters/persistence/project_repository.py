@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.projects.adapters.persistence.models import ProjectORM
-from src.projects.domain.models import Project, ProjectStatus, ProjectType
+from src.projects.domain.models import Project, ProjectPhase, ProjectStatus, ProjectType
 from src.projects.ports.project_repository import ProjectRepository
 
 
@@ -46,6 +46,7 @@ class SQLAlchemyProjectRepository(ProjectRepository):
             code=orm.code,
             project_type=ProjectType(orm.project_type),
             status=ProjectStatus(orm.status),
+            project_phase=ProjectPhase(orm.project_phase) if orm.project_phase is not None else None,
             estimated_budget=orm.estimated_budget,
             currency=orm.currency,
             start_date=orm.start_date,
@@ -74,6 +75,7 @@ class SQLAlchemyProjectRepository(ProjectRepository):
             code=entity.code,
             project_type=entity.project_type.value,
             status=entity.status.value,
+            project_phase=entity.project_phase.value if entity.project_phase is not None else None,
             estimated_budget=entity.estimated_budget,
             currency=entity.currency,
             start_date=entity.start_date,
@@ -185,6 +187,7 @@ class SQLAlchemyProjectRepository(ProjectRepository):
         orm.code = project.code
         orm.project_type = project.project_type.value
         orm.status = project.status.value
+        orm.project_phase = project.project_phase.value if project.project_phase is not None else None
         orm.estimated_budget = project.estimated_budget
         orm.currency = project.currency
         orm.start_date = project.start_date

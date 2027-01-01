@@ -121,7 +121,7 @@ describe("Current State Health — canonical six-category contract", () => {
 
     const card = screen.getByTestId("section-health");
     expect(within(card).queryAllByText(LEGACY_LABEL)).toHaveLength(0);
-    expect(card).not.toHaveTextContent(/composite/i);
+    expect(card).not.toHaveTextContent(/composite|compuest/i);
     expect(screen.getByTestId("executive-summary")).not.toHaveTextContent(/health composite/i);
 
     const csv = parseCsv(buildCurrentStateCsv(report));
@@ -139,10 +139,10 @@ describe("Current State Health — canonical six-category contract", () => {
       .filter((row) => row.getAttribute("data-state") === "insufficient_evidence");
     expect(unknownRows.length).toBeGreaterThan(0);
     for (const row of unknownRows) {
-      expect(row).toHaveTextContent("Unknown / Insufficient evidence");
+      expect(row).toHaveTextContent("Desconocido / evidencia insuficiente");
       expect(row).not.toHaveTextContent(/\b0\s*%/);
     }
-    expect(screen.getByTestId("health-granularity")).toHaveTextContent(/clause-level/i);
+    expect(screen.getByTestId("health-granularity")).toHaveTextContent(/evidencia es por cláusula/i);
   });
 
   it("renders an unevaluated Health section as unavailable, not as six unknown categories", () => {

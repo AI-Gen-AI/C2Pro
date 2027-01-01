@@ -91,7 +91,8 @@ def _exposure(fact: ExposureFact, cfg: ExposureBands) -> float:
 
 def _category(exposures: Mapping[tuple[str, str], float], dim: str) -> float | None:
     values = [x for (_, d), x in exposures.items() if d == dim]
-    return round(100 * exp(-sum(values)), 2) if values else None
+    # Higher = more exposure: 0 means no exposure identified, 100 saturates.
+    return round(100 * (1 - exp(-sum(values)))) if values else None
 
 
 def _global(scores: Mapping[str, float | None], weights: Mapping[str, float]) -> float | None:
@@ -99,7 +100,7 @@ def _global(scores: Mapping[str, float | None], weights: Mapping[str, float]) ->
     if not valid:
         return None
     total = sum(weights[d] for d in valid)
-    return round(sum(weights[d] * s for d, s in valid.items()) / total, 2)
+    return round(sum(weights[d] * s for d, s in valid.items()) / total)
 
 
 def calculate_exposure_score(facts: Sequence[ExposureFact], cfg: ExposureBands) -> ExposureScore:
@@ -130,10 +131,10 @@ def calculate_exposure_score(facts: Sequence[ExposureFact], cfg: ExposureBands) 
     validated_global = _global(v, cfg.dimension_weights)
     projected_global = _global(p, cfg.dimension_weights)
     # Adding pending evidence in a previously unassessed dimension can
-    # increase a renormalized mean despite adding exposure. Keep the
+    # lower a renormalized mean despite adding exposure. Keep the
     # projection conservative while preserving assessable-only normalization.
     if validated_global is not None and projected_global is not None:
-        projected_global = min(projected_global, validated_global)
+        projected_global = max(projected_global, validated_global)
     return ExposureScore(
         global_score=ScorePair(validated_global, projected_global),
         dimensions={d: ScorePair(v[d], p[d]) for d in DIMENSIONS},

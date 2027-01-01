@@ -29,6 +29,8 @@ class UploadFormatError(ValueError):
 def allowed_upload_extensions(document_type: DocumentType | str | None) -> frozenset[str]:
     if document_type is not None and DocumentType(document_type) is DocumentType.WBS:
         return WBS_UPLOAD_EXTENSIONS
+    if document_type is not None and DocumentType(document_type) is DocumentType.SCHEDULE:
+        return ANALYSED_UPLOAD_EXTENSIONS | {".csv"}
     return ANALYSED_UPLOAD_EXTENSIONS
 
 
@@ -49,3 +51,8 @@ def is_analysis_excluded(document_type: DocumentType | str | None) -> bool:
         return DocumentType(getattr(document_type, "value", document_type)) in ANALYSIS_EXCLUDED_DOCUMENT_TYPES
     except ValueError:
         return False
+
+
+def is_health_schedule_csv(document_type: DocumentType | str | None, filename: str | None) -> bool:
+    """A schedule CSV is stored as a versioned source, never run through general analysis."""
+    return document_type == DocumentType.SCHEDULE and bool(filename and filename.lower().endswith(".csv"))

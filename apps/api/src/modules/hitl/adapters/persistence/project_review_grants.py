@@ -28,10 +28,15 @@ class ActiveGrant:
     project_id: UUID
     user_id: UUID
     capability: ProjectCapability
-    granted_by: UUID
+    granted_by: UUID | None
     granted_at: datetime
     reason: str
     self_grant_exception: bool
+
+    @property
+    def actor(self) -> str:
+        # Only the checked creator_default origin may have a NULL human grantor.
+        return str(self.granted_by) if self.granted_by is not None else "system:project-creator"
 
 
 def _refusal(exc: DBAPIError) -> ProjectGrantRefused:

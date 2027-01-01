@@ -15,6 +15,7 @@ from src.analysis.domain.contracts import DocumentArtifact
 from src.analysis.domain.node_result import NodeResult, merge_node_results
 from src.change_intelligence.domain.change_impact_report import ChangeImpactReport
 from src.core.tenants.types import TenantId
+from src.health.application.b10_scoring import B10ScoringService
 from src.project_state.domain.aggregate import ProjectState
 
 
@@ -103,6 +104,7 @@ class ProjectGraphState(TypedDict):
     snapshot_id: UUID | None
     coherence_score_version: NotRequired[str | None]
     snapshot_repository: NotRequired[ProjectGraphSnapshotRepository]
+    b10_scoring: NotRequired[B10ScoringService]
     alert_correlation_runner: NotRequired[ProjectGraphAlertCorrelationRunner]
     node_results: Annotated[list[NodeResult[object]], merge_node_results]
     artifact_repository: NotRequired[ProjectGraphArtifactRepository]

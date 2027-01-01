@@ -32,11 +32,11 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,9 +95,12 @@ from src.wbs.domain.governance import (
     validate_decomposition_kind,
 )
 from src.wbs.domain.governed_change import (
+    MAX_WBS_LEVELS,
+    MIN_WBS_LEVELS,
     Retirement,
     RetirementDisposition,
     RetirementSource,
+    exceeds_wbs_level_limit,
     normalize_evidence_refs,
     validate_governed_submission,
 )
@@ -346,6 +349,45 @@ class WBSGovernedChangeService:
             query = query.with_for_update()
         if await self.session.scalar(query) is None:
             raise WBSProjectNotFoundError(project_id)
+
+    async def get_max_wbs_levels(self, project_id: UUID, tenant_id: UUID) -> int:
+        levels = await self.session.scalar(
+            select(ProjectORM.wbs_max_levels).where(
+                ProjectORM.id == project_id, ProjectORM.tenant_id == tenant_id
+            )
+        )
+        if levels is None:
+            raise WBSProjectNotFoundError(project_id)
+        return levels
+
+    async def set_max_wbs_levels(
+        self, *, project_id: UUID, tenant_id: UUID, actor: Actor, max_levels: int
+    ) -> int:
+        if not can_decide(actor.kind, actor.role):
+            raise WBSGovernanceForbiddenError("changing the WBS level limit requires a human admin")
+        if type(max_levels) is not int or not MIN_WBS_LEVELS <= max_levels <= MAX_WBS_LEVELS:
+            raise WBSChangeSetInvalidError(f"WBS levels must be between {MIN_WBS_LEVELS} and {MAX_WBS_LEVELS}")
+        # Serialize with submit/apply, which lock the same project before validating the candidate.
+        await self._require_project(project_id, tenant_id, lock=True)
+        if await self.repo.current_baseline(project_id, tenant_id) is not None:
+            deepest = await self.session.scalar(
+                select(func.max(WBSNodeORM.depth)).where(
+                    WBSNodeORM.project_id == project_id, WBSNodeORM.tenant_id == tenant_id
+                )
+            )
+            if deepest is not None and deepest + 1 > max_levels:
+                raise C2ProException(
+                    message="The limit cannot be lower than the approved WBS depth",
+                    code="WBS_LIMIT_BELOW_APPROVED_DEPTH",
+                    status_code=409,
+                    details={"approved_levels": deepest + 1},
+                )
+        await self.session.execute(
+            update(ProjectORM)
+            .where(ProjectORM.id == project_id, ProjectORM.tenant_id == tenant_id)
+            .values(wbs_max_levels=max_levels)
+        )
+        return max_levels
 
     async def _scoped(self, change_set_id: UUID, project_id: UUID, tenant_id: UUID, *, lock: bool = False) -> WBSChangeSetORM:
         query = (
@@ -627,12 +669,13 @@ class WBSGovernedChangeService:
         actor: Actor,
         expected_revision: int,
         steps: Sequence[Callable[[Sequence[UUID]], tuple[AddNode, Mapping[str, Any]]]],
+        provenance_key: Literal["import", "proposal"] = "import",
     ) -> CommandResult:
         """An ordered sequence of governed ADD_NODE commands as ONE revision of a DRAFT (all or nothing).
 
-        PC-2b.3 materializes an import through the same command dispatch as a single ADD_NODE: each
+        A human materializes an import or a proposal through the same dispatch as a single ADD_NODE: each
         ``step`` receives the ids minted so far (in step order) and returns its ``AddNode`` and the
-        provenance entry recorded on the minted node under ``provenance["import"]`` (never content,
+        provenance entry recorded on the minted node under the requested provenance key (never content,
         excluded from every digest). Any invalid step raises and the caller's transaction rolls back.
         """
         if not can_author(actor.kind, actor.role):
@@ -654,7 +697,7 @@ class WBSGovernedChangeService:
                 if not isinstance(command, AddNode):
                     raise GovernanceRuleError("an add sequence contains ADD_NODE commands only")
                 [node_id] = await self._dispatch(change_set, command, preloaded=nodes)
-                nodes[node_id].provenance = {**nodes[node_id].provenance, "import": dict(provenance)}
+                nodes[node_id].provenance = {**nodes[node_id].provenance, provenance_key: dict(provenance)}
                 minted.append(node_id)
             await self.session.flush()
         except (GovernanceRuleError, TypeError, ValueError) as exc:
@@ -899,8 +942,9 @@ class WBSGovernedChangeService:
                 profile_terms = default_catalog().resolve(change_set.profile_refs).terms_by_namespace()
             except ProfileCompositionError as exc:
                 pin_violations.append(f"invalid profile pin: {exc}")
+        nodes = [_candidate(node) for node in detail.nodes]
         violations = pin_violations + validate_governed_submission(
-            [_candidate(node) for node in detail.nodes],
+            nodes,
             [LineageEdge(edge.kind, edge.source_node_id, edge.target_node_id) for edge in detail.lineage],
             [Retirement(r.node_id, r.disposition, r.source) for r in detail.retirements],
             base_node_ids=base_ids,
@@ -909,6 +953,9 @@ class WBSGovernedChangeService:
             profile_refs=list(change_set.profile_refs or []),
             profile_terms=profile_terms,
         )
+        max_levels = await self.get_max_wbs_levels(change_set.project_id, change_set.tenant_id)
+        if exceeds_wbs_level_limit(nodes, max_levels):
+            violations.append(f"The project allows at most {max_levels} WBS levels; shorten the candidate hierarchy")
         try:
             normalize_evidence_refs(change_set.evidence_refs or [])
         except GovernanceRuleError as exc:

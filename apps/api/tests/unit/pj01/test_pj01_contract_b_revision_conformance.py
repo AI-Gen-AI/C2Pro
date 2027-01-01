@@ -30,6 +30,7 @@ from src.coherence.models import Clause as CoverageClause
 from src.core.tasks.ingestion_tasks import _extract_contract_clauses, _split_contract_into_clauses
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
 from src.health.application.single_document_coverage import assess_single_document_coverage
+from src.health.domain.single_document_coverage import EvidenceGranularity
 from src.temporal.application.change_projection import build_change_projection_event
 
 API_ROOT = Path(__file__).resolve().parents[3]
@@ -110,7 +111,8 @@ def test_b_keeps_every_heading_and_all_six_categories(manifest_a: dict, manifest
     for clause in manifest_a["clauses"]:
         assert segments[clause["ordinal"]].startswith(clause["heading"]), clause["heading"]
     coverage = assess_single_document_coverage(
-        [CoverageClause(id=str(ordinal), text=text, data={}) for ordinal, text in enumerate(segments)], []
+        [CoverageClause(id=str(ordinal), text=text, data={}) for ordinal, text in enumerate(segments)], [],
+        granularity=EvidenceGranularity.CLAUSE,
     )
     actual = {
         item.category.value: (item.state.value, [int(cid) for cid in item.evidence_clause_ids])

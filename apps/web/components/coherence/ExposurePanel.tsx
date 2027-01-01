@@ -3,13 +3,13 @@ import type { ExposureDimension, ExposurePair, ExposureSummary } from "@/lib/api
 
 const DIMENSIONS: readonly ExposureDimension[] = ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"];
 const LABELS: Record<ExposureDimension, string> = {
-  SCOPE: "Scope", BUDGET: "Budget", TIME: "Time", TECHNICAL: "Technical", LEGAL: "Legal", QUALITY: "Quality",
+  SCOPE: "Alcance", BUDGET: "Presupuesto", TIME: "Plazo", TECHNICAL: "Técnico", LEGAL: "Legal", QUALITY: "Calidad",
 };
 const PENDING: Record<string, string> = {
-  PENDING_APPROVAL: "Awaiting final approval",
-  COVERAGE_GAPS: "Required sections are not covered",
-  EVALUATION_PENDING: "Current evaluation pending",
-  CALIBRATION_PENDING: "Uncalibrated (sin calibrar)",
+  PENDING_APPROVAL: "Pendiente de aprobación final",
+  COVERAGE_GAPS: "Faltan secciones obligatorias por cubrir",
+  EVALUATION_PENDING: "Evaluación actual pendiente",
+  CALIBRATION_PENDING: "Sin calibrar",
 };
 const EMPTY: ExposurePair = { validated: null, projected: null, pending_reason: null };
 
@@ -28,17 +28,27 @@ function validPair(pair: ExposurePair | null | undefined): pair is ExposurePair 
     (pair.validated === null || numeric(pair.validated) !== null) &&
     (pair.projected === null || numeric(pair.projected) !== null) &&
     (pair.pending_reason == null || typeof pair.pending_reason === "string") &&
-    (pair.validated === null || pair.projected === null || pair.projected <= pair.validated);
+    (pair.validated === null || pair.projected === null || pair.projected >= pair.validated);
+}
+
+/** Higher exposure is worse: amber from 30, red from 60. Presentation only; no score is computed here. */
+function tone(value: string): string {
+  const n = Number(value);
+  if (!Number.isFinite(n) || value.trim() === "") return "";
+  if (n >= 60) return "text-destructive";
+  return n >= 30 ? "text-amber-600" : "";
 }
 
 function withheld(reason: string | null): string {
-  return reason !== null && Object.hasOwn(PENDING, reason) ? "PENDING" : "UNKNOWN";
+  return reason !== null && Object.hasOwn(PENDING, reason) ? "PENDIENTE" : "DESCONOCIDO";
 }
 
 function explanation(reason: string | null): string {
-  if (reason === "INSUFFICIENT_EVIDENCE") return "Insufficient evidence";
-  return reason !== null && Object.hasOwn(PENDING, reason) ? PENDING[reason] : "No evaluated value";
+  if (reason === "INSUFFICIENT_EVIDENCE") return "Evidencia insuficiente";
+  return reason !== null && Object.hasOwn(PENDING, reason) ? PENDING[reason] : "Sin valor evaluado";
 }
+
+const NO_FINDINGS = "Sin hallazgos en esta área";
 
 function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: boolean) {
   const validated = numeric(pair.validated);
@@ -51,14 +61,33 @@ function pairView(pair: ExposurePair, fresh: boolean, stale: boolean, headline: 
   const coverageWithheld = headline && reason === "COVERAGE_GAPS";
   const vReason = coverageWithheld ? reason : hideValidated || staleHeadline ? "EVALUATION_PENDING" : reason;
   const shownValidated = fresh && !coverageWithheld ? validated : null;
+  // A dimension the server says has no mapped finding is an answer, not an unknown: "Sin hallazgos en esta área".
+  // Stale, unestablished or withheld evaluations keep their PENDIENTE / DESCONOCIDO semantics.
+  const noFindings = (value: number | null, why: string | null) =>
+    !headline && fresh && value === null && why === "INSUFFICIENT_EVIDENCE";
+  const noValidated = noFindings(shownValidated, vReason);
+  const noProjected = noFindings(projected, reason);
   const notes = new Set<string>();
-  if (shownValidated === null) notes.add(explanation(vReason));
-  if (projected === null) notes.add(explanation(reason));
+  if (shownValidated === null && !noValidated) notes.add(explanation(vReason));
+  if (projected === null && !noProjected) notes.add(explanation(reason));
+  const text = (value: number | null, why: string | null, none: boolean) =>
+    value !== null ? String(value) : none ? NO_FINDINGS : withheld(why);
   return {
-    validated: shownValidated === null ? withheld(vReason) : String(shownValidated),
-    projected: projected === null ? withheld(reason) : String(projected),
+    validated: text(shownValidated, vReason, noValidated),
+    projected: text(projected, reason, noProjected),
+    noFindings: noValidated && noProjected,
+    validatedTone: shownValidated === null ? "" : tone(String(shownValidated)),
+    projectedTone: projected === null ? "" : tone(String(projected)),
     reason: [...notes].join("; "),
   };
+}
+
+/** True when the read model carries at least one numeric exposure value (validated or projected). */
+export function exposureHasValues(exposure: unknown): boolean {
+  const model = exposure as ExposureSummary | null | undefined;
+  if (!model) return false;
+  const pairs = [model, ...(Array.isArray(model.sub_scores) ? model.sub_scores : [])];
+  return pairs.some((pair) => pair && (numeric(pair.validated) !== null || numeric(pair.projected) !== null));
 }
 
 /** A22: the exposure read model is authoritative. No score formula or thresholds in the browser. */
@@ -74,47 +103,71 @@ export function ExposurePanel({ summary }: Readonly<{ summary: ExposureReadModel
   const stale = summary.evaluation_is_stale === true;
   const uncalibrated = complete && [exposure, ...rows].some(pair => pair.pending_reason === "CALIBRATION_PENDING");
   const headline = pairView(complete ? exposure : EMPTY, fresh, stale, true);
-  const coverageGaps = complete && exposure?.pending_reason === "COVERAGE_GAPS";
+  const rowViews = DIMENSIONS.map((_, i) => pairView(complete ? rows[i] : EMPTY, fresh, stale, false));
+  // The reason column only exists when at least one row has something to explain.
+  const showReason = rowViews.some((view) => view.reason !== "");
+  const unscored = complete && typeof exposure?.unscored_pending_count === "number" && exposure.unscored_pending_count > 0
+    ? exposure.unscored_pending_count : 0;
+  const incomplete = complete && exposure?.coverage_incomplete === true;
+  const unexamined = incomplete && typeof exposure?.unexamined_pages === "number" && exposure.unexamined_pages > 0
+    ? exposure.unexamined_pages : null;
 
   return (
-    <section aria-label="Project exposure score" className="space-y-4 rounded-md border bg-card p-4 shadow-sm" data-testid="exposure-panel">
-      <div>
-        <h3 className="text-lg font-semibold">Project exposure score</h3>
-        <p className="text-sm text-muted-foreground">Separate from relational coherence. Higher scores indicate less assessed exposure; confirmation is not mitigation.</p>
-        {uncalibrated && <p className="mt-1 text-sm font-medium">Uncalibrated (sin calibrar)</p>}
+    <section aria-label="Exposición del proyecto" className="space-y-4 rounded-md border bg-card p-4 shadow-sm" data-testid="exposure-panel">
+      <div className="space-y-1">
+        <h3 className="text-lg font-semibold">Exposición del proyecto</h3>
+        <p className="text-sm text-muted-foreground" data-testid="exposure-explainer">
+          <span className="font-medium text-foreground">¿Qué mide?</span> Índice de 0 a 100 que indica el nivel de riesgo identificado en cada área del proyecto; no representa un importe económico ni una probabilidad.
+        </p>
+        <p className="text-sm text-muted-foreground" data-testid="exposure-validated-help">
+          <span className="font-medium text-foreground">Validada:</span> exposición correspondiente a los riesgos ya aceptados o confirmados.
+        </p>
+        <p className="text-sm text-muted-foreground" data-testid="exposure-projected-help">
+          <span className="font-medium text-foreground">Proyectada:</span> exposición que incluye también los riesgos identificados pendientes de revisión.
+        </p>
+        {uncalibrated && <p className="mt-1 text-sm font-medium">Sin calibrar</p>}
         {!complete && <p role="status" className="text-sm text-muted-foreground">No disponible: sin datos de exposición; no se muestran valores numéricos.</p>}
-        {!fresh && <p className="text-sm text-muted-foreground">{stale ? "Evaluation is stale." : "Evaluation freshness not established."} Current validated values are withheld.</p>}
+        {!fresh && <p className="text-sm text-muted-foreground">{stale ? "La evaluación está desactualizada." : "No se ha podido confirmar que la evaluación esté al día."} Se ocultan los valores validados actuales.</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded border p-3">
-          <p className="text-xs text-muted-foreground">Validated exposure</p>
-          <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-validated">{headline.validated}</p>
-          <p className="text-xs">Finalized decisions on approved evidence</p>
+          <p className="text-xs text-muted-foreground">Exposición validada</p>
+          <p className={`text-2xl font-semibold tabular-nums ${headline.validatedTone}`} data-testid="exposure-validated">{headline.validated}</p>
         </div>
         <div className="rounded border border-dashed p-3">
-          <p className="text-xs text-muted-foreground">Projected exposure · provisional</p>
-          <p className="text-2xl font-semibold tabular-nums" data-testid="exposure-projected">{headline.projected}</p>
-          <p className="text-xs">Includes eligible pending findings</p>
+          <p className="text-xs text-muted-foreground">Exposición proyectada · provisional</p>
+          <p className={`text-2xl font-semibold tabular-nums ${headline.projectedTone}`} data-testid="exposure-projected">{headline.projected}</p>
         </div>
       </div>
+      {incomplete && (
+        <p role="note" className="text-sm font-medium text-amber-600" data-testid="exposure-coverage-incomplete">
+          Análisis con páginas no examinadas{unexamined !== null ? ` (${unexamined})` : ""}: la exposición puede estar infravalorada.
+        </p>
+      )}
+      {unscored > 0 && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="exposure-unscored">
+          {unscored === 1 ? "1 hallazgo pendiente sin gravedad" : `${unscored} hallazgos pendientes sin gravedad`}: no incluidos en la proyección.
+        </p>
+      )}
       {headline.reason && <p className="text-sm text-muted-foreground" data-testid="exposure-reason">{headline.reason}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead><tr className="border-b"><th scope="col" className="p-2">Dimension</th><th scope="col" className="p-2">Validated</th><th scope="col" className="p-2">Projected</th><th scope="col" className="p-2">Withholding reason</th></tr></thead>
+          <thead><tr className="border-b"><th scope="col" className="p-2">Dimensión</th><th scope="col" className="p-2">Validada</th><th scope="col" className="p-2">Proyectada</th>{showReason && <th scope="col" className="p-2">Motivo de la omisión</th>}</tr></thead>
           <tbody>{DIMENSIONS.map((dimension, i) => {
-            const view = pairView(complete ? rows[i] : EMPTY, fresh, stale, false);
+            const view = rowViews[i];
             return <tr key={dimension} data-testid={`exposure-dimension-${dimension}`} className="border-b last:border-b-0">
               <th scope="row" className="p-2 font-medium">{LABELS[dimension]}</th>
-              <td className="p-2 tabular-nums">{view.validated}</td><td className="p-2 tabular-nums">{view.projected}</td>
-              <td className="p-2 text-xs text-muted-foreground">{view.reason || "—"}</td>
+              {view.noFindings
+                ? <td colSpan={2} className="p-2 text-muted-foreground">{NO_FINDINGS}</td>
+                : <><td className={`p-2 tabular-nums ${view.validatedTone}`}>{view.validated}</td><td className={`p-2 tabular-nums ${view.projectedTone}`}>{view.projected}</td></>}
+              {showReason && <td className="p-2 text-xs text-muted-foreground">{view.reason || "—"}</td>}
             </tr>;
           })}</tbody>
         </table>
       </div>
       <div className="border-t pt-3 text-sm" data-testid="exposure-coverage">
-        <p className="font-medium">Analysis coverage: {coverageGaps ? "PENDING — required sections not covered" : "UNKNOWN at project level"}</p>
-        <p className="text-xs text-muted-foreground">The score response does not report aggregate window counts. See N4 coverage on each document and revision; window completion does not certify recall or original PDF coverage.</p>
-        <Link href={`/projects/${summary.project_id}/documents`} className="text-primary underline">View document coverage</Link>
+        <p className="text-muted-foreground">Los resultados se limitan a la documentación analizada; la ausencia de hallazgos no garantiza la ausencia de riesgos.</p>
+        <Link href={`/projects/${summary.project_id}/documents`} className="text-primary underline">Ver cobertura de documentos</Link>
       </div>
     </section>
   );

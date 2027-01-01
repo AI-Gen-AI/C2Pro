@@ -202,6 +202,13 @@ class IDocumentRepository(ABC):
         )
         return None
 
+    async def mark_processing_dispatch_unconfirmed(
+        self, tenant_id: TenantId, document_id: UUID, generation: int,
+    ) -> None:
+        """Optional durable queue receipt for repositories with processing authority."""
+        _ = (tenant_id, document_id, generation)
+        return None
+
     @abstractmethod
     async def commit(self) -> None:
         """Commits pending changes to the repository."""

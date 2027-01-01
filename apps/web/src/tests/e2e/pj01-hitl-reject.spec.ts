@@ -62,10 +62,10 @@ test.describe("TS-E2E-S5-001: HITL rejection requires a reason", () => {
     await expect(rejectAction).toBeEnabled({ timeout: 120_000 });
     await rejectAction.click();
 
-    const dialog = page.getByRole("dialog", { name: /reject review item/i });
+    const dialog = page.getByRole("dialog", { name: /rechazar elemento de revisión/i });
     await expect(dialog).toBeVisible();
-    const confirm = dialog.getByRole("button", { name: /confirm reject/i });
-    const reason = dialog.getByLabel(/rejection reason/i);
+    const confirm = dialog.getByRole("button", { name: /confirmar rechazo/i });
+    const reason = dialog.getByLabel(/motivo del rechazo/i);
 
     // 1. No reason: it cannot be confirmed.
     await expect(confirm, "empty reason").toBeDisabled();

@@ -46,15 +46,15 @@ describe("ProjectedCoherencePanel", () => {
     expect(projected.className).toMatch(/border-dashed/);
     expect(projected.className).toMatch(/opacity-/);
     expect(
-      screen.getByText(/Projected if all pending proposals are accepted unchanged/i),
+      screen.getByText(/Proyección si se aceptan sin cambios todas las propuestas pendientes/i),
     ).toBeInTheDocument();
 
     expect(screen.getByTestId("coherence-projected-delta")).toHaveTextContent("−20");
     expect(screen.getByTestId("coherence-projection-baseline")).toHaveTextContent(
-      /trusted project evaluation 80/,
+      /evaluación validada del proyecto: 80/,
     );
     expect(screen.getByTestId("coherence-pending-count")).toHaveTextContent("2");
-    const cta = screen.getByRole("link", { name: /review 2 pending proposals/i });
+    const cta = screen.getByRole("link", { name: /revisar 2 propuestas pendientes/i });
     expect(cta).toHaveAttribute("href", "/projects/proj-1/review");
   });
 
@@ -71,7 +71,7 @@ describe("ProjectedCoherencePanel", () => {
     );
     expect(screen.queryByTestId("coherence-projected-score")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: /trusted and projected coherence/i }),
+      screen.queryByRole("region", { name: /coherencia validada y proyectada/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -107,7 +107,7 @@ describe("ProjectedCoherencePanel", () => {
       />,
     );
     expect(screen.getByTestId("coherence-projected-score")).toHaveTextContent("—");
-    expect(screen.getByText(/projection unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/proyección no disponible: las propuestas pendientes se puntuaron con otra versión/i)).toBeInTheDocument();
     expect(screen.getByTestId("coherence-pending-count")).toHaveTextContent("1");
   });
 

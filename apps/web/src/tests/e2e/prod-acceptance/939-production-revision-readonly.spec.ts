@@ -90,36 +90,36 @@ async function assertRevisionPanel(page: Page): Promise<ObservedRevisionPanel> {
   const panel = page.getByTestId("revision-history-readonly");
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await expect(
-    panel.getByText(/No trusted-current revision is available/i),
+    panel.getByText(/No hay una versión vigente de confianza/i),
   ).toBeVisible();
 
   const revisionButtons = panel.getByRole("button", {
-    name: /^Revision [0-9]+ —/,
+    name: /^Versión [0-9]+ —/,
   });
   await expect(revisionButtons).toHaveCount(2);
 
-  await panel.getByRole("button", { name: /^Revision 1 —/ }).click();
+  await panel.getByRole("button", { name: /^Versión 1 —/ }).click();
   const preview = panel.getByTestId("revision-specific-preview");
   await expect(preview).toBeVisible();
   await expect(
-    preview.getByText(/9 stored clauses in this selected revision/i),
+    preview.getByText(/9 cláusulas guardadas en la versión seleccionada/i),
   ).toBeVisible();
   await expect(preview.getByRole("listitem")).toHaveCount(9);
   await expect(preview.getByText(new RegExp(REV_A_ID))).toBeVisible();
   const clauseTextA = await preview.getByRole("listitem").allTextContents();
 
-  await panel.getByRole("button", { name: /^Revision 2 —/ }).click();
+  await panel.getByRole("button", { name: /^Versión 2 —/ }).click();
   await expect(
-    preview.getByText(/7 stored clauses in this selected revision/i),
+    preview.getByText(/7 cláusulas guardadas en la versión seleccionada/i),
   ).toBeVisible();
-  await expect(preview.getByText(/Proposed — not trusted/i)).toBeVisible();
+  await expect(preview.getByText(/Propuesta — sin confianza/i)).toBeVisible();
   await expect(preview.getByRole("listitem")).toHaveCount(7);
   await expect(preview.getByText(new RegExp(REV_B_ID))).toBeVisible();
   const clauseTextB = await preview.getByRole("listitem").allTextContents();
 
   // Frontend controls must not advertise a fabricated trusted-current basis.
   await expect(
-    panel.getByRole("button", { name: /Trusted current/i }),
+    panel.getByRole("button", { name: /Versión vigente de confianza/i }),
   ).toHaveCount(0);
   return {
     apiOrigin: liveApiOrigin,

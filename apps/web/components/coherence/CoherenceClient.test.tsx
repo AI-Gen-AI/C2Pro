@@ -12,7 +12,12 @@ import type { DashboardSummary } from "@/lib/api/contracts";
 const listProjectAlertsMock = vi.fn();
 
 vi.mock("@/components/coherence/CoherenceGauge", () => ({
-  CoherenceGauge: ({ score }: { score: number }) => <div>Gauge {score}</div>,
+  CoherenceGauge: ({ score, partial }: { score: number; partial?: { covered: number; total: number } }) => (
+    <div>
+      <span>Gauge {score}</span>
+      {partial ? <span>{`Índice parcial · calculado con ${partial.covered} de ${partial.total} áreas`}</span> : null}
+    </div>
+  ),
 }));
 
 vi.mock("@/components/coherence/BreakdownChart", () => ({
@@ -63,6 +68,13 @@ vi.mock("@/components/coherence/ScoreCard", () => ({
   ),
 }));
 
+// The card's content (documents, B1 wording, next step) is covered in CoherenceNotReadyCard.test.tsx.
+vi.mock("@/components/coherence/CoherenceNotReadyCard", () => ({
+  CoherenceNotReadyCard: ({ projectId }: { projectId: string }) => (
+    <div data-testid="coherence-not-ready">card for {projectId}</div>
+  ),
+}));
+
 vi.mock("@/lib/api/generated/alerts/alerts", () => ({
   useListProjectAlertsApiV1AlertsProjectsProjectIdGet: (...args: unknown[]) =>
     listProjectAlertsMock(...args),
@@ -104,15 +116,49 @@ describe("CoherenceClient v1 UX", () => {
     expect(screen.getByText(/gauge 82/i)).toBeInTheDocument();
   });
 
+  it("labels the result «incluye hallazgos aceptados por C2Pro» only when the summary says so", () => {
+    const summary = {
+      project_id: "proj-1",
+      tenant_id: "tenant-1",
+      coherence_score: 82,
+      global_score: 82,
+      sub_scores: { BUDGET: 80 },
+      weights_used: { BUDGET: 1 },
+      alert_count: 2,
+      document_count: 3,
+      methodology_version: "v1",
+      score_version: "coherence-v1",
+      score_reason: null,
+      score_missing_dimensions: [],
+      last_updated: "2026-05-01T00:00:00Z",
+    } as DashboardSummary;
+    const { rerender } = render(<CoherenceClient summary={summary} />);
+    expect(screen.queryByTestId("coherence-auto-accepted-label")).not.toBeInTheDocument();
+    rerender(
+      <CoherenceClient
+        summary={{
+          ...summary,
+          includes_auto_accepted: true,
+          includes_auto_accepted_label: "incluye hallazgos aceptados por C2Pro",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("coherence-auto-accepted-label")).toHaveTextContent(
+      "Resultado: incluye hallazgos aceptados por C2Pro.",
+    );
+  });
+
   it("uses real alert severities and categories for distribution and category counts", async () => {
     const user = userEvent.setup();
     listProjectAlertsMock.mockReturnValue({
       data: {
         items: [
-          { id: "a1", severity: "critical", category: "BUDGET", status: "open", message: "Budget risk" },
-          { id: "a2", severity: "high", category: "BUDGET", status: "open", message: "Budget drift" },
-          { id: "a3", severity: "medium", category: "TIME", status: "open", message: "Schedule drift" },
-          { id: "a4", severity: "low", category: "LEGAL", status: "open", message: "Legal wording" },
+          { id: "a1", rule_code: "DET-CRS-CONBUD", severity: "critical", category: "BUDGET", status: "open", message: "Budget risk" },
+          { id: "a2", rule_code: "DET-CRS-NEGMARGIN", severity: "high", category: "BUDGET", status: "open", message: "Budget drift" },
+          { id: "a3", rule_code: "ADV-SCHDEAD-PROVISIONAL", severity: "medium", category: "TIME", status: "open", message: "Schedule drift" },
+          { id: "a4", rule_code: "R-RESPONSIBILITY-01", severity: "low", category: "LEGAL", status: "open", message: "Legal wording" },
+          // A contract-review finding is not a coherence alert: it must not inflate the distribution.
+          { id: "a5", rule_code: "AI_EXTRACTED", severity: "high", category: "LEGAL", status: "open", message: "Review finding", finding_source: { review_document_id: "d1" } },
         ],
       },
       isLoading: false,
@@ -140,7 +186,7 @@ describe("CoherenceClient v1 UX", () => {
     );
 
     expect(listProjectAlertsMock).toHaveBeenCalledWith("proj-1", undefined);
-    await user.click(screen.getAllByRole("button", { name: /^alerts$/i })[0]);
+    await user.click(screen.getAllByRole("button", { name: /^alertas$/i })[0]);
 
     expect(screen.getByText(/alerts chart critical:1 high:1 medium:1 low:1/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /budget 80 alerts:2/i })).toBeInTheDocument();
@@ -175,9 +221,9 @@ describe("CoherenceClient v1 UX", () => {
       />,
     );
 
-    await user.click(screen.getAllByRole("button", { name: /^alerts$/i })[0]);
+    await user.click(screen.getAllByRole("button", { name: /^alertas$/i })[0]);
 
-    expect(screen.getByText(/no alert data/i)).toBeInTheDocument();
+    expect(screen.getByText(/sin datos de alertas/i)).toBeInTheDocument();
     expect(screen.queryByText(/alerts chart/i)).not.toBeInTheDocument();
   });
 
@@ -230,10 +276,76 @@ describe("CoherenceClient v1 UX", () => {
       />,
     );
 
-    expect(screen.getByText("Evidence-aware categories")).toBeInTheDocument();
+    expect(screen.getByText("Categorías basadas en evidencia")).toBeInTheDocument();
     expect(screen.getByText("Review budget deltas.")).toBeInTheDocument();
     expect(screen.queryByText("Sub-Category Breakdown")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /budget 80 alerts/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("CoherenceClient demo view: discrepancies first, orientative index below", () => {
+  const base = {
+    project_id: "proj-1",
+    tenant_id: "tenant-1",
+    coherence_score: 75,
+    global_score: 75,
+    weights_used: { SCOPE: 0.2, BUDGET: 0.2, QUALITY: 0.1, TECHNICAL: 0.2, LEGAL: 0.15, TIME: 0.15 },
+    alert_count: 3,
+    document_count: 3,
+    methodology_version: "v1",
+    score_version: "coherence-v1" as const,
+    score_reason: null,
+    score_missing_dimensions: [],
+    last_updated: "2026-05-01T00:00:00Z",
+    exposure: { validated: 49, projected: 68, pending_reason: null, sub_scores: [] },
+  };
+
+  beforeEach(() => {
+    listProjectAlertsMock.mockReset();
+    listProjectAlertsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "t1",
+            rule_code: "DET-CRS-NEGMARGIN",
+            severity: "high",
+            category: "BUDGET",
+            status: "open",
+            message: "budget_total (15,350,000) exceeds contract_total (14,800,000) by 3.7%",
+            coherence_facts: { kind: "AMOUNT", contract_total: 14800000, budget_total: 15350000, currency: "EUR" },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    });
+  });
+
+  it("puts «Discrepancias entre documentos» before «Índice de coherencia (orientativo)»", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 0, BUDGET: 0, QUALITY: 0 } }} />);
+    const discrepancies = screen.getByRole("heading", { name: "Discrepancias entre documentos" });
+    const index = screen.getByRole("heading", { name: "Índice de coherencia (orientativo)" });
+    expect(discrepancies.compareDocumentPosition(index) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId("triad-discrepancy-row")).toHaveLength(1);
+  });
+
+  it("does not render the exposure panel on the Coherencia tab", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82 } }} />);
+    expect(screen.queryByText(/Exposición del proyecto/i)).not.toBeInTheDocument();
+  });
+
+  it("labels the index as partial when any of the six areas lacks evidence", () => {
+    render(<CoherenceClient summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 0, BUDGET: 0, QUALITY: null } }} />);
+    expect(screen.getByText(/Índice parcial · calculado con 3 de 6 áreas/)).toBeInTheDocument();
+  });
+
+  it("does not call the index partial when all six areas have evidence", () => {
+    render(
+      <CoherenceClient
+        summary={{ ...base, sub_scores: { TECHNICAL: 82, LEGAL: 82, TIME: 82, SCOPE: 70, BUDGET: 60, QUALITY: 75 } }}
+      />,
+    );
+    expect(screen.queryByText(/Índice parcial/)).not.toBeInTheDocument();
   });
 });
 
@@ -246,7 +358,7 @@ describe("CoherenceClient v1 incomplete score UX", () => {
       error: null,
     });
   });
-  it("withholds the gauge and shows a human audit-incomplete banner when score is null", () => {
+  it("with no computable index shows ONE card instead of the empty index and the unknown matrix", () => {
     render(
       <CoherenceClient
         summary={{
@@ -263,18 +375,97 @@ describe("CoherenceClient v1 incomplete score UX", () => {
           score_reason: "insufficient_evidence",
           score_missing_dimensions: ["schedule", "budget"],
           last_updated: "2026-05-01T00:00:00Z",
-        }}
+          exposure: {
+            validated: null,
+            projected: null,
+            pending_reason: "INSUFFICIENT_EVIDENCE",
+            sub_scores: ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"].map((dimension) => ({
+              dimension, validated: null, projected: null, pending_reason: "INSUFFICIENT_EVIDENCE",
+            })),
+          },
+        } as never}
       />,
     );
 
-    expect(screen.getByText(/score withheld: this audit is missing/i)).toBeInTheDocument();
-    expect(screen.getByText(/schedule, budget/i)).toBeInTheDocument();
-    expect(screen.queryByText(/AUDIT_INCOMPLETE/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /upload schedule and budget/i })).toHaveAttribute(
-      "href",
-      "/projects/proj-1/documents",
-    );
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
+    expect(screen.getByTestId("coherence-not-ready")).toHaveTextContent("card for proj-1");
+    // Nothing of the empty index: no exposure tables, no DESCONOCIDO matrix, no view buttons, no gauge.
+    expect(screen.queryByTestId("exposure-panel")).not.toBeInTheDocument();
+    expect(screen.queryByText(/DESCONOCID/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Evidencia insuficiente/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /desglose|radar|alertas/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
+  });
+
+  it("never shows the exposure index without a score: only the not-ready card", () => {
+    render(
+      <CoherenceClient
+        summary={{
+          project_id: "proj-1",
+          tenant_id: "tenant-1",
+          coherence_score: null,
+          global_score: null,
+          sub_scores: {},
+          weights_used: {},
+          alert_count: 0,
+          document_count: 3,
+          methodology_version: "v1",
+          score_version: "coherence-v1",
+          score_reason: null,
+          score_missing_dimensions: [],
+          last_updated: "2026-05-01T00:00:00Z",
+          evaluation_is_stale: false,
+          exposure: {
+            validated: 60,
+            projected: 70,
+            pending_reason: null,
+            sub_scores: ["SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"].map((dimension) => ({
+              dimension, validated: 60, projected: 70, pending_reason: null,
+            })),
+          },
+        } as never}
+      />,
+    );
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
+    expect(screen.queryByTestId("exposure-panel")).not.toBeInTheDocument();
+  });
+
+  it("with an incomplete triad shows no score tiles, radar or 0/100 even if the backend sent zeros", () => {
+    listProjectAlertsMock.mockReturnValue({
+      data: { items: [{ id: "w1", rule_code: "AUDIT_INCOMPLETE", severity: "medium", category: "SCOPE", status: "open", message: "x" }] },
+      isLoading: false, error: null,
+    });
+    const { container } = render(
+      <CoherenceClient
+        summary={{
+          project_id: "proj-1", tenant_id: "t", coherence_score: 0, global_score: 0,
+          sub_scores: { SCOPE: 0, BUDGET: 0, QUALITY: 0, TECHNICAL: 0, LEGAL: 0, TIME: 0 },
+          weights_used: { SCOPE: 0.2, BUDGET: 0.2 }, alert_count: 6, document_count: 1,
+          methodology_version: "v1", score_version: "coherence-v1", score_reason: "insufficient_evidence",
+          score_missing_dimensions: ["BUDGET", "TIME"], last_updated: null, evaluation_is_stale: false,
+        } as never}
+      />,
+    );
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
+    expect(screen.queryByText("Desglose por categorías")).toBeNull();
+    expect(container.textContent).not.toMatch(/0\/100|Critical|Crítico/);
+    expect(screen.queryByRole("button", { name: "Radar" })).toBeNull();
+  });
+
+  it("view buttons and tooltip are in Spanish", async () => {
+    render(
+      <CoherenceClient
+        summary={{
+          project_id: "proj-1", tenant_id: "t", coherence_score: 80, global_score: 80,
+          sub_scores: { SCOPE: 80 }, weights_used: { SCOPE: 1 }, alert_count: 0, document_count: 3,
+          methodology_version: "v1", score_version: "coherence-v1", last_updated: null, evaluation_is_stale: false,
+        } as never}
+      />,
+    );
+    for (const name of ["Desglose", "Radar", "Alertas"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: /^(breakdown|alerts)$/i })).not.toBeInTheDocument();
   });
 
   it("withholds a stale backend score instead of presenting it as current", () => {
@@ -300,7 +491,7 @@ describe("CoherenceClient v1 incomplete score UX", () => {
     );
 
     expect(
-      screen.getByText(/supply missing dimensions to unlock full coherence score/i),
+      screen.getByText(/aporta las dimensiones que faltan para obtener el índice de coherencia completo/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/gauge 82/i)).not.toBeInTheDocument();
   });
@@ -347,7 +538,8 @@ describe("JV1-A30d score withheld by an active alert", () => {
 
     render(<CoherenceClient summary={scored} />);
 
-    expect(screen.getByTestId("coherence-score-unavailable")).toHaveTextContent("No disponible");
+    // A withheld index is the not-ready card, never the gauge or tiles.
+    expect(screen.getByTestId("coherence-not-ready")).toBeInTheDocument();
     expect(screen.queryByText(/gauge/i)).not.toBeInTheDocument();
     expect(screen.queryByText("90")).not.toBeInTheDocument();
   });
@@ -380,9 +572,10 @@ describe("JV1-A30d score withheld by an active alert", () => {
     listProjectAlertsMock.mockReturnValue({
       data: {
         items: [
-          { id: "a1", severity: "high", category: "LEGAL", status: "open", message: "Assessed" },
+          { id: "a1", rule_code: "R-RESPONSIBILITY-01", severity: "high", category: "LEGAL", status: "open", message: "Assessed" },
           {
             id: "a2",
+            rule_code: "R-RESPONSIBILITY-01",
             severity: "low",
             severity_status: "UNASSESSED",
             category: "LEGAL",
@@ -396,7 +589,7 @@ describe("JV1-A30d score withheld by an active alert", () => {
     });
 
     render(<CoherenceClient summary={scored} />);
-    await userEvent.click(screen.getByRole("button", { name: "alerts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Alertas" }));
 
     expect(screen.getByText(/alerts chart critical:0 high:1 medium:0 low:0/i)).toBeInTheDocument();
   });

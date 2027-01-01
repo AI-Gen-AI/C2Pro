@@ -109,10 +109,18 @@ async def test_n12_any_domain_may_return_source_bound_model_concern_without_rule
 
 @pytest.mark.asyncio
 async def test_n3_unknown_routes_to_terminal_without_running_n4(monkeypatch):
+    from contextlib import asynccontextmanager
+
     from src.analysis.adapters.graph import nodes
     from src.analysis.adapters.graph.workflow import (
         unclassified_document_node,
     )
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
 
     unknown = FakeAI(response={"doc_type": "an unrecognized document family"})
     monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: unknown)

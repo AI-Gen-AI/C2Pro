@@ -81,6 +81,10 @@ class UpdateAlertStatusUseCase:
         if not alert:
             raise ValueError("alert_not_found")
 
+        from src.analysis.domain.selective_review import marker
+
+        if marker(alert.alert_metadata or {}) is not None:
+            raise ValueError("selective_review_decision_required")
         if alert.status != AlertStatus.OPEN:
             raise ValueError(f"cannot_update_{alert.status.value}")
 

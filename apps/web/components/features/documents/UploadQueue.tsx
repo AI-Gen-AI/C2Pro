@@ -14,10 +14,10 @@ type UploadQueueProps = {
 };
 
 function renderStatus(item: UploadQueueItem): string {
-  if (item.status === "queued") return "Queued";
-  if (item.status === "uploading") return `Uploading ${item.progress}%`;
-  if (item.status === "success") return "Uploaded";
-  return "Failed";
+  if (item.status === "queued") return "En cola";
+  if (item.status === "uploading") return `Subiendo ${item.progress}%`;
+  if (item.status === "success") return "Subido";
+  return "Error";
 }
 
 export function UploadQueue({ items }: UploadQueueProps) {

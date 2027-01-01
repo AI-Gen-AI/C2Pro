@@ -2,11 +2,11 @@ import type { ProjectListItem } from "@/lib/api/contracts";
 import Link from "next/link";
 
 const KANBAN_COLUMNS = [
-  { id: "draft", label: "Draft" },
-  { id: "active", label: "Active" },
-  { id: "completed", label: "Completed" },
-  { id: "archived", label: "Archived" },
-  { id: "other", label: "Other" },
+  { id: "draft", label: "Borrador" },
+  { id: "active", label: "Activo" },
+  { id: "completed", label: "Completado" },
+  { id: "archived", label: "Archivado" },
+  { id: "other", label: "Otros" },
 ] as const;
 
 function normalizeStatus(project: ProjectListItem): (typeof KANBAN_COLUMNS)[number]["id"] {
@@ -41,7 +41,7 @@ export function ProjectKanbanBoard({ projects }: ProjectKanbanBoardProps) {
   return (
     <div
       className="grid gap-4 lg:grid-cols-5"
-      aria-label="Project kanban board"
+      aria-label="Tablero kanban de proyectos"
     >
       {groupedProjects.map((column) => (
         <section
@@ -82,7 +82,7 @@ export function ProjectKanbanBoard({ projects }: ProjectKanbanBoardProps) {
                 </article>
               ))
             ) : (
-              <p className="text-sm text-muted-foreground">No projects</p>
+              <p className="text-sm text-muted-foreground">Sin proyectos</p>
             )}
           </div>
         </section>

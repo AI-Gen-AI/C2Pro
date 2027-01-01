@@ -16,7 +16,7 @@ Between ABC Construction Corp (the Client) and the Contractor.
 3.2 The Contractor shall achieve the structural milestone within 120 days of commencement.
 
 4. - TECHNICAL SPECIFICATIONS, STANDARDS AND DRAWINGS
-4.1 All structural steel shall comply with EN 1090-2 execution class EXC3 and the approved drawings.
+4.1 The Contractor shall comply with the technical specification: all structural steel shall be supplied to EN 1090-2 execution class EXC3 and the approved drawings.
 4.2 Concrete shall achieve a characteristic strength of C30/37 with a minimum reinforcement cover of 40 mm.
 
 5. - QUALITY PLAN, INSPECTION AND TEST PLAN

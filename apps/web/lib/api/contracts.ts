@@ -66,6 +66,11 @@ export interface ExposurePair {
 
 export interface ExposureSummary extends ExposurePair {
   sub_scores: Array<ExposurePair & { dimension: ExposureDimension }>;
+  /** B1: pending findings without a proposed severity cannot be weighed and are not in the projection. */
+  unscored_pending_count?: number | null;
+  /** B1: the latest analysis declares unexamined pages, so the exposure may be understated. */
+  coverage_incomplete?: boolean | null;
+  unexamined_pages?: number | null;
 }
 
 export interface DashboardSummary {
@@ -87,6 +92,9 @@ export interface DashboardSummary {
   last_updated: string | null;
   // ECOA v2 additive field (ADR-009 §7.2). Null when `coherence_v2_enabled` is off.
   categories_v2?: CoherenceV2Payload | null;
+  // ADR-034 Enmienda 1: the trusted projection includes findings accepted by C2Pro that no person confirmed.
+  includes_auto_accepted?: boolean;
+  includes_auto_accepted_label?: string | null;
   // #714 trusted vs projected (additive). `coherence_score` stays the
   // canonical TRUSTED score; exports use only that.
   trusted_score?: number | null;
@@ -206,24 +214,4 @@ export interface AIQualityDrift {
   window_start: string;
   series: AIQualityDriftPoint[];
   alerts: AIQualityDriftAlert[];
-}
-
-export interface AIUsageMetric {
-  id: string;
-  timestamp: string;
-  model: string;
-  prompt_version: string;
-  input_tokens: number;
-  output_tokens: number;
-  total_tokens: number;
-  cost: number;
-  latency_ms: number;
-  trace_url: string | null;
-}
-
-export interface AIUsageMetricsResponse {
-  metrics: AIUsageMetric[];
-  total_count: number;
-  page: number;
-  page_size: number;
 }

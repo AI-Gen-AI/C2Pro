@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { friendlyError } from '@/lib/ui/user-messages';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -21,18 +22,18 @@ export default function AppError({
         <AlertTriangle className="h-8 w-8 text-destructive" />
       </div>
       <h2 className="mt-4 text-lg font-semibold text-foreground">
-        Something went wrong
+        Algo ha salido mal
       </h2>
       <p className="mt-2 max-w-md text-sm text-muted-foreground">
-        {error.message || 'An unexpected error occurred while loading this page.'}
+        {friendlyError(error, 'Ha ocurrido un error al cargar esta página')}
       </p>
       {error.digest ? (
         <p className="mt-1 font-mono text-xs text-muted-foreground">
-          Error ID: {error.digest}
+          Código de error: {error.digest}
         </p>
       ) : null}
       <Button onClick={reset} variant="outline" className="mt-6">
-        Try again
+        Volver a intentarlo
       </Button>
     </div>
   );

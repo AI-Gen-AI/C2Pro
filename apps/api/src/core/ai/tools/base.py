@@ -15,6 +15,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from src.core.ai.anthropic_wrapper import AIRequest, AIResponse, get_anthropic_wrapper
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMPartialGenerationError
 from src.core.ai.model_router import AITaskType, ModelTier
 from src.core.ai.prompts import get_prompt_manager
@@ -179,6 +180,8 @@ class BaseTool(ABC, Generic[TInput, TOutput]):
 
             return result
 
+        except EgressBlocked:
+            raise
         except Exception as e:
             latency_ms = (time.perf_counter() - start_time) * 1000
 

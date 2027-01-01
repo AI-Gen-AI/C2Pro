@@ -7,14 +7,14 @@ describe("ScoreVersionBadge", () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="coherence-v1" />);
 
     expect(screen.getByText("(v1)")).toBeInTheDocument();
-    expect(screen.getByLabelText(/v1 coherence score/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/índice de coherencia v1/i)).toBeInTheDocument();
   });
 
   it("renders v2 label for canonical coherence-v2 score", () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="coherence-v2" />);
 
     expect(screen.getByText("(v2)")).toBeInTheDocument();
-    expect(screen.getByLabelText(/v2 evidence-aware coherence score/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/índice de coherencia v2 basado en evidencia/i)).toBeInTheDocument();
   });
 
   it("gracefully renders legacy v0_flag_based as v1 until DB migration", () => {
@@ -23,24 +23,24 @@ describe("ScoreVersionBadge", () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="v0_flag_based" />);
 
     expect(screen.getByText("(v1)")).toBeInTheDocument();
-    expect(screen.getByLabelText(/v1 coherence score/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/índice de coherencia v1/i)).toBeInTheDocument();
   });
 
   it("gracefully renders legacy v1_exponential_decay as v1 until DB migration", () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="v1_exponential_decay" />);
 
     expect(screen.getByText("(v1)")).toBeInTheDocument();
-    expect(screen.getByLabelText(/v1 coherence score/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/índice de coherencia v1/i)).toBeInTheDocument();
   });
 
   it("shows customer-facing version guidance without a dead internal FAQ link", async () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="coherence-v1" />);
 
-    fireEvent.mouseOver(screen.getByLabelText(/v1 coherence score/i));
+    fireEvent.mouseOver(screen.getByLabelText(/índice de coherencia v1/i));
 
     // The useful tooltip guidance copy is preserved...
     expect(
-      (await screen.findAllByText(/v1 uses weighted finding severity/i))[0],
+      (await screen.findAllByText(/La versión 1 pondera la gravedad/i))[0],
     ).toBeInTheDocument();
 
     // ...but the previously-hardcoded internal route (a production 404 — Coherence is demoted,
