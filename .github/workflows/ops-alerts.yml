@@ -46,13 +46,17 @@
 #   no document and no request body, which is what makes it safe in a public
 #   repository.
 #
-# WHY THIS FILE IS ON main AND RUNS CODE FROM integration/journey-v1
+# WHY THIS FILE IS ON main AND READS THE WATCHDOG FROM A PINNED COMMIT
 #   GitHub only runs scheduled workflows from the default branch, so the cron
 #   has to live here or it never fires. The watchdog itself (ops/watchdog, its
 #   tests and the runbook) lives on integration/journey-v1, where the pilot's
-#   work happens, so the checkout pins that branch instead of the default one.
-#   The workflow stays a thin caller: nothing else of the pilot's code is
-#   needed here.
+#   work happens, so the checkout pins the exact commit below instead of a
+#   branch: a scheduled run executes the code that was reviewed, not whatever
+#   the branch holds that morning.
+#
+#   WATCHDOG_COMMIT must be bumped in a reviewed pull request whenever the
+#   watchdog changes. Bumping it is the whole update procedure, and the diff of
+#   that pull request is the composition a reviewer accredits.
 
 name: Ops alerts (piloto)
 
@@ -78,12 +82,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout the branch that holds the watchdog
+      - name: Checkout the pinned watchdog commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The scheduled workflow must live on the default branch; the scripts
-          # and their tests live with the pilot's work.
-          ref: integration/journey-v1
+          # Pinned, not a branch: a scheduled run executes exactly the code a
+          # reviewer accredited here. Bump it in a reviewed PR when the
+          # watchdog changes. This commit is the merge of #1578 into
+          # integration/journey-v1.
+          ref: 01bd6d7d4e170a3ad111efec043f4018d3b73ec9
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
