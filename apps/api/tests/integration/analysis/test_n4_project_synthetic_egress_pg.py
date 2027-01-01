@@ -309,14 +309,17 @@ async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project
                         assert (
                             await client.post(_ENDPOINT, json={"input": state["anonymized_text"]})
                         ).is_success
-        # Fuera del envío, la misma declaración entra: lo que la frenaba era el interlock.
-        await _declare(
-            tenant_session,
-            tenant=authority.tenant_id,
-            project=project,
-            actor=admin,
-            kind=SyntheticDeclarationKind.DECLARE,
-        )
+        # Fuera del envío la declaración ya no choca con el interlock, pero el proyecto tiene
+        # autorización de cliente: se rechaza por historial, no por bloqueo. Eso separa las dos
+        # causas y confirma que dentro la frenaba el interlock.
+        with pytest.raises(ProjectSyntheticDeclarationNotApplicable):
+            await _declare(
+                tenant_session,
+                tenant=authority.tenant_id,
+                project=project,
+                actor=admin,
+                kind=SyntheticDeclarationKind.DECLARE,
+            )
         async with tenant_session(authority.tenant_id) as session:
             assert await session.scalar(
                 text(
@@ -324,7 +327,7 @@ async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project
                     "WHERE tenant_id=:tenant AND project_id=:project"
                 ),
                 {"tenant": authority.tenant_id, "project": project},
-            ) == 1
+            ) == 0
     finally:
         await engine.dispose()
 
