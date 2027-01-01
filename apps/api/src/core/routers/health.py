@@ -426,7 +426,10 @@ async def scheduler_health_check() -> dict[str, Any]:
     last_at, age_seconds = _heartbeat_age(heartbeat)
     if last_at is None:
         state, reason = "missing", "no_scheduler_heartbeat"
-    elif age_seconds is not None and age_seconds > SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS:
+    elif age_seconds is None:
+        # A stamp we cannot read is not evidence of a live scheduler.
+        state, reason = "unverifiable", "scheduler_heartbeat_unreadable"
+    elif age_seconds > SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS:
         state, reason = "stale", "scheduler_heartbeat_stale"
     else:
         state, reason = "healthy", None

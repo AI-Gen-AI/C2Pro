@@ -82,6 +82,18 @@ async def test_scheduler_probe_flags_a_stale_beat(client, monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_scheduler_probe_flags_an_unreadable_beat(client, monkeypatch) -> None:
+    broken = {"at": "no-es-una-fecha"}
+    monkeypatch.setattr(health_router_module, "get_cache_service", lambda: _FakeCache(broken))
+
+    response = await client.get("/api/v1/health/scheduler")
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["status"] == "unverifiable"
+    assert response.json()["detail"]["reason"] == "scheduler_heartbeat_unreadable"
+
+
+@pytest.mark.asyncio
 async def test_scheduler_probe_flags_a_missing_beat(client, monkeypatch) -> None:
     monkeypatch.setattr(health_router_module, "get_cache_service", lambda: _FakeCache(None))
 

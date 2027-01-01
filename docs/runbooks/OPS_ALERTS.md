@@ -40,6 +40,12 @@ percentiles en `apps/api/src/core/observability/request_telemetry.py`. El
 percentil se informa con el límite superior del tramo del histograma, así que
 nunca queda por debajo de la latencia real.
 
+Las rutas del informe son las **plantillas del framework**
+(`/api/v1/projects/{project_id}/documents`), nunca la ruta que envió el cliente:
+una petición a una dirección inventada cuenta como `(unmatched)`, así que ningún
+texto libre (un correo, un nombre de documento) puede acabar publicado en una
+incidencia pública.
+
 El tráfico que se mide es el del proceso que responde: la ventana es por
 instancia, no agregada del servicio. Con una sola instancia en el piloto es
 exactamente el tráfico del servicio; si algún día hay varias, el watchdog lee la
@@ -65,7 +71,9 @@ worker, las subidas se quedan en cola y el usuario ve "en proceso" para siempre.
 menos de cinco minutos, es esperado; si no, el servicio está parado y no corren
 las tareas periódicas (reevaluación de plazos, retención de instantáneas,
 reconciliadores de HITL). Si el endpoint responde `not_configured`, el piloto no
-tiene caché configurada y esta señal no aplica.
+tiene caché configurada y esta señal no aplica. Si responde `unverifiable`, la
+marca existe pero no se puede leer (clave corrupta): tampoco es un planificador
+sano, se trata como fallo.
 
 **Errores 5xx por encima del umbral.** El detalle trae las rutas que más fallan.
 Con el `X-Request-ID` de una petición concreta, el log estructurado del API tiene

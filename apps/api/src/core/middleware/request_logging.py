@@ -21,6 +21,27 @@ if TYPE_CHECKING:
 else:
     RequestType = Request
 
+# Label used when no route matched (404, 405, an unknown path). It is fixed on
+# purpose: the telemetry is published in a public report, and a path the client
+# invented can carry free text (an email, a document name) that is not ours to
+# publish.
+UNMATCHED_ROUTE_LABEL = "(unmatched)"
+
+
+def route_label(request: RequestType) -> str:
+    """Route template the framework matched, never the path the client sent.
+
+    ``/api/v1/projects/{project_id}/documents/{document_id}`` is safe to publish
+    because the identifiers are placeholders. ``request.url.path`` is not: a 404
+    keeps whatever the client wrote in the segment.
+    """
+
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    if isinstance(template, str) and template.startswith("/"):
+        return template
+    return UNMATCHED_ROUTE_LABEL
+
 
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """
@@ -63,7 +84,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             )
             record_http_request(
                 method=request.method,
-                path=request.url.path,
+                path=route_label(request),
                 status_code=500,
                 duration_ms=duration_ms,
             )
@@ -83,7 +104,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         # Feed the rolling window the pilot's ops alerts read. Never raises.
         record_http_request(
             method=request.method,
-            path=request.url.path,
+            path=route_label(request),
             status_code=response.status_code,
             duration_ms=duration_ms,
         )
