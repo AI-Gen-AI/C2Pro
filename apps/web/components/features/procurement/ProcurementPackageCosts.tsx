@@ -185,180 +185,6 @@ export function ProcurementCostsTable({
   );
 }
 
-type AmountFormProps = {
-  ids: string;
-  amount: string;
-  currency: string;
-  pending: boolean;
-  onAmountChange: (value: string) => void;
-  onCurrencyChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => void;
-};
-
-/** El formulario del importe comprado y su moneda: sin moneda no se guarda un importe. */
-function AmountForm({
-  ids,
-  amount,
-  currency,
-  pending,
-  onAmountChange,
-  onCurrencyChange,
-  onSubmit,
-}: Readonly<AmountFormProps>) {
-  return (
-    <form className="flex flex-wrap items-end gap-3" onSubmit={onSubmit}>
-      <div className="space-y-1">
-        <label className="text-sm font-medium" htmlFor={`${ids}-amount`}>
-          Importe comprado
-        </label>
-        <input
-          id={`${ids}-amount`}
-          className={CONTROL}
-          inputMode="decimal"
-          value={amount}
-          onChange={(event) => onAmountChange(event.target.value)}
-        />
-      </div>
-      <div className="space-y-1">
-        <label className="text-sm font-medium" htmlFor={`${ids}-currency`}>
-          Moneda
-        </label>
-        <input
-          id={`${ids}-currency`}
-          className={CONTROL}
-          maxLength={3}
-          value={currency}
-          onChange={(event) => onCurrencyChange(event.target.value.toUpperCase())}
-        />
-      </div>
-      <Button type="submit" disabled={pending || currency.trim() === ""}>
-        Guardar importe
-      </Button>
-      {currency.trim() === "" ? (
-        <p className="text-sm text-muted-foreground">
-          Sin moneda no se guarda un importe: la lectura no la supone, así que la escritura la pide.
-        </p>
-      ) : null}
-    </form>
-  );
-}
-
-type LinkCostLineFormProps = {
-  ids: string;
-  itemCode: string;
-  parentCode: string;
-  pending: boolean;
-  contractedParts: ContractedPartOption[] | null;
-  contractedPartsError: boolean;
-  packageContractedParts: string[] | null;
-  parentNotInPackage: boolean;
-  onItemCodeChange: (value: string) => void;
-  onParentCodeChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => void;
-  onLinkContractedPart?: (itemCode: string) => void;
-  onUnlinkContractedPart?: (itemCode: string) => void;
-};
-
-/** El formulario que cuelga una línea de coste de una partida contratada del paquete. */
-function LinkCostLineForm({
-  ids,
-  itemCode,
-  parentCode,
-  pending,
-  contractedParts,
-  contractedPartsError,
-  packageContractedParts,
-  parentNotInPackage,
-  onItemCodeChange,
-  onParentCodeChange,
-  onSubmit,
-  onLinkContractedPart,
-  onUnlinkContractedPart,
-}: Readonly<LinkCostLineFormProps>) {
-  return (
-    <form className="flex flex-wrap items-end gap-3" onSubmit={onSubmit}>
-      <div className="space-y-1">
-        <label className="text-sm font-medium" htmlFor={`${ids}-item`}>
-          Código de la línea de coste
-        </label>
-        <input
-          id={`${ids}-item`}
-          className={CONTROL}
-          value={itemCode}
-          onChange={(event) => onItemCodeChange(event.target.value)}
-        />
-      </div>
-      <div className="space-y-1">
-        <label className="text-sm font-medium" htmlFor={`${ids}-parent`}>
-          Partida contratada
-        </label>
-        {contractedPartsError ? (
-          // Sin la lista no se inventa un selector vacío: se escribe el código y el servidor
-          // comprueba que exista y que sea una partida contratada.
-          <input
-            id={`${ids}-parent`}
-            className={CONTROL}
-            value={parentCode}
-            onChange={(event) => onParentCodeChange(event.target.value)}
-          />
-        ) : (
-          <select
-            id={`${ids}-parent`}
-            className={CONTROL}
-            value={parentCode}
-            disabled={contractedParts === null}
-            onChange={(event) => onParentCodeChange(event.target.value)}
-          >
-            {contractedParts === null ? (
-              <option value="">Cargando partidas…</option>
-            ) : (
-              <>
-                <option value="">Sin partida contratada</option>
-                {contractedParts.map((part) => (
-                  <option key={part.item_code} value={part.item_code}>
-                    {contractedPartLabel(part)}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
-        )}
-      </div>
-      {packageContractedParts !== null && onLinkContractedPart && onUnlinkContractedPart ? (
-        // La partida elegida se enlaza o se quita del paquete por su ruta: el selector no
-        // supone nada sobre lo que ya cuelga del paquete.
-        packageContractedParts.includes(parentCode) ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending || parentCode === ""}
-            onClick={() => onUnlinkContractedPart(parentCode)}
-          >
-            Quitar del paquete
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending || parentCode === ""}
-            onClick={() => onLinkContractedPart(parentCode)}
-          >
-            Añadir al paquete
-          </Button>
-        )
-      ) : null}
-      <Button type="submit" disabled={pending || itemCode.trim() === "" || parentNotInPackage}>
-        Enlazar línea
-      </Button>
-      {parentNotInPackage ? (
-        <output className="text-sm text-muted-foreground">
-          Esa partida no está enlazada a este paquete: añádela antes de colgar la línea de ella.
-        </output>
-      ) : null}
-    </form>
-  );
-}
-
 export function PackageCostsEditor({
   reference,
   costs,
@@ -442,33 +268,123 @@ export function PackageCostsEditor({
       </header>
 
       {canEdit ? (
-        <AmountForm
-          ids={ids}
-          amount={amount}
-          currency={currency}
-          pending={pending}
-          onAmountChange={setAmount}
-          onCurrencyChange={(value) => setCurrency(value.toUpperCase())}
-          onSubmit={saveAmount}
-        />
+      <form className="flex flex-wrap items-end gap-3" onSubmit={saveAmount}>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-amount`}>
+            Importe comprado
+          </label>
+          <input
+            id={`${ids}-amount`}
+            className={CONTROL}
+            inputMode="decimal"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-currency`}>
+            Moneda
+          </label>
+          <input
+            id={`${ids}-currency`}
+            className={CONTROL}
+            maxLength={3}
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
+          />
+        </div>
+        <Button type="submit" disabled={pending || currency.trim() === ""}>
+          Guardar importe
+        </Button>
+        {currency.trim() === "" ? (
+          <p className="text-sm text-muted-foreground">
+            Sin moneda no se guarda un importe: la lectura no la supone, así que la escritura la pide.
+          </p>
+        ) : null}
+      </form>
       ) : null}
 
       {canEdit ? (
-        <LinkCostLineForm
-          ids={ids}
-          itemCode={itemCode}
-          parentCode={parentCode}
-          pending={pending}
-          contractedParts={contractedParts}
-          contractedPartsError={contractedPartsError}
-          packageContractedParts={packageContractedParts}
-          parentNotInPackage={parentNotInPackage}
-          onItemCodeChange={setItemCode}
-          onParentCodeChange={setParentCode}
-          onSubmit={linkLine}
-          onLinkContractedPart={onLinkContractedPart}
-          onUnlinkContractedPart={onUnlinkContractedPart}
-        />
+      <form className="flex flex-wrap items-end gap-3" onSubmit={linkLine}>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-item`}>
+            Código de la línea de coste
+          </label>
+          <input
+            id={`${ids}-item`}
+            className={CONTROL}
+            value={itemCode}
+            onChange={(event) => setItemCode(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${ids}-parent`}>
+            Partida contratada
+          </label>
+          {contractedPartsError ? (
+            // Sin la lista no se inventa un selector vacío: se escribe el código y el servidor
+            // comprueba que exista y que sea una partida contratada.
+            <input
+              id={`${ids}-parent`}
+              className={CONTROL}
+              value={parentCode}
+              onChange={(event) => setParentCode(event.target.value)}
+            />
+          ) : (
+            <select
+              id={`${ids}-parent`}
+              className={CONTROL}
+              value={parentCode}
+              disabled={contractedParts === null}
+              onChange={(event) => setParentCode(event.target.value)}
+            >
+              {contractedParts === null ? (
+                <option value="">Cargando partidas…</option>
+              ) : (
+                <>
+                  <option value="">Sin partida contratada</option>
+                  {contractedParts.map((part) => (
+                    <option key={part.item_code} value={part.item_code}>
+                      {contractedPartLabel(part)}
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          )}
+        </div>
+        {packageContractedParts !== null && onLinkContractedPart && onUnlinkContractedPart ? (
+          // La partida elegida se enlaza o se quita del paquete por su ruta: el selector no
+          // supone nada sobre lo que ya cuelga del paquete.
+          packageContractedParts.includes(parentCode) ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || parentCode === ""}
+              onClick={() => onUnlinkContractedPart(parentCode)}
+            >
+              Quitar del paquete
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || parentCode === ""}
+              onClick={() => onLinkContractedPart(parentCode)}
+            >
+              Añadir al paquete
+            </Button>
+          )
+        ) : null}
+        <Button type="submit" disabled={pending || itemCode.trim() === "" || parentNotInPackage}>
+          Enlazar línea
+        </Button>
+        {parentNotInPackage ? (
+          <output className="text-sm text-muted-foreground">
+            Esa partida no está enlazada a este paquete: añádela antes de colgar la línea de ella.
+          </output>
+        ) : null}
+      </form>
       ) : null}
 
       {contractedPartsError ? (
