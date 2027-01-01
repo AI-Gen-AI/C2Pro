@@ -81,11 +81,18 @@ def test_codes_and_amounts_are_validated():
     with pytest.raises(CostLineError):
         CostLine(" 3.2", D("1"))
     with pytest.raises(CostLineError):
-        CostLine("3.2", D("-1"))
-    with pytest.raises(CostLineError):
         CostLine("3.2", 1.0)  # type: ignore[arg-type]
     with pytest.raises(CostLineError):
         CostLine("3.2", D("1"), "3.2")
+    with pytest.raises(CostLineError):
+        CostLine("3.2", D("NaN"))
+
+
+def test_a_negative_adjustment_is_a_valid_amount_and_sums():
+    # El importador y la tabla admiten negativos: un ajuste del presupuesto suma, no es un error.
+    line = CostLine("3.2", D("-1"))
+    assert line.amount == D("-1.00")
+    assert contracted_amount([CostLine("3.2", D("1000")), CostLine("3.3", D("-200"))]) == D("800.00")
 
 
 def test_a_cycle_is_refused_instead_of_counting_forever():

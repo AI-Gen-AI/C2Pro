@@ -274,12 +274,11 @@ async def test_un_ajuste_negativo_suma_en_la_ficha_y_en_el_plan(monkeypatch, tmp
             parts_url = f"{path}/packages/{package}/contracted-parts"
             costs_url = f"{path}/packages/{package}/costs"
 
-            # La partida negativa se enlaza como cualquier otra y su importe se lee tal cual.
+            # La partida positiva y la negativa se enlazan como cualquier otra; su importe se lee tal cual.
+            assert (await http.post(parts_url, json={"item_code": CONTRACTED})).status_code == 201
             linked_part = await http.post(parts_url, json={"item_code": "3.4"})
             assert linked_part.status_code == 201, linked_part.text
-            assert linked_part.json()["parts"] == [
-                {"item_code": "3.4", "description": None, "amount": "-200.00", "currency": "EUR"},
-            ]
+            assert [part["amount"] for part in linked_part.json()["parts"]] == ["1000.00", "-200.00"]
 
             # La línea de coste negativa también se enlaza.
             linked_line = await http.post(costs_url, json={"item_code": "3.4.1", "parent_item_code": "3.4"})

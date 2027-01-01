@@ -231,6 +231,8 @@ describe("pantalla de importes cableada", () => {
 
   it("manda al servidor la partida elegida en el selector", async () => {
     spies.linkLine.mockClear();
+    // La partida elegida cuelga del paquete abierto: si no, el editor no deja enlazar.
+    spies.packageParts = [{ item_code: "3.3" }];
     const user = userEvent.setup();
     render(<ProcurementCostsPanel projectId="proj-1" openPackageIds={["pkg-1"]} />);
     await user.type(screen.getByLabelText("Código de la línea de coste"), "3.2.1");
@@ -242,6 +244,7 @@ describe("pantalla de importes cableada", () => {
       packageId: "pkg-1",
       data: { item_code: "3.2.1", parent_item_code: "3.3" },
     });
+    spies.packageParts = [];
   });
 
   it("desenlaza la línea de coste del paquete abierto", async () => {
