@@ -17,7 +17,7 @@ case "$branch" in
     # Manual/CLI or otherwise non-Git deployment: there is no branch to
     # classify, so preserve the operator-requested build.
     ;;
-  main|hotfix/*|release-candidate/*|preview/*)
+  hotfix/*|release-candidate/*|preview/*)
     ;;
   *)
     exit 0
