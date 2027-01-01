@@ -16,7 +16,10 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj_real_001" }),
   useRouter: () => ({
     push: pushMock,
+    replace: vi.fn(),
   }),
+  // La guía de primera sesión puede llegar con ?subir=<tipo>; sin parámetro no abre nada.
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/hooks/useProjectDocuments", () => ({
