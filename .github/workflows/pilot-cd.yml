@@ -39,6 +39,14 @@
 #   the pilot web would not be at the deployed commit. Consequence: every pilot
 #   deploy builds the web once, even when apps/web did not change.
 #
+#   The deployment is created as a PREVIEW (target: "preview"), because the
+#   pilot project's environment variables are scoped to the preview target: a
+#   production deployment would be built without NEXT_PUBLIC_API_URL and the
+#   Clerk keys. The pilot is served at the stable alias in PILOT_WEB_URL, and
+#   after the deployment is READY this workflow points that alias at it, so the
+#   smoke tests the build it just created and not the previous one. PILOT_WEB_URL
+#   has to be that stable alias (a host), not a per-deployment URL.
+#
 # SAFE BY DEFAULT
 #   It is OFF until someone turns it on: every run starts with the gate job,
 #   which does nothing unless the repository variable PILOT_CD_ENABLED is
@@ -81,8 +89,9 @@
 #     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
 #     PILOT_API_URL                    Pilot API base URL, e.g.
 #                                      https://<pilot-api-host>
-#     PILOT_WEB_URL                    Pilot web URL, e.g.
-#                                      https://<pilot-web-host>
+#     PILOT_WEB_URL                    The pilot's stable web alias: the host
+#                                      this workflow re-points at each
+#                                      deployment, e.g. https://<pilot-alias>
 #     PILOT_CLERK_TEST_EMAIL           Clerk user used for the smoke login.
 #     PILOT_CLERK_TEST_ORG_ID          Optional: organization that carries the
 #                                      pilot tenant. Omitted, the smoke uses the
@@ -457,6 +466,7 @@ jobs:
           TARGET_SHA: ${{ needs.gate.outputs.sha }}
           VERCEL_PROJECT: ${{ vars.PILOT_VERCEL_PROJECT_ID }}
           VERCEL_TEAM: ${{ vars.PILOT_VERCEL_TEAM_ID }}
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
         run: |
           set -euo pipefail
           api="https://api.vercel.com"
@@ -503,13 +513,18 @@ jobs:
           done
           echo "Vercel project: $project_name ($project_id)"
 
+          # The pilot web is deployed as a PREVIEW deployment on purpose: the
+          # pilot project's environment variables are scoped to the preview
+          # target, so a production deployment would be built without
+          # NEXT_PUBLIC_API_URL and the Clerk keys and would serve a broken app
+          # while this job still said green.
           body="$(jq -cn \
             --arg name "$project_name" \
             --arg project "$VERCEL_PROJECT" \
             --arg ref "$PILOT_BRANCH" \
             --arg sha "$TARGET_SHA" \
             --argjson repoId "$PILOT_VERCEL_GIT_REPO_ID" \
-            '{name: $name, project: $project, target: "production",
+            '{name: $name, project: $project, target: "preview",
               gitSource: {type: "github", repoId: $repoId, ref: $ref, sha: $sha},
               projectSettings: {commandForIgnoringBuildStep: "exit 1"}}')"
 
@@ -557,6 +572,25 @@ jobs:
             echo "Vercel: READY at $sha ($(jq -r '.url // ""' <<<"$resp"))"
             break
           done
+
+          # The pilot is served at the stable alias in PILOT_WEB_URL, not at the
+          # per-deployment URL. A preview deployment does not move that alias on
+          # its own, so without this step the pilot would keep serving the
+          # previous build and the smoke would test it and pass.
+          alias_host="${WEB_URL#*://}"; alias_host="${alias_host%%/*}"
+          if [ -z "$alias_host" ] || [ "$alias_host" = "$WEB_URL" ]; then
+            echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') is not an http(s) URL; it has to be the pilot's stable alias."
+            exit 1
+          fi
+          assigned="$(curl -sS -X POST "${api}/v2/deployments/${dep_id}/aliases${team_q}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            --data-binary "$(jq -cn --arg a "$alias_host" '{alias: $a}')")"
+          if [ "$(jq -r '.alias // empty' <<<"$assigned")" != "$alias_host" ]; then
+            echo "::error::Vercel did not point ${alias_host} at ${dep_id}: $(jq -c '.error // .' <<<"$assigned")"
+            exit 1
+          fi
+          echo "Vercel: ${alias_host} now serves ${dep_id} ($TARGET_SHA)"
 
   smoke:
     name: Smoke the pilot
