@@ -12,6 +12,8 @@ import path from "node:path";
 
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 
+import { alertToFinding } from "../../../lib/pilot-review/alert-contract";
+import { needsDecision } from "../../../lib/pilot-review/findings";
 import { approveSyntheticReviewThroughUi } from "./support/nightly-synthetic-review";
 import { openProjects, signInWithClerk } from "./support/p0b-auth";
 import { Pj01RunRecorder } from "./support/pj01/run-recorder";
@@ -109,7 +111,8 @@ async function readAlertsSummary(page: Page, projectId: string) {
       status: response.status,
       alertas: items ? items.length : null,
       clavesAlerta: items && items[0] ? Object.keys(items[0]) : null,
-      muestra: items ? items.slice(0, 3) : null,
+      items,
+      revisiones: reviews,
       revisionesSelectivas: reviews.length,
       hallazgosPorRevision: reviews.map((review: any) => ({
         documento: review?.document_id ?? null,
@@ -117,6 +120,39 @@ async function readAlertsSummary(page: Page, projectId: string) {
       })),
     };
   }, projectId);
+}
+
+/**
+ * Reproduce con las mismas funciones que usa la guía cuántos hallazgos cuentan como decisión
+ * pendiente. Si sale 0 con hallazgos publicados, el paso 4 se da por hecho sin que el comprador
+ * haya decidido nada: hay que saber por qué antes de declarar nada.
+ */
+function pendingDecisionsOf(resumen: any): Record<string, unknown> {
+  const items: any[] = Array.isArray(resumen?.items) ? resumen.items : [];
+  const revisiones: any[] = Array.isArray(resumen?.revisiones) ? resumen.revisiones : [];
+  const findings = items.flatMap((alert, index) => {
+    const finding = alertToFinding(alert, index);
+    return finding ? [finding] : [];
+  });
+  return {
+    alertas: items.length,
+    hallazgosDerivados: findings.length,
+    revisiones: revisiones.map((review: any) => {
+      const revision = review?.document_revision_id ?? null;
+      const deEsta = findings.filter((finding) => finding.revisionId === revision);
+      return {
+        revision,
+        hallazgos: deEsta.length,
+        conDecisionPendiente: deEsta.filter((finding) => needsDecision(finding)).length,
+        porTipo: deEsta.reduce<Record<string, number>>((acc, finding) => {
+          const key = `${finding.severity}/${finding.type}/${finding.decision ? "decidido" : "sin decidir"}`;
+          acc[key] = (acc[key] ?? 0) + 1;
+          return acc;
+        }, {}),
+      };
+    }),
+    sinRevision: findings.filter((finding) => !revisiones.some((review: any) => review?.document_revision_id === finding.revisionId)).length,
+  };
 }
 
 async function createProject(page: Page, kind: string): Promise<string> {
@@ -392,7 +428,8 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
       ? ({} as Record<string, string>)
       : await uploadTriplet(page, projectId);
     const alertasTrasAnalisis = await readAlertsSummary(page, projectId);
-    console.log(`PILOTO_ALERTAS_TRAS_ANALISIS ${JSON.stringify(alertasTrasAnalisis)}`);
+    console.log(`PILOTO_ALERTAS_TRAS_ANALISIS ${JSON.stringify({ ...alertasTrasAnalisis, items: undefined, revisiones: undefined })}`);
+    console.log(`PILOTO_HALLAZGOS ${JSON.stringify(pendingDecisionsOf(alertasTrasAnalisis))}`);
     const contratos = CONTRACTS.filter((name) => documentsToUpload().some((d) => path.basename(d.file) === name));
     for (const name of contratos) {
       const decided = await decideFindings(page, projectId, name);
@@ -407,7 +444,8 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
       ? (console.log("capturas-piloto: coherencia ya evaluada en el pase anterior; no se repite"), [] as string[])
       : await evaluateCoherence(page, projectId);
     const alertasTrasCoherencia = await readAlertsSummary(page, projectId);
-    console.log(`PILOTO_ALERTAS_TRAS_COHERENCIA ${JSON.stringify(alertasTrasCoherencia)}`);
+    console.log(`PILOTO_ALERTAS_TRAS_COHERENCIA ${JSON.stringify({ ...alertasTrasCoherencia, items: undefined, revisiones: undefined })}`);
+    console.log(`PILOTO_HALLAZGOS_COHERENCIA ${JSON.stringify(pendingDecisionsOf(alertasTrasCoherencia))}`);
     // La guía solo sabe que hay hallazgos pendientes si su lectura de alertas responde. Contra el
     // servidor de desarrollo esa primera lectura puede caerse (el proxy compila la ruta bajo
     // demanda) y entonces la guía daría la revisión por hecha. Se recarga hasta que responda: es
