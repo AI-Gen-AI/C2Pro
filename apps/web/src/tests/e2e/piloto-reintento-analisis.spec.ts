@@ -25,6 +25,13 @@ test("reintenta el análisis del contrato en el piloto", async ({ page }) => {
   await page.goto(`/projects/${PROJECT_ID}/documents`);
   await expect(page.getByTestId("documents-page")).toBeVisible({ timeout: 120_000 });
 
+  // La tabla tarda en poblarse: sin esta espera se mira una lista vacía y no se encuentra nada.
+  await expect(page.getByTestId(/^document-row-/).first()).toBeVisible({ timeout: 120_000 });
+  await page.waitForTimeout(2_000);
+  const filas = await page.getByTestId(/^document-row-/).count();
+  const estadosPrevios = await row(page, DOCUMENT).getByTestId("document-status-badge").allInnerTexts();
+  console.log(`REINTENTO_PILOTO filas=${filas} estados=${estadosPrevios.join(" | ") || "sin fila del contrato"}`);
+
   const retry = page.getByRole("button", { name: new RegExp(`Reintentar el procesamiento de ${DOCUMENT}`, "i") });
   if ((await retry.count()) === 0) {
     const estados = await row(page, DOCUMENT).getByTestId("document-status-badge").allInnerTexts();

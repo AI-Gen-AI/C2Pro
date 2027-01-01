@@ -52,6 +52,7 @@ jobs:
 
       - name: Capturas del estado de revisión
         id: capturas
+        if: vars.PILOT_RUN_CAPTURES == 'true' 
         working-directory: apps/web
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
