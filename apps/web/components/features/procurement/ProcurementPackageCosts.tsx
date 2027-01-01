@@ -449,7 +449,7 @@ export function PackageCostsEditor({
           pending={pending}
           onAmountChange={setAmount}
           onCurrencyChange={(value) => setCurrency(value.toUpperCase())}
-          onSubmit={onSubmit}
+          onSubmit={saveAmount}
         />
       ) : null}
 
@@ -465,7 +465,7 @@ export function PackageCostsEditor({
           parentNotInPackage={parentNotInPackage}
           onItemCodeChange={setItemCode}
           onParentCodeChange={setParentCode}
-          onSubmit={onSubmit}
+          onSubmit={linkLine}
           onLinkContractedPart={onLinkContractedPart}
           onUnlinkContractedPart={onUnlinkContractedPart}
         />
