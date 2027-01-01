@@ -85,8 +85,10 @@ const withQueryKey = <T extends object, K>(
  *
  * ``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the
  * last decision is a grant whose customer authorization is still valid, ``revoked`` after a
- * revocation, and ``expired`` when the grant's authorization is no longer valid. An unknown
- * project answers 404 rather than disclosing whether it exists in another tenant.
+ * revocation, ``expired`` when the grant's authorization is no longer valid, and ``synthetic``
+ * when the project is declared synthetic and has no customer authorization history, so its
+ * documents need nothing from the client (ADR-038). An unknown project answers 404 rather than
+ * disclosing whether it exists in another tenant.
  * @summary Read Project Ai Authorization
  */
 export const readProjectAiAuthorizationApiV1ProjectsProjectIdDocumentAiAuthorizationGet =
