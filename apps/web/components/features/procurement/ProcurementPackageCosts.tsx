@@ -235,8 +235,14 @@ export function PackageCostsEditor({
     onSaveAmount(amount.trim() === "" ? null : amount.trim().replace(",", "."), currency);
   }
 
+  // Una partida del proyecto que no cuelga del paquete no puede ser padre: el enlace responde 422.
+  // Se avisa antes y no se deja enviar, en vez de dejar que falle y hablar de «revisa el importe».
+  const parentNotInPackage =
+    parentCode !== "" && packageContractedParts !== null && !packageContractedParts.includes(parentCode);
+
   function linkLine(event: FormEvent) {
     event.preventDefault();
+    if (parentNotInPackage) return;
     onLinkCostLine(itemCode.trim(), parentCode.trim() === "" ? null : parentCode.trim());
   }
 
@@ -370,9 +376,14 @@ export function PackageCostsEditor({
             </Button>
           )
         ) : null}
-        <Button type="submit" disabled={pending || itemCode.trim() === ""}>
+        <Button type="submit" disabled={pending || itemCode.trim() === "" || parentNotInPackage}>
           Enlazar línea
         </Button>
+        {parentNotInPackage ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Esa partida no está enlazada a este paquete: añádela antes de colgar la línea de ella.
+          </p>
+        ) : null}
       </form>
       ) : null}
 
