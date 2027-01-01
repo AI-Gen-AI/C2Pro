@@ -102,7 +102,7 @@ jobs:
       PLAYWRIGHT_BASE_URL: http://localhost:3100
       PILOT_CAPTURE_PROJECT_ID: ${{ vars.PILOT_CAPTURE_PROJECT_ID }}
       PILOT_DOCUMENTOS: ${{ vars.PILOT_DOCUMENTOS }}
-      PILOT_SKIP_UPLOAD: 'true'
+      PILOT_SKIP_UPLOAD: ${{ vars.PILOT_SKIP_UPLOAD }}
       PILOT_SKIP_COHERENCE: 'true'
     steps:
       - name: Checkout
