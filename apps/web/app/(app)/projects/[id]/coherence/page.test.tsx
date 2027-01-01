@@ -25,6 +25,10 @@ vi.mock("@/components/coherence/CoherenceClient", () => ({
   ),
 }));
 
+vi.mock("@/components/coherence/CoherenceNotReadyCard", () => ({
+  CoherenceNotReadyCard: ({ projectId }: { projectId: string }) => <div>Coherencia sin datos para {projectId}</div>,
+}));
+
 vi.mock("./coherence-actions", () => ({
   CoherenceActions: ({ projectId }: { projectId: string }) => (
     <div>Coherence actions for {projectId}</div>
@@ -63,13 +67,51 @@ describe("ProjectCoherencePage", () => {
     expect(screen.getByText(/coherence summary 87/i)).toBeInTheDocument();
   });
 
-  it("renders the empty coherence state without calling the API when no Clerk token is available", async () => {
+  it("shows a session message, not the missing-documents card, when no Clerk token is available", async () => {
     getTokenMock.mockResolvedValue(null);
 
     renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
 
     expect(getCoherenceDashboardMock).not.toHaveBeenCalled();
-    expect(screen.getByText(/no coherence data yet/i)).toBeInTheDocument();
+    expect(screen.getByTestId("coherence-no-session")).toHaveTextContent(
+      /no hemos podido verificar tu sesión/i,
+    );
+    expect(screen.getByRole("link", { name: /iniciar sesión/i })).toHaveAttribute(
+      "href",
+      "/sign-in",
+    );
+    expect(screen.queryByText(/coherencia sin datos para proj-1/i)).not.toBeInTheDocument();
+  });
+
+  it("treats a 401 from the API as a session problem too", async () => {
+    getCoherenceDashboardMock.mockRejectedValue(
+      Object.assign(new Error("Not authenticated"), { status: 401 }),
+    );
+
+    renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
+
+    expect(screen.getByTestId("coherence-no-session")).toBeInTheDocument();
+    expect(screen.queryByText(/coherencia sin datos para proj-1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no se han podido cargar los datos/i)).not.toBeInTheDocument();
+  });
+
+  it("still shows the missing-documents card when the session is fine but there is no summary", async () => {
+    getCoherenceDashboardMock.mockResolvedValue(null);
+
+    renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
+
+    expect(screen.queryByTestId("coherence-no-session")).not.toBeInTheDocument();
+    expect(screen.getByText(/coherencia sin datos para proj-1/i)).toBeInTheDocument();
+  });
+
+  it("explains a server timeout in Spanish", async () => {
+    getCoherenceDashboardMock.mockRejectedValue(
+      Object.assign(new Error("x"), { name: "RequestTimeoutError" }),
+    );
+
+    renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
+
+    expect(screen.getByText(/el servidor tarda en responder/i)).toBeInTheDocument();
   });
 
   it("shows the backend error banner when coherence loading fails", async () => {
@@ -77,6 +119,8 @@ describe("ProjectCoherencePage", () => {
 
     renderWithProviders(await ProjectCoherencePage({ params: Promise.resolve({ id: "proj-1" }) }));
 
-    expect(screen.getByText(/coherence offline/i)).toBeInTheDocument();
+    // The raw (English) error text is never shown; the message is Spanish.
+    expect(screen.getByText(/no se han podido cargar los datos de coherencia/i)).toBeInTheDocument();
+    expect(screen.queryByText(/coherence offline/i)).not.toBeInTheDocument();
   });
 });

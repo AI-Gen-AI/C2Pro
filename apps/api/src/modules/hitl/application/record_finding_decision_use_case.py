@@ -77,6 +77,13 @@ class RecordFindingDecisionUseCase:
         )
 
         metadata = row.get("review_metadata")
+        from src.analysis.domain.selective_review import marker
+
+        selective = marker(dict(metadata)) if isinstance(metadata, Mapping) else None
+        if selective is not None and selective.get("kind") == "gate":
+            # B1 decisions share one durable HTTP boundary with Alertas.
+            # Block the old writer even if the feature flag is switched off.
+            raise FindingDecisionIdentityError("SELECTIVE_DECISION_USE_ALERT_REVIEW")
         bound = metadata.get("candidate_binding") if isinstance(metadata, Mapping) else None
         if not (
             isinstance(metadata, Mapping)

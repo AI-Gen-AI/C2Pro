@@ -134,6 +134,8 @@ class EvaluationConfig:
     # for the contract-completion vs schedule-finish comparator. Project-level source, not clause
     # evidence: it never counts as TIME coverage by itself.
     schedule_planned_finish: dict[str, Any] | None = None
+    # Immutable XLSX observations loaded by the project evaluator only.
+    triad_source_rows: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
 
 # =============================================================================

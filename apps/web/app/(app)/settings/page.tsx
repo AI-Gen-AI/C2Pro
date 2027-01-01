@@ -2,19 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { friendlyError } from '@/lib/ui/user-messages';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { User, Bell, Shield, Database } from 'lucide-react';
+import { useClerk } from '@clerk/nextjs';
+import { User, Bell, Shield } from 'lucide-react';
 import {
   useGetMeApiV1AuthMeGet,
   useUpdateMeApiV1AuthMePut,
@@ -27,6 +22,7 @@ import {
 export default function SettingsPage() {
   const { data, isLoading, error } = useGetMeApiV1AuthMeGet();
   const updateMe = useUpdateMeApiV1AuthMePut();
+  const clerk = useClerk();
   const profile = ((data as { user?: {
     email?: string | null;
     first_name?: string | null;
@@ -60,9 +56,6 @@ export default function SettingsPage() {
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [criticalAlerts, setCriticalAlerts] = useState(true);
   const [weeklyReports, setWeeklyReports] = useState(false);
-  const [language, setLanguage] = useState('en');
-  const [timezone, setTimezone] = useState('utc');
-  const [dateFormat, setDateFormat] = useState('mdy');
   const [phone, setPhone] = useState('');
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileErrors, setProfileErrors] = useState<{
@@ -87,11 +80,11 @@ export default function SettingsPage() {
     } = {};
 
     if (!firstName.trim()) {
-      nextErrors.firstName = 'First name is required';
+      nextErrors.firstName = 'El nombre es obligatorio';
     }
 
     if (phone.trim() && !/^[+\d\s()-]{7,}$/.test(phone.trim())) {
-      nextErrors.phone = 'Enter a valid phone number';
+      nextErrors.phone = 'Introduce un teléfono válido';
     }
 
     setProfileErrors(nextErrors);
@@ -113,9 +106,6 @@ export default function SettingsPage() {
           email_notifications: emailNotifications,
           critical_alerts: criticalAlerts,
           weekly_reports: weeklyReports,
-          language,
-          timezone,
-          date_format: dateFormat,
         },
       },
     });
@@ -125,9 +115,9 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Ajustes</h1>
         <p className="text-sm text-muted-foreground">
-          Manage your account settings and preferences
+          Gestiona los datos de tu cuenta y tus preferencias
         </p>
       </div>
 
@@ -135,35 +125,31 @@ export default function SettingsPage() {
         <TabsList>
           <TabsTrigger value="profile">
             <User className="mr-2 h-4 w-4" />
-            Profile
+            Perfil
           </TabsTrigger>
           <TabsTrigger value="notifications">
             <Bell className="mr-2 h-4 w-4" />
-            Notifications
+            Notificaciones
           </TabsTrigger>
           <TabsTrigger value="security">
             <Shield className="mr-2 h-4 w-4" />
-            Security
-          </TabsTrigger>
-          <TabsTrigger value="system">
-            <Database className="mr-2 h-4 w-4" />
-            System
+            Seguridad
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile" className="space-y-6">
           <div className="rounded-lg border bg-card p-6">
-            <h2 className="mb-4 text-lg font-semibold">Profile Information</h2>
+            <h2 className="mb-4 text-lg font-semibold">Datos del perfil</h2>
             {isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading profile...</p>
+              <p className="text-sm text-muted-foreground">Cargando el perfil...</p>
             ) : error ? (
               <p className="text-sm text-destructive">
-                {error instanceof Error ? error.message : 'Failed to load profile'}
+                {friendlyError(error, 'No se pudo cargar el perfil')}
               </p>
             ) : (
               <div className="space-y-4">
                 <div className="grid gap-2">
-                  <Label htmlFor="first-name">First Name</Label>
+                  <Label htmlFor="first-name">Nombre</Label>
                   <Input
                     id="first-name"
                     value={firstName}
@@ -171,23 +157,23 @@ export default function SettingsPage() {
                       setFirstName(event.target.value);
                       setProfileErrors((current) => ({ ...current, firstName: undefined }));
                     }}
-                    placeholder="John"
+                    placeholder="Ana"
                   />
                   {profileErrors.firstName ? (
                     <p className="text-sm text-destructive">{profileErrors.firstName}</p>
                   ) : null}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="last-name">Last Name</Label>
+                  <Label htmlFor="last-name">Apellidos</Label>
                   <Input
                     id="last-name"
                     value={lastName}
                     onChange={(event) => setLastName(event.target.value)}
-                    placeholder="Doe"
+                    placeholder="Torres"
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">Correo electrónico</Label>
                   <Input
                     id="email"
                     value={profile.user?.email ?? ''}
@@ -196,7 +182,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="phone">Phone</Label>
+                  <Label htmlFor="phone">Teléfono</Label>
                   <Input
                     id="phone"
                     value={phone}
@@ -204,30 +190,30 @@ export default function SettingsPage() {
                       setPhone(event.target.value);
                       setProfileErrors((current) => ({ ...current, phone: undefined }));
                     }}
-                    placeholder="+1 555 000 000"
+                    placeholder="+34 600 000 000"
                   />
                   {profileErrors.phone ? (
                     <p className="text-sm text-destructive">{profileErrors.phone}</p>
                   ) : null}
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="role">Role</Label>
+                  <Label htmlFor="role">Rol</Label>
                   <Input id="role" value={profile.user?.role ?? ''} readOnly />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="company">Company</Label>
+                  <Label htmlFor="company">Empresa</Label>
                   <Input
                     id="company"
                     value={profile.tenant?.name ?? ''}
                     readOnly
-                    placeholder="Acme Corp"
+                    placeholder="Constructora Norte"
                   />
                 </div>
                 <Button onClick={handleSaveProfile} disabled={updateMe.isPending}>
-                  Save Profile Changes
+                  Guardar cambios del perfil
                 </Button>
                 {profileSaved ? (
-                  <p className="text-sm text-muted-foreground">Profile saved.</p>
+                  <p className="text-sm text-muted-foreground">Perfil guardado.</p>
                 ) : null}
               </div>
             )}
@@ -237,14 +223,14 @@ export default function SettingsPage() {
         <TabsContent value="notifications" className="space-y-6">
           <div className="rounded-lg border bg-card p-6">
             <h2 className="mb-4 text-lg font-semibold">
-              Notification Preferences
+              Preferencias de notificaciones
             </h2>
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
-                  <Label>Email Notifications</Label>
+                  <Label>Notificaciones por correo</Label>
                   <p className="text-sm text-muted-foreground">
-                    Receive email notifications for important events
+                    Recibe correos cuando ocurra algo importante
                   </p>
                 </div>
                 <Switch
@@ -255,9 +241,9 @@ export default function SettingsPage() {
               <Separator />
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
-                  <Label>Critical Alerts</Label>
+                  <Label>Alertas críticas</Label>
                   <p className="text-sm text-muted-foreground">
-                    Get notified immediately for critical alerts
+                    Avísame al instante de las alertas críticas
                   </p>
                 </div>
                 <Switch
@@ -268,9 +254,9 @@ export default function SettingsPage() {
               <Separator />
               <div className="flex items-center justify-between">
                 <div className="space-y-0.5">
-                  <Label>Weekly Reports</Label>
+                  <Label>Informes semanales</Label>
                   <p className="text-sm text-muted-foreground">
-                    Receive weekly project summary reports
+                    Recibe cada semana un resumen de tus proyectos
                   </p>
                 </div>
                 <Switch
@@ -284,83 +270,14 @@ export default function SettingsPage() {
 
         <TabsContent value="security" className="space-y-6">
           <div className="rounded-lg border bg-card p-6">
-            <h2 className="mb-4 text-lg font-semibold">Security Settings</h2>
-            <div className="space-y-4">
-              <div className="grid gap-2">
-                <Label htmlFor="current-password">Current Password</Label>
-                <Input id="current-password" type="password" />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="new-password">New Password</Label>
-                <Input id="new-password" type="password" />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="confirm-password">Confirm New Password</Label>
-                <Input id="confirm-password" type="password" />
-              </div>
-              <Button>Update Password</Button>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-card p-6">
-            <h2 className="mb-4 text-lg font-semibold">
-              Two-Factor Authentication
-            </h2>
+            <h2 className="mb-2 text-lg font-semibold">Seguridad de la cuenta</h2>
             <p className="mb-4 text-sm text-muted-foreground">
-              Add an extra layer of security to your account
+              La contraseña y la verificación en dos pasos (2FA) se gestionan desde
+              tu cuenta de acceso, no desde esta pantalla.
             </p>
-            <Button variant="outline">Enable 2FA</Button>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="system" className="space-y-6">
-          <div className="rounded-lg border bg-card p-6">
-            <h2 className="mb-4 text-lg font-semibold">System Preferences</h2>
-            <div className="space-y-4">
-              <div className="grid gap-2">
-                <Label htmlFor="language">Language</Label>
-                <Select value={language} onValueChange={setLanguage}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="en">English</SelectItem>
-                    <SelectItem value="es">Spanish</SelectItem>
-                    <SelectItem value="fr">Français</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="timezone">Timezone</Label>
-                <Select value={timezone} onValueChange={setTimezone}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="utc">UTC</SelectItem>
-                    <SelectItem value="est">Eastern Time</SelectItem>
-                    <SelectItem value="pst">Pacific Time</SelectItem>
-                    <SelectItem value="cet">Central European Time</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="date-format">Date Format</Label>
-                <Select value={dateFormat} onValueChange={setDateFormat}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="mdy">MM/DD/YYYY</SelectItem>
-                    <SelectItem value="dmy">DD/MM/YYYY</SelectItem>
-                    <SelectItem value="ymd">YYYY-MM-DD</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button onClick={handleSaveProfile} disabled={updateMe.isPending}>
-                Save Preferences
-              </Button>
-            </div>
+            <Button variant="outline" onClick={() => clerk.openUserProfile()}>
+              Gestionar mi cuenta
+            </Button>
           </div>
         </TabsContent>
       </Tabs>

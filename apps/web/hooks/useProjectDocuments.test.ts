@@ -270,6 +270,35 @@ describe("useProjectDocuments", () => {
     expect(getProjectDocumentsMock).toHaveBeenCalledTimes(2);
   });
 
+  it("does not poll a stored Schedule CSV while it awaits a version decision", async () => {
+    vi.useFakeTimers();
+    getProjectDocumentsMock.mockResolvedValue([{
+      id: "doc-csv", filename: "Plan.CSV", document_type: "schedule",
+      status: "stored_for_review", lifecycle_status: "uploaded", retryable: false,
+    }]);
+    const { result } = renderHook(() => useProjectDocuments("proj-source-csv"), {
+      wrapper: createTestWrapper(),
+    });
+    await vi.waitFor(() => expect(result.current.documents[0]?.extension).toBe("csv"));
+    for (let tick = 0; tick < 3; tick++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(getProjectDocumentsMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("still polls a queued XLSX in the same list until it is terminal", async () => {
+    vi.useFakeTimers();
+    const csv = { id: "doc-csv", filename: "Plan.CSV", document_type: "schedule", status: "stored_for_review", lifecycle_status: "uploaded" };
+    const workbook = { id: "doc-xlsx", filename: "Normal.xlsx", document_type: "schedule", status: "queued", lifecycle_status: "uploaded" };
+    getProjectDocumentsMock.mockResolvedValueOnce([csv, workbook]).mockResolvedValue([csv, { ...workbook, status: "parsed", lifecycle_status: "analyzed" }]);
+    const { result } = renderHook(() => useProjectDocuments("proj-mixed"), { wrapper: createTestWrapper() });
+    await vi.waitFor(() => expect(result.current.documents[1]?.status).toBe("queued"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await vi.waitFor(() => expect(result.current.documents[1]?.lifecycleStatus).toBe("analyzed"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(getProjectDocumentsMock).toHaveBeenCalledTimes(2);
+  });
+
   it("carries the backend lifecycle state alongside the polling status", async () => {
     getProjectDocumentsMock.mockResolvedValueOnce([
       {

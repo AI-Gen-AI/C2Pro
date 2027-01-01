@@ -93,7 +93,7 @@ def test_mitigation_only_with_verified_evidence(cfg):
         cfg,
     )
     assert original == unsupported
-    assert corrected.global_score.validated > original.global_score.validated
+    assert corrected.global_score.validated < original.global_score.validated
 
 
 def test_unknown_dimensions_are_null(cfg):
@@ -109,14 +109,14 @@ def test_ungrounded_facts_not_promoted(cfg):
 def test_materiality_uses_configuration(cfg):
     small = calculate_exposure_score([fact(materiality=0)], cfg)
     large = calculate_exposure_score([fact(materiality=300000)], cfg)
-    assert large.global_score.projected < small.global_score.projected
+    assert large.global_score.projected > small.global_score.projected
 
 
-def test_pending_exposure_never_increases_confirmed_score(cfg):
+def test_pending_exposure_never_lowers_confirmed_exposure(cfg):
     r = calculate_exposure_score(
         [fact(state="CONFIRMED"), fact(canonical_key="other", severity="LOW")], cfg
     )
-    assert r.global_score.projected <= r.global_score.validated
+    assert r.global_score.projected >= r.global_score.validated
 
 
 @pytest.mark.parametrize("bad", [{"calibrated": False}, {"revision": ""}, {"materiality_scale": 0}])
@@ -130,7 +130,7 @@ def test_verification_without_evidence_is_rejected(cfg):
         calculate_exposure_score([fact(mitigation_verified=True, mitigation_fraction=0.5)], cfg)
 
 
-def test_new_pending_dimension_cannot_improve_global_score(cfg):
+def test_new_pending_dimension_cannot_lower_global_exposure(cfg):
     confirmed = fact(state="CONFIRMED", severity="CRITICAL")
     pending = fact(
         canonical_key="typed-time-2",
@@ -141,7 +141,7 @@ def test_new_pending_dimension_cannot_improve_global_score(cfg):
     baseline = calculate_exposure_score([confirmed], cfg)
     combined = calculate_exposure_score([confirmed, pending], cfg)
     assert combined.global_score.validated == baseline.global_score.validated
-    assert combined.global_score.projected <= combined.global_score.validated
+    assert combined.global_score.projected >= combined.global_score.validated
     assert combined.dimensions["TIME"].validated is None
     assert combined.dimensions["TIME"].projected is not None
     assert combined.pending_fact_count == 1
@@ -170,7 +170,7 @@ def test_duplicate_key_uses_largest_exposure_within_same_state(cfg):
 
 def test_assessable_only_weight_normalization_and_all_null(cfg):
     observed = calculate_exposure_score([fact(state="CONFIRMED")], cfg)
-    expected = round(100 * exp(-cfg.severity["HIGH"]), 2)
+    expected = round(100 * (1 - exp(-cfg.severity["HIGH"])))
     assert observed.global_score.validated == expected
     assert observed.global_score.projected == expected
     assert observed.dimensions["BUDGET"].validated == expected
@@ -251,8 +251,8 @@ def test_verified_mitigation_at_zero_and_full_boundary(cfg):
         cfg,
     )
     assert no_discount == base
-    assert full_discount.global_score.validated == 100
-    assert full_discount.global_score.projected == 100
+    assert full_discount.global_score.validated == 0
+    assert full_discount.global_score.projected == 0
 
 
 def test_rejected_and_pending_to_confirmed_transition(cfg):
@@ -324,3 +324,14 @@ def test_matrix_duplicate_rejected_permutation_is_deterministic(cfg, state):
     expected = calculate_exposure_score([current], cfg)
     assert calculate_exposure_score([dismissed, duplicate, current], cfg) == expected
     assert calculate_exposure_score([current, duplicate, dismissed], cfg) == expected
+
+
+def test_higher_value_means_more_exposure_pinned(cfg):
+    four_critical = [
+        fact(canonical_key=f"c{i}", severity="CRITICAL", state="CONFIRMED") for i in range(4)
+    ]
+    one_low = [fact(severity="LOW", state="CONFIRMED")]
+    heavy = calculate_exposure_score(four_critical, cfg).dimensions["BUDGET"].validated
+    light = calculate_exposure_score(one_low, cfg).dimensions["BUDGET"].validated
+    assert heavy >= 60 and heavy > light
+    assert calculate_exposure_score([], cfg).global_score.validated is None

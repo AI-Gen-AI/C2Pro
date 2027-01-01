@@ -10,6 +10,8 @@ from uuid import UUID
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.ai.document_egress import RagRevisionSource
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.documents.adapters.rag.rag_service import (
     RagProviderMisconfiguredError,
     RagProviderUnavailableError,
@@ -39,6 +41,8 @@ class SqlAlchemyRagIngestionService(IRagIngestionService):
         parsed_payload: dict[str, Any],
         tenant_id: UUID,
         revision_id: UUID | None = None,
+        verified_blob_sha: str | None = None,
+        parsed_from_verified_corpus: bool = False,
     ) -> RagIngestionResult:
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source never produces document_chunks.
@@ -55,11 +59,18 @@ class SqlAlchemyRagIngestionService(IRagIngestionService):
                 document_id=document.id,
                 project_id=document.project_id,
                 text_content=text_content,
+                **({"verified_source": RagRevisionSource(
+                       document.id, revision_id, verified_blob_sha, parsed_from_verified_corpus,
+                   )}
+                   if revision_id is not None and verified_blob_sha else {}),
                 metadata={
                     "document_type": document.document_type.value,
                     **({"revision_id": str(revision_id)} if revision_id is not None else {}),
                 },
             )
+        except EgressBlocked:
+            logger.info("rag_ingest_egress_blocked", document_id=str(document.id), tenant_id=str(tenant_id))
+            return RagIngestionResult(outcome=RagIngestionOutcome.EGRESS_BLOCKED)
         except RagProviderMisconfiguredError as exc:
             # An operator has to act; retrying changes nothing. Logged at error
             # level precisely because the old warning was easy to never notice:
@@ -67,7 +78,7 @@ class SqlAlchemyRagIngestionService(IRagIngestionService):
             logger.error(
                 "rag_ingest_misconfigured",
                 document_id=str(document.id),
-                error=str(exc),
+                error_type=type(exc).__name__,
                 tenant_id=str(tenant_id),
             )
             return RagIngestionResult(outcome=RagIngestionOutcome.MISCONFIGURED)
@@ -75,7 +86,7 @@ class SqlAlchemyRagIngestionService(IRagIngestionService):
             logger.warning(
                 "rag_ingest_provider_unavailable",
                 document_id=str(document.id),
-                error=str(exc),
+                error_type=type(exc).__name__,
                 tenant_id=str(tenant_id),
             )
             return RagIngestionResult(outcome=RagIngestionOutcome.PROVIDER_UNAVAILABLE)
@@ -83,7 +94,7 @@ class SqlAlchemyRagIngestionService(IRagIngestionService):
             logger.warning(
                 "rag_ingest_failed",
                 document_id=str(document.id),
-                error=str(exc),
+                error_type=type(exc).__name__,
                 tenant_id=str(tenant_id),
             )
             return RagIngestionResult(outcome=RagIngestionOutcome.PROVIDER_UNAVAILABLE)

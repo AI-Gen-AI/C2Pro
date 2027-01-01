@@ -37,6 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { MaterializationStatusAlertReconciliation } from "./materializationStatusAlertReconciliation";
 import type { MaterializationStatusDeferredEffects } from "./materializationStatusDeferredEffects";
 
 export interface MaterializationStatus {
@@ -44,4 +45,5 @@ export interface MaterializationStatus {
   scope?: string | null;
   qualifications?: string[];
   deferred_effects?: MaterializationStatusDeferredEffects;
+  alert_reconciliation?: MaterializationStatusAlertReconciliation;
 }

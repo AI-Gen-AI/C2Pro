@@ -95,6 +95,12 @@ def _budget_sources_evidence(inputs: ProjectCrossDocInputs) -> dict[str, Any]:
     return evidence
 
 
+def _single_currency(inputs: ProjectCrossDocInputs) -> dict[str, Any]:
+    """The one stated denomination shared by both money sides; nothing when it is unstated or mixed."""
+    stated = inputs.contract_currencies | inputs.budget_currencies
+    return {"currency": next(iter(stated))} if len(stated) == 1 else {}
+
+
 def compare_values(
     left_key: str,
     left_value: float | None,
@@ -161,7 +167,7 @@ def contract_vs_budget_total(
         rule_id=RULE_CONTRACT_VS_BUDGET,
         category="BUDGET",
         tolerance=tolerance,
-        evidence=_budget_sources_evidence(inputs),
+        evidence={**_budget_sources_evidence(inputs), **_single_currency(inputs)},
     )
 
 
@@ -234,7 +240,7 @@ def budget_exceeds_contract(
             f"budget_total ({budget:,.0f}) exceeds contract_total ({contract:,.0f}) "
             f"by {overrun:.1%} — negative margin"
         ),
-        evidence=_budget_sources_evidence(inputs),
+        evidence={**_budget_sources_evidence(inputs), **_single_currency(inputs)},
     )
 
 

@@ -104,3 +104,16 @@ export function hasActiveScoreWithheldAlert(
     (alert) => alert.rule_code === SCORE_WITHHELD_RULE_CODE && isActiveAlertStatus(alert.status),
   );
 }
+
+export const COHERENCE_UNAVAILABLE_NOTE = "Índice de coherencia no disponible: faltan presupuesto y cronograma.";
+
+/**
+ * System / coherence-gating alerts (backend `rule_code` AUDIT_INCOMPLETE, message "Coherence Score withheld: ...")
+ * describe the state of the evaluation, not a risk in the contract: they never belong in a findings list.
+ */
+export function isSystemGatingAlert(
+  alert: { rule_code?: string | null; message?: string | null } | null | undefined,
+): boolean {
+  if (!alert) return false;
+  return alert.rule_code === SCORE_WITHHELD_RULE_CODE || /^coherence score withheld/i.test(alert.message ?? "");
+}

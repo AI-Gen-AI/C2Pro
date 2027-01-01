@@ -24,6 +24,15 @@ import {
   type AlertSeverityStatus,
 } from "@/lib/alerts/alert-presentation";
 import { severityToToken } from "@/lib/ui/severity-tokens";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import { friendlyError } from "@/lib/ui/user-messages";
+import { FindingQuote } from "@/components/features/pilot/FindingSourceLine";
+import { EPC_CONTROLS, controlLabel } from "@/lib/pilot-review/epc-controls";
+import {
+  FINDING_TYPE_LABEL,
+  type FindingType,
+  type PilotQuote,
+} from "@/lib/pilot-review/findings";
 
 type AlertSeverity = "critical" | "high" | "medium" | "low";
 type AlertStatus = "pending" | "approved" | "rejected";
@@ -64,6 +73,20 @@ export interface ReviewAlert {
     quote?: string;
     pageNumber?: number;
   };
+  /**
+   * Provisional alert proposed by the AI from a global-review finding (pending, unvalidated severity).
+   * It is confirmed ("Confirmar") or dismissed ("No procede", with a reason) by a person.
+   */
+  aiProposed?: boolean;
+  controlId?: string | null;
+  findingType?: FindingType | null;
+  /** "Qué pedir": the negotiation ask of the finding. */
+  negotiationAsk?: string;
+  quotes?: PilotQuote[];
+  /** Document the quotes belong to (needed to open the PDF on the right page). */
+  quoteDocumentId?: string;
+  /** Revision of that document the finding was raised on (B1); evidence links only resolve within it. */
+  documentRevisionId?: string;
   assignee?: string;
   rejectionReason?: string;
   resolutionNotes?: string;
@@ -99,6 +122,15 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = {
 };
 
 type StatusFilter = "all" | AlertStatus;
+
+export const ALERTS_EMPTY_MESSAGE =
+  "No hay resultados disponibles todavía.";
+
+const TYPE_OPTIONS: { value: FindingType; label: string }[] = [
+  { value: "RIESGO", label: FINDING_TYPE_LABEL.RIESGO },
+  { value: "INCOHERENCIA", label: FINDING_TYPE_LABEL.INCOHERENCIA },
+  { value: "AUSENCIA", label: FINDING_TYPE_LABEL.AUSENCIA },
+];
 
 function findAlert(items: ReviewAlert[], alertId: string): ReviewAlert | undefined {
   return items.find((item) => item.id === alertId);
@@ -158,6 +190,9 @@ export function AlertReviewCenter({
   const [items, setItems] = useState<ReviewAlert[]>(alerts);
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [severityFilter, setSeverityFilter] = useState<AlertSeverity | "all">("all");
+  const [controlFilter, setControlFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<FindingType | "all">("all");
   const [copiedAlertId, setCopiedAlertId] = useState<string | null>(null);
   const [approveConfirmed, setApproveConfirmed] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
@@ -170,6 +205,7 @@ export function AlertReviewCenter({
   const [createClauseId, setCreateClauseId] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [mutationTechnical, setMutationTechnical] = useState<unknown>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const persistedMode = Boolean(onApprove && onReject && onResolve);
 
@@ -186,8 +222,11 @@ export function AlertReviewCenter({
     () =>
       [...items]
         .filter((item) => statusFilter === "all" || item.status === statusFilter)
+        .filter((item) => severityFilter === "all" || severityOf(item).level === severityFilter)
+        .filter((item) => controlFilter === "all" || item.controlId === controlFilter)
+        .filter((item) => typeFilter === "all" || item.findingType === typeFilter)
         .sort((left, right) => severityRank(right) - severityRank(left)),
-    [items, statusFilter],
+    [items, statusFilter, severityFilter, controlFilter, typeFilter],
   );
 
   const closeModal = () => {
@@ -249,9 +288,8 @@ export function AlertReviewCenter({
         await onApprove(modal.alertId);
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo aprobar la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo aprobar la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -274,9 +312,8 @@ export function AlertReviewCenter({
         await onReject(modal.alertId, rejectReason.trim());
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo rechazar la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo rechazar la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -313,9 +350,8 @@ export function AlertReviewCenter({
         );
         closeModal();
       } catch (error) {
-        setMutationError(
-          error instanceof Error ? error.message : "No se pudo resolver la alerta.",
-        );
+        setMutationError(friendlyError(error, "No se pudo resolver la alerta"));
+        setMutationTechnical(error);
       } finally {
         setIsSaving(false);
       }
@@ -375,14 +411,15 @@ export function AlertReviewCenter({
 
   const buildProcurementMessage = (alert: ReviewAlert): string =>
     [
-      `C2Pro coherence alert: ${alert.title}`,
-      `Severity: ${severityOf(alert).label}`,
-      `Status: ${statusText(alert)}`,
-      `Clause: ${clauseText(alert) ?? "—"}`,
-      `Evidence claim: ${alert.evidenceClaim ?? "—"}`,
-      `Evidence quote: ${alert.evidenceQuote ?? "—"}`,
-      `Owner: ${alert.assignee ?? "—"}`,
-      "Please review the source evidence and confirm the vendor response or corrective action.",
+      `Alerta de C2Pro: ${alert.title}`,
+      `Gravedad: ${severityOf(alert).label}`,
+      `Estado: ${statusText(alert)}`,
+      `Cláusula: ${clauseText(alert) ?? "—"}`,
+      `Qué pedir: ${alert.negotiationAsk ?? "—"}`,
+      `Afirmación: ${alert.evidenceClaim ?? "—"}`,
+      `Cita: ${alert.evidenceQuote ?? alert.quotes?.[0]?.text ?? "—"}`,
+      `Responsable: ${alert.assignee ?? "—"}`,
+      "Revisa la evidencia en el documento y confirma la respuesta del proveedor o la acción correctora.",
     ].join("\n");
 
   const copyMessage = async (alert: ReviewAlert) => {
@@ -402,11 +439,13 @@ export function AlertReviewCenter({
       ? "?itemId=" + encodeURIComponent(alert.findingReview.documentId)
       : "");
 
+  const hasAiProposed = alerts.some((alert) => alert.aiProposed);
+
   return (
-    <section aria-label="Alert Review Center" data-project-id={projectId} className="space-y-4">
+    <section aria-label="Centro de revisión de alertas" data-project-id={projectId} className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold tracking-tight">Alertas operativas</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Riesgos y alertas del contrato</h1>
           <div className="flex items-center gap-2">
             <label className="text-sm text-muted-foreground" htmlFor="alert-status-filter">
               Filtrar por estado
@@ -419,8 +458,46 @@ export function AlertReviewCenter({
             >
               <option value="all">Todos los estados</option>
               <option value="pending">Pendientes</option>
-              <option value="approved">Aprobadas</option>
-              <option value="rejected">Rechazadas</option>
+              <option value="approved">{hasAiProposed ? "Confirmadas" : "Aprobadas"}</option>
+              <option value="rejected">{hasAiProposed ? "No proceden" : "Rechazadas"}</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2" data-testid="alert-filters">
+            <label className="sr-only" htmlFor="alert-severity-filter">Filtrar por gravedad</label>
+            <select
+              id="alert-severity-filter"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              value={severityFilter}
+              onChange={(event) => setSeverityFilter(event.target.value as AlertSeverity | "all")}
+            >
+              <option value="all">Todas las gravedades</option>
+              {SEVERITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <label className="sr-only" htmlFor="alert-control-filter">Filtrar por control</label>
+            <select
+              id="alert-control-filter"
+              className="h-9 max-w-xs rounded-md border border-input bg-background px-3 text-sm"
+              value={controlFilter}
+              onChange={(event) => setControlFilter(event.target.value)}
+            >
+              <option value="all">Todos los controles</option>
+              {EPC_CONTROLS.map((control) => (
+                <option key={control.id} value={control.id}>{control.id} · {control.name}</option>
+              ))}
+            </select>
+            <label className="sr-only" htmlFor="alert-type-filter">Filtrar por tipo</label>
+            <select
+              id="alert-type-filter"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              value={typeFilter}
+              onChange={(event) => setTypeFilter(event.target.value as FindingType | "all")}
+            >
+              <option value="all">Todos los tipos</option>
+              {TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
             </select>
           </div>
         </div>
@@ -448,7 +525,9 @@ export function AlertReviewCenter({
             {visibleItems.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                  No hay alertas para este filtro.
+                  {items.length === 0 ? (
+                    <span data-testid="alerts-empty">{ALERTS_EMPTY_MESSAGE}</span>
+                  ) : "No hay alertas para este filtro."}
                 </TableCell>
               </TableRow>
             ) : null}
@@ -459,7 +538,24 @@ export function AlertReviewCenter({
               const finding = alert.findingReview;
               return (
                 <TableRow key={alert.id} data-testid={"alert-row-" + alert.id}>
-                  <TableCell className="max-w-xs font-medium">{alert.title}</TableCell>
+                  <TableCell className="max-w-xs font-medium">
+                    <div>{alert.title}</div>
+                    {alert.aiProposed ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-xs font-normal text-muted-foreground">
+                        <Badge variant="outline" data-testid={"alert-ai-badge-" + alert.id}
+                          title="Propuesta generada por IA, pendiente de que una persona la confirme.">
+                          Propuesta por IA
+                        </Badge>
+                        {alert.findingType ? <Badge variant="secondary">{FINDING_TYPE_LABEL[alert.findingType]}</Badge> : null}
+                        {alert.controlId ? <span data-testid={"alert-control-" + alert.id}>{controlLabel(alert.controlId)}</span> : null}
+                      </div>
+                    ) : null}
+                    {alert.negotiationAsk ? (
+                      <p className="mt-1 text-xs font-normal" data-testid={"alert-ask-" + alert.id}>
+                        <span className="font-semibold">Qué pedir: </span>{alert.negotiationAsk}
+                      </p>
+                    ) : null}
+                  </TableCell>
                   <TableCell>
                     <Badge
                       variant="outline"
@@ -510,6 +606,7 @@ export function AlertReviewCenter({
                     alert.evidenceQuote ||
                     alert.structuredSources?.length ||
                     alert.evidenceStatus ||
+                    alert.quotes?.length ||
                     finding ? (
                       <div className="space-y-1 text-sm">
                         {alert.evidenceStatus ? (
@@ -519,10 +616,16 @@ export function AlertReviewCenter({
                             className="text-xs text-muted-foreground"
                           >
                             {alert.evidenceStatus === "VERIFIED"
-                              ? "Evidence verified"
-                              : "Unverified evidence — source not confirmed"}
+                              ? "Cita localizada en el documento"
+                              : "Cita sin verificar. Comprueba la fuente antes de decidir."}
                           </div>
                         ) : null}
+                        {alert.quotes?.map((quote, index) => (
+                          <FindingQuote key={alert.id + "-quote-" + index} projectId={projectId}
+                            documentId={alert.quoteDocumentId ?? null} findingId={alert.id} quoteIndex={index} quote={quote}
+                            revisionId={alert.documentRevisionId ?? null}
+                            testId={"alert-quote-" + alert.id + "-" + index} />
+                        ))}
                         {alert.evidenceClaim ? <div>{alert.evidenceClaim}</div> : null}
                         {alert.evidenceQuote ? (
                           <q className="text-sm text-muted-foreground">{alert.evidenceQuote}</q>
@@ -572,12 +675,12 @@ export function AlertReviewCenter({
                                       : "")
                                   }
                                   aria-label={
-                                    "View original " +
-                                    (source.family === "budget" ? "budget row " : "schedule activity ") +
+                                    "Ver el original: " +
+                                    (source.family === "budget" ? "fila de presupuesto " : "actividad del cronograma ") +
                                     source.sourceLocator
                                   }
                                 >
-                                  {source.family === "budget" ? "Budget row " : "Schedule activity "}
+                                  {source.family === "budget" ? "Fila de presupuesto " : "Actividad del cronograma "}
                                   {source.sourceLocator}
                                 </Link>
                               </li>
@@ -595,19 +698,19 @@ export function AlertReviewCenter({
                       <Button
                         type="button"
                         size="sm"
-                        aria-label={"Aprobar: " + alert.title}
+                        aria-label={(alert.aiProposed ? "Confirmar: " : "Aprobar: ") + alert.title}
                         onClick={(event) => openApprove(alert.id, event.currentTarget)}
                       >
-                        Aprobar
+                        {alert.aiProposed ? "Confirmar" : "Aprobar"}
                       </Button>
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        aria-label={"Rechazar: " + alert.title}
+                        aria-label={(alert.aiProposed ? "No procede: " : "Rechazar: ") + alert.title}
                         onClick={(event) => openReject(alert.id, event.currentTarget)}
                       >
-                        Rechazar
+                        {alert.aiProposed ? "No procede" : "Rechazar"}
                       </Button>
                       <Button
                         type="button"
@@ -666,22 +769,23 @@ export function AlertReviewCenter({
       </div>
 
       {mutationError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {mutationError}
-        </p>
+        <div role="alert" className="text-sm text-destructive">
+          <p>{mutationError}</p>
+          <TechnicalDetail error={mutationTechnical} />
+        </div>
       ) : null}
 
       {modal.kind === "approve" ? (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Aprobar alerta"
+          aria-label={activeAlert?.aiProposed ? "Confirmar hallazgo" : "Aprobar alerta"}
           className={dialogClass}
           onKeyDown={(event) => {
             if (event.key === "Escape") closeModal();
           }}
         >
-          <h2 className="text-lg font-semibold">Aprobar alerta</h2>
+          <h2 className="text-lg font-semibold">{activeAlert?.aiProposed ? "Confirmar hallazgo" : "Aprobar alerta"}</h2>
           <p data-testid="alert-modal-context" className="text-sm text-muted-foreground">
             {activeAlert?.title ?? "Alerta desconocida"}
           </p>
@@ -691,7 +795,7 @@ export function AlertReviewCenter({
               checked={approveConfirmed}
               onChange={(event) => setApproveConfirmed(event.target.checked)}
             />
-            Confirmo la aprobación
+            {activeAlert?.aiProposed ? "He revisado la evidencia disponible y confirmo este hallazgo." : "Confirmo la aprobación"}
           </label>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={closeModal}>
@@ -702,7 +806,7 @@ export function AlertReviewCenter({
               onClick={() => void saveApprove()}
               disabled={!approveConfirmed || isSaving}
             >
-              Confirmar aprobación
+              {activeAlert?.aiProposed ? "Confirmar hallazgo" : "Confirmar aprobación"}
             </Button>
           </div>
         </div>
@@ -712,18 +816,18 @@ export function AlertReviewCenter({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Rechazar alerta"
+          aria-label={activeAlert?.aiProposed ? "No procede" : "Rechazar alerta"}
           className={dialogClass}
           onKeyDown={(event) => {
             if (event.key === "Escape") closeModal();
           }}
         >
-          <h2 className="text-lg font-semibold">Rechazar alerta</h2>
+          <h2 className="text-lg font-semibold">{activeAlert?.aiProposed ? "No procede" : "Rechazar alerta"}</h2>
           <p data-testid="alert-modal-context" className="text-sm text-muted-foreground">
             {activeAlert?.title ?? "Alerta desconocida"}
           </p>
           <label htmlFor="reject-reason" className="text-sm font-medium">
-            Motivo del rechazo
+            {activeAlert?.aiProposed ? "Por qué no procede (obligatorio)" : "Motivo del rechazo"}
           </label>
           <textarea
             id="reject-reason"
@@ -741,7 +845,7 @@ export function AlertReviewCenter({
               onClick={() => void saveReject()}
               disabled={rejectReason.trim().length === 0 || isSaving}
             >
-              Confirmar rechazo
+              {activeAlert?.aiProposed ? "Registrar «No procede»" : "Confirmar rechazo"}
             </Button>
           </div>
         </div>

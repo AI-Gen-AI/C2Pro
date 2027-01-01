@@ -60,3 +60,35 @@ export function proposedSeverityPresentation(proposed: unknown): ProposedSeverit
   if (level) return { value: level, label: `Severidad propuesta (IA): ${level}`, proposed: true };
   return { value: REVIEW_COPY.unassessedSeverity, label: REVIEW_COPY.unassessedSeverity, proposed: false };
 }
+
+/** Spanish line for a legacy (graph-gated) analysis review; the backend's own English reason stays in the technical details. */
+export const LEGACY_REVIEW_REASON = "Este análisis requiere tu revisión antes de completarse";
+
+const BACKEND_REASON_PATTERNS = [
+  /^This document was flagged as high impact and requires human review before the analysis can complete\.?$/,
+  /^This analysis requires human confirmation before it can complete\.?$/,
+];
+
+/** The backend's English reason, or null when `reason` is not one of the graph's known sentences. */
+export function isBackendEnglishReason(reason: string | null | undefined): boolean {
+  const text = reason?.trim();
+  return Boolean(text && BACKEND_REASON_PATTERNS.some((pattern) => pattern.test(text)));
+}
+
+const BACKEND_MEANINGS: Array<[RegExp, string]> = [
+  [
+    /^Continue the analysis using this reviewed result\./,
+    "Continúa el análisis con este resultado revisado. El documento se marcará como analizado cuando termine el procesamiento.",
+  ],
+  [
+    /^Reject this result\./,
+    "Rechaza este resultado. El documento requerirá corrección o un nuevo análisis antes de poder marcarse como analizado.",
+  ],
+];
+
+/** Spanish text for the graph's English approve/reject helper lines; any other text is returned unchanged. */
+export function localizeBackendMeaning(text: string | null): string | null {
+  if (!text) return text;
+  const trimmed = text.trim();
+  return BACKEND_MEANINGS.find(([pattern]) => pattern.test(trimmed))?.[1] ?? text;
+}

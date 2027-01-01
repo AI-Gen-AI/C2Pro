@@ -17,13 +17,13 @@ import { formatFileSize } from "@/types/document";
 
 const ALLOWED_EXTENSIONS = new Set(["pdf", "docx", "xlsx", "bc3"]);
 const DOCUMENT_TYPES: { value: DocumentType; label: string }[] = [
-  { value: "contract", label: "Contract" },
-  { value: "budget", label: "Budget" },
-  { value: "schedule", label: "Schedule" },
-  { value: "drawing", label: "Drawing" },
-  { value: "specification", label: "Specification" },
-  { value: "technical_spec", label: "Technical specification" },
-  { value: "other", label: "Other" },
+  { value: "contract", label: "Contrato" },
+  { value: "budget", label: "Presupuesto" },
+  { value: "schedule", label: "Cronograma" },
+  { value: "drawing", label: "Plano" },
+  { value: "specification", label: "Especificación" },
+  { value: "technical_spec", label: "Especificación técnica" },
+  { value: "other", label: "Otro" },
 ];
 
 type StagedUpload = {
@@ -57,18 +57,18 @@ function defaultDocumentTypeForFile(fileName: string): DocumentType {
 }
 
 function formatUploadFailureMessage(error: unknown): string {
-  const rawMessage = error instanceof Error ? error.message : "Upload failed";
+  const rawMessage = error instanceof Error ? error.message : "Error al subir";
   const statusMatch = rawMessage.match(/(\d{3})$/);
 
   if (statusMatch) {
     return [
-      "Upload could not be completed right now.",
-      `The server returned ${statusMatch[1]} before the file could be queued.`,
-      "Try again in a moment. If it keeps happening, contact support.",
+      "No se pudo completar la subida en este momento.",
+      `El servidor devolvió el código ${statusMatch[1]} antes de poder poner el archivo en cola.`,
+      "Inténtalo de nuevo en unos instantes. Si sigue ocurriendo, contacta con soporte.",
     ].join(" ");
   }
 
-  return `Upload could not be completed right now. ${rawMessage}`;
+  return `No se pudo completar la subida en este momento. ${rawMessage}`;
 }
 
 export function DocumentUploadDropzone({
@@ -87,11 +87,11 @@ export function DocumentUploadDropzone({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const ariaLabel =
-    dragState === "active" ? "Drop files to upload" : "Upload documents";
+    dragState === "active" ? "Suelta los archivos para subirlos" : "Subir documentos";
 
   const stageFiles = (files: File[]): void => {
     if (files.length === 0) {
-      setMessage("No files selected");
+      setMessage("No hay archivos seleccionados");
       return;
     }
 
@@ -99,15 +99,15 @@ export function DocumentUploadDropzone({
       const oversize = files.find((file) => file.size > maxFileSizeBytes);
       if (oversize) {
         const sizeMb = Math.round(maxFileSizeBytes / (1024 * 1024));
-        setMessage(`File exceeds ${sizeMb}MB limit: ${oversize.name}`);
+        setMessage(`El archivo supera el límite de ${sizeMb} MB: ${oversize.name}`);
         return;
       }
     }
 
     const invalid = files.find((file) => !ALLOWED_EXTENSIONS.has(getExtension(file.name)));
     if (invalid) {
-      const ext = getExtension(invalid.name) || "unknown";
-      setMessage(`Unsupported file type: .${ext}. Allowed: PDF, DOCX, XLSX, BC3`);
+      const ext = getExtension(invalid.name) || "desconocido";
+      setMessage(`Tipo de archivo no admitido: .${ext}. Se admiten: PDF, DOCX, XLSX, BC3`);
       return;
     }
 
@@ -119,8 +119,8 @@ export function DocumentUploadDropzone({
         documentType: defaultType ?? defaultDocumentTypeForFile(file.name),
       })),
     ]);
-    setMessage(`${files.length} file(s) staged. Confirm each document type before uploading.`);
-    setStatusMessage(`${files.length} file(s) staged for upload`);
+    setMessage(`${files.length} archivo(s) preparado(s). Confirma el tipo de cada documento antes de subirlos.`);
+    setStatusMessage(`${files.length} archivo(s) preparado(s) para subir`);
   };
 
   const updateStagedDocumentType = (id: string, documentType: DocumentType): void => {
@@ -135,7 +135,7 @@ export function DocumentUploadDropzone({
 
   const uploadStagedFiles = async (): Promise<void> => {
     if (stagedUploads.length === 0) {
-      setMessage("No files selected");
+      setMessage("No hay archivos seleccionados");
       return;
     }
 
@@ -148,13 +148,13 @@ export function DocumentUploadDropzone({
     );
     if (incompatibleDocx) {
       setMessage(
-        `DOCX cannot be uploaded as ${incompatibleDocx.documentType}. Choose Contract or Specification, or provide XLSX/BC3 for structured data.`,
+        `Un DOCX no se puede subir como ${DOCUMENT_TYPES.find((type) => type.value === incompatibleDocx.documentType)?.label.toLowerCase() ?? incompatibleDocx.documentType}. Elige Contrato o Especificación, o sube un XLSX/BC3 para datos estructurados.`,
       );
       return;
     }
 
     setUploading(true);
-    setMessage(`Uploading ${stagedUploads.length} file(s)...`);
+    setMessage(`Subiendo ${stagedUploads.length} archivo(s)...`);
 
     // Upload requests are sequential, not one atomic backend transaction. Retain
     // only requests that have not been accepted if a later request fails, so
@@ -163,7 +163,7 @@ export function DocumentUploadDropzone({
     try {
       for (const staged of stagedUploads) {
         const { file, documentType } = staged;
-        setStatusMessage(`Uploading: ${file.name}`);
+        setStatusMessage(`Subiendo: ${file.name}`);
         const freshToken = await getToken();
         await uploadDocument(
           projectId,
@@ -174,9 +174,9 @@ export function DocumentUploadDropzone({
         acceptedUploads.push(staged);
       }
       setMessage(
-        `Upload accepted for ${stagedUploads.length} file(s). Backend processing is still required.`,
+        `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
       );
-      setStatusMessage("Upload request accepted");
+      setStatusMessage("Subida aceptada");
       setStagedUploads([]);
       onUploadComplete?.();
     } catch (error) {
@@ -186,9 +186,9 @@ export function DocumentUploadDropzone({
           current.filter((item) => !acceptedUploads.includes(item)),
         );
         setMessage(
-          `${acceptedUploads.length} file(s) accepted; ${remainingCount} remain staged. ${formatUploadFailureMessage(error)} Retry only the remaining files.`,
+          `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} Reintenta solo los archivos restantes.`,
         );
-        setStatusMessage(`${acceptedUploads.length} accepted; ${remainingCount} pending`);
+        setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes`);
         // A partial success refreshes the document register but MUST NOT close
         // the parent's upload dialog: its remaining staged files need retry.
         onPartialUploadAccepted?.();
@@ -225,7 +225,7 @@ export function DocumentUploadDropzone({
   };
 
   const openPicker = (): void => {
-    setStatusMessage("File picker opened");
+    setStatusMessage("Selector de archivos abierto");
     inputRef.current?.click();
   };
 
@@ -260,17 +260,17 @@ export function DocumentUploadDropzone({
         {uploading ? (
           <div className="flex flex-col items-center justify-center">
             <Loader2 className="mb-4 h-12 w-12 animate-spin text-primary" />
-            <p className="text-base font-semibold tracking-tight">Uploading your files…</p>
-            <p className="mt-1 text-sm text-muted-foreground">This may take a moment</p>
+            <p className="text-base font-semibold tracking-tight">Subiendo tus archivos…</p>
+            <p className="mt-1 text-sm text-muted-foreground">Puede tardar unos instantes</p>
           </div>
         ) : (
           <>
             <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full border border-border/70 bg-muted text-foreground shadow-sm">
               <Upload className="h-7 w-7" />
             </div>
-            <p className="text-lg font-semibold tracking-tight">Drag and drop files here</p>
+            <p className="text-lg font-semibold tracking-tight">Arrastra y suelta los archivos aquí</p>
             <p className="mt-2 text-sm text-muted-foreground">
-              Upload contracts, schedules, budgets, or BC3 files for this project.
+              Sube contratos, cronogramas, presupuestos o archivos BC3 de este proyecto.
             </p>
             <p className="mt-4 text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground/70">
               PDF · DOCX · XLSX · BC3
@@ -307,7 +307,7 @@ export function DocumentUploadDropzone({
                 disabled={uploading}
               >
                 <SelectTrigger
-                  aria-label={`Document type for ${staged.file.name}`}
+                  aria-label={`Tipo de documento de ${staged.file.name}`}
                   className="h-10 rounded-xl bg-background"
                 >
                   <SelectValue />
@@ -324,7 +324,7 @@ export function DocumentUploadDropzone({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={`Remove ${staged.file.name}`}
+                aria-label={`Quitar ${staged.file.name}`}
                 className="rounded-xl"
                 disabled={uploading}
                 onClick={() => removeStagedUpload(staged.id)}
@@ -342,7 +342,7 @@ export function DocumentUploadDropzone({
           className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700"
           data-testid="document-upload-guidance"
         >
-          Files stay private to this project workspace.
+          Los archivos son privados dentro de este proyecto.
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -353,7 +353,7 @@ export function DocumentUploadDropzone({
             variant="outline"
           >
             <Upload className="mr-2 h-4 w-4" />
-            Browse files
+            Examinar archivos
           </Button>
           <Button
             type="button"
@@ -362,7 +362,7 @@ export function DocumentUploadDropzone({
             variant="default"
           >
             {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            Upload {stagedUploads.length} file{stagedUploads.length === 1 ? "" : "s"}
+            Subir {stagedUploads.length} archivo{stagedUploads.length === 1 ? "" : "s"}
           </Button>
         </div>
       </div>

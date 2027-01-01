@@ -26,6 +26,7 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { approveSyntheticReviewThroughUi } from "./support/nightly-synthetic-review";
 import { openProjects, requireExpectedOrganization, signInWithClerk } from "./support/p0b-auth";
 import { readProjectTabs } from "./support/pj01/health";
 import { Pj01RunRecorder } from "./support/pj01/run-recorder";
@@ -77,7 +78,7 @@ async function openProjectTab(page: Page, projectId: string, segment: string): P
   const tabs = await readProjectTabs(page);
   const tab = tabs.find((candidate) => new RegExp(`/projects/${projectId}/${segment}(?:[/?#]|$)`).test(candidate.href));
   expect(tab, `a visible "${segment}" project tab (tabs: ${tabs.map((t) => t.name).join(", ")})`).toBeTruthy();
-  await page.locator(`nav[aria-label="Project tabs"] a[href="${tab?.href}"]`).first().click();
+  await page.locator(`nav[aria-label="Pestañas del proyecto"] a[href="${tab?.href}"]`).first().click();
   await page.waitForURL(new RegExp(`/projects/${projectId}/${segment}`), { timeout: 30_000 });
 }
 
@@ -297,17 +298,17 @@ async function createProjectThroughWizard(page: Page): Promise<string> {
   await openProjects(page);
   await page.goto("/projects/new");
   await expect(page).toHaveURL(/\/projects\?create=1/, { timeout: 30_000 });
-  const wizard = page.getByRole("dialog", { name: "Create project" });
+  const wizard = page.getByRole("dialog", { name: "Crear proyecto" });
   await expect(wizard).toBeVisible();
   await wizard.getByTestId("project-name-input").fill(projectName);
   await wizard.getByTestId("project-code-input").fill(projectCode);
   await wizard.getByTestId("project-type-select").selectOption("building");
-  await wizard.getByRole("button", { name: "Next step" }).click();
+  await wizard.getByRole("button", { name: "Siguiente paso" }).click();
   await wizard.getByTestId("client-name-input").fill("Triplet Journey Client");
   await wizard.getByTestId("currency-select").selectOption("EUR");
-  await wizard.getByRole("button", { name: "Review project" }).click();
+  await wizard.getByRole("button", { name: "Revisar proyecto" }).click();
   await expect(wizard.getByTestId("review-name")).toHaveText(projectName);
-  await wizard.getByRole("button", { name: "Create project", exact: true }).click();
+  await wizard.getByRole("button", { name: "Crear proyecto", exact: true }).click();
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/documents/, { timeout: 60_000 });
   await expect(page.getByTestId("documents-page")).toBeVisible({ timeout: 30_000 });
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})\//)?.[1];
@@ -326,7 +327,7 @@ async function signOutThroughUi(page: Page): Promise<void> {
   const userButton = page.getByRole("button", { name: /user menu/i });
   await expect(userButton).toBeVisible({ timeout: 30_000 });
   await userButton.click();
-  const signOut = page.getByRole("menuitem", { name: /sign out/i });
+  const signOut = page.getByRole("menuitem", { name: /cerrar sesión/i });
   await expect(signOut).toBeVisible({ timeout: 15_000 });
   await signOut.click();
   await page.waitForURL(/\/sign-in/, { timeout: 30_000 });
@@ -387,7 +388,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
         }
       };
       page.on("request", onRequest);
-      await page.getByRole("button", { name: /upload document/i }).click();
+      await page.getByRole("button", { name: /subir documento/i }).click();
       const surface = page.getByTestId("document-upload-surface");
       await expect(surface).toBeVisible({ timeout: 15_000 });
       await page.setInputFiles('input[type="file"]', {
@@ -434,20 +435,12 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
         // Real AI may analyse without a review; with the mock this branch is a failure above.
         return;
       }
-      await cta.first().click();
-      await expect(page.getByTestId("review-page")).toBeVisible({ timeout: 30_000 });
-      const approve = page.locator('[data-testid^="approve-"]').first();
-      await expect(approve, "a review item with an approve action").toBeVisible({ timeout: 60_000 });
-      await expect(approve).toBeEnabled({ timeout: 120_000 });
-      const approved = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && /\/hitl\/queue\/[^/]+\/approve/.test(response.url()),
-        { timeout: 120_000 },
-      );
-      await approve.click();
-      await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-      await page.getByRole("button", { name: /confirm approve/i }).click();
-      const response = await approved;
+      const response = await approveSyntheticReviewThroughUi(page, {
+        projectId,
+        documentId: contract.documentId,
+        expectedGeneration: 1,
+        openReview: () => cta.first().click(),
+      });
       const approvalBody = (await response.text().catch(() => "")).slice(0, 400);
       test.info().annotations.push({
         type: "hitl-approval",
@@ -535,8 +528,8 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
           { timeout: 120_000 },
         );
         await approve.click();
-        await expect(page.getByRole("dialog", { name: /approve review item/i })).toBeVisible();
-        await page.getByRole("button", { name: /confirm approve/i }).click();
+        await expect(page.getByRole("dialog", { name: /aprobar elemento de revisión/i })).toBeVisible();
+        await page.getByRole("button", { name: /confirmar aprobación/i }).click();
         const response = await approved;
         expect(response.status(), "technical-source approval must succeed").toBeLessThan(300);
         test.info().annotations.push({
@@ -554,7 +547,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
     // 5 ── evaluates Coherence
     const evaluated = await test.step("evaluate coherence", async () => {
       await openProjectTab(page, projectId, "coherence");
-      const evaluateButton = page.getByRole("button", { name: /^evaluate coherence$/i });
+      const evaluateButton = page.getByRole("button", { name: /^evaluar coherencia$/i });
       await expect(evaluateButton, "the triplet is complete: evaluation is available").toBeEnabled({
         timeout: 60_000,
       });
@@ -639,7 +632,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
 
       // S4: an alert must lead to its source. Only the clause link exists today (the XLSX row is named in
       // the evidence text, not linked), so this checks the clause -> evidence navigation.
-      const evidenceLink = page.getByRole("link", { name: /^view evidence for /i }).first();
+      const evidenceLink = page.getByRole("link", { name: /^Ver evidencia en el documento: / }).first();
       await expect(evidenceLink, "a persisted alert must link to its contract clause").toBeVisible({
         timeout: 30_000,
       });
@@ -655,7 +648,7 @@ test.describe("TS-E2E-TRIPLET-001: contract → HITL → budget + schedule → c
 
     await test.step("Health is reachable and honest (no error state)", async () => {
       await openProjectTab(page, projectId, "(?:health|analysis)");
-      await expect(page.getByRole("region", { name: "Document health" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("region", { name: "Salud del documento" })).toBeVisible({ timeout: 60_000 });
       for (const state of ["health-error", "health-unavailable", "health-not-found"]) {
         await expect(page.getByTestId(state)).toHaveCount(0);
       }

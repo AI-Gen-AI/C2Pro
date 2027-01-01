@@ -59,7 +59,7 @@ test.describe("FG-1a partial N4 (real browser, real Dev Clerk, real PG)", () => 
       await expect(doc).toBeVisible();
       await expect(doc).toContainText("Partial N4 results");
       await expect(doc.getByRole("link", {name: "View N4 findings"})).toBeVisible();
-      await expect(doc.getByRole("button", {name: /Retry processing/i})).toHaveCount(0);
+      await expect(doc.getByRole("button", {name: /Reintentar el procesamiento/i})).toHaveCount(0);
 
       await doc.getByRole("link", {name: "View N4 findings"}).click();
       await expect(page.getByTestId("n4-coverage")).toContainText(
@@ -73,7 +73,7 @@ test.describe("FG-1a partial N4 (real browser, real Dev Clerk, real PG)", () => 
       await expect(page.getByText("The FAT shall be inspected")).toBeVisible();
       await expect(page.getByText("Citation not located in the N2 text.")).toBeVisible();
       await expect(page.getByText("original PDF not verified.", {exact: false}).first()).toBeVisible();
-      await expect(page.getByRole("button", {name:/Approve|Reject|Retry|Confirm/i})).toHaveCount(0);
+      await expect(page.getByRole("button", {name:/Aprobar|Rechazar|Reintentar|Confirmar/i})).toHaveCount(0);
 
       // API queries are genuine authenticated GET/POST through the web proxy.
       const url = `/api/v1/projects/${fixture.projectId}/documents/${fixture.documentId}/n4-findings`;
@@ -106,7 +106,7 @@ test.describe("FG-1a partial N4 (real browser, real Dev Clerk, real PG)", () => 
         "2/2 windows with persisted results", {timeout: 45000},
       );
       await expect(again.getByTestId("n4-proposed-finding")).toHaveCount(4);
-      await expect(again.getByRole("button", {name:/Approve|Reject|Retry/i})).toHaveCount(0);
+      await expect(again.getByRole("button", {name:/Aprobar|Rechazar|Reintentar/i})).toHaveCount(0);
     } finally {
       await secondContext?.close();
       await firstContext.close().catch(() => {});

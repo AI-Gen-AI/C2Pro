@@ -46,7 +46,11 @@ describe("useProjectCoherenceActions", () => {
 
   it("evaluates coherence with the backend request contract and invalidates dashboard data", async () => {
     evaluateMutateAsyncMock.mockResolvedValueOnce({
-      alerts: [{ id: "a1" }, { id: "a2" }],
+      alerts: [
+        { rule_id: "DET-CRS-NEGMARGIN" },
+        { rule_id: "ADV-SCOPE-EXCLUSION-PROVISIONAL" },
+        { rule_id: "R-SCOPE-CLARITY-01" },
+      ],
     });
 
     const { result } = renderHook(
@@ -65,7 +69,17 @@ describe("useProjectCoherenceActions", () => {
     expect(invalidateQueriesMock).toHaveBeenCalledWith({
       queryKey: ["/api/v1/alerts/projects/proj-real-1"],
     });
-    expect(showToastMock).toHaveBeenCalledWith("Evaluated 0 clauses, 2 findings.");
+    expect(showToastMock).toHaveBeenCalledWith("Comparación completada: 2 discrepancias entre documentos.");
+    expect(showToastMock.mock.calls[0][0]).not.toMatch(/cláusulas/);
+  });
+
+  it("announces zero discrepancies without mentioning clauses", async () => {
+    evaluateMutateAsyncMock.mockResolvedValueOnce({ alerts: [] });
+    const { result } = renderHook(() => useProjectCoherenceActions("proj-0"), { wrapper: createTestWrapper() });
+    await act(async () => {
+      await result.current.evaluateCoherence();
+    });
+    expect(showToastMock).toHaveBeenCalledWith("Comparación completada: 0 discrepancias entre documentos.");
   });
 
   it("reports a contract awaiting approval as such, never as an evaluation of zero clauses", async () => {
@@ -87,14 +101,14 @@ describe("useProjectCoherenceActions", () => {
 
     expect(result.current.contractPendingApproval).toBe(true);
     expect(showToastMock).toHaveBeenCalledTimes(1);
-    expect(showToastMock.mock.calls[0][0]).toMatch(/contract is awaiting approval/i);
-    expect(showToastMock.mock.calls[0][0]).not.toMatch(/Evaluated 0 clauses/);
+    expect(showToastMock.mock.calls[0][0]).toMatch(/contrato pendiente de aprobación/i);
+    expect(showToastMock.mock.calls[0][0]).not.toMatch(/Evaluadas 0 cláusulas/);
   });
 
   it("clears the pending state once an evaluation answers normally", async () => {
     evaluateMutateAsyncMock
       .mockResolvedValueOnce({ alerts: [], score_reason: "contract_pending_approval" })
-      .mockResolvedValueOnce({ alerts: [{ id: "a1" }] });
+      .mockResolvedValueOnce({ alerts: [{ rule_id: "ADV-SCHDEAD-PROVISIONAL" }] });
 
     const { result } = renderHook(
       () => useProjectCoherenceActions("proj-pending"),
@@ -108,7 +122,7 @@ describe("useProjectCoherenceActions", () => {
     });
 
     expect(result.current.contractPendingApproval).toBe(false);
-    expect(showToastMock).toHaveBeenLastCalledWith("Evaluated 0 clauses, 1 findings.");
+    expect(showToastMock).toHaveBeenLastCalledWith("Comparación completada: 1 discrepancia entre documentos.");
   });
 
   it("re-runs analysis with the backend request contract and refreshes project state", async () => {
@@ -132,6 +146,6 @@ describe("useProjectCoherenceActions", () => {
     expect(invalidateQueriesMock).toHaveBeenCalledWith({
       queryKey: ["/api/v1/alerts/projects/proj-real-2"],
     });
-    expect(showToastMock).toHaveBeenCalledWith("Analysis preview completed.");
+    expect(showToastMock).toHaveBeenCalledWith("Análisis completado.");
   });
 });

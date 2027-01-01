@@ -15,6 +15,12 @@ from celery import Celery
 
 import src.analysis.adapters.ai.tools  # noqa: F401 - registers @register_tool classes for workers
 from src.config import settings
+from src.core.tasks.queues import (
+    QUEUE_ANALYSIS,
+    VISIBILITY_TIMEOUT,
+    build_task_annotations,
+    build_task_routes,
+)
 from src.core.tasks.redis_urls import (
     redis_ssl_options,
     resolve_broker_url,
@@ -27,7 +33,9 @@ from src.core.tasks.redis_urls import (
 # From project root: celery -A apps.api.src.core.tasks.celery_app.celery_app worker --loglevel=info -P gevent
 # Inside Docker/apps/api: celery -A src.core.tasks.celery_app.celery_app worker --loglevel=info
 #
-# The -P gevent flag is recommended for I/O bound tasks (like API calls).
+# Soft time limits are signal based and only work on the default prefork pool.
+# Do NOT pass -P gevent/eventlet/threads: the limits (and the user-visible
+# timeout failure) would silently stop working. See queues.py for the topology.
 
 # Celery uses a dedicated broker/result-backend Redis when CELERY_BROKER_URL /
 # CELERY_RESULT_BACKEND_URL are set, otherwise falls back to the application
@@ -46,6 +54,7 @@ celery_app = Celery(
         "src.analysis.adapters.ai.tools",
         "src.core.tasks.ingestion_tasks",
         "src.core.tasks.budget_alerts",
+        "src.core.tasks.deadline_alerts",
         "src.core.tasks.project_graph_tasks",
         "src.core.tasks.approved_evaluation",
         "src.core.tasks.materialization_tasks",
@@ -68,10 +77,18 @@ celery_app.conf.update(
     # TLS derived independently per broker/backend URL (None = no SSL for redis://).
     broker_use_ssl=redis_ssl_options(_broker_url),
     redis_backend_use_ssl=redis_ssl_options(_backend_url),
-    # Task settings
-    task_default_queue="document_parsing",
-    task_default_exchange="document_parsing",
-    task_default_routing_key="document_parsing",
+    # Queue topology (see queues.py). Every task is routed explicitly; the
+    # default only catches a future task nobody routed. Long work is the safe
+    # default: a 120 s maintenance limit would kill an unrouted analysis task.
+    task_default_queue=QUEUE_ANALYSIS,
+    task_default_exchange=QUEUE_ANALYSIS,
+    task_default_routing_key=QUEUE_ANALYSIS,
+    task_routes=build_task_routes(),
+    # Per-task soft/hard limits derived from the queue (env-overridable).
+    task_annotations=build_task_annotations(),
+    # Redis redelivers an unacked message after this long. It must exceed the
+    # longest hard time limit or a running task would be delivered twice.
+    broker_transport_options={"visibility_timeout": VISIBILITY_TIMEOUT},
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
@@ -84,6 +101,10 @@ celery_app.conf.update(
         "budget-alerts-every-10-mins": {
             "task": "budget_alerts.run",
             "schedule": 600.0,
+        },
+        "deadline-alerts-daily": {
+            "task": "alerts.reevaluate_deadlines",
+            "schedule": 86400.0,
         },
         "project-snapshots-daily": {
             "task": "project_snapshots.enqueue_daily",

@@ -1,0 +1,56 @@
+name: Backup Restore Drill
+
+# Ensayo real de copia y restauración de la base del piloto (plan M-4).
+# Se ejecuta dentro de la misma imagen que usa el servicio (postgres:18), para
+# que el cliente y el servidor sean los del piloto, y contra un PostgreSQL
+# desechable y un stub local de S3: no toca R2 ni ninguna base de verdad.
+
+on:
+  pull_request:
+    paths:
+      - 'ops/backup/**'
+      - '.github/workflows/backup-restore-drill.yml'
+  push:
+    branches:
+      - 'integration/journey-v1'
+    paths:
+      - 'ops/backup/**'
+      - '.github/workflows/backup-restore-drill.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-restore-drill-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drill:
+    name: Ensayo de copia y restauración (PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: postgres:18-bookworm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Instalar age, awscli y python3
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends age awscli ca-certificates python3
+          rm -rf /var/lib/apt/lists/*
+          age --version
+          aws --version
+          psql --version
+
+      - name: Ensayo de restauración
+        run: |
+          PGBIN="$(pg_config --bindir)"
+          echo "PGBIN=${PGBIN}"
+          su postgres -s /bin/bash -c "PGBIN=${PGBIN} bash ops/backup/tests/restore-drill.sh"
+
+      - name: Ensayo a escala
+        run: |
+          PGBIN="$(pg_config --bindir)"
+          su postgres -s /bin/bash -c "PGBIN=${PGBIN} bash ops/backup/tests/restore-scale-drill.sh"

@@ -70,6 +70,8 @@ export interface DashboardSummary {
   score_missing_dimensions?: string[] | null;
   last_updated: string;
   categories_v2?: CoherenceV2Payload | null;
+  includes_auto_accepted?: boolean;
+  includes_auto_accepted_label?: string | null;
   /** Canonical score from trusted (approved) state only. Mirrors coherence_score. */
   trusted_score?: number | null;
   /** PROVISIONAL: canonical ProjectGraph Coherence of the trusted artifacts with every actionable pending proposal accepted unchanged. Never canonical; never exported as the project score. */

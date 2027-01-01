@@ -370,7 +370,10 @@ async def mark_obsolete(session: Any, ref: ArtifactRef, reason: str) -> None:
 
 
 def materialization_detail(
-    ref: ArtifactRef, content: MaterializationContent, qualifications: Sequence[str]
+    ref: ArtifactRef,
+    content: MaterializationContent,
+    qualifications: Sequence[str],
+    alert_reconciliation: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The durable meaning of ``materialized`` for this artifact.
 
@@ -391,12 +394,15 @@ def materialization_detail(
                 "path": "payload.extracted_wbs",
             },
         }
-    return {
+    detail: dict[str, Any] = {
         "scope": "governance_authorized_effects_applied",
         "qualifications": list(qualifications),
         "deferred_effects": deferred,
         "materializer_version": MATERIALIZER_VERSION,
     }
+    if alert_reconciliation is not None:
+        detail["alert_reconciliation"] = dict(alert_reconciliation)
+    return detail
 
 
 async def _mark_materialized(
@@ -575,6 +581,16 @@ async def materialize_in_transaction(
     )
     content = replace(content, risks=risks)
 
+    reconcile = None
+    if getattr(artifact, "document_revision_id", None) is not None:
+        from src.analysis.application.risk_alert_reconciliation import ReconcileContext
+
+        reconcile = ReconcileContext(
+            tenant_id=ref.tenant_id,
+            project_id=ref.project_id,
+            document_id=ref.document_id,
+            revision_id=artifact.document_revision_id,
+        )
     analysis_id, qualifications = await write_canonical_effects(
         session,
         tenant_id=ref.tenant_id,
@@ -583,7 +599,9 @@ async def materialize_in_transaction(
         source_artifact_id=ref.artifact_id,
         resume=resume,
         fault=fault,
+        reconcile=reconcile,
     )
+    alert_reconciliation = reconcile.result if reconcile is not None else None
 
     now = _utcnow()
     from src.temporal.adapters.persistence.models import ProjectEventORM
@@ -613,7 +631,7 @@ async def materialize_in_transaction(
                 "artifact_version": ref.artifact_version,
                 "artifact_hash": ref.artifact_hash,
                 "analysis_id": str(analysis_id),
-                **materialization_detail(ref, content, qualifications),
+                **materialization_detail(ref, content, qualifications, alert_reconciliation),
                 "resume_operation_id": str(resume.operation_id) if resume else None,
             },
             actor=actor,
@@ -625,7 +643,7 @@ async def materialize_in_transaction(
     )
     await session.flush()
     await _mark_materialized(
-        session, ref, analysis_id, materialization_detail(ref, content, qualifications)
+        session, ref, analysis_id, materialization_detail(ref, content, qualifications, alert_reconciliation)
     )
     logger.info(
         "trusted_materialization_created",
@@ -705,6 +723,7 @@ async def write_canonical_effects(
     source_artifact_id: UUID | None,
     resume: ResumeLink | None,
     fault: Fault | None = None,
+    reconcile: Any = None,
 ) -> tuple[UUID, tuple[str, ...]]:
     """The extracted N17 persistence core: analysis + alerts; WBS is deferred.
 
@@ -759,8 +778,16 @@ async def write_canonical_effects(
     if fault is not None:
         await fault("after_analysis")
 
-    if content.risks:
-        generator = AlertGenerator(project_id=project_id, analysis_id=analysis_id)
+    generator = AlertGenerator(project_id=project_id, analysis_id=analysis_id)
+    dtos = generator.generate_risk_alerts(content.risks) if content.risks else []
+    create_indexes = list(range(len(dtos)))
+    if reconcile is not None:
+        # Living alerts: alerts of EARLIER revisions of this document are re-evaluated
+        # against this revision; only findings that match none of them become new alerts.
+        from src.analysis.application.risk_alert_reconciliation import reconcile_risk_alerts
+
+        create_indexes = await reconcile_risk_alerts(session, reconcile, content.risks, dtos)
+    if create_indexes:
         await repo.add_alerts(
             [
                 AlertWrite(
@@ -781,12 +808,13 @@ async def write_canonical_effects(
                     affected_entities=dto.affected_entities,
                     recommendation=dto.recommendation,
                 )
-                for dto in generator.generate_risk_alerts(content.risks)
+                for dto in (dtos[i] for i in create_indexes)
             ],
             tenant_id=tenant_id,
         )
         await repo.flush()
-        # No canonical identity exists for RISK findings (see module docstring).
+    if reconcile is None and dtos:
+        # No revision pin (pre-#714 path): no canonical identity, so no cross-revision reconciliation.
         qualifications.append(MaterializationQualification.RISK_ALERT_RECONCILIATION_REQUIRED)
     if fault is not None:
         await fault("after_alerts")

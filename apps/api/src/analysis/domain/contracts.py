@@ -32,6 +32,12 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.analysis.domain.documentation_health import DocumentationHealthSignal
+from src.budget_forecast.summary import BudgetSourceExclusion
+from src.health.domain.source_approval import (
+    ApprovedBudgetRow,
+    ApprovedScheduleRow,
+    HealthSourceUse,
+)
 
 # Schema-visible versioning prevents persisted/API payload consumers from
 # accepting contract drift silently.
@@ -104,6 +110,19 @@ class RiskItem(BaseModel):
     page_number: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
     source_locator: str | None = Field(default=None, exclude_if=lambda v: v is None)
     page_verification_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # WP3 global proposals: additive JSON payload fields, never canonical
+    # severity or evidence attestation. Legacy risk identity stays unchanged.
+    finding_type: Literal["RIESGO", "INCOHERENCIA", "AUSENCIA"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
+    epc_control_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    negotiation_ask: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    cross_check_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    supporting_quotes: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    sections_reviewed: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    source_evidence_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_citations: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_warnings: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="before")
     @classmethod
@@ -205,6 +224,11 @@ class StructuredSource(BaseModel):
     parser_version: str = Field(min_length=1, max_length=40)
     row_count: int = Field(ge=0)
     content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    health_use: HealthSourceUse | None = None
+    health_schedule_rows: tuple[ApprovedScheduleRow, ...] = ()
+    health_budget_rows: tuple[ApprovedBudgetRow, ...] = ()
+    health_budget_exclusions: tuple[BudgetSourceExclusion, ...] = ()
+    health_budget_filename: str | None = None
 
 
 class DocumentArtifact(BaseModel):
@@ -233,6 +257,11 @@ class DocumentArtifact(BaseModel):
     structured_source: StructuredSource | None = None
     # Additive, optional N11 proposal snapshot: never a trusted decision or approval.
     decision_snapshot: dict[str, Any] | None = None
+    # Additive run diagnostic; it is not evidence or a trusted decision.
+    # Absent on legacy artifacts so their serialized identity is unchanged.
+    n4_review_diagnostics: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ADR-034: immutable candidate/projection lineage in the existing JSON payload.
+    selective_review: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 __all__ = [

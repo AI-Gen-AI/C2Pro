@@ -38,6 +38,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { EvidenceContractSource } from "./evidenceContractSource";
+import type { EvidenceFacts } from "./evidenceFacts";
 import type { StructuredSourceRef } from "./structuredSourceRef";
 
 /**
@@ -53,4 +54,5 @@ export interface Evidence {
   structured_sources?: StructuredSourceRef[];
   economic_discrepancy_key?: string | null;
   contract_source?: EvidenceContractSource;
+  facts?: EvidenceFacts;
 }

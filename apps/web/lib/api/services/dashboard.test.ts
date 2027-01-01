@@ -34,7 +34,7 @@ describe("dashboard service contract alignment", () => {
       expect.objectContaining({ id: "proj-1", name: "Project One" }),
       expect.objectContaining({ id: "proj-2", name: "Project Two" }),
     ]);
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/projects", {});
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/projects", {signal: expect.any(AbortSignal)});
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({}), {
@@ -78,7 +78,7 @@ describe("dashboard service contract alignment", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/coherence/dashboard/proj-1",
-      {},
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -233,7 +233,7 @@ describe("dashboard service contract alignment", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://localhost:8000/api/v1/projects",
-      {},
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -258,6 +258,7 @@ describe("dashboard service contract alignment", () => {
       "http://localhost:8000/api/v1/coherence/dashboard/proj-auth",
       {
         headers: { Authorization: "Bearer clerk-server-token" },
+        signal: expect.any(AbortSignal),
       },
     );
   });

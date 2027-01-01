@@ -11,6 +11,7 @@ import pytest
 
 from scripts import n4_n12_real_ai_eval as old
 from scripts import n4_n12_representative_eval as trial
+from tests.support.document_egress_fakes import admit_mock_wrapper
 
 
 def test_focal_ner_fails_closed_when_presidio_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -87,6 +88,7 @@ async def test_focal_ner_failure_blocks_anthropic_before_provider(
     wrapper.model_router = MagicMock()
     provider = AsyncMock()
     wrapper.llm_client = SimpleNamespace(generate=provider)
+    admit_mock_wrapper(monkeypatch)
     with pytest.raises(RuntimeError, match="PII_NER_INFERENCE_FAILED"):
         await wrapper.generate(
             AIRequest(

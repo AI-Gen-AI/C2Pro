@@ -147,7 +147,7 @@ async def test_pdf_ocr_empty_result_is_not_reported_as_processing_failure(tmp_pa
         doc.new_page()
         doc.save(path)
     monkeypatch.setattr(pdf_file_parser, "OCR_AVAILABLE", True)
-    monkeypatch.setattr(pdf_file_parser.pytesseract, "image_to_string", lambda *a, **k: "  ")
+    monkeypatch.setattr(pdf_file_parser.pytesseract, "image_to_data", lambda *a, **k: {"text": ["  "]})
     inventory = (
         await CompositeFileParser.create().parse_document_file(
             SimpleNamespace(file_format=".pdf", document_type=DocumentType.CONTRACT), path

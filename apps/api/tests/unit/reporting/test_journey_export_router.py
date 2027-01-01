@@ -248,3 +248,52 @@ async def test_get_journey_export_sources_dependency(
     finally:
         await gen.aclose()
     assert events == ["factory", "enter", "close"]
+
+
+@pytest.mark.asyncio
+async def test_get_journey_pdf_returns_pdf_for_owned_project() -> None:
+    from pypdf import PdfReader
+
+    tenant_id, project_id = uuid4(), uuid4()
+    sources = _MockJourneySources()
+    app = _build_test_app(caller_tenant=tenant_id, owner_tenant=tenant_id, project_id=project_id, sources=sources)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/api/v1/projects/{project_id}/reports/journey.pdf")
+
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/pdf"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert f'journey-{project_id}.pdf' in response.headers["Content-Disposition"]
+    assert sources.requested_projects == [(project_id, tenant_id)]
+    text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(response.content)).pages)
+    assert "Resumen ejecutivo" in text
+    assert str(project_id) not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("foreign", [True, False])
+async def test_get_journey_pdf_returns_404_without_reading_data(foreign: bool) -> None:
+    caller_tenant, owner_tenant, project_id = uuid4(), uuid4(), uuid4()
+    sources = _MockJourneySources()
+    app = _build_test_app(
+        caller_tenant=caller_tenant, owner_tenant=owner_tenant if foreign else caller_tenant,
+        project_id=project_id, sources=sources,
+    )
+    target = project_id if foreign else uuid4()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/api/v1/projects/{target}/reports/journey.pdf")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Project not found"
+    assert sources.requested_projects == []
+
+
+@pytest.mark.asyncio
+async def test_get_journey_pdf_requires_authentication() -> None:
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(f"/api/v1/projects/{uuid4()}/reports/journey.pdf")
+    assert response.status_code in (401, 403)

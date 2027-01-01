@@ -1,6 +1,6 @@
 /**
  * TS-AI-LANGSMITH-VALIDATION-E2E
- * TASK-AI-029: Validate AI analytics dashboard rendering with deterministic mocked API payloads.
+ * TASK-AI-029: Validate AI analytics dashboard rendering (usage-metrics section removed: the backend has no such endpoint) with deterministic mocked API payloads.
  */
 import { expect, test } from "@playwright/test";
 
@@ -77,40 +77,8 @@ const DRIFT_PAYLOAD = {
   ],
 };
 
-const USAGE_METRICS_PAYLOAD = {
-  metrics: [
-    {
-      id: "1",
-      timestamp: "2026-05-01T10:00:00Z",
-      model: "claude-3-5-sonnet",
-      prompt_version: "v2026.04.20",
-      input_tokens: 1000,
-      output_tokens: 500,
-      total_tokens: 1500,
-      cost: 0.0125,
-      latency_ms: 350,
-      trace_url: "https://smith.langchain.com/o/c2pro/traces/abc123",
-    },
-    {
-      id: "2",
-      timestamp: "2026-05-01T08:00:00Z",
-      model: "gpt-4o",
-      prompt_version: "v2026.04.15",
-      input_tokens: 2000,
-      output_tokens: 800,
-      total_tokens: 2800,
-      cost: 0.025,
-      latency_ms: 450,
-      trace_url: null,
-    },
-  ],
-  total_count: 2,
-  page: 1,
-  page_size: 50,
-};
-
 test.describe("TASK-AI-029 AI analytics dashboard", () => {
-  test("renders CostDashboard, VersionMonitor, DriftDetector, and UsageMetricsTable using mocked analytics APIs", async ({ page }) => {
+  test("renders CostDashboard, VersionMonitor and DriftDetector using mocked analytics APIs", async ({ page }) => {
     await page.route(/\/api(?:\/v1)?\/ai\/analytics\//, async (route) => {
       const url = route.request().url();
       if (url.includes("/cost")) {
@@ -125,21 +93,16 @@ test.describe("TASK-AI-029 AI analytics dashboard", () => {
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DRIFT_PAYLOAD) });
         return;
       }
-      if (url.includes("/usage-metrics")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USAGE_METRICS_PAYLOAD) });
-        return;
-      }
       await route.continue();
     });
 
     await page.goto("/ai-analytics", { waitUntil: "domcontentloaded" });
 
-    await expect(page.getByRole("heading", { name: "AI Analytics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Analítica de IA" })).toBeVisible();
 
     await expect(page.getByRole("heading", { name: "Cost Dashboard" })).toBeVisible();
     await expect(page.getByText("Total Cost:")).toContainText("$12.3456");
-    // Version Monitor and Usage Metrics share labels (Version, Latency, Cost):
-    // assert each panel within its own section.
+    // Assert each panel within its own section.
     const panel = (name: string) =>
       page.getByRole("heading", { name }).locator("xpath=ancestor::section[1]");
 
@@ -154,78 +117,5 @@ test.describe("TASK-AI-029 AI analytics dashboard", () => {
     const driftDetector = panel("Drift Detector");
     await expect(driftDetector.getByText("Feedback score dropped by 11.4%")).toBeVisible();
     await expect(driftDetector.getByText("!", { exact: true })).toHaveCount(2);
-
-    const usageMetrics = panel("Usage Metrics");
-    await expect(usageMetrics.getByRole("button", { name: "Export CSV" })).toBeVisible();
-    await expect(usageMetrics.getByRole("link", { name: "View Trace" })).toBeVisible();
-
-    for (const column of [/Timestamp/, /Model/, /Tokens/, /Cost/, /Latency/, /Trace/]) {
-      await expect(usageMetrics.getByRole("columnheader", { name: column })).toBeVisible();
-    }
-  });
-
-  test("UsageMetricsTable sorting works correctly", async ({ page }) => {
-    await page.route(/\/api(?:\/v1)?\/ai\/analytics\//, async (route) => {
-      const url = route.request().url();
-      if (url.includes("/usage-metrics")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USAGE_METRICS_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/cost")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COST_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/versions")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(VERSION_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/quality-drift")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DRIFT_PAYLOAD) });
-        return;
-      }
-      await route.continue();
-    });
-
-    await page.goto("/ai-analytics", { waitUntil: "domcontentloaded" });
-
-    const modelHeader = page.getByRole("columnheader", { name: /Model/ });
-    await expect(modelHeader).toBeVisible();
-
-    // A new sort column starts ascending; clicking it again flips to descending.
-    await modelHeader.click();
-    await expect(page.getByRole("columnheader", { name: /Model/ })).toContainText("↑");
-    await modelHeader.click();
-    await expect(page.getByRole("columnheader", { name: /Model/ })).toContainText("↓");
-  });
-
-  test("trace_url deep-link opens in new tab", async ({ page }) => {
-    await page.route(/\/api(?:\/v1)?\/ai\/analytics\//, async (route) => {
-      const url = route.request().url();
-      if (url.includes("/usage-metrics")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(USAGE_METRICS_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/cost")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(COST_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/versions")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(VERSION_PAYLOAD) });
-        return;
-      }
-      if (url.includes("/quality-drift")) {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DRIFT_PAYLOAD) });
-        return;
-      }
-      await route.continue();
-    });
-
-    await page.goto("/ai-analytics", { waitUntil: "domcontentloaded" });
-
-    const traceLink = page.getByRole("link", { name: "View Trace" }).first();
-    await expect(traceLink).toBeVisible();
-
-    const linkTarget = await traceLink.getAttribute("target");
-    expect(linkTarget).toBe("_blank");
   });
 });

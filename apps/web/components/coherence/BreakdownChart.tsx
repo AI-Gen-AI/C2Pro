@@ -34,7 +34,7 @@ export function BreakdownChart({ data }: BreakdownChartProps) {
   return (
     <div>
       <h3 className="mb-4 text-sm font-semibold">
-        Category Scores (sorted by priority)
+        Índice por categoría (ordenado por prioridad)
       </h3>
       <ResponsiveContainer width="100%" height={220}>
         <BarChart
@@ -64,7 +64,7 @@ export function BreakdownChart({ data }: BreakdownChartProps) {
               border: '1px solid hsl(240, 6%, 90%)',
               fontSize: 12,
             }}
-            formatter={(v: number) => [`${v}/100`, 'Score']}
+            formatter={(v: number) => [`${v}/100`, 'Índice']}
           />
           <Bar dataKey="score" radius={[0, 4, 4, 0]} animationDuration={1200}>
             {sorted.map((d, i) => (

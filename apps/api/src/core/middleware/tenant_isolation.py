@@ -340,6 +340,12 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
 
         token = auth_header[7:]
 
+        if not settings.local_auth_enabled:
+            # Fuera de desarrollo y pruebas el token propio no vale: la identidad la resuelve
+            # el proveedor externo.
+            logger.debug("local_jwt_not_served")
+            return None, "Invalid authentication credentials"
+
         try:
             # Decodificar y VERIFICAR SIEMPRE la firma
             # Esto valida automáticamente la expiración (exp claim)
@@ -405,43 +411,46 @@ class TenantIsolationMiddleware(BaseHTTPMiddleware):
             logger.debug("token_revoked")
             return None, None, False, "Token has been revoked", "token_revoked"
 
-        # First, try the local JWT flow used by Swagger/testing.
-        try:
-            payload = jwt.decode(
-                token,
-                settings.jwt_secret_key,
-                algorithms=[settings.jwt_algorithm],
-                options={"verify_signature": True, "verify_exp": True},
-            )
+        # El JWT local sólo se acepta en desarrollo y pruebas; en el resto se va directo al
+        # proveedor externo.
+        if settings.local_auth_enabled:
+            # First, try the local JWT flow used by Swagger/testing.
+            try:
+                payload = jwt.decode(
+                    token,
+                    settings.jwt_secret_key,
+                    algorithms=[settings.jwt_algorithm],
+                    options={"verify_signature": True, "verify_exp": True},
+                )
 
-            token_type = payload.get("type")
-            if token_type != "access":
-                logger.debug("invalid_token_type", type=token_type)
-                return None, None, False, "Invalid token type", "invalid_token_type"
+                token_type = payload.get("type")
+                if token_type != "access":
+                    logger.debug("invalid_token_type", type=token_type)
+                    return None, None, False, "Invalid token type", "invalid_token_type"
 
-            tenant_id_str = payload.get("tenant_id")
-            if not tenant_id_str:
-                logger.debug("missing_tenant_id")
-                return None, None, False, "Missing tenant_id in token", "missing_tenant_id"
+                tenant_id_str = payload.get("tenant_id")
+                if not tenant_id_str:
+                    logger.debug("missing_tenant_id")
+                    return None, None, False, "Missing tenant_id in token", "missing_tenant_id"
 
-            user_id_str = payload.get("sub")
-            tenant_id = UUID(tenant_id_str)
-            user_id = UUID(user_id_str) if user_id_str else None
-            return tenant_id, user_id, True, None, None
-        except jwt.ExpiredSignatureError:
-            logger.debug("jwt_expired")
-            return None, None, False, "Token has expired", "token_expired"
-        except jwt.PyJWTError as e:
-            logger.debug("local_jwt_invalid", error=str(e))
-        except ValueError as e:
-            logger.debug("local_jwt_invalid_uuid_format", error=str(e))
-            return (
-                None,
-                None,
-                False,
-                "Invalid authentication credentials",
-                "invalid_authentication_credentials",
-            )
+                user_id_str = payload.get("sub")
+                tenant_id = UUID(tenant_id_str)
+                user_id = UUID(user_id_str) if user_id_str else None
+                return tenant_id, user_id, True, None, None
+            except jwt.ExpiredSignatureError:
+                logger.debug("jwt_expired")
+                return None, None, False, "Token has expired", "token_expired"
+            except jwt.PyJWTError as e:
+                logger.debug("local_jwt_invalid", error=str(e))
+            except ValueError as e:
+                logger.debug("local_jwt_invalid_uuid_format", error=str(e))
+                return (
+                    None,
+                    None,
+                    False,
+                    "Invalid authentication credentials",
+                    "invalid_authentication_credentials",
+                )
 
         # Fall back to Clerk JWT verification for the Next.js frontend.
         try:

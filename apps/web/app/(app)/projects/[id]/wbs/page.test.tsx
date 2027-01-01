@@ -106,12 +106,15 @@ vi.mock("@/components/features/wbs/GovernedWBSChangeSetsPanel", () => ({
   GovernedWBSChangeSetsPanel: ({
     projectId,
     legacyNodes,
+    allowInitialImport,
   }: {
     projectId: string;
     legacyNodes: GovernedWBSLegacyNode[];
+    allowInitialImport?: boolean;
   }) => (
     <div
       data-testid="governed-wbs-change-sets-mock"
+      data-allow-import={String(Boolean(allowInitialImport))}
       data-project-id={projectId}
       data-legacy-nodes={legacyNodes.map((node) => `${node.code}:${node.name}`).join(",")}
       data-legacy-hierarchy={JSON.stringify(legacyNodes.map(({ id, parentId, position }) => ({ id, parentId, position })))}
@@ -208,12 +211,12 @@ describe("ProjectWBSPage", () => {
 
     expect(screen.getByTestId("wbs-tree-view")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /work breakdown structure/i }),
+      screen.getByRole("heading", { name: /desglose de trabajo/i }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("wbs-tree")).toBeInTheDocument();
     expect(screen.getByTestId("technical-wbs-review-mock")).toBeInTheDocument();
     expect(screen.getByTestId("technical-wbs-approved-mock")).toBeInTheDocument();
-    expect(screen.getByText(/no wbs items recorded for this project/i)).toBeInTheDocument();
+    expect(screen.getByText(/no hay elementos de wbs registrados en este proyecto/i)).toBeInTheDocument();
   });
 
   it("keeps the canonical tree read-only while passing actual legacy parents and sibling positions to the governed candidate", () => {
@@ -225,7 +228,7 @@ describe("ProjectWBSPage", () => {
     hookState.expanded = new Set(["root"]);
     renderWithProviders(<ProjectWBSPage />);
 
-    expect(screen.queryByRole("button", { name: /add item/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /añadir elemento/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("wbs-edit-root")).not.toBeInTheDocument();
     expect(screen.getByTestId("wbs-item-root")).not.toHaveAttribute("draggable", "true");
     expect(screen.queryByTestId("wbs-item-root-completion")).not.toBeInTheDocument();
@@ -256,8 +259,8 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByText("Quay wall")).toBeInTheDocument();
     expect(screen.getByTestId("wbs-item-child")).toHaveTextContent("Work package");
     expect(screen.getByTestId("wbs-item-child-planned")).toHaveTextContent("2026-10-01 → 2027-06-30");
-    expect(screen.getByTestId("wbs-item-root-planned")).toHaveTextContent("Not scheduled");
-    expect(screen.getByText("2 items")).toBeInTheDocument();
+    expect(screen.getByTestId("wbs-item-root-planned")).toHaveTextContent("Sin planificar");
+    expect(screen.getByText("2 elementos")).toBeInTheDocument();
   });
 
   it("renders no authority banner while authority has not loaded", () => {
@@ -289,8 +292,26 @@ describe("ProjectWBSPage", () => {
     expect(screen.queryByTestId("wbs-authority-applied-at")).not.toBeInTheDocument();
     // Never implied as approved cost/schedule authority outside APPROVED_BASELINE.
     expect(screen.getByTestId("wbs-authority-disclaimer")).toHaveTextContent(
-      /not approved schedule or cost authority/i,
+      /no son un cronograma ni un coste aprobados/i,
     );
+  });
+
+  it.each([
+    ["NO_WBS", "true"],
+    ["DRAFT_ONLY", "true"],
+    ["LEGACY_UNGOVERNED", "false"],
+    ["APPROVED_BASELINE", "false"],
+  ] as const)("offers the initial WBS import only before a baseline (%s)", (state, expected) => {
+    hookState.items = [];
+    hookState.totalItems = 0;
+    hookState.authority = authority({
+      state: state === "DRAFT_ONLY" ? "NO_WBS" : state,
+      display_state: state,
+      scope_label: state,
+    });
+    renderWithProviders(<ProjectWBSPage />);
+
+    expect(screen.getByTestId("governed-wbs-change-sets-mock")).toHaveAttribute("data-allow-import", expected);
   });
 
   it("shows APPROVED_BASELINE with its baseline number and approval date", () => {
@@ -313,7 +334,7 @@ describe("ProjectWBSPage", () => {
     expect(screen.getByTestId("wbs-authority-applied-at")).toHaveTextContent("2026-10-05");
     // Even an approved baseline confers no authority on dates/budget.
     expect(screen.getByTestId("wbs-authority-disclaimer")).toHaveTextContent(
-      /not approved schedule or cost authority/i,
+      /no son un cronograma ni un coste aprobados/i,
     );
   });
 
@@ -334,9 +355,9 @@ describe("ProjectWBSPage", () => {
 
     const flag = screen.getByTestId("wbs-authority-draft-pending");
     expect(flag).toBeInTheDocument();
-    expect(flag).toHaveTextContent("Open WBS change set");
-    expect(flag).not.toHaveTextContent(/pending review/i);
-    expect(screen.queryByText(/pending review/i)).not.toBeInTheDocument();
+    expect(flag).toHaveTextContent("Cambio de WBS abierto");
+    expect(flag).not.toHaveTextContent(/pendiente de revisión/i);
+    expect(screen.queryByText(/pendiente de revisión/i)).not.toBeInTheDocument();
   });
 
   it("renders coverage honestly, distinguishing approved scope from unapproved legacy items", () => {
@@ -354,11 +375,11 @@ describe("ProjectWBSPage", () => {
     renderWithProviders(<ProjectWBSPage />);
 
     const summary = screen.getByTestId("wbs-coverage-summary");
-    expect(summary).toHaveTextContent("4 items total");
-    expect(summary).toHaveTextContent("2 with budget");
-    expect(summary).toHaveTextContent("1 with dates");
-    expect(summary).toHaveTextContent("4 unapproved legacy");
-    expect(summary).not.toHaveTextContent("in the approved baseline");
+    expect(summary).toHaveTextContent("4 elementos en total");
+    expect(summary).toHaveTextContent("2 con presupuesto");
+    expect(summary).toHaveTextContent("1 con fechas");
+    expect(summary).toHaveTextContent("4 heredados sin aprobar");
+    expect(summary).not.toHaveTextContent("en la línea base aprobada");
   });
 
   it("renders no coverage summary while coverage has not loaded", () => {
@@ -375,7 +396,7 @@ describe("ProjectWBSPage", () => {
     alertsState.loading = true;
     renderWithProviders(<ProjectWBSPage />);
 
-    expect(screen.getByText(/loading project alerts/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando las alertas del proyecto/i)).toBeInTheDocument();
     expect(screen.queryByTestId("wbs-alerts-count")).not.toBeInTheDocument();
   });
 
@@ -397,8 +418,8 @@ describe("ProjectWBSPage", () => {
     alertsState.alerts = [];
     renderWithProviders(<ProjectWBSPage />);
 
-    expect(screen.getByTestId("wbs-alerts-count")).toHaveTextContent("0 alerts");
-    expect(screen.getByText(/no alerts recorded for this project/i)).toBeInTheDocument();
+    expect(screen.getByTestId("wbs-alerts-count")).toHaveTextContent("0 alertas");
+    expect(screen.getByText(/no hay alertas registradas en este proyecto/i)).toBeInTheDocument();
   });
 
   it("links an alert's real, persisted source_clause_id to its evidence document", () => {
@@ -417,7 +438,7 @@ describe("ProjectWBSPage", () => {
     ];
     renderWithProviders(<ProjectWBSPage />);
 
-    expect(screen.getByTestId("wbs-alerts-count")).toHaveTextContent("1 alert");
+    expect(screen.getByTestId("wbs-alerts-count")).toHaveTextContent("1 alerta");
     const link = screen.getByTestId("wbs-alert-alert-1-evidence-link");
     expect(link).toHaveTextContent("clause-§5.2");
     expect(link).toHaveAttribute(

@@ -28,7 +28,7 @@ describe("DemoLayout", () => {
     );
 
     expect(
-      screen.getByRole("status", { name: /demo mode banner/i }),
+      screen.getByRole("status", { name: /aviso del modo de demostración/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByLabelText(/demo route context/i),

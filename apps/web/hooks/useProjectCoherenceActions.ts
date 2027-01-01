@@ -7,41 +7,39 @@ import { useAnalyzeDocumentApiV1AnalysisAnalyzePost } from "@/lib/api/generated/
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey } from "@/lib/api/generated/alerts/alerts";
 import { showToast } from "@/lib/ui/toast";
+import { isTriadAlert } from "@/lib/coherence/triad-discrepancies";
 
 /** `score_reason` the API answers when the project's only evidence is a contract awaiting approval. */
 export const CONTRACT_PENDING_APPROVAL = "contract_pending_approval";
 
 export const CONTRACT_PENDING_MESSAGE =
-  "A contract is awaiting approval, so nothing was evaluated. No score or findings were produced; approve the contract in Review to evaluate.";
+  "Hay un contrato pendiente de aprobación, así que no se ha evaluado nada ni se ha generado índice ni hallazgos. Aprueba el contrato en Revisión para evaluarlo.";
 
 type CoherenceResultSummary = {
   score_reason?: unknown;
   alerts?: unknown[];
-  diagnostics?: {
-    total_clauses?: unknown;
-    clauses_count?: unknown;
-  };
 };
+
+/** B1 run: findings are decided one by one, so nothing waits for a whole-contract approval. */
+export const CONTRACT_ANALYZED_MESSAGE = "Contrato analizado; los hallazgos están en Resumen y Alertas.";
 
 function isContractPending(result: unknown): boolean {
   return (result as CoherenceResultSummary | null)?.score_reason === CONTRACT_PENDING_APPROVAL;
 }
 
-function evaluatedToastMessage(result: unknown): string {
-  if (isContractPending(result)) return CONTRACT_PENDING_MESSAGE;
-  const summary = result as CoherenceResultSummary;
-  const rawClauseCount =
-    summary.diagnostics?.total_clauses ?? summary.diagnostics?.clauses_count;
-  const clauseCount =
-    typeof rawClauseCount === "number" && Number.isFinite(rawClauseCount)
-      ? rawClauseCount
-      : 0;
-  const findingsCount = Array.isArray(summary.alerts) ? summary.alerts.length : 0;
+function evaluatedToastMessage(result: unknown, selective: boolean): string {
+  if (isContractPending(result)) return selective ? CONTRACT_ANALYZED_MESSAGE : CONTRACT_PENDING_MESSAGE;
+  const alerts = (result as CoherenceResultSummary).alerts;
+  // Only contract-vs-budget-vs-schedule discrepancies are announced; "0 cláusulas" says nothing in deterministic mode.
+  const discrepancies = Array.isArray(alerts)
+    ? alerts.filter((alert) => isTriadAlert((alert ?? {}) as { rule_id?: unknown; rule_code?: unknown })).length
+    : 0;
 
-  return `Evaluated ${clauseCount} clauses, ${findingsCount} findings.`;
+  return `Comparación completada: ${discrepancies} ${discrepancies === 1 ? "discrepancia" : "discrepancias"} entre documentos.`;
 }
 
-export function useProjectCoherenceActions(projectId: string) {
+export function useProjectCoherenceActions(projectId: string, options: { selective?: boolean } = {}) {
+  const selective = options.selective ?? false;
   const queryClient = useQueryClient();
   const evaluateMutation = useEvaluateProjectCoherenceApiV1CoherenceEvaluatePost();
   const analyzeMutation = useAnalyzeDocumentApiV1AnalysisAnalyzePost();
@@ -65,7 +63,7 @@ export function useProjectCoherenceActions(projectId: string) {
     });
     setContractPendingApproval(isContractPending(result));
     await invalidateProjectCoherence();
-    showToast(evaluatedToastMessage(result));
+    showToast(evaluatedToastMessage(result, selective));
   };
 
   const rerunAnalysis = async () => {
@@ -73,7 +71,7 @@ export function useProjectCoherenceActions(projectId: string) {
       data: { project_id: projectId },
     });
     await invalidateProjectCoherence();
-    showToast("Analysis preview completed.");
+    showToast("Análisis completado.");
   };
 
   return {

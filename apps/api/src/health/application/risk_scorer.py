@@ -17,6 +17,7 @@ from src.health.domain.health_vector import (
     HealthSignal,
     band_for_score,
 )
+from src.project_state.domain.coverage import RiskCoverage, describe_coverage
 from src.project_state.domain.entities import ProjectRisk
 
 _QUALITY_FLOOR = 0.4
@@ -38,8 +39,16 @@ def score_risk_dimension(
     extraction_quality: float | None = None,
     withheld_risks: int = 0,
     critique_assessed: bool = True,
+    coverage: RiskCoverage | None = None,
 ) -> HealthSignal:
-    """Score project risk health without treating missing assessment as green."""
+    """Score project risk health without treating missing assessment as green.
+
+    ``coverage`` (verified-subset projection, JV1): ``risks`` are then only the
+    verified, anchored subset. Excluded proposals are never read as absent
+    risk: zero verified risks is ``insufficient`` coverage (null score), and a
+    partial set is scored with an explicit ``missing_data`` note and a
+    confidence scaled by the verified share.
+    """
 
     confidence = _confidence_from_quality(extraction_quality)
     if not assessment_ran:
@@ -52,6 +61,24 @@ def score_risk_dimension(
             confidence=confidence,
             missing_data=["poor extraction quality"],
         )
+    if coverage is not None:
+        if coverage.included == 0 or not risks:
+            return _unknown_signal(
+                confidence=confidence, missing_data=[describe_coverage(coverage)]
+            )
+        if coverage.excluded > 0:
+            penalty = sum(_risk_penalty(risk) for risk in risks)
+            score = max(0.0, 95.0 - penalty)
+            share = coverage.included / max(coverage.extracted, coverage.included)
+            return _qualify(HealthSignal(
+                dimension=HealthDimension.RISK,
+                score=score,
+                band=band_for_score(score),
+                confidence=round(confidence * share, 4),
+                evidence=_risk_evidence(risks),
+                missing_data=[describe_coverage(coverage)],
+            ), critique_assessed)
+        withheld_risks = 0
     if not risks and withheld_risks > 0:
         # Proposals existed but none is source-verified: absence of trusted risks is
         # NOT a clean assessment.

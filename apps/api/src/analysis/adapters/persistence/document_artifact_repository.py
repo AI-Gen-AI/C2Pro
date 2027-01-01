@@ -13,6 +13,7 @@ its review, and becomes canonical only through :meth:`commit_candidate`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,6 +25,11 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence.models import DocumentArtifactORM
+from src.analysis.adapters.persistence.projection_detail import (  # noqa: F401
+    PROJECTION_DETAIL_ALLOWED_KEYS,
+    REEVALUATION_ALLOWED_KEYS,
+    validate_projection_detail,
+)
 from src.analysis.domain.contracts import DocumentArtifact
 from src.analysis.domain.trust import (
     REVIEW_BINDING_KEY,
@@ -183,7 +189,7 @@ _OPEN_STRUCTURED_REVIEW_SQL = text(
         jsonb_build_object(
             'tenant_id', cast(:tenant_id as text), 'project_id', cast(:project_id as text),
             'document_id', cast(:document_id as text), 'review_type', 'analysis_critique',
-            'trust_kind', 'structured_source',
+            'trust_kind', 'structured_source', 'health_use', cast(:health_use as jsonb),
             cast(:bkey as text), cast(:binding as jsonb), cast(:mkey as text), true),
         NULL, cast(:project_id as uuid), cast(:document_id as uuid),
         'analysis_critique', (now() AT TIME ZONE 'utc'), (now() AT TIME ZONE 'utc')
@@ -221,7 +227,7 @@ _OBSOLETE_OBLIGATIONS_SQL = text(
      WHERE document_id = cast(:document_id as uuid)
        AND tenant_id = cast(:tenant_id as uuid)
        AND artifact_id <> cast(:artifact_id as uuid)
-       AND projection_state = 'pending'
+       AND projection_state IN ('pending', 'blocked')
     """
 )
 
@@ -238,6 +244,11 @@ _RECORD_OBLIGATION_SQL = text(
     )
     ON CONFLICT (artifact_id) DO UPDATE
        SET projection_state = 'pending',
+           -- A re-pended obligation is a fresh obligation: an exhausted or
+           -- blocked history must not starve it (JV1 reconciler hardening).
+           enqueue_attempts = 0,
+           last_checked_at = NULL,
+           projection_detail = NULL,
            updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
     """
 )
@@ -269,11 +280,31 @@ _MARK_PROJECTED_SQL = text(
      WHERE tenant_id = cast(:tenant_id as uuid)
        AND project_id = cast(:project_id as uuid)
        AND artifact_id = ANY(cast(:artifact_ids as uuid[]))
-       AND projection_state = 'pending'
+       AND projection_state IN ('pending', 'blocked')
     RETURNING artifact_id
     """
 )
 
+# Deterministic block (no usable source): terminal, with a reason, so the
+# reconciler stops re-enqueueing it. Only a 'pending' row can become blocked.
+_MARK_BLOCKED_SQL = text(
+    """
+    UPDATE system_recovery.trusted_projection_index
+       SET projection_state = 'blocked',
+           -- keep the operator re-evaluation record across a re-block
+           projection_detail = cast(:detail as jsonb)
+               || CASE WHEN jsonb_exists(projection_detail, 'reevaluation')
+                       THEN jsonb_build_object(
+                           'reevaluation', projection_detail -> 'reevaluation')
+                       ELSE '{}'::jsonb END,
+           updated_at = (clock_timestamp() AT TIME ZONE 'UTC')
+     WHERE tenant_id = cast(:tenant_id as uuid)
+       AND project_id = cast(:project_id as uuid)
+       AND artifact_id = ANY(cast(:artifact_ids as uuid[]))
+       AND projection_state = 'pending'
+    RETURNING artifact_id
+    """
+)
 
 # ADR-032: structured-source candidates are never ProjectGraph / Coherence / analytic input.
 _NOT_STRUCTURED = ~DocumentArtifactORM.payload.has_key(STRUCTURED_SOURCE_KEY)
@@ -330,6 +361,13 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         if payload.get(STRUCTURED_SOURCE_KEY) is None:
             # ADR-032: the optional field must not change legacy payloads/digests.
             payload.pop(STRUCTURED_SOURCE_KEY, None)
+        elif payload[STRUCTURED_SOURCE_KEY].get("health_use") is None:
+            # Health declarations extend only explicitly typed candidates.
+            payload[STRUCTURED_SOURCE_KEY].pop("health_use", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_schedule_rows", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_rows", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_exclusions", None)
+            payload[STRUCTURED_SOURCE_KEY].pop("health_budget_filename", None)
         if payload.get("decision_snapshot") is None:
             # Do not change the digest of legacy artifacts without N11 proposals.
             payload.pop("decision_snapshot", None)
@@ -596,6 +634,40 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         )
         return len(result.all())
 
+    async def mark_loaded_blocked(
+        self,
+        *,
+        project_id: UUID,
+        tenant_id: TenantId,
+        reason: str,
+        detail: dict[str, object] | None = None,
+    ) -> int:
+        """Terminally block the obligations of the artifacts last loaded.
+
+        For a deterministic canonical-state block only: the reason is stored
+        and the reconciler stops re-enqueueing. An operator or a new trusted
+        artifact re-opens it (see ``project_graph.reevaluate_exhausted``).
+        """
+        loaded = self._loaded_trusted_ids
+        if not loaded:
+            return 0
+        payload = {
+            "reason": reason,
+            **(detail or {}),
+            "artifact_ids": sorted(str(a) for a in loaded),
+        }
+        validate_projection_detail(payload)
+        result = await self._session.execute(
+            _MARK_BLOCKED_SQL,
+            {
+                "project_id": str(project_id),
+                "tenant_id": str(tenant_id),
+                "artifact_ids": [str(a) for a in loaded],
+                "detail": json.dumps(payload, sort_keys=True, default=str),
+            },
+        )
+        return len(result.all())
+
     async def list_trusted_for_project(
         self,
         *,
@@ -726,6 +798,101 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
             and row.artifact_hash == binding.artifact_hash
         )
 
+    async def save_selective_candidate(
+        self, artifact: DocumentArtifact, *, project_id: UUID, tenant_id: TenantId,
+    ) -> DocumentArtifactORM:
+        """ADR-034: caller holds document/project locks and current authority.
+
+        Retire only old proposals, never the active trusted artifact. Review
+        creation is explicitly separate; no fake HITL item for an ungated run.
+        """
+        from src.analysis.domain.selective_review import CANDIDATE, marker
+
+        meta = marker(artifact.model_dump(mode="json"))
+        if meta is None or meta.get("kind") != CANDIDATE:
+            raise StaleCandidateError("SELECTIVE_CANDIDATE_REQUIRED")
+        document_id = self._artifact_document_id(artifact)
+        superseded = await self._supersede_proposed(document_id)
+        row = await self._insert(
+            artifact, project_id=project_id, tenant_id=tenant_id,
+            trust_state=TrustState.PROPOSED, scoring=None,
+        )
+        await self._close_superseded_reviews(
+            superseded, tenant_id=tenant_id, superseded_by=row.artifact_id,
+        )
+        return row
+
+    async def advance_selective_projection(
+        self, candidate: DocumentArtifactORM, confirmation: dict[str, Any],
+    ) -> DocumentArtifactORM:
+        """One human confirmation; see ``_advance_projection``."""
+        return await self._advance_projection(candidate, add=[confirmation], remove=[])
+
+    async def advance_selective_projection_batch(
+        self, candidate: DocumentArtifactORM, confirmations: list[dict[str, Any]],
+    ) -> DocumentArtifactORM:
+        """ADR-034 Enmienda 1: many confirmations, ONE projection advance."""
+        return await self._advance_projection(candidate, add=confirmations, remove=[])
+
+    async def rebuild_selective_projection_without(
+        self, candidate: DocumentArtifactORM, dismissal: dict[str, Any],
+    ) -> DocumentArtifactORM:
+        """Human override 'No procede': new superseding version without that hash."""
+        return await self._advance_projection(candidate, add=[], remove=[dismissal])
+
+    async def _advance_projection(
+        self, candidate: DocumentArtifactORM, *, add: list[dict[str, Any]], remove: list[dict[str, Any]],
+    ) -> DocumentArtifactORM:
+        """CAS against the previous version, never update its content.
+
+        Caller owns the transaction, locks DOCUMENT then PROJECT and has
+        checked current authority and human authorization. If a concurrent
+        writer wins the CAS, rebuild the union from its new active version.
+        """
+        from src.analysis.domain.selective_review import candidate_binding, projection_from_changes
+        from src.core.tenants.types import require_tenant_id
+
+        binding = candidate_binding(candidate)
+        scope = (
+            DocumentArtifactORM.tenant_id == candidate.tenant_id,
+            DocumentArtifactORM.project_id == candidate.project_id,
+            DocumentArtifactORM.document_id == candidate.document_id,
+            DocumentArtifactORM.trust_state == TrustState.TRUSTED.value,
+            DocumentArtifactORM.lifecycle_status == "active",
+        )
+        for _attempt in range(3):
+            previous = await self._session.scalar(
+                select(DocumentArtifactORM).where(*scope).execution_options(populate_existing=True)
+            )
+            if previous is not None and previous.artifact_hash is not None and artifact_digest(previous.payload) != previous.artifact_hash:
+                raise StaleCandidateError("SELECTIVE_PREVIOUS_PROJECTION_HASH_MISMATCH")
+            previous_pin = candidate_binding(previous).as_json() if previous is not None else None
+            projected = projection_from_changes(
+                candidate=candidate.payload, binding=binding,
+                previous=previous.payload if previous is not None else None,
+                add=add, remove=remove, previous_binding=previous_pin,
+            )
+            if previous is not None:
+                changed = await self._session.execute(
+                    update(DocumentArtifactORM).where(
+                        *scope,
+                        DocumentArtifactORM.artifact_id == previous.artifact_id,
+                        DocumentArtifactORM.artifact_version == previous.artifact_version,
+                        DocumentArtifactORM.artifact_hash == previous.artifact_hash,
+                    ).values(lifecycle_status="superseded").returning(DocumentArtifactORM.artifact_id)
+                )
+                if changed.scalar_one_or_none() is None:
+                    continue
+            row = await self._insert(
+                projected, project_id=candidate.project_id, tenant_id=require_tenant_id(candidate.tenant_id),
+                trust_state=TrustState.TRUSTED, scoring=None,
+            )
+            # Existing durable dispatch, not the legacy whole-artifact alert
+            # materializer; ADR-034 decisions reconcile their own alerts.
+            await self._record_projection_obligation(row)
+            return row
+        raise StaleCandidateError("SELECTIVE_PROJECTION_CONCURRENT_UPDATE")
+
     async def commit_candidate(
         self,
         binding: CandidateBinding,
@@ -747,6 +914,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "match the reviewed version; refusing to commit"
             )
         _refuse_structured(row, "commit_candidate")
+        _refuse_selective_candidate(row)
         if row.trust_state == TrustState.TRUSTED.value:
             return TrustedCommit(
                 outcome=TrustedCommitOutcome.ALREADY_TRUSTED,
@@ -774,6 +942,18 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         # project state must be materialized for exactly this artifact.
         await self._record_projection_obligation(row, materialization="pending")
         await self._session.flush()
+        if row.document_revision_id is not None and str(row.payload.get("doc_type", "")).lower() == "contract":
+            from src.alerts.adapters.persistence.contract_deadlines import (
+                current_date,
+                reevaluate_project,
+            )
+
+            # Deadlines staged from the pinned revision switch with the exact
+            # TRUSTED transition, inside the same approval transaction.
+            await reevaluate_project(
+                self._session, row.tenant_id, row.project_id, current_date(),
+                document_id=row.document_id, reason="contract_approved",
+            )
         return TrustedCommit(
             outcome=TrustedCommitOutcome.COMMITTED,
             binding=binding,
@@ -834,6 +1014,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         row = await self._lock(binding.artifact_id, tenant_id)
         if row is not None and self._matches(row, binding):
             _refuse_structured(row, "reject_candidate")
+            _refuse_selective_candidate(row)
             if row.trust_state == TrustState.REJECTED.value:
                 return False
             if row.trust_state == TrustState.PROPOSED.value:
@@ -877,6 +1058,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "refusing to correct a stale version"
             )
         _refuse_structured(row, "propose_correction")
+        _refuse_selective_candidate(row)
         if UUID(corrected.document_id) != binding.document_id:
             raise ValueError("A correction must target the same document")
         # A human correction changes the proposed findings, NOT their original
@@ -962,6 +1144,7 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
                 "bkey": REVIEW_BINDING_KEY,
                 "mkey": TRUST_CANDIDATE_REQUIRED_KEY,
                 "binding": _json(binding.as_json()),
+                "health_use": _json(artifact.structured_source.health_use.model_dump(mode="json") if artifact.structured_source.health_use else None),
             },
         )
         return binding, review_id
@@ -1058,6 +1241,14 @@ class SqlAlchemyDocumentArtifactRepository(IDocumentArtifactRepository):
         return count > 0
 
 
+def _refuse_selective_candidate(row: DocumentArtifactORM) -> None:
+    from src.analysis.domain.selective_review import CANDIDATE, marker
+
+    selective = marker(row.payload)
+    if selective is not None and selective.get("kind") == CANDIDATE:
+        raise StaleCandidateError("SELECTIVE_REVIEW_REQUIRES_FINDING_DECISION")
+
+
 def _refuse_structured(row: DocumentArtifactORM, operation: str) -> None:
     """ADR-032: analysis trust operations never touch a structured-source candidate."""
     if is_structured_payload(row.payload):
@@ -1116,7 +1307,7 @@ def _binding_of(row: DocumentArtifactORM) -> CandidateBinding:
     )
 
 
-def _json(value: dict[str, Any]) -> str:
+def _json(value: dict[str, Any] | None) -> str:
     import json
 
     return json.dumps(value, sort_keys=True)

@@ -94,7 +94,7 @@ describe("WF-01  Dashboard — Recent Projects table", () => {
   it("[WF-01-PROJ-02] renders empty state with create-project CTA when no projects exist", () => {
     renderWithProviders(<ProjectListTable projects={[]} />);
 
-    expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/aún no hay proyectos/i)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 

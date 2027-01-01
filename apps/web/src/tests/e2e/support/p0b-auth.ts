@@ -478,7 +478,7 @@ export async function establishAuthenticatedSession(
 /** Navigate to /projects and wait for it to render. */
 export async function openProjects(page: Page): Promise<void> {
   await page.goto("/projects");
-  await expect(page.locator('h1:has-text("Projects")')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#main-content h1:has-text("Proyectos")')).toBeVisible({ timeout: 30_000 });
 }
 
 /**
@@ -609,7 +609,7 @@ export async function assertProjectEntryContinuity(
   const editable = input.waitFor({ state: "visible", timeout: ENTRY_RACE_MS }).then(() => "input");
 
   const clickStartedAt = Date.now();
-  await page.getByRole("button", { name: /new project|create project/i }).first().click();
+  await page.getByRole("button", { name: /nuevo proyecto|crear proyecto/i }).first().click();
   points.push(await authPoint("immediately after click", page, observation));
 
   const outcome = await Promise.race([editable, signedOut]).catch(() => "timeout");

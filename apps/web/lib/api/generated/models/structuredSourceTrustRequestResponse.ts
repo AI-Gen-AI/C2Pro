@@ -37,7 +37,12 @@
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { BudgetForecastUse } from "./budgetForecastUse";
+import type { ContractedBudgetUse } from "./contractedBudgetUse";
+import type { ScheduleBaselineUse } from "./scheduleBaselineUse";
+import type { ScheduleForecastUse } from "./scheduleForecastUse";
 import type { StructuredSourceTrustRequestResponseFamily } from "./structuredSourceTrustRequestResponseFamily";
+import type { StructuredSourceTrustRequestResponseSourceAssessment } from "./structuredSourceTrustRequestResponseSourceAssessment";
 import type { StructuredSourceTrustRequestResponseTrustState } from "./structuredSourceTrustRequestResponseTrustState";
 
 export interface StructuredSourceTrustRequestResponse {
@@ -52,5 +57,11 @@ export interface StructuredSourceTrustRequestResponse {
   replayed: boolean;
   row_count: number;
   content_digest: string;
-  source_assessment?: "NOT_ASSESSED";
+  health_use?:
+    | ScheduleBaselineUse
+    | ScheduleForecastUse
+    | ContractedBudgetUse
+    | BudgetForecastUse
+    | null;
+  source_assessment?: StructuredSourceTrustRequestResponseSourceAssessment;
 }

@@ -72,6 +72,7 @@ def build_document_artifact(final_state: Mapping[str, Any]) -> DocumentArtifact:
         {
             "document_id": str(final_state.get("document_id") or ""),
             "document_revision_id": final_state.get("document_revision_id"),
+            "n4_review_diagnostics": final_state.get("n4_review_diagnostics"),
             "decision_snapshot": decision_snapshot_for_persistence(
                 final_state.get("decision_package"),
                 document_id=str(final_state.get("document_id") or "") or None,
