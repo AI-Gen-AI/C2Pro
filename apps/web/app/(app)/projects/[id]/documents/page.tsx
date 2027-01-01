@@ -283,24 +283,32 @@ export default function ProjectDocumentsPage() {
     // no se pudo subir. Un «no se pudo subir» aquí invita a repetir y duplica la revisión.
     setVersionTarget(null);
     setVersionFile(null);
-    await refetch().catch(() => {
+    try {
+      await refetch();
+    } catch {
       showToast('La nueva versión se subió, pero no se pudo actualizar la lista. Recarga la página.');
-    });
+    }
   };
 
   const handleRetryProcessing = async (docId: string) => {
     setRetryingDocumentId(docId);
     try {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
-      await refetch().catch(() => {
+      try {
+        await refetch();
+      } catch {
         showToast('El reintento se pidió, pero no se pudo actualizar la lista. Recarga la página.');
-      });
+      }
     } catch (error) {
       const status = (error as { response?: { status?: number } } | null)?.response?.status;
       if (status === 409) {
         showToast('Este documento ya no admite el reintento. Revisa su estado.');
         // El aviso útil ya está dado: un refresco que falle no añade otro encima.
-        await refetch().catch(() => undefined);
+        try {
+          await refetch();
+        } catch {
+          // sin aviso nuevo
+        }
       } else {
         showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
       }
