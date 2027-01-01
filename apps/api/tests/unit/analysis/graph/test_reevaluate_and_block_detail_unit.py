@@ -175,7 +175,13 @@ def test_operational_block_detail_has_no_business_text() -> None:
         {**detail, "reason": "no_revision_bound_clauses", "artifact_ids": []}
     )
     assert set(detail) <= PROJECTION_DETAIL_ALLOWED_KEYS
-    assert "SECRET" not in json.dumps(detail) and "8.2" not in json.dumps(detail)
+    # `blocked_at` is a wall-clock timestamp: its digits can spell a clause
+    # reference by coincidence ("...:08.252823" contains "8.2"). The business
+    # text check covers the operational fields; the timestamp is already
+    # constrained to ISO-8601 by the strict schema validated above.
+    operational = {key: value for key, value in detail.items() if key != "blocked_at"}
+    serialized = json.dumps(operational)
+    assert "SECRET" not in serialized and "8.2" not in serialized
     assert detail["excluded_by_reason"] == {"no_anchor": 1}
 
 
