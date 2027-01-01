@@ -80,9 +80,9 @@ async def seed(project_id: str, document_id: str) -> int:
                     status, approval_status, created_at, updated_at
                 )
                 VALUES (
-                    gen_random_uuid(), $1::uuid, $2::uuid, 'CRITICA'::alertseverity, 'risk'::alerttype,
+                    gen_random_uuid(), $1::uuid, $2::uuid, 'critical'::alertseverity, 'risk'::alerttype,
                     'coherencia', $3, $4, $4, $5, '{}'::jsonb, $6::jsonb,
-                    'open'::alertstatus, 'PENDING'::approvalstatus, NOW(), NOW()
+                    'open'::alertstatus, 'pending'::approvalstatus, NOW(), NOW()
                 )
                 """,
                 tenant_id,
