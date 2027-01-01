@@ -276,8 +276,10 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
       const decided = await decideFindings(page, reviewId, name);
       console.log(`capturas: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
     }
-    seedPendingFindings(reviewId, reviewUploads["triplet-contract.docx"]);
     const reviewRules = await evaluateCoherence(page, reviewId);
+    // Se siembra después de evaluar: la evaluación es la que deja avisos reales del proyecto de
+    // los que copiar la forma, y sin ellos el mapeo del producto descarta los sembrados.
+    seedPendingFindings(reviewId, reviewUploads["triplet-contract.docx"]);
     await openSection(page, reviewId, "documents");
     const reviewGuide = page.getByTestId("buyer-first-session");
     await expect(reviewGuide.getByRole("heading", { name: "Tu primera sesión" })).toBeVisible({

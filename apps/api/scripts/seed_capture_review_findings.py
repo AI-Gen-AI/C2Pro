@@ -78,6 +78,18 @@ async def seed(project_id: str, document_id: str) -> int:
             project_id,
         )
         if template is None:
+            # Sin aviso B1 todavía: vale cualquier aviso del proyecto como plantilla de forma.
+            template = await conn.fetchrow(
+                """
+                SELECT *
+                FROM alerts
+                WHERE project_id = $1::uuid
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                project_id,
+            )
+        if template is None:
             raise SystemExit(
                 "no hay ningún aviso B1 del que copiar la forma: sube y analiza los documentos primero"
             )
