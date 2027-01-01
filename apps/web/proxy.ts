@@ -10,7 +10,6 @@
  */
 
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { PROXY_MATCHER } from "@/lib/proxy-matcher";
 
 /**
  * Public routes that don't require authentication
@@ -40,5 +39,7 @@ export default clerkMiddleware(async (auth, req) => {
 });
 
 export const config = {
-  matcher: [PROXY_MATCHER],
+  matcher: [
+    "/((?!$|_next|_vercel(?:/|$)|robots\\.txt$|sitemap\\.xml$|opengraph-image$|demo(?:/|$)|sign-in(?:/|$)|sign-up(?:/|$)|login(?:/|$)|register(?:/|$)|pricing(?:/|$)|about(?:/|$)|contact(?:/|$)|api/health(?:/|$)|api/webhooks/clerk(?:/|$)|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+  ],
 };
