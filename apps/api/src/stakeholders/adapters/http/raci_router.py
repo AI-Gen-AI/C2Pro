@@ -9,6 +9,8 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.database import get_session
 from src.core.repositories import (
     get_project_repository as get_core_project_repository,
@@ -105,6 +107,22 @@ def get_upsert_use_case(
     )
 
 
+def require_raci_editor(
+    tenant_id: CurrentTenantId,
+    actor: User = Depends(get_current_user),
+) -> None:
+    """Escribir en la RACI es editar el proyecto: un lector no puede.
+
+    Se apoya en el mismo contrato `User.can_edit` que el resto de escrituras
+    (presupuesto, documentos), para que el rol de sólo lectura no gane aquí un
+    permiso que no tiene en ninguna otra parte. La cuenta tiene que ser del
+    tenant de la petición: escribir en otro tenant no es un caso legítimo.
+    """
+
+    if actor.tenant_id != tenant_id or not actor.is_active or not actor.can_edit:
+        raise HTTPException(403, "Editing RACI assignments requires a project editor")
+
+
 @raci_global_router.get(
     "/raci",
     response_model=RaciMatrixViewResponse,
@@ -140,6 +158,7 @@ async def get_project_raci_matrix(
 @router.put(
     "/assignments",
     response_model=RaciAssignmentUpsertResponse,
+    dependencies=[Depends(require_raci_editor)],
     summary="Create or update a single RACI assignment",
 )
 async def upsert_raci_assignment(

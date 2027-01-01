@@ -9,6 +9,8 @@ are typically called by load balancers without authentication.
 """
 
 import asyncio
+import os
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -31,6 +33,40 @@ logger = structlog.get_logger()
 
 # Critical services that affect readiness
 CRITICAL_CIRCUIT_BREAKER_SERVICES = ["anthropic_llm", "openai_embeddings", "r2_storage"]
+
+# Platform variables that carry the commit a deployment was built from, most specific
+# first. Railway sets RAILWAY_GIT_COMMIT_SHA; the rest keep the answer useful on other
+# hosts and in local runs.
+_DEPLOY_COMMIT_ENV_VARS = (
+    "RAILWAY_GIT_COMMIT_SHA",
+    "GIT_COMMIT_SHA",
+    "SOURCE_VERSION",
+    "COMMIT_SHA",
+)
+
+DEPLOY_COMMIT_UNKNOWN = "unknown"
+
+
+def deployed_commit(environ: Mapping[str, str] | None = None) -> str:
+    """Commit this process was built from, or ``unknown`` when the host doesn't publish it.
+
+    It is published by ``/health`` so the deployed build can be accredited from outside,
+    without access to the hosting platform. Always a string, so the published health
+    contract does not change.
+
+    Read it as a claim by the platform, not as proof of the artifact: it says which commit
+    the host says it started, and it is only as trustworthy as the host. Proving that the
+    running code is that commit needs something outside this process, such as comparing a
+    served contract with the one in the repository.
+    """
+
+    source = os.environ if environ is None else environ
+    for name in _DEPLOY_COMMIT_ENV_VARS:
+        value = (source.get(name) or "").strip()
+        if value:
+            return value
+    return DEPLOY_COMMIT_UNKNOWN
+
 
 # ===========================================
 # ROUTER SETUP
@@ -221,7 +257,9 @@ async def circuit_breaker_status() -> dict[str, Any]:
     description="Simple uptime check. Returns {status: ok} for basic monitoring."
 )
 async def generic_health_check() -> dict[str, str]:
-    return {"status": "ok"}
+    # El commit viaja aquí porque /health es ruta pública: permite acreditar qué build
+    # responde desde fuera, sin acceso a la plataforma.
+    return {"status": "ok", "commit": deployed_commit()}
 
 
 @router.get(
