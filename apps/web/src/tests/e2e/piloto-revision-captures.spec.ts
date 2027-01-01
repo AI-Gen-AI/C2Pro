@@ -87,9 +87,21 @@ async function readAiAuthorization(page: Page, projectId: string) {
 async function readAlertsSummary(page: Page, projectId: string) {
   return page.evaluate(async (id) => {
     const token = await window.Clerk?.session?.getToken();
-    const response = await fetch(`/api/v1/alerts/projects/${id}`, {
-      headers: { Authorization: `Bearer ${token ?? ""}` },
-    });
+    // El servidor de desarrollo compila las rutas del proxy bajo demanda y la primera petición a
+    // una ruta puede caerse; se reintenta antes de darla por perdida.
+    let response: Response | null = null;
+    for (let intento = 0; intento < 3; intento += 1) {
+      try {
+        response = await fetch(`/api/v1/alerts/projects/${id}`, {
+          headers: { Authorization: `Bearer ${token ?? ""}` },
+        });
+        break;
+      } catch (error) {
+        if (intento === 2) return { error: String((error as Error)?.message ?? error) };
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+    }
+    if (!response) return { error: "sin respuesta" };
     const body: any = await response.json().catch(() => null);
     const reviews = Array.isArray(body?.selective_reviews) ? body.selective_reviews : [];
     return {
