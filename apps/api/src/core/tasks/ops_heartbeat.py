@@ -50,11 +50,11 @@ def build_heartbeat(*, moment: datetime | None = None, host: str | None = None) 
     return {"at": stamp.isoformat(), "host": host or socket.gethostname()}
 
 
-def _redis_client() -> redis.Redis:
+def _redis_client(redis_url: str) -> redis.Redis[Any]:
     """A client owned by this task's event loop. Never the shared singleton."""
 
     return redis.from_url(
-        settings.redis_url,
+        redis_url,
         decode_responses=False,
         socket_connect_timeout=5,
         socket_timeout=5,
@@ -70,13 +70,14 @@ def _serialise(payload: dict[str, str]) -> bytes:
 async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
     """Store the heartbeat in the shared cache. True only when Redis confirms it."""
 
-    if not getattr(settings, "redis_url", None):
+    redis_url = getattr(settings, "redis_url", None)
+    if not redis_url:
         logger.warning("scheduler_heartbeat_cache_unconfigured")
         return False
 
     value = _serialise(payload or build_heartbeat())
     try:
-        client = _redis_client()
+        client = _redis_client(redis_url)
     except Exception as exc:  # noqa: BLE001 - the probe must stay honest, never crash beat
         logger.warning("scheduler_heartbeat_cache_unavailable", error=str(exc))
         return False
@@ -88,11 +89,15 @@ async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
         logger.warning("scheduler_heartbeat_cache_unavailable", error=str(exc))
         return False
     finally:
+        # Two attempts, so a failing close still releases the pool.
         try:
             await client.close()
-            await client.connection_pool.disconnect()
         except Exception:  # noqa: BLE001 - a failed close must not fail the beat
             logger.warning("scheduler_heartbeat_cache_close_failed")
+        try:
+            await client.connection_pool.disconnect()
+        except Exception:  # noqa: BLE001 - same for the pool
+            logger.warning("scheduler_heartbeat_cache_pool_disconnect_failed")
 
 
 @celery_app.task(name="ops.heartbeat")
