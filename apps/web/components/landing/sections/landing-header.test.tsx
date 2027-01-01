@@ -47,7 +47,8 @@ describe("LandingHeader", () => {
       "#como-funciona",
     );
 
-    await user.click(screen.getByRole("button", { name: "Close menu" }));
+    // El panel se cierra con el mismo botón del menú: ya no hay dos cierres.
+    await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog", { name: "Menu" })).not.toBeInTheDocument();
   });

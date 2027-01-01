@@ -85,26 +85,28 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
           type="button"
         >
           <span className="sr-only">{a11y.menu}</span>
-          <span className={cn("block h-0.5 w-5 bg-current", open && "rotate-45")} />
+          <span className="relative block h-4 w-5">
+            <span
+              className={cn(
+                "absolute left-0 top-1 block h-0.5 w-5 bg-current transition-transform",
+                open && "translate-y-[3px] rotate-45",
+              )}
+            />
+            <span
+              className={cn(
+                "absolute bottom-1 left-0 block h-0.5 w-5 bg-current transition-transform",
+                open && "-translate-y-[3px] -rotate-45",
+              )}
+            />
+          </span>
         </button>
       </div>
       {open ? (
         <div
           aria-label={a11y.menu}
-          className="fixed inset-x-0 top-20 z-50 border-b border-brand-line bg-brand-alabaster px-6 py-6 shadow-lg md:hidden"
+          className="fixed inset-x-0 bottom-0 top-20 z-40 overflow-y-auto border-t border-brand-line bg-brand-alabaster px-6 py-6 shadow-lg md:hidden"
           role="dialog"
         >
-          <div className="mb-6 flex items-center justify-between">
-            <span className="font-brand-display text-xl font-medium">C2Pro</span>
-            <button
-              aria-label={a11y.close}
-              className="rounded-[14px] border border-brand-line px-3 py-2 text-sm"
-              onClick={() => setOpen(false)}
-              type="button"
-            >
-              ×
-            </button>
-          </div>
           <nav aria-label={a11y.mobileNav} className="grid gap-4">
             {copy.nav.map((item) => (
               <a
