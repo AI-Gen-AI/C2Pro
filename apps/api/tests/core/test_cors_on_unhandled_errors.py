@@ -10,12 +10,17 @@ Con ``UnhandledErrorMiddleware`` por dentro de CORS, el 500 sale por el camino n
 cabeceras.
 """
 
+import asyncio
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.types import Message, Receive, Scope, Send
 
 from src.core.middleware.unhandled_errors import UnhandledErrorMiddleware
 
@@ -112,3 +117,112 @@ def test_una_respuesta_correcta_no_se_toca() -> None:
     assert response.status_code == 202
     assert response.headers.get("access-control-allow-origin") == ORIGIN
     assert response.json() == {"id": "doc-1"}
+
+
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+# Composición real: el handler de producción, y excepciones que no vienen de la ruta.
+# ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+async def _receive() -> dict[str, Any]:  # pragma: no cover - el middleware no lee del cuerpo
+    return {"type": "http.request", "body": b"", "more_body": False}
+
+
+class _ExplotaDentro(BaseHTTPMiddleware):
+    """Como TenantIsolationMiddleware: revienta por dentro de CORS y por fuera de la ruta."""
+
+    async def dispatch(self, request: Request, call_next: Any) -> Any:
+        if request.headers.get("x-explota-middleware"):
+            raise RuntimeError("explotó el middleware")
+        return await call_next(request)
+
+
+def _build_real_app(*, handler: Any = None) -> FastAPI:
+    app = FastAPI()
+
+    @app.post("/boom")
+    async def boom() -> JSONResponse:  # pragma: no cover - siempre lanza
+        raise RuntimeError("explotó el endpoint")
+
+    @app.post("/ok")
+    async def ok() -> JSONResponse:
+        return JSONResponse({"id": "doc-1"}, status_code=202)
+
+    app.add_middleware(_ExplotaDentro)
+    app.add_middleware(UnhandledErrorMiddleware, **({"handler": handler} if handler else {}))
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[ORIGIN],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    return app
+
+
+def test_con_el_handler_de_produccion_el_500_lleva_cors_y_el_formato_real() -> None:
+    # Sin handler propio: el middleware usa `general_exception_handler`, el de la aplicación.
+    client = TestClient(_build_real_app(), raise_server_exceptions=False)
+
+    response = client.post("/boom", headers={"Origin": ORIGIN})
+
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == ORIGIN
+    body = response.json()
+    assert body["status_code"] == 500
+    assert body["error_code"] == "INTERNAL_SERVER_ERROR"
+    assert body["path"] == "/boom"
+    # El identificador de referencia llega al cliente; el stack trace no se pierde, va al log.
+    assert body["details"]["reference_id"]
+
+
+def test_una_excepcion_de_un_middleware_interno_tambien_lleva_cors() -> None:
+    client = TestClient(_build_real_app(), raise_server_exceptions=False)
+
+    response = client.post("/ok", headers={"Origin": ORIGIN, "x-explota-middleware": "1"})
+
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == ORIGIN
+
+
+def test_si_el_handler_falla_el_500_sigue_llevando_cors() -> None:
+    async def handler_roto(_request: Any, _exc: Exception) -> JSONResponse:
+        raise RuntimeError("el handler también explotó")
+
+    client = TestClient(_build_real_app(handler=handler_roto), raise_server_exceptions=False)
+
+    response = client.post("/boom", headers={"Origin": ORIGIN})
+
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == ORIGIN
+    assert response.json()["error_code"] == "INTERNAL_ERROR"  # respuesta de respaldo del middleware
+
+
+def test_si_la_respuesta_ya_empezo_la_excepcion_se_relanza() -> None:
+    """No se puede reescribir una respuesta a medias: el middleware no la toca."""
+
+    async def app_que_responde_y_revienta(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("tarde")
+
+    middleware = UnhandledErrorMiddleware(app_que_responde_y_revienta, handler=_stub_handler)
+    scope: Scope = {"type": "http", "method": "POST", "path": "/x", "headers": []}
+
+    async def send(_message: Message) -> None:  # pragma: no cover - no debería llegar
+        return None
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(middleware(scope, _receive, send))
+
+
+def test_la_aplicacion_real_lo_registra_dentro_del_cors() -> None:
+    """Composición real: en la app de producción el middleware va por dentro de CORSMiddleware."""
+    from src.main import create_application
+
+    app = create_application()
+    nombres = [middleware.cls.__name__ for middleware in app.user_middleware]
+
+    assert "CORSMiddleware" in nombres
+    assert "UnhandledErrorMiddleware" in nombres
+    # En Starlette el primero de la lista es el más externo: CORS tiene que envolverlo.
+    assert nombres.index("CORSMiddleware") < nombres.index("UnhandledErrorMiddleware")
