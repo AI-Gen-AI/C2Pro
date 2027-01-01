@@ -27,6 +27,8 @@ from src.documents.domain.contract_clause_lexicon import (
     PERCENT_ROLE_TERMS,
     PERCENT_ROLE_WINDOW,
     PERCENT_WORDS,
+    PLURAL_CAP_TERMS,
+    SHARED_SUBJECT_CONJUNCTIONS,
     PERIOD_INTRODUCERS,
     QUANTITY_LIKE_PERCENT_WORDS,
     RATIO_BASE_TERMS,
@@ -215,6 +217,7 @@ def _alternation(terms: Terms) -> str:
 
 
 _CAP_ROLE = _compile(PERCENT_ROLE_TERMS["CAP"])
+_PLURAL_CAP = _compile(PLURAL_CAP_TERMS)
 _OTHER_SUBJECT = _compile(OTHER_SUBJECT_TERMS)
 _RATIO_DAILY = _compile(RATIO_DAILY_TERMS)
 # "penalidades diarias": "diaria"/"daily" counts for a ratio only right behind a penalty word, never as the
@@ -398,6 +401,22 @@ def _new_form_is_trustworthy(
     return bool(has_day_phrase) and not _any_match(_CAP_ROLE, before)
 
 
+_CAP_SUBJECT_REACH = 160  # characters before a figure searched for a compound cap subject
+
+
+def _cap_subject_is_shared(sentence: str, start: int) -> bool:
+    """A plural cap verb with a compound subject limits both together: not the penalty's own cap.
+
+    "Las penalidades no podrán superar el 5%" caps the penalties. "La penalidad diaria del 0,1% y las
+    retenciones no podrán superar el 5%" caps penalty and retention together, so the figure cannot be
+    read as this clause's cap. Only the plural verb is ambiguous; the singular has a single subject.
+    """
+    before = sentence[max(0, start - _CAP_SUBJECT_REACH) : start]
+    if not _any_match(_PLURAL_CAP, before):
+        return False
+    return any(conjunction in before for conjunction in SHARED_SUBJECT_CONJUNCTIONS)
+
+
 def _drop_unreliable_roles(
     sentence: str,
     in_sentence: list[PercentMention],
@@ -413,6 +432,7 @@ def _drop_unreliable_roles(
         reach = _RATIO_REACH if mention.ratio else _PERIOD_REACH
         reliable = (
             mention.readable
+            and not (role == "CAP" and _cap_subject_is_shared(sentence, spans[index][0]))
             and not _period_follows(sentence, spans[index][1], next_start, reach)
             and (
                 not mention.ratio

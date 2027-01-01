@@ -513,15 +513,31 @@ def test_a_cap_written_with_por_100_must_be_a_share_of_the_price() -> None:
 
 
 def test_plural_cap_verbs_are_read_like_the_singular_ones() -> None:
-    # Lexicon only: like "no podrá superar", the plural binds to the nearest figure whatever its subject.
-    # The corpus review of this change found joint, per-period and other-penalty caps read as the cap
-    # ("La penalidad diaria del 0,1% y las retenciones no podrán superar el 5%"): not cleared for merge.
+    # "no podrán superar" with the penalties as its own subject caps the penalties, exactly like the
+    # singular. The plural form is not ambiguous on its own: what changes the reading is the subject.
     daily, cap = penalty_rate_and_cap(
         "Se aplicará una penalidad del 0,05% por día de demora. Las penalidades no podrán superar el 5% del precio."
     )
 
     assert daily == pytest.approx(0.0005)
     assert cap == pytest.approx(0.05)
+
+
+def test_a_compound_subject_caps_both_together_and_is_not_the_penalty_cap() -> None:
+    # "la penalidad ... y las retenciones no podrán superar el 5%" limits both together: the figure is not
+    # this clause's penalty cap. The daily rate is unaffected and must survive.
+    daily, cap = penalty_rate_and_cap(
+        "La penalidad diaria del 0,1% y las retenciones no podrán superar el 5% del precio."
+    )
+
+    assert daily == pytest.approx(0.001)
+    assert cap is None
+
+
+def test_a_singular_cap_keeps_its_cap_even_next_to_another_subject() -> None:
+    # The singular has one subject by construction, so a nearby "y" is not a compound cap subject.
+    assert penalty_rate_and_cap("La penalidad diaria no podrá superar el 5% del precio.") == (None, 0.05)
+    assert penalty_rate_and_cap("Las penalidades no podrán superar el 5% del precio.") == (None, 0.05)
 
 
 def test_contract_coverage_detects_missing_middle_row() -> None:

@@ -121,6 +121,13 @@ PERCENT_WORDS: tuple[str, ...] = ("por ciento", "por cien", "per cent", "percent
 # How many characters on each side of a percentage are searched for a role term.
 PERCENT_ROLE_WINDOW = 48
 
+# A plural cap verb ("no podrán superar") caps the penalties when it is its own subject, but with a
+# compound subject ("la penalidad diaria del 0,1% y las retenciones no podrán superar el 5%") the figure
+# limits both together and is not the penalty's own cap. Only the plural forms are ambiguous: the
+# singular "no podrá superar" has a single subject by construction.
+PLURAL_CAP_TERMS: Terms = {"es": ("no podran superar", "no podran exceder")}
+SHARED_SUBJECT_CONJUNCTIONS: tuple[str, ...] = (" y ", " e ", " and ")
+
 # Percentage words that also start a quantity ("15 por 100 metros", "2 por 100.000 habitantes"): read as
 # a percentage only at the end of the text or before punctuation, or when the next word is one of these
 # ("0,2 por 100 del precio", "0,2 por 100 diario").
