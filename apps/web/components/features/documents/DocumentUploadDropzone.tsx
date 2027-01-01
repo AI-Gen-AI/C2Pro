@@ -69,7 +69,17 @@ const BROWSER_NETWORK_ERROR_TEXT = [
   /aborted/i,
 ];
 
+function isUnknownUploadState(error: unknown): boolean {
+  return error instanceof Error && error.name === "UploadUnknownStateError";
+}
+
 function formatUploadFailureMessage(error: unknown): string {
+  // Estado incierto: no se sabe si el servidor guardó el archivo. El mensaje lo dice tal cual y
+  // no se adorna con «no se pudo completar», que afirmaría algo que no consta.
+  if (isUnknownUploadState(error)) {
+    return (error as Error).message;
+  }
+
   const rawMessage = error instanceof Error ? error.message : "";
   const statusMatch = rawMessage.match(/(\d{3})$/);
 
@@ -206,12 +216,21 @@ export function DocumentUploadDropzone({
         setStagedUploads((current) =>
           current.filter((item) => !acceptedUploads.includes(item)),
         );
+        const comoReintentar = isUnknownUploadState(error)
+          ? "Comprueba en la lista si el archivo llegó antes de reintentar los restantes."
+          : "Reintenta solo los archivos restantes.";
         setMessage(
-          `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} Reintenta solo los archivos restantes.`,
+          `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} ${comoReintentar}`,
         );
         setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes`);
         // A partial success refreshes the document register but MUST NOT close
         // the parent's upload dialog: its remaining staged files need retry.
+        onPartialUploadAccepted?.();
+      } else if (isUnknownUploadState(error)) {
+        // Ni aceptada ni fallida: se refresca el registro para que se pueda comprobar y el
+        // diálogo sigue abierto con el archivo preparado, sin reintentar a ciegas.
+        setMessage(formatUploadFailureMessage(error));
+        setStatusMessage("Lista actualizada: comprueba si el archivo llegó antes de reintentar");
         onPartialUploadAccepted?.();
       } else {
         setMessage(formatUploadFailureMessage(error));

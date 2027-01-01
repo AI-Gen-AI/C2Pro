@@ -255,6 +255,17 @@ async function resolveUploadBaseUrl(): Promise<string> {
 export const UPLOAD_UNKNOWN_STATE_MESSAGE =
   "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.";
 
+/**
+ * Error con nombre propio para que la interfaz distinga «no sabemos» de un fallo con código: en el
+ * primer caso se refresca el registro y no se cierra el diálogo; en el segundo se informa y ya está.
+ */
+export class UploadUnknownStateError extends Error {
+  constructor(cause?: unknown) {
+    super(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause });
+    this.name = "UploadUnknownStateError";
+  }
+}
+
 type UploadedDocument = { id: string; task_id: string | null };
 
 function postUpload(
@@ -335,7 +346,7 @@ export async function uploadDocument(
     // Sin código HTTP no se sabe qué pasó en el servidor. No se reintenta (duplicaría el
     // documento si la primera sí se guardó) ni se da por aceptada (podría ser el documento de
     // otra subida con el mismo nombre).
-    throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause: error });
+    throw new UploadUnknownStateError(error);
   }
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
@@ -355,7 +366,7 @@ export async function uploadDocument(
           formData,
         );
       } catch (error) {
-        throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause: error });
+        throw new UploadUnknownStateError(error);
       }
       if (response.status === 401 && requestKey !== getAuthContextKey()) {
         throw new AuthContextChangedError();

@@ -319,4 +319,77 @@ describe("uploadDocument", () => {
     expect(uploadCalls).toBe(2);
     setAuthTokenRefresher(null);
   });
+
+  it("respuesta perdida con el documento ya guardado: estado desconocido y ninguna lectura de reconciliación", async () => {
+    // El caso que rompía el piloto: el POST llega y el backend guarda, pero el navegador no ve la
+    // respuesta. Sin respuesta no se puede saber, así que no se lee el registro para adivinar.
+    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+
+    const metodos: string[] = [];
+    const lecturasDelRegistro: string[] = [];
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const metodo = (init?.method ?? "GET").toUpperCase();
+      metodos.push(metodo);
+      if (metodo === "GET" && String(url).includes("/documents")) {
+        lecturasDelRegistro.push(String(url));
+      }
+      if (metodo === "POST") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      UPLOAD_UNKNOWN_STATE_MESSAGE,
+    );
+    // Un POST y nada más: ni un segundo POST ni un GET al registro para deducir qué pasó.
+    expect(metodos.filter((m) => m === "POST")).toHaveLength(1);
+    expect(lecturasDelRegistro).toHaveLength(0);
+  });
+
+  it("respuesta perdida sin documento guardado: el mismo estado desconocido, sin reintento", async () => {
+    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+
+    let posts = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        posts += 1;
+        return Promise.reject(new TypeError("Load failed"));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    // El usuario ve lo mismo que si sí se hubiera guardado: no se puede distinguir, y por eso
+    // se le pide mirar la lista en vez de afirmar cualquiera de las dos cosas.
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toThrow(
+      UPLOAD_UNKNOWN_STATE_MESSAGE,
+    );
+    expect(posts).toBe(1);
+  });
+
+  it("el error de estado desconocido lleva nombre propio para que la interfaz lo distinga", async () => {
+    const { uploadDocument } = await import("./index");
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    await expect(uploadDocument("proj_live_001", file, "contract")).rejects.toMatchObject({
+      name: "UploadUnknownStateError",
+    });
+  });
 });

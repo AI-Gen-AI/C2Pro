@@ -461,4 +461,79 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(dropzone).toHaveClass("text-foreground");
     expect(dropzone).toHaveClass("min-h-[260px]");
   });
+
+  it("una respuesta perdida no da la subida por aceptada, refresca la lista y no cierra el diálogo", async () => {
+    const user = userEvent.setup();
+    const estadoDesconocido = Object.assign(
+      new Error(
+        "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.",
+      ),
+      { name: "UploadUnknownStateError" },
+    );
+    uploadDocumentMock.mockRejectedValueOnce(estadoDesconocido);
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_incierto"
+        onUploadComplete={onUploadComplete}
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no sabemos si la subida llegó: el servidor no respondió/i),
+    ).toBeInTheDocument();
+    // Ni «no se pudo completar» ni «subida aceptada»: no consta ninguna de las dos cosas.
+    expect(screen.queryByText(/subida aceptada/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no se pudo completar la subida/i)).not.toBeInTheDocument();
+    // Un solo intento, el registro se refresca y el diálogo sigue abierto con el archivo dentro.
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).not.toHaveBeenCalled();
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /subir 1 archivo/i })).toBeInTheDocument();
+  });
+
+  it("en un lote, un archivo con estado incierto no se reintenta solo y avisa de comprobar la lista", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock
+      .mockResolvedValueOnce({ id: "doc-ok", task_id: "task-ok" })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+          name: "UploadUnknownStateError",
+        }),
+      );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_lote"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [
+      createFile("primero.pdf", "application/pdf"),
+      createFile("segundo.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ]);
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
+
+    expect(
+      await screen.findByText(/1 archivo\(s\) aceptado\(s\); 1 siguen preparados/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/comprueba en la lista si el archivo llegó antes de reintentar/i)).toBeInTheDocument();
+    // El que quedó en estado incierto sigue preparado; no se reenvía solo.
+    expect(screen.getByText("segundo.xlsx")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+  });
 });
