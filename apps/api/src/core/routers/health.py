@@ -53,6 +53,11 @@ def deployed_commit(environ: Mapping[str, str] | None = None) -> str:
     It is published by ``/health`` so the deployed build can be accredited from outside,
     without access to the hosting platform. Always a string, so the published health
     contract does not change.
+
+    Read it as a claim by the platform, not as proof of the artifact: it says which commit
+    the host says it started, and it is only as trustworthy as the host. Proving that the
+    running code is that commit needs something outside this process, such as comparing a
+    served contract with the one in the repository.
     """
 
     source = os.environ if environ is None else environ

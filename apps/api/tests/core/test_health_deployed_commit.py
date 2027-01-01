@@ -6,9 +6,14 @@ plataforma: ``/health`` es ruta pública y ya la consulta el healthcheck.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from src.core.routers import health as health_router_module
+
+ROOT = Path(__file__).resolve().parents[4]
 
 _COMMIT_VARS = (
     "RAILWAY_GIT_COMMIT_SHA",
@@ -79,3 +84,20 @@ async def test_generic_health_stays_green_without_a_published_commit(
     body = await health_router_module.generic_health_check()
 
     assert body == {"status": "ok", "commit": "unknown"}
+
+
+def test_the_published_health_schema_still_only_allows_strings() -> None:
+    """El contrato publicado del health declara valores de texto.
+
+    Es lo que permite añadir el commit sin regenerar `docs/api/openapi.yaml`: si algún
+    día el health devolviera algo que no sea cadena, esta prueba lo dice antes de que el
+    esquema mienta.
+    """
+
+    doc = yaml.safe_load((ROOT / "docs/api/openapi.yaml").read_text(encoding="utf-8"))
+    schema = doc["paths"]["/api/v1/health"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] == {"type": "string"}
