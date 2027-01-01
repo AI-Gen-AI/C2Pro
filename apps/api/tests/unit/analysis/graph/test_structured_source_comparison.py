@@ -208,7 +208,17 @@ async def test_projectgraph_persists_two_source_provisional_event_once():
     assert event.payload["requires_human_review"] is True
     assert len(event.payload["findings"]) == 3
     assert len(event.evidence_refs) == 6
-    assert all(x["document_id"] and x["revision_id"] and x["source_locator"] for x in event.evidence_refs)
+    # The references are EvidenceRefs: the document provenance lives inside the
+    # locator, because EvidenceRef forbids extra keys and every later ingestion
+    # validates these rows as ProjectEvent.
+    assert all(
+        x["ref_id"] and x["source"] == "document_source_discrepancy" and x["tier"] == "weak"
+        for x in event.evidence_refs
+    )
+    locators = [json.loads(x["locator"]) for x in event.evidence_refs]
+    assert all(
+        item["document_id"] and item["revision_id"] and item["source_locator"] for item in locators
+    )
     assert not await persist_provisional_source_discrepancies(
         db, project_id=project_id, tenant_id=tenant_id,
         comparison={"findings": []},
