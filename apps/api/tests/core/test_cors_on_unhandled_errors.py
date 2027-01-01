@@ -226,3 +226,26 @@ def test_la_aplicacion_real_lo_registra_dentro_del_cors() -> None:
     assert "UnhandledErrorMiddleware" in nombres
     # En Starlette el primero de la lista es el más externo: CORS tiene que envolverlo.
     assert nombres.index("CORSMiddleware") < nombres.index("UnhandledErrorMiddleware")
+
+def test_en_produccion_el_500_no_filtra_el_detalle_interno(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El contrato del 500 en producción: referencia para soporte, nada del error por dentro."""
+    from types import SimpleNamespace
+
+    from src.core import handlers
+
+    monkeypatch.setattr(handlers, "settings", SimpleNamespace(is_production=True))
+    client = TestClient(_build_real_app(), raise_server_exceptions=False)
+
+    response = client.post("/boom", headers={"Origin": ORIGIN})
+
+    assert response.status_code == 500
+    assert response.headers.get("access-control-allow-origin") == ORIGIN
+    body = response.json()
+    assert body["error_code"] == "INTERNAL_SERVER_ERROR"
+    assert body["details"]["reference_id"]
+    # Ni mensaje del error, ni tipo, ni traza: sólo la referencia para soporte.
+    assert "error_message" not in body["details"]
+    assert "stack_trace_preview" not in body["details"]
+    assert "error_type" not in body["details"]
+    assert "explotó el endpoint" not in response.text
+    assert "Traceback" not in response.text
