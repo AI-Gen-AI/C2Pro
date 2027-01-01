@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from src.core.observability.request_telemetry import (
     RequestTelemetry,
+    normalize_method,
     normalize_route,
 )
 
@@ -127,3 +128,28 @@ def test_reset_empties_the_window() -> None:
     telemetry.reset()
 
     assert telemetry.snapshot().requests == 0
+
+
+def test_only_standard_methods_survive_the_label() -> None:
+    assert normalize_method("get") == "GET"
+    assert normalize_method("PATCH") == "PATCH"
+    assert normalize_method("PURGE") == "OTHER"
+    assert normalize_method("persona@example.com") == "OTHER"
+    assert normalize_method("") == "OTHER"
+
+
+def test_a_method_the_client_invented_never_reaches_the_published_label() -> None:
+    telemetry, _ = _telemetry()
+    for _ in range(3):
+        telemetry.record(
+            method="persona@example.com",
+            path="/api/v1/projects/{project_id}",
+            status_code=500,
+            duration_ms=90,
+        )
+
+    snapshot = telemetry.snapshot()
+
+    routes = [route["route"] for route in snapshot.error_routes]
+    assert routes == ["OTHER /api/v1/projects/{project_id}"]
+    assert "persona@example.com" not in routes[0]

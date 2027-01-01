@@ -42,9 +42,11 @@ nunca queda por debajo de la latencia real.
 
 Las rutas del informe son las **plantillas del framework**
 (`/api/v1/projects/{project_id}/documents`), nunca la ruta que envió el cliente:
-una petición a una dirección inventada cuenta como `(unmatched)`, así que ningún
-texto libre (un correo, un nombre de documento) puede acabar publicado en una
-incidencia pública.
+una petición a una dirección inventada cuenta como `(unmatched)`. El método pasa
+por una lista cerrada (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, TRACE,
+CONNECT) y cualquier otro se publica como `OTHER`. Así ningún texto libre (un
+correo, un nombre de documento, un método inventado) puede acabar publicado en
+una incidencia pública.
 
 El tráfico que se mide es el del proceso que responde: la ventana es por
 instancia, no agregada del servicio. Con una sola instancia en el piloto es

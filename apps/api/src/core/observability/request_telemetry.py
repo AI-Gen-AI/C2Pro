@@ -49,11 +49,29 @@ MAX_ROUTE_LABEL_CHARS: Final[int] = 80
 # Probes must not pollute the numbers the probes themselves are watching.
 _SKIPPED_PREFIXES: Final[tuple[str, ...]] = ("/health", "/api/v1/health")
 
+# Closed list of methods the label may carry. The method is a token the client
+# chooses, so anything outside this set is published as ``OTHER``: the report is
+# public and no client-written text may reach it.
+STANDARD_METHODS: Final[frozenset[str]] = frozenset(
+    {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"}
+)
+OTHER_METHOD_LABEL: Final[str] = "OTHER"
+
 _UUID_RE: Final[re.Pattern[str]] = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 _HEX_ID_RE: Final[re.Pattern[str]] = re.compile(r"(?<=/)[0-9a-fA-F]{16,}(?=/|$)")
 _NUMBER_ID_RE: Final[re.Pattern[str]] = re.compile(r"(?<=/)\d+(?=/|$)")
+
+
+def normalize_method(method: str) -> str:
+    """The request method reduced to the closed list, or ``OTHER``.
+
+    A client can send any token as its method; only a standard one is published.
+    """
+
+    candidate = (method or "").strip().upper()
+    return candidate if candidate in STANDARD_METHODS else OTHER_METHOD_LABEL
 
 
 def normalize_route(path: str) -> str:
@@ -204,7 +222,7 @@ class RequestTelemetry:
 
         if _is_probe(path):
             return
-        label = f"{method.upper()} {normalize_route(path)}"[:MAX_ROUTE_LABEL_CHARS]
+        label = f"{normalize_method(method)} {normalize_route(path)}"[:MAX_ROUTE_LABEL_CHARS]
         duration = max(float(duration_ms), 0.0)
         slot = _bucket_index(duration)
         failed = 500 <= status_code < 600
