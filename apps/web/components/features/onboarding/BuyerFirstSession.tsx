@@ -23,7 +23,7 @@ import { useWBSTree } from "@/hooks/useWBSTree";
 import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
 import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
 import { readProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet } from "@/lib/api/generated/procurement-plan/procurement-plan";
-import { deriveFirstSession } from "./first-session";
+import { deriveFirstSession, type FirstSessionAlertsState } from "./first-session";
 import { cn } from "@/lib/utils";
 
 export function firstSessionStorageKey(projectId: string): string {
@@ -54,7 +54,7 @@ const INTRO_STARTED =
 
 export function BuyerFirstSession({ projectId }: { projectId: string }) {
   const { documents, hasData } = useProjectDocuments(projectId);
-  const { selective, pendingDecisions } = useSelectiveRun(projectId);
+  const { selective, pendingDecisions, isLoading: alertsLoading, isError: alertsFailed } = useSelectiveRun(projectId);
   const { isLoaded, userId, orgId } = useAuth();
 
   const documentsReady = useMemo(
@@ -75,6 +75,11 @@ export function BuyerFirstSession({ projectId }: { projectId: string }) {
     retry: false,
   });
 
+  // Mientras la lectura de alertas no llega, o si falla, la guía no puede dar un contrato ya
+  // analizado por «sin subir»: lo que sabe es que está leído y que aún no se ha acreditado que no
+  // quede nada por decidir.
+  const alertsState: FirstSessionAlertsState = alertsFailed ? "error" : alertsLoading ? "loading" : "ready";
+
   const session = useMemo(
     () =>
       deriveFirstSession({
@@ -84,8 +89,9 @@ export function BuyerFirstSession({ projectId }: { projectId: string }) {
         pendingDecisions,
         wbsApproved,
         packageCount: planQuery.data ? planQuery.data.packages.length : null,
+        alertsState,
       }),
-    [projectId, documents, selective, pendingDecisions, wbsApproved, planQuery.data],
+    [projectId, documents, selective, pendingDecisions, wbsApproved, planQuery.data, alertsState],
   );
 
   const [dismissed, setDismissed] = useState(false);

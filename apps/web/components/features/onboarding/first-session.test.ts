@@ -178,6 +178,93 @@ describe("primera sesión del comprador", () => {
     expect(hrefs.procurement).toBe("/projects/p-1/procurement-plan");
   });
 
+  it("un contrato en proceso no se pide otra vez: dice que se está leyendo y lleva a la revisión", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [
+        { type: "contract", status: "processing", lifecycleStatus: "processing" },
+        scheduleReady,
+        budgetReady,
+      ],
+    });
+
+    const contract = step(session, "contract");
+    expect(contract.state).toBe("now");
+    expect(contract.title).toBe("Contrato en proceso");
+    expect(contract.actionLabel).toBe("Seguir en la revisión");
+    expect(contract.href).toBe("/projects/p1/review");
+    expect(contract.hint).toContain("No hace falta subirlo otra vez");
+  });
+
+  it("un contrato pendiente de aprobar tampoco se pide otra vez: lleva a la revisión", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractAwaiting, scheduleReady, budgetReady],
+    });
+
+    const contract = step(session, "contract");
+    expect(contract.title).toBe("Contrato por aprobar");
+    expect(contract.actionLabel).toBe("Revisar y aprobar");
+    expect(contract.href).toBe("/projects/p1/review");
+    expect(contract.title).not.toContain("Sube");
+  });
+
+  it("mientras se leen las decisiones no se afirma que no quede nada por decidir", () => {
+    const loading = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractAwaiting, scheduleReady, budgetReady],
+      alertsState: "loading",
+    });
+
+    // Mientras la lectura no llega el contrato está leído, pero la guía no invita a subirlo de nuevo.
+    expect(step(loading, "contract").title).toBe("Contrato por aprobar");
+    expect(step(loading, "contract").hint).toBe("Comprobando si queda algo por decidir.");
+    expect(step(loading, "review").state).not.toBe("done");
+    expect(loading.complete).toBe(false);
+  });
+
+  it("si la lectura de decisiones falla, la guía lo dice y no da la revisión por hecha", () => {
+    const failed = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractAwaiting, scheduleReady, budgetReady],
+      selective: false,
+      pendingDecisions: null,
+      alertsState: "error",
+      wbsApproved: true,
+      packageCount: 2,
+    });
+
+    expect(step(failed, "contract").hint).toBe(
+      "No se pudo comprobar si queda algo por decidir: ábrela y decídelo ahí.",
+    );
+    expect(step(failed, "review").state).not.toBe("done");
+    expect(failed.complete).toBe(false);
+  });
+
+  it("un documento que no está sí se pide: el botón sube ese tipo", () => {
+    const session = deriveFirstSession({ projectId: "p1", documents: [] });
+
+    expect(step(session, "contract").title).toBe("Sube el contrato");
+    expect(step(session, "contract").actionLabel).toBe("Subir el contrato");
+    expect(step(session, "contract").href).toBe("/projects/p1/documents?subir=contrato");
+  });
+
+  it("un contrato que no se pudo analizar dice el motivo antes de volver a subirlo", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [
+        { type: "contract", status: "error", lifecycleStatus: "error" },
+        scheduleReady,
+        budgetReady,
+      ],
+    });
+
+    const contract = step(session, "contract");
+    expect(contract.state).toBe("now");
+    expect(contract.href).toBe("/projects/p1/documents?subir=contrato");
+    expect(contract.hint).toContain("mira el motivo en Documentos");
+  });
+
   it("el identificador del proyecto se codifica en los enlaces", () => {
     const session = deriveFirstSession({ projectId: "a b", documents: [] });
     expect(step(session, "review").href).toBe("/projects/a%20b/review");

@@ -199,17 +199,38 @@ interface PaginatedDocumentListResponse {
   limit: number;
 }
 
+/** Tamaño de página que se pide a partir de la segunda: el máximo que acepta el endpoint. */
+const DOCUMENTS_PAGE_LIMIT = 100;
+/** Tope de páginas: un `total_count` que no baja nunca no puede dejar la lista girando. */
+const DOCUMENTS_MAX_PAGES = 10;
+
 /**
  * Fetch documents for a specific project
+ *
+ * The endpoint paginates (20 by default), so a project with more documents used to hand back only
+ * the first page and every caller that looks for "the contract" could miss it. Read the pages until
+ * the announced `total_count`, with a page cap.
  */
 export async function getProjectDocuments(
   projectId: string,
 ): Promise<DocumentListResponse[]> {
-  const response = await apiClient.get<PaginatedDocumentListResponse>(
+  const first = await apiClient.get<PaginatedDocumentListResponse>(
     `/projects/${projectId}/documents`,
   );
-  // API returns paginated response with items array
-  return response.data.items;
+  const documents = [...(first.data.items ?? [])];
+  const total = first.data.total_count ?? documents.length;
+
+  for (let page = 1; page < DOCUMENTS_MAX_PAGES && documents.length < total; page += 1) {
+    const response = await apiClient.get<PaginatedDocumentListResponse>(
+      `/projects/${projectId}/documents`,
+      { params: { skip: documents.length, limit: DOCUMENTS_PAGE_LIMIT } },
+    );
+    const next = response.data.items ?? [];
+    if (next.length === 0) break;
+    documents.push(...next);
+  }
+
+  return documents;
 }
 
 /**

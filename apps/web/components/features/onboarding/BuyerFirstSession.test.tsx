@@ -108,6 +108,70 @@ describe("guía de la primera sesión", () => {
     );
   });
 
+  it("con el contrato ya analizado y las alertas cargando no invita a subirlo otra vez", () => {
+    mock.documents.mockReturnValue(
+      documentsResult([
+        { id: "d1", name: "contrato.pdf", type: "contract", status: "processing", lifecycleStatus: "review_required" },
+        readyDocuments[1],
+        readyDocuments[2],
+      ]),
+    );
+    mock.selective.mockReturnValue({
+      selective: false,
+      isLoading: true,
+      isError: false,
+      byDocument: new Map(),
+      pendingDecisions: null,
+    });
+
+    render(<BuyerFirstSession projectId="p1" />);
+
+    expect(screen.getByTestId("first-session-step-contract")).toHaveAttribute("data-state", "now");
+    expect(screen.getByTestId("first-session-action-contract")).toHaveTextContent("Revisar y aprobar");
+    expect(screen.getByTestId("first-session-action-contract")).toHaveAttribute(
+      "href",
+      "/projects/p1/review",
+    );
+    expect(screen.queryByText("Sube el contrato")).toBeNull();
+  });
+
+  it("si la lectura de alertas falla, el contrato leído sigue llevando a la revisión", () => {
+    mock.documents.mockReturnValue(
+      documentsResult([
+        { id: "d1", name: "contrato.pdf", type: "contract", status: "processing", lifecycleStatus: "review_required" },
+        readyDocuments[1],
+        readyDocuments[2],
+      ]),
+    );
+    mock.selective.mockReturnValue({
+      selective: false,
+      isLoading: false,
+      isError: true,
+      byDocument: new Map(),
+      pendingDecisions: null,
+    });
+    mock.wbs.mockReturnValue({
+      items: [],
+      totalItems: 1,
+      coverage: null,
+      authority: { state: "APPROVED_BASELINE", approved: true },
+      isLoading: false,
+      isError: false,
+      error: null,
+      expandedItems: new Set<string>(),
+      toggleExpanded: vi.fn(),
+      expandAll: vi.fn(),
+      collapseAll: vi.fn(),
+      refetch: vi.fn(),
+    });
+    mock.plan.mockResolvedValue({ packages: [{ id: "pkg-1" }] });
+
+    render(<BuyerFirstSession projectId="p1" />);
+
+    expect(screen.getByTestId("first-session-action-contract")).toHaveTextContent("Revisar y aprobar");
+    expect(screen.queryByTestId("first-session-completed")).toBeNull();
+  });
+
   it("se puede ocultar y no vuelve al recargar el proyecto", () => {
     const { unmount } = render(<BuyerFirstSession projectId="p1" />);
 

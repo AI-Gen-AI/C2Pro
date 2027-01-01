@@ -45,6 +45,9 @@ export type FirstSessionState = {
   started: boolean;
 };
 
+/** Lectura de las decisiones de la revisión: `loading` mientras llega, `error` si falló sin datos. */
+export type FirstSessionAlertsState = "loading" | "error" | "ready";
+
 export type FirstSessionInput = {
   projectId: string;
   documents: Pick<DocumentInfo, "type" | "status" | "lifecycleStatus">[];
@@ -56,10 +59,21 @@ export type FirstSessionInput = {
   wbsApproved?: boolean | null;
   /** Paquetes de compra registrados; null mientras no se ha leído el plan. */
   packageCount?: number | null;
+  /** Cómo va la lectura de decisiones: distingue «no se sabe todavía» de «no queda ninguna». */
+  alertsState?: FirstSessionAlertsState;
 };
 
-const DOCUMENT_STEPS: Record<"contract" | "schedule" | "budget", { title: string; description: string; actionLabel: string; query: string }> = {
+type DocumentStepKey = "contract" | "schedule" | "budget";
+
+/**
+ * Qué le pasa a un documento del trío: `missing` no está; `in_progress` está subido y todavía se está
+ * leyendo; `awaiting_approval` está leído y espera una decisión; `failed` no se pudo analizar.
+ */
+type DocumentProgress = "missing" | "in_progress" | "awaiting_approval" | "failed" | "done";
+
+const DOCUMENT_STEPS: Record<DocumentStepKey, { noun: string; title: string; description: string; actionLabel: string; query: string }> = {
   contract: {
+    noun: "Contrato",
     title: "Sube el contrato",
     description:
       "El contrato fija los plazos y las obligaciones que C2Pro vigila. Vale PDF o Word.",
@@ -67,6 +81,7 @@ const DOCUMENT_STEPS: Record<"contract" | "schedule" | "budget", { title: string
     query: "contrato",
   },
   schedule: {
+    noun: "Cronograma",
     title: "Sube el cronograma",
     description:
       "Las fechas de la obra. De aquí salen los avisos de plazo y la fecha en que hay que comprar. Excel.",
@@ -74,6 +89,7 @@ const DOCUMENT_STEPS: Record<"contract" | "schedule" | "budget", { title: string
     query: "cronograma",
   },
   budget: {
+    noun: "Presupuesto",
     title: "Sube el presupuesto",
     description:
       "Las partidas contratadas y el coste previsto. Excel, una hoja por presupuesto.",
@@ -88,6 +104,73 @@ function documentsHref(projectId: string, query: string): string {
 
 function sectionHref(projectId: string, section: string): string {
   return `/projects/${encodeURIComponent(projectId)}/${section}`;
+}
+
+/**
+ * Un documento ya subido no se pide otra vez. Mientras se lee, o cuando espera una decisión, el paso
+ * lo dice y lleva a la revisión: subirlo de nuevo no adelanta nada y duplica el documento.
+ */
+function documentStep(
+  key: DocumentStepKey,
+  projectId: string,
+  progress: DocumentProgress,
+  alertsState: FirstSessionAlertsState,
+): Omit<FirstSessionStep, "state"> {
+  const base = DOCUMENT_STEPS[key];
+  const reviewHref = sectionHref(projectId, "review");
+
+  if (progress === "in_progress") {
+    return {
+      key,
+      title: `${base.noun} en proceso`,
+      description: "Lo estamos leyendo. Este paso se marca solo cuando el análisis termina.",
+      href: reviewHref,
+      actionLabel: "Seguir en la revisión",
+      hint: "No hace falta subirlo otra vez: espera a que termine la lectura.",
+    };
+  }
+
+  if (progress === "awaiting_approval") {
+    return {
+      key,
+      title: `${base.noun} por aprobar`,
+      description: "Ya está leído y espera tu decisión en la revisión.",
+      href: reviewHref,
+      actionLabel: "Revisar y aprobar",
+      hint: awaitingApprovalHint(alertsState),
+    };
+  }
+
+  return {
+    key,
+    title: base.title,
+    description: base.description,
+    actionLabel: base.actionLabel,
+    href: documentsHref(projectId, base.query),
+    // Un documento con error tampoco se resuelve subiéndolo a ciegas: primero, el motivo.
+    hint:
+      progress === "failed"
+        ? "No se pudo analizar: mira el motivo en Documentos antes de subirlo otra vez."
+        : undefined,
+  };
+}
+
+/** Mientras la lectura de decisiones no ha llegado, el paso no afirma que no quede nada por decidir. */
+function awaitingApprovalHint(alertsState: FirstSessionAlertsState): string {
+  if (alertsState === "loading") return "Comprobando si queda algo por decidir.";
+  if (alertsState === "error") {
+    return "No se pudo comprobar si queda algo por decidir: ábrela y decídelo ahí.";
+  }
+  return "No hace falta subirlo otra vez.";
+}
+
+function documentProgress(slotState: string): DocumentProgress {
+  if (slotState === "ready" || slotState === "analyzed") return "done";
+  if (slotState === "awaiting_approval") return "awaiting_approval";
+  if (slotState === "missing") return "missing";
+  if (slotState === "error") return "failed";
+  // `processing` y `stored_for_review`: el documento está y todavía no se puede dar por leído.
+  return "in_progress";
 }
 
 /**
@@ -125,14 +208,21 @@ function reviewHint(
 }
 
 export function deriveFirstSession(input: FirstSessionInput): FirstSessionState {
-  const { projectId, documents, selective = false, pendingDecisions = null } = input;
+  const {
+    projectId,
+    documents,
+    selective = false,
+    pendingDecisions = null,
+    alertsState = "ready",
+  } = input;
   const checklist = deriveTripletChecklist(documents, { selective });
   const slotState = (type: "contract" | "budget" | "schedule") =>
     checklist.slots.find((slot) => slot.type === type)?.state ?? "missing";
+  const progress = (type: DocumentStepKey) => documentProgress(slotState(type));
 
-  const contractDone = ["ready", "analyzed"].includes(slotState("contract"));
-  const scheduleDone = slotState("schedule") === "ready";
-  const budgetDone = slotState("budget") === "ready";
+  const contractDone = progress("contract") === "done";
+  const scheduleDone = progress("schedule") === "done";
+  const budgetDone = progress("budget") === "done";
   const reviewIsDone = reviewDone(checklist, pendingDecisions, selective);
   const wbsDone = input.wbsApproved === true;
   const procurementDone = (input.packageCount ?? 0) > 0;
@@ -149,21 +239,9 @@ export function deriveFirstSession(input: FirstSessionInput): FirstSessionState 
   const reviewHintText = reviewHint(checklist, pendingDecisions);
 
   const definitions: Array<Omit<FirstSessionStep, "state">> = [
-    {
-      key: "contract",
-      ...DOCUMENT_STEPS.contract,
-      href: documentsHref(projectId, DOCUMENT_STEPS.contract.query),
-    },
-    {
-      key: "schedule",
-      ...DOCUMENT_STEPS.schedule,
-      href: documentsHref(projectId, DOCUMENT_STEPS.schedule.query),
-    },
-    {
-      key: "budget",
-      ...DOCUMENT_STEPS.budget,
-      href: documentsHref(projectId, DOCUMENT_STEPS.budget.query),
-    },
+    documentStep("contract", projectId, progress("contract"), alertsState),
+    documentStep("schedule", projectId, progress("schedule"), alertsState),
+    documentStep("budget", projectId, progress("budget"), alertsState),
     {
       key: "review",
       title: "Revisa lo que ha encontrado",
