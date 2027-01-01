@@ -33,7 +33,51 @@ test("identidad del usuario de prueba en el piloto", async ({ page }) => {
     return { status: response.status, body };
   });
 
-  console.log(`IDENTIDAD_PILOTO ${JSON.stringify({ clerkUserId, email, orgId, me })}`);
+  const memberships = await page.evaluate(() => {
+    const list = window.Clerk?.user?.organizationMemberships ?? [];
+    return list.map((membership) => ({
+      organizationId: membership.organization?.id ?? "",
+      name: membership.organization?.name ?? "",
+    }));
+  });
+
+  // Inventario del tenant: qué proyectos hay y cuáles tienen WBS y plan de compras con datos.
+  const inventory = await page.evaluate(async () => {
+    const token = await window.Clerk?.session?.getToken();
+    const headers = { Authorization: `Bearer ${token ?? ""}` };
+    const get = async (path: string) => {
+      const response = await fetch(path, { headers });
+      let body: any = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+      return { status: response.status, body };
+    };
+    const listed = await get("/api/v1/projects");
+    const rows = (listed.body?.items ?? listed.body?.projects ?? []) as { id?: string; name?: string }[];
+    const projects = [] as unknown[];
+    for (const row of rows.slice(0, 10)) {
+      if (!row.id) continue;
+      const wbs = await get(`/api/v1/projects/${row.id}/wbs`);
+      const plan = await get(`/api/v1/projects/${row.id}/procurement-plan`);
+      const wbsItems = (wbs.body?.items ?? []) as unknown[];
+      const packages = (plan.body?.packages ?? plan.body?.items ?? []) as unknown[];
+      projects.push({
+        id: row.id,
+        name: row.name ?? "",
+        wbsStatus: wbs.status,
+        wbsItems: wbsItems.length,
+        planStatus: plan.status,
+        planPackages: packages.length,
+      });
+    }
+    return { projectsStatus: listed.status, projects };
+  });
+
+  console.log(`IDENTIDAD_PILOTO ${JSON.stringify({ clerkUserId, email, orgId, memberships, me })}`);
+  console.log(`INVENTARIO_PILOTO ${JSON.stringify(inventory)}`);
   expect(clerkUserId, "la sesión debe tener usuario de Clerk").toMatch(/^user_/);
   expect(me.status, "la API del piloto debe reconocer la sesión").toBe(200);
 });
