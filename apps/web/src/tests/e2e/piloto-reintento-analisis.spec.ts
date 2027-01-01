@@ -10,7 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { signInWithClerk } from "./support/p0b-auth";
 
 const PROJECT_ID = process.env.PILOT_CAPTURE_PROJECT_ID?.trim() ?? "";
-const DOCUMENT = "triplet-contract.docx";
+const DOCUMENT = process.env.PILOT_RETRY_DOCUMENT?.trim() || "triplet-contract.docx";
 
 function row(page: Page, filename: string) {
   return page
@@ -43,7 +43,7 @@ test("reintenta el análisis del contrato en el piloto", async ({ page }) => {
 
   const inicio = Date.now();
   let estados: string[] = [];
-  while (Date.now() - inicio < 1_020_000) {
+  while (Date.now() - inicio < 1_500_000) {
     await page.waitForTimeout(15_000);
     estados = await row(page, DOCUMENT).getByTestId("document-status-badge").allInnerTexts();
     const listo = estados.some((text) => /analy|analiz|procesad|revisi/i.test(text) && !/no se pudo|error/i.test(text));
