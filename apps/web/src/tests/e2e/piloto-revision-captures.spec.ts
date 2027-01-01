@@ -339,6 +339,9 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
 
     // ¿El proyecto es visible para esta sesión? Es la diferencia entre «no está en el tenant» y
     // «el guardián de sesión redirige».
+    // Diagnóstico, no requisito: si esta lectura falla (por ejemplo, el servidor de desarrollo
+    // todavía está compilando la ruta), se anota y el recorrido sigue. La visibilidad real del
+    // proyecto ya la demuestra la navegación directa de la línea siguiente.
     const visibilidad = await page.evaluate(async (id) => {
       const token = await window.Clerk?.session?.getToken();
       const response = await fetch("/api/v1/projects", {
@@ -355,7 +358,9 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
         membresias: (window.Clerk?.user?.organizationMemberships ?? []).length,
         sesion: window.Clerk?.session?.status ?? null,
       };
-    }, projectId);
+    }, projectId).catch((error: unknown) => ({
+      error: String((error as Error)?.message ?? error),
+    }));
     console.log(`DIAGNOSTICO_PILOTO ${JSON.stringify(visibilidad)}`);
 
     const respuestaDirecta = await page.goto(`/projects/${projectId}/documents`);
