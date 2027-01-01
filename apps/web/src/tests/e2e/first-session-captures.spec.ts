@@ -111,6 +111,28 @@ async function uploadTriplet(page: Page, projectId: string): Promise<void> {
   }
 }
 
+/**
+ * Evalúa la coherencia del triplete: es el producto quien levanta los avisos, y de ellos salen los
+ * hallazgos que la guía cuenta como pendientes de decidir. Sin esto la guía no tiene nada que
+ * revisar y salta del paso 3 al 5.
+ */
+async function evaluateCoherence(page: Page, projectId: string): Promise<string[]> {
+  await openSection(page, projectId, "coherence");
+  const evaluate = page.getByRole("button", { name: /^evaluar coherencia$/i });
+  await expect(evaluate, "el triplete completo habilita la evaluación").toBeEnabled({ timeout: 90_000 });
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/coherence\/evaluate/.test(response.url()),
+    { timeout: 180_000 },
+  );
+  await evaluate.click();
+  const response = await answered;
+  expect(response.status(), "la evaluación de coherencia debe aceptarse").toBeLessThan(300);
+  const body = (await response.json()) as { alerts?: { rule_id?: string; severity?: string }[] };
+  const rules = (body.alerts ?? []).map((alert) => `${alert.rule_id ?? "?"}(${alert.severity ?? "?"})`);
+  console.log(`capturas: coherencia ${rules.join(", ") || "sin avisos"}`);
+  return rules;
+}
+
 /** Aprueba en la cola de revisión los hallazgos pendientes de un contrato. */
 async function decideFindings(page: Page, projectId: string, filename: string): Promise<boolean> {
   await openSection(page, projectId, "documents");
@@ -216,10 +238,16 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     // 02. Tres familias leídas y dos hallazgos sin decidir.
     const reviewId = await createProject(page, "revisión");
     await uploadTriplet(page, reviewId);
+    const reviewRules = await evaluateCoherence(page, reviewId);
     await openSection(page, reviewId, "documents");
     const reviewGuide = page.getByTestId("buyer-first-session");
     await expect(reviewGuide.getByRole("heading", { name: "Tu primera sesión" })).toBeVisible({
       timeout: 60_000,
+    });
+    const progressNow = await page.getByTestId("first-session-progress").innerText();
+    testInfo.annotations.push({
+      type: "estado-2",
+      description: `coherencia: ${reviewRules.join(", ") || "sin avisos"}; la guía dice «${progressNow}»`,
     });
     await expect(page.getByTestId("first-session-progress")).toHaveText("Paso 4 de 6", { timeout: 60_000 });
     await expect(page.getByTestId("first-session-step-review")).toHaveAttribute("data-state", "now");
@@ -238,6 +266,7 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     // 03. Primera sesión completada.
     const completeId = await createProject(page, "completa");
     await uploadTriplet(page, completeId);
+    const completeRules = await evaluateCoherence(page, completeId);
     for (const name of ["triplet-contract.docx", "contract-a.pdf"]) {
       const decided = await decideFindings(page, completeId, name);
       console.log(`capturas: hallazgos de ${name} decididos=${decided ? "sí" : "no había"}`);
@@ -280,6 +309,7 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
         proyectoRevision: reviewId,
         proyectoCompleto: completeId,
         carpeta: OUT_DIR,
+        coherenciaCompleta: completeRules,
       }),
     });
   });
