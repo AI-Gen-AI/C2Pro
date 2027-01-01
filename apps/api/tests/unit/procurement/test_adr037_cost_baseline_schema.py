@@ -44,8 +44,8 @@ def test_migration_chains_to_the_previous_head_and_keeps_a_single_head():
     referenced = {parent for values in parents.values() for parent in values}
     heads = sorted(revision for revision in revisions if revision not in referenced)
     # La cabeza la mueven cada migración nueva que se apoya en la cadena de D5; la última,
-    # la criticidad del paquete.
-    assert heads == ["20261230_0003"]
+    # la marca de proyecto sintético (ADR-038).
+    assert heads == ["20270101_0001"]
 
 
 def test_the_approved_cost_baseline_role_is_the_new_one_and_forecast_is_never_used():
