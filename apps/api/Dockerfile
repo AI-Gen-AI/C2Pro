@@ -41,6 +41,13 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir \
     https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.7.0/es_core_news_md-3.7.0-py3-none-any.whl
 
+# Review tokenizer vocabulary baked at build time: tiktoken otherwise downloads
+# o200k_base on first use (requests.get without timeout, blocking the event loop).
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
+RUN mkdir -p "$TIKTOKEN_CACHE_DIR" && \
+    python -c "import tiktoken; tiktoken.get_encoding('o200k_base')" && \
+    chmod -R a+rX "$TIKTOKEN_CACHE_DIR"
+
 # ===========================================
 # Stage 2: Runtime
 # ===========================================
@@ -55,7 +62,8 @@ LABEL version="1.0.0"
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    PATH="/opt/venv/bin:$PATH"
+    PATH="/opt/venv/bin:$PATH" \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken-cache
 
 # Install runtime dependencies only (no build tools)
 # Includes Tesseract OCR for scanned PDF text extraction
@@ -77,6 +85,7 @@ WORKDIR /app
 
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /opt/tiktoken-cache /opt/tiktoken-cache
 
 # Copy only production runtime surfaces. COPY defaults to root:root here,
 # keeping runtime code/config immutable to the non-root app user.
