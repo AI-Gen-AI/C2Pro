@@ -286,7 +286,11 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     console.log(
       `capturas-piloto: goto directo estado=${respuestaDirecta?.status() ?? "?"} URL=${page.url()} título=${await page.title()}`,
     );
-    const uploads = await uploadTriplet(page, projectId);
+    // En el proyecto del piloto los documentos ya están subidos: con PILOT_SKIP_UPLOAD=1 no se
+    // vuelven a subir (cada subida añade filas y dispara análisis que cuestan presupuesto).
+    const uploads = process.env.PILOT_SKIP_UPLOAD === "1"
+      ? ({} as Record<string, string>)
+      : await uploadTriplet(page, projectId);
     for (const name of CONTRACTS) {
       const decided = await decideFindings(page, projectId, name);
       console.log(`capturas-piloto: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
