@@ -15,6 +15,8 @@ vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
 
 const useProjectAlertsQueryMock = vi.fn();
 
+vi.mock("@/components/features/alerts/ProjectDeadlines", () => ({ ProjectDeadlines: () => null }));
+
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-alerts-42" }),
 }));

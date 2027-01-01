@@ -10,6 +10,8 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
+from src.documents.domain.ocr_geometry import record_geometry
+
 PAGE_SPANS_KEY = "parsed_text_page_spans_by_revision"
 _PAGE_STATUSES = frozenset({
     "NATIVE_TEXT", "OCR_ONLY", "OCR_AUGMENTED", "OCR_REPLACED_SUSPECT",
@@ -122,6 +124,7 @@ def record_revision_page_spans(
     mapped = dict(metadata.get(PAGE_SPANS_KEY) or {})
     mapped[str(revision_id)] = entry
     metadata[PAGE_SPANS_KEY] = mapped
+    record_geometry(metadata, entry, parsed_text, blocks)
 
 
 def read_revision_page_spans(

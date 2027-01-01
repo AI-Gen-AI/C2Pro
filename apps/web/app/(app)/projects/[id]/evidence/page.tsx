@@ -45,7 +45,9 @@ import {
 import { DocumentQuotesList } from "@/components/features/pilot/DocumentQuotesList";
 import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
 import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
+import { AiNotice } from "@/components/features/pilot/AiNotice";
 import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
+import { useDeadlineEvidence } from "@/lib/alerts/deadline-evidence";
 import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
@@ -113,6 +115,7 @@ export default function EvidencePage() {
   const requestedDocumentId = searchParams.get("documentId");
   const requestedHighlightId = searchParams.get("highlightId");
   const requestedRevisionId = searchParams.get("revisionId");
+  const requestedDeadlineId = searchParams.get("deadline");
   // S4: a Budget row / Schedule activity reference (exact locator + the SHA-256 the finding was raised on).
   const requestedLocator = searchParams.get("locator");
   const requestedExpectedHash = searchParams.get("expectedHash");
@@ -120,8 +123,13 @@ export default function EvidencePage() {
   // never from a user-supplied full URL (no open redirects or cross-project jump).
   const returnReviewItemId = searchParams.get("returnReviewItemId");
   // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
-  const evidenceTarget = useMemo(() => readEvidenceTarget(searchParams), [searchParams]);
-  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = useRequestedQuote(id, evidenceTarget);
+  const evidenceTarget = useMemo(() => requestedDeadlineId ? null : readEvidenceTarget(searchParams), [searchParams, requestedDeadlineId]);
+  const findingEvidence = useRequestedQuote(id, evidenceTarget);
+  const deadlineEvidence = useDeadlineEvidence(id, requestedDeadlineId ? {
+    deadlineId: requestedDeadlineId, documentId: requestedDocumentId,
+    revisionId: requestedRevisionId, clauseId: requestedHighlightId,
+  } : null);
+  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = requestedDeadlineId ? deadlineEvidence : findingEvidence;
   // Health links cite the persisted source clause, not a semantic/alert alias.
   const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);
@@ -519,7 +527,7 @@ export default function EvidencePage() {
       if (!entity.approvalResourceType) {
         // Defensive: unsupported types render no actions, so this must never look like a success.
         throw new Error(
-          `${entity.type} items have no individual approval. Nothing was saved.`,
+          `Los elementos de tipo «${entity.type}» no tienen aprobación individual. No se ha guardado nada.`,
         );
       }
 
@@ -539,7 +547,7 @@ export default function EvidencePage() {
       const serverStatus = String(confirmed?.status ?? "").toUpperCase();
       if (serverStatus !== status) {
         throw new Error(
-          `The server answered ${serverStatus || "no status"} instead of ${status}. The decision is not recorded.`,
+          `El servidor respondió «${serverStatus || "sin estado"}» en lugar de «${status}». La decisión no se ha registrado.`,
         );
       }
       setEntities((prev) =>
@@ -625,7 +633,7 @@ export default function EvidencePage() {
     const updatedAlert = await resolveProjectAlert.mutateAsync({
       alertId,
       data: {
-        resolution: "Resolved from evidence viewer",
+        resolution: "Resuelta desde el visor de evidencia",
         root_cause: "other",
       },
     });
@@ -852,6 +860,7 @@ export default function EvidencePage() {
           <p className="text-sm text-muted-foreground">
             Comprueba en el contrato original cada cita en la que se basa un riesgo.
           </p>
+          <AiNotice />
         </header>
       ) : (
       <EvidenceHeader
@@ -934,7 +943,7 @@ export default function EvidencePage() {
           aria-label="Cláusula de origen verificada"
           className="rounded-xl border bg-card p-4 text-sm"
         >
-          <h2 className="font-semibold">Cláusula {exactSourceClause.clauseCode ?? exactSourceClause.id}</h2>
+          <h2 className="font-semibold">{exactSourceClause.clauseCode ? `Cláusula ${exactSourceClause.clauseCode}` : "Cláusula de origen"}</h2>
           <p className="mt-1 text-muted-foreground" data-testid="evidence-source-document">
             De {selectedDocument.name}
             {exactSourceClause.page !== null ? ` · pág. ${exactSourceClause.page}` : " · página no verificada"}
@@ -982,7 +991,7 @@ export default function EvidencePage() {
         selectedDocumentId={requestedRevisionUnavailable ? null : selectedDocumentId}
         highlights={requestedRevisionUnavailable ? [] : highlights}
         // A finding link opens the exact revision the finding was raised on (download URL carries revision_id).
-        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? null)}
+        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? (pilotEvidence ? pilotFindings.report?.revisionId ?? null : null))}
         activeHighlightId={activeHighlightId}
         activePanelTab={activePanelTab}
         entities={revisionReadOnly ? [] : entities}
@@ -1009,7 +1018,7 @@ export default function EvidencePage() {
         onRelationshipViewModeChange={setRelationshipViewMode}
         onReviewAlert={requestReviewAlert}
         onResolveAlert={handleResolveAlertClick}
-        quote={requestedRevisionUnavailable ? null : requestedQuote}
+        quote={requestedRevisionUnavailable || (requestedDeadlineId && selectedDocumentId !== requestedDocumentId) ? null : requestedQuote}
         minimal={pilotEvidence ? true : undefined}
         sidePanel={pilotEvidence && selectedDocumentId ? (
           <DocumentQuotesList projectId={id} documentId={selectedDocumentId}

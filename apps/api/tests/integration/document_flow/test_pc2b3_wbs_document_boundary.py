@@ -1,6 +1,6 @@
 """PC-2b.3 (#922) acceptance A -- a ``wbs`` document is an EXTERNAL WBS SOURCE, never analysed.
 
-It accepts ``.xlsx``/``.csv``/``.json`` (granted to the WBS type ONLY), and it never enters the
+It accepts ``.xlsx``/``.csv``/``.json`` as WBS inputs, and it never enters the
 ingestion worker, RAG chunking, the N1-N17 graph, the synchronous parse path, reprocess or the
 recovery sweeper. It is parsed only by the deterministic WBS importer, which leaves it PARSED --
 never analysis-pending. Real upload/reupload use cases and the real worker functions run against
@@ -110,10 +110,16 @@ async def test_1_2_3_4_the_wbs_type_accepts_xlsx_csv_and_json(db: AsyncSession, 
             documents_router._validate_upload_extension(ext, DocumentType.WBS)
 
 
-async def test_5_csv_and_json_are_never_granted_to_other_types(db: AsyncSession, worker: Any, test_user: Any) -> None:
+async def test_5_wbs_formats_do_not_leak_into_other_document_types(
+    db: AsyncSession, worker: Any, test_user: Any
+) -> None:
     project_id = await _project(db, test_user.tenant_id)
-    for document_type, name in ((DocumentType.CONTRACT, "contract.csv"), (DocumentType.BUDGET, "budget.json"),
-                                (DocumentType.SCHEDULE, "schedule.csv")):
+    for document_type, name in (
+        (DocumentType.CONTRACT, "contract.csv"),
+        (DocumentType.BUDGET, "budget.json"),
+        (DocumentType.BUDGET, "budget.csv"),
+        (DocumentType.SCHEDULE, "schedule.json"),
+    ):
         with pytest.raises(HTTPException) as caught:
             documents_router._validate_upload_extension(name[name.rfind("."):], document_type)
         assert caught.value.status_code == 400

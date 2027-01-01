@@ -12,7 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from src.analysis.domain.selective_review import SelectiveCoverageRow
+from src.analysis.domain.selective_review import GlobalCoverageStatus, SelectiveCoverageRow
 
 
 class AlertRuleConfigPayload(BaseModel):
@@ -155,6 +155,8 @@ class AlertResponse(BaseModel):
     severity_proposed: Literal["critical", "high", "medium", "low"] | None = None
     # ADR-034 F1 contract, absent on legacy alerts.
     approval_status: Literal["PENDING", "APPROVED", "REJECTED"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ADR-034 Enmienda 1: provenance of an accepted finding; absent on legacy alerts.
+    acceptance_source: Literal["AUTO_C2PRO", "HUMAN"] | None = Field(default=None, exclude_if=lambda v: v is None)
     alert_metadata: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     finding_source: FindingSourceResponse | None = None
     message: str
@@ -165,6 +167,8 @@ class AlertResponse(BaseModel):
     # Additive: "VERIFIED" | "NOT_VERIFIED" for detector-origin risk alerts; None when unknown.
     evidence_status: Literal["VERIFIED", "NOT_VERIFIED"] | None = None
     economic_discrepancy_key: str | None = None
+    # Additive: typed values of a cross-document finding (amounts, dates, days, item); None when not recorded.
+    coherence_facts: dict[str, Any] | None = None
     economic_impact_accounting: str | None = None
     related_rule_codes: list[str] = Field(default_factory=list)
     severity_qualification: str | None = None
@@ -180,11 +184,24 @@ class AlertResponse(BaseModel):
         from_attributes = True
 
 
+class SelectiveDecisionCounts(BaseModel):
+    """ADR-034 Enmienda 1: the four numbers every screen and the report must distinguish."""
+    confirmed_human: int = 0
+    accepted_auto: int = 0
+    dismissed: int = 0
+    pending_decision: int = 0
+
+
 class SelectiveReviewSummary(BaseModel):
     document_id: UUID
     document_revision_id: UUID
     finding_count: int
+    counts: SelectiveDecisionCounts = Field(default_factory=SelectiveDecisionCounts)
     control_coverage: list[SelectiveCoverageRow] = Field(min_length=20, max_length=20)
+    coverage_status: GlobalCoverageStatus = "UNKNOWN"
+    page_count: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    section_coverage: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda value: value is None)
+    unexamined_controls: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class AlertListResponse(BaseModel):

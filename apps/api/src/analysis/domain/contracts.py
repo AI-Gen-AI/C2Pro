@@ -32,6 +32,12 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.analysis.domain.documentation_health import DocumentationHealthSignal
+from src.budget_forecast.summary import BudgetSourceExclusion
+from src.health.domain.source_approval import (
+    ApprovedBudgetRow,
+    ApprovedScheduleRow,
+    HealthSourceUse,
+)
 
 # Schema-visible versioning prevents persisted/API payload consumers from
 # accepting contract drift silently.
@@ -218,6 +224,11 @@ class StructuredSource(BaseModel):
     parser_version: str = Field(min_length=1, max_length=40)
     row_count: int = Field(ge=0)
     content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    health_use: HealthSourceUse | None = None
+    health_schedule_rows: tuple[ApprovedScheduleRow, ...] = ()
+    health_budget_rows: tuple[ApprovedBudgetRow, ...] = ()
+    health_budget_exclusions: tuple[BudgetSourceExclusion, ...] = ()
+    health_budget_filename: str | None = None
 
 
 class DocumentArtifact(BaseModel):

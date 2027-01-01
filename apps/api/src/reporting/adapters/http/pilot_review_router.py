@@ -14,6 +14,11 @@ from src.core.auth.models import User
 from src.core.database import get_session_factory
 from src.core.tenants.types import TenantId, require_tenant_id
 from src.documents.adapters.persistence.models import DocumentORM
+from src.modules.hitl.application.project_review_authorization import (
+    ProjectAuthorizationDenied,
+    ProjectCapability,
+    ProjectReviewAuthorizer,
+)
 from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
 from src.reporting.application.build_journey_export import journey_read_session
 from src.reporting.application.build_pilot_review_report import (
@@ -33,6 +38,7 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 async def load_pilot_review(
     project_id: UUID,
     tenant_id: TenantId,
+    user_id: UUID,
     document_id: UUID,
     revision_id: UUID,
 ) -> ReviewReport:
@@ -46,6 +52,18 @@ async def load_pilot_review(
         project = await SQLAlchemyProjectRepository(session).get_by_id(project_id, tenant_id)
         if project is None:
             raise HTTPException(404, "Project not found")
+        # Authorize before any document or alert read, in the same tenant snapshot.
+        try:
+            await ProjectReviewAuthorizer(session).require(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                project_id=project.id,
+                capability=ProjectCapability.READ_REVIEW,
+            )
+        except ProjectAuthorizationDenied as exc:
+            if exc.visible:
+                raise HTTPException(403, "READ_REVIEW on this project is required") from exc
+            raise HTTPException(404, "Project not found") from exc
         filename = await session.scalar(
             select(DocumentORM.filename).where(
                 DocumentORM.id == document_id,
@@ -71,6 +89,7 @@ async def load_pilot_review(
             document_id=str(document_id),
             revision_id=str(revision_id),
             document_name=filename,
+            project_phase=project.project_phase,
         )
 
 
@@ -80,6 +99,7 @@ async def load_pilot_review(
     response_class=Response,
     responses={
         200: {"content": {PDF: {}, DOCX: {}}, "description": "Selected revision review report"},
+        403: {"description": "READ_REVIEW on this project is required"},
         404: {"description": "Project or selected selective review not found"},
     },
 )
@@ -94,6 +114,7 @@ async def export_pilot_review(
         report = await load_pilot_review(
             project_id,
             require_tenant_id(current_user.tenant_id),
+            current_user.id,
             document_id,
             document_revision_id,
         )

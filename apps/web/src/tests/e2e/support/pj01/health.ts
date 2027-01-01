@@ -22,6 +22,11 @@ const PROJECT_TABS = 'nav[aria-label="Pestañas del proyecto"] a';
 const HEALTH_ERROR_STATES = ["health-loading", "health-error", "health-unavailable", "health-not-found"] as const;
 
 export async function readProjectTabs(page: Page): Promise<NavLink[]> {
+  await page.locator(PROJECT_TABS).first().waitFor({ state: "attached", timeout: 30_000 });
+  const mobileMenu = page.getByRole("button", { name: /^Menú del proyecto/ });
+  if (await mobileMenu.isVisible() && (await mobileMenu.getAttribute("aria-expanded")) === "false") {
+    await mobileMenu.click();
+  }
   await page.locator(PROJECT_TABS).first().waitFor({ state: "visible", timeout: 30_000 });
   return page
     .locator(PROJECT_TABS)

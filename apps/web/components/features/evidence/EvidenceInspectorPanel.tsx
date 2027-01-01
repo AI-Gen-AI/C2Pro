@@ -182,7 +182,7 @@ export function EvidenceInspectorPanel({
                   >
                     <p className="font-medium">{highlight.text}</p>
                     <p className="text-xs text-muted-foreground">
-                      {highlight.clauseId} - pág. {highlight.page}
+                      Pág. {highlight.page}
                     </p>
                   </button>
                 ))}
@@ -531,11 +531,11 @@ function RelationshipExplanationPanel({
             Explicación de relaciones (IA)
           </h3>
           <p className="text-xs text-muted-foreground">
-            Rule-based summary of currently visible evidence graph links
+            Resumen basado en reglas de los vínculos de evidencia visibles actualmente
           </p>
         </div>
         <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-          Rule-based
+          Basado en reglas
         </Badge>
       </div>
 
@@ -562,7 +562,7 @@ function RelationshipExplanationPanel({
                       {citation.clauseCode} · {citation.label}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {citation.page ? `Page ${citation.page}` : "Page N/A"} · {citation.reason}
+                      {citation.page ? `Pág. ${citation.page}` : "Pág. no disponible"} · {citation.reason}
                     </p>
                   </div>
                 ))}

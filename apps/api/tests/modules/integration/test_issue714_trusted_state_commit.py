@@ -1651,6 +1651,7 @@ async def test_lost_enqueue_is_repaired_by_the_reconciler_without_new_activity(
 
     async def record(*, project_id, tenant_id, **_):
         enqueued.append((UUID(str(project_id)), UUID(str(tenant_id))))
+        return True  # enqueue_project_graph reports whether a task was really queued
 
     async def enabled(_tenant_id):
         return True

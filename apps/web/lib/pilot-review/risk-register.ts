@@ -4,6 +4,7 @@
  */
 import { controlName } from "./epc-controls";
 import {
+  AUTO_ACCEPTED_LABEL,
   compareFindings,
   FINDING_TYPE_LABEL,
   GRAVEDADES,
@@ -14,24 +15,28 @@ import {
   type PilotFinding,
 } from "./findings";
 
-export type RowStatus = "NEEDS_DECISION" | "PROPOSED" | "CONFIRMED" | "DISMISSED";
+export type RowStatus = "NEEDS_DECISION" | "PROPOSED" | "AUTO_ACCEPTED" | "CONFIRMED" | "DISMISSED";
 
-export const ROW_STATUSES: readonly RowStatus[] = ["NEEDS_DECISION", "PROPOSED", "CONFIRMED", "DISMISSED"];
+export const ROW_STATUSES: readonly RowStatus[] = ["NEEDS_DECISION", "PROPOSED", "AUTO_ACCEPTED", "CONFIRMED", "DISMISSED"];
 
 export const ROW_STATUS_LABEL: Record<RowStatus, string> = {
   NEEDS_DECISION: "Requiere tu decisión",
   PROPOSED: "Propuesto por IA",
+  AUTO_ACCEPTED: AUTO_ACCEPTED_LABEL,
   CONFIRMED: "Confirmado",
   DISMISSED: "No procede",
 };
 
 export function rowStatus(finding: PilotFinding): RowStatus {
-  if (finding.decision === "CONFIRMED") return "CONFIRMED";
+  if (finding.decision === "CONFIRMED") return finding.acceptanceSource === "AUTO_C2PRO" ? "AUTO_ACCEPTED" : "CONFIRMED";
   if (finding.decision === "REJECTED" || finding.decision === "DISMISSED") return "DISMISSED";
   return needsDecision(finding) ? "NEEDS_DECISION" : "PROPOSED";
 }
 
-/** A person already decided this finding: the decision buttons are not offered again. */
+/**
+ * A person already decided this finding: the decision buttons are not offered again. A finding C2Pro accepted
+ * automatically is NOT decided: the buyer can still "Confirmar" it or mark it "No procede" (ADR-034 Enmienda 1).
+ */
 export function isDecided(finding: PilotFinding): boolean {
   const status = rowStatus(finding);
   return status === "CONFIRMED" || status === "DISMISSED";
@@ -117,7 +122,33 @@ export function firstPage(finding: PilotFinding): number | null {
   return finding.quotes.find((quote) => quote.page !== null)?.page ?? null;
 }
 
-const STATUS_ORDER: Record<RowStatus, number> = { NEEDS_DECISION: 0, PROPOSED: 1, CONFIRMED: 2, DISMISSED: 3 };
+const STATUS_ORDER: Record<RowStatus, number> = { NEEDS_DECISION: 0, PROPOSED: 1, AUTO_ACCEPTED: 2, CONFIRMED: 3, DISMISSED: 4 };
+
+export interface DecisionCounts {
+  confirmedHuman: number;
+  acceptedAuto: number;
+  dismissed: number;
+  pendingDecision: number;
+}
+
+/** "X confirmados por ti · Y aceptados por C2Pro · Z no proceden · N pendientes de tu decisión". */
+export function decisionCountsLine(counts: DecisionCounts): string {
+  return `${counts.confirmedHuman} confirmados por ti · ${counts.acceptedAuto} aceptados por C2Pro · ` +
+    `${counts.dismissed} no proceden · ${counts.pendingDecision} pendientes de tu decisión`;
+}
+
+/** Derived from the rows when the server did not publish `selective_reviews[].counts`. */
+export function countDecisions(findings: readonly PilotFinding[]): DecisionCounts {
+  const counts: DecisionCounts = { confirmedHuman: 0, acceptedAuto: 0, dismissed: 0, pendingDecision: 0 };
+  for (const finding of findings) {
+    const status = rowStatus(finding);
+    if (status === "CONFIRMED") counts.confirmedHuman += 1;
+    else if (status === "AUTO_ACCEPTED") counts.acceptedAuto += 1;
+    else if (status === "DISMISSED") counts.dismissed += 1;
+    else if (status === "NEEDS_DECISION") counts.pendingDecision += 1;
+  }
+  return counts;
+}
 
 function compareBy(key: SortKey, a: PilotFinding, b: PilotFinding): number {
   switch (key) {

@@ -113,6 +113,7 @@ _RISK_FIELDS = (
     "source_evidence_status",
     "verification_citations",
     "verification_warnings",
+    "coverage_notice",
 )
 
 
@@ -165,6 +166,8 @@ def _project(risk: dict[str, Any]) -> dict[str, Any]:
             out[key] = value
         elif value is not None and hasattr(value, "value"):
             out[key] = str(value.value)
+        elif key == "coverage_notice" and isinstance(value, dict):
+            out[key] = dict(value)
         elif (
             key in ("supporting_quotes", "sections_reviewed") and isinstance(value, list)
             and all(isinstance(item, str) for item in value)

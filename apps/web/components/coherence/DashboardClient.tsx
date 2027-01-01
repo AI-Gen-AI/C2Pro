@@ -20,19 +20,20 @@ import type { DashboardSummary } from "@/lib/api/contracts";
 
 const CATEGORY_LABELS: Record<string, string> = {
   LEGAL: "Legal",
-  SCHEDULE: "Schedule",
-  QUALITY: "Quality",
-  SCOPE: "Scope",
-  TECHNICAL: "Technical",
-  BUDGET: "Budget",
+  SCHEDULE: "Cronograma",
+  QUALITY: "Calidad",
+  SCOPE: "Alcance",
+  TECHNICAL: "Técnico",
+  BUDGET: "Presupuesto",
   // Legacy aliases — kept so dashboards keep rendering while older
   // payloads still flow through normalization.
-  TIME: "Schedule",
-  FINANCIAL: "Budget",
-  HSE: "Quality",
+  TIME: "Cronograma",
+  FINANCIAL: "Presupuesto",
+  HSE: "Calidad",
 };
 
 type ViewMode = "breakdown" | "radar" | "alerts";
+const VIEW_LABELS: Record<ViewMode, string> = { breakdown: "desglose", radar: "radar", alerts: "alertas" };
 type LayoutMode = "overview" | "focus" | "compact";
 type TemplateMode = "executive" | "portfolio" | "risk-review" | "custom";
 
@@ -43,18 +44,18 @@ const LAYOUT_OPTIONS: Array<{
 }> = [
   {
     value: "overview",
-    label: "Overview",
-    description: "Overview layout prioritizes balanced monitoring.",
+    label: "General",
+    description: "La vista general prioriza un seguimiento equilibrado.",
   },
   {
     value: "focus",
-    label: "Focus",
-    description: "Focus layout emphasizes the selected coherence analysis.",
+    label: "Enfocada",
+    description: "La vista enfocada destaca el análisis de coherencia seleccionado.",
   },
   {
     value: "compact",
-    label: "Compact",
-    description: "Compact layout condenses dashboard panels for quick scanning.",
+    label: "Compacta",
+    description: "La vista compacta condensa los paneles para una lectura rápida.",
   },
 ];
 
@@ -67,25 +68,25 @@ const TEMPLATE_OPTIONS: Array<{
 }> = [
   {
     value: "executive",
-    label: "Executive",
+    label: "Ejecutiva",
     description:
-      "Executive template keeps the overview layout with balanced score distribution.",
+      "La plantilla ejecutiva mantiene la vista general con una distribución equilibrada de puntuaciones.",
     layout: "overview",
     view: "breakdown",
   },
   {
     value: "portfolio",
-    label: "Portfolio",
+    label: "Cartera",
     description:
-      "Portfolio template tracks alert load across a denser review surface.",
+      "La plantilla de cartera sigue la carga de alertas en una vista más densa.",
     layout: "compact",
     view: "alerts",
   },
   {
     value: "risk-review",
-    label: "Risk Review",
+    label: "Revisión de riesgos",
     description:
-      "Risk review template highlights category comparison for deeper analysis.",
+      "La plantilla de revisión de riesgos destaca la comparación entre categorías.",
     layout: "focus",
     view: "radar",
   },
@@ -182,7 +183,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
     }
 
     const printedAt = data.last_updated
-      ? new Date(data.last_updated).toLocaleString()
+      ? new Date(data.last_updated).toLocaleString("es-ES")
       : "Unavailable";
     const rowMarkup = dashboardRows
       .map(
@@ -195,7 +196,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
       .join("");
 
     popup.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
   <head>
     <title>${escapeXml(projectName)} Coherence Dashboard</title>
     <style>
@@ -212,27 +213,27 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
     </style>
   </head>
   <body>
-    <p>Project / ${escapeXml(projectName)}</p>
-    <h1>Coherence Dashboard</h1>
-    <p>${escapeXml(activeDescription ?? "Dashboard export")}</p>
+    <p>Proyecto / ${escapeXml(projectName)}</p>
+    <h1>Panel de coherencia</h1>
+    <p>${escapeXml(activeDescription ?? "Exportación del panel")}</p>
     <div class="summary">
       <div class="card">
-        <div class="label">Coherence Score</div>
+        <div class="label">Puntuación de coherencia</div>
         <div class="value">${exportScore}</div>
       </div>
       <div class="card">
-        <div class="label">Documents</div>
+        <div class="label">Documentos</div>
         <div class="value">${data.document_count}</div>
       </div>
       <div class="card">
-        <div class="label">Alerts</div>
+        <div class="label">Alertas</div>
         <div class="value">${data.alert_count}</div>
       </div>
     </div>
-    <p>Generated ${escapeXml(printedAt)}</p>
+    <p>Generado ${escapeXml(printedAt)}</p>
     <table>
       <thead>
-        <tr><th>Category</th><th>Score</th><th>Weight</th></tr>
+        <tr><th>Categoría</th><th>Puntuación</th><th>Peso</th></tr>
       </thead>
       <tbody>${rowMarkup}</tbody>
     </table>
@@ -289,10 +290,10 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div>
           <div className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-            Project / {projectName}
+            Proyecto / {projectName}
           </div>
           <h1 className="text-[22px] font-semibold text-foreground">
-            Coherence Dashboard
+            Panel de coherencia
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {activeDescription}
@@ -305,14 +306,14 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
               onClick={exportPdfReport}
               className="rounded-md border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-foreground transition-all duration-150 hover:border-primary/30 hover:text-primary"
             >
-              Export PDF
+              Exportar PDF
             </button>
             <button
               type="button"
               onClick={exportExcelReport}
               className="rounded-md border border-border bg-background px-3.5 py-1.5 text-xs font-medium text-foreground transition-all duration-150 hover:border-primary/30 hover:text-primary"
             >
-              Export Excel
+              Exportar Excel
             </button>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -332,7 +333,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
                 )}
                 aria-pressed={template === option.value}
               >
-                {option.label} Template
+                Plantilla {option.label.toLowerCase()}
               </button>
             ))}
           </div>
@@ -352,7 +353,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
                 )}
                 aria-pressed={layout === option.value}
               >
-                {option.label} Layout
+                Vista {option.label.toLowerCase()}
               </button>
             ))}
           </div>
@@ -371,7 +372,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
                     : "border-border bg-card text-muted-foreground hover:border-primary/30 hover:text-foreground",
                 )}
               >
-                {v}
+                {VIEW_LABELS[v]}
               </button>
             ))}
           </div>
@@ -402,7 +403,7 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
             dataPointsChecked={0}
             calculatedAt={
               data.last_updated
-                ? new Date(data.last_updated).toLocaleString()
+                ? new Date(data.last_updated).toLocaleString("es-ES")
                 : "—"
             }
           />
@@ -459,10 +460,9 @@ export function DashboardClient({ data, projectName }: DashboardClientProps) {
           {selectedCat != null && data.sub_scores[selectedCat] != null ? (
             <div className="space-y-5">
               <SheetHeader>
-                <SheetTitle>Coherence Score Drill-down</SheetTitle>
+                <SheetTitle>Detalle de la puntuación de coherencia</SheetTitle>
                 <SheetDescription>
-                  Review the {CATEGORY_LABELS[selectedCat] ?? selectedCat} score,
-                  weighting, and supporting signals for {projectName}.
+                  Revise la puntuación de {CATEGORY_LABELS[selectedCat] ?? selectedCat}, su ponderación y las señales que la respaldan en {projectName}.
                 </SheetDescription>
               </SheetHeader>
               <CategoryDetail

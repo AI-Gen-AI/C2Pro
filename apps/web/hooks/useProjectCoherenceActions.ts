@@ -7,6 +7,7 @@ import { useAnalyzeDocumentApiV1AnalysisAnalyzePost } from "@/lib/api/generated/
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { getListProjectAlertsApiV1AlertsProjectsProjectIdGetQueryKey } from "@/lib/api/generated/alerts/alerts";
 import { showToast } from "@/lib/ui/toast";
+import { isTriadAlert } from "@/lib/coherence/triad-discrepancies";
 
 /** `score_reason` the API answers when the project's only evidence is a contract awaiting approval. */
 export const CONTRACT_PENDING_APPROVAL = "contract_pending_approval";
@@ -17,10 +18,6 @@ export const CONTRACT_PENDING_MESSAGE =
 type CoherenceResultSummary = {
   score_reason?: unknown;
   alerts?: unknown[];
-  diagnostics?: {
-    total_clauses?: unknown;
-    clauses_count?: unknown;
-  };
 };
 
 /** B1 run: findings are decided one by one, so nothing waits for a whole-contract approval. */
@@ -32,16 +29,13 @@ function isContractPending(result: unknown): boolean {
 
 function evaluatedToastMessage(result: unknown, selective: boolean): string {
   if (isContractPending(result)) return selective ? CONTRACT_ANALYZED_MESSAGE : CONTRACT_PENDING_MESSAGE;
-  const summary = result as CoherenceResultSummary;
-  const rawClauseCount =
-    summary.diagnostics?.total_clauses ?? summary.diagnostics?.clauses_count;
-  const clauseCount =
-    typeof rawClauseCount === "number" && Number.isFinite(rawClauseCount)
-      ? rawClauseCount
-      : 0;
-  const findingsCount = Array.isArray(summary.alerts) ? summary.alerts.length : 0;
+  const alerts = (result as CoherenceResultSummary).alerts;
+  // Only contract-vs-budget-vs-schedule discrepancies are announced; "0 cláusulas" says nothing in deterministic mode.
+  const discrepancies = Array.isArray(alerts)
+    ? alerts.filter((alert) => isTriadAlert((alert ?? {}) as { rule_id?: unknown; rule_code?: unknown })).length
+    : 0;
 
-  return `Evaluadas ${clauseCount} cláusulas, ${findingsCount} hallazgos.`;
+  return `Comparación completada: ${discrepancies} ${discrepancies === 1 ? "discrepancia" : "discrepancias"} entre documentos.`;
 }
 
 export function useProjectCoherenceActions(projectId: string, options: { selective?: boolean } = {}) {

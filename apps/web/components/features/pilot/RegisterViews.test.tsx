@@ -99,7 +99,9 @@ describe("Revisión: tabs", () => {
   it("opens on «Requieren tu decisión (N)» and switches to «Todos (M)»", () => {
     renderWithProviders(<SelectiveReview projectId="p1" report={report()} />);
     expect(screen.getByTestId("selective-review-help")).toHaveTextContent(
-      "Solo los críticos, las discrepancias y las citas sin verificar necesitan tu decisión; puedes revisar cualquier otro si quieres.");
+      "Solo los críticos, las discrepancias y las citas sin verificar necesitan tu decisión. El resto lo acepta C2Pro automáticamente");
+    expect(screen.getByTestId("ai-notice")).toHaveTextContent(
+      "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.");
     expect(screen.getByRole("tab", { name: "Requieren tu decisión (2)" })).toHaveAttribute("aria-selected", "true");
     expect(titles()).toEqual(["Título 0", "Título 3"]);
     fireEvent.click(screen.getByRole("tab", { name: "Todos (4)" }));
@@ -125,7 +127,7 @@ describe("Revisión: tabs", () => {
 describe("Evidencia: Citas de este documento", () => {
   it("lists each quote by page with the finding title and severity, linking by ids only", () => {
     renderWithProviders(<DocumentQuotesList projectId="p1" documentId="doc-1" findings={FINDINGS} activeFindingId={FINDINGS[3].id} />);
-    const items = screen.getAllByRole("link");
+    const items = screen.getAllByTestId(/^document-finding-/);
     expect(items).toHaveLength(4);
     // sorted by page: ordinal 3 (pág. 17) first
     expect(items[0]).toHaveTextContent("Pág. 17");
@@ -138,8 +140,51 @@ describe("Evidencia: Citas de este documento", () => {
     expect(screen.getByTestId("document-quotes")).toHaveTextContent("Citas de este documento (4)");
   });
 
+  it("groups a finding quoted on several pages into one row with its page list and per-quote links", () => {
+    const base = FINDINGS[1];
+    const quote = (page: number | null, text: string) => ({ ...base.quotes[0], page, text });
+    const multi = { ...base, quotes: [quote(6, "primera"), quote(5, "segunda"), quote(6, "tercera")] };
+    renderWithProviders(<DocumentQuotesList projectId="p1" documentId="doc-1" findings={[FINDINGS[3], multi]} />);
+    // One row per finding (2), not one per quote (4).
+    const rows = screen.getAllByTestId(/^document-finding-/);
+    expect(rows).toHaveLength(2);
+    expect(screen.getByTestId("document-quotes")).toHaveTextContent("Citas de este documento (4)");
+    const row = screen.getByTestId(`document-finding-${multi.id}`);
+    expect(row).toHaveTextContent("Pág. 5, 6");
+    // The row goes to the FIRST quote (index 0, page 6) ...
+    const href = row.getAttribute("href") ?? "";
+    expect(href).toContain("page=6");
+    expect(href).toContain("q=0");
+    // ... and every quote stays selectable inside it.
+    const quotes = [0, 1, 2].map((index) => screen.getByTestId(`document-quote-${multi.id}-${index}`));
+    expect(quotes.map((link) => link.textContent)).toEqual(["Cita 1 · pág. 6", "Cita 2 · pág. 5", "Cita 3 · pág. 6"]);
+    expect(quotes[1].getAttribute("href")).toContain("page=5");
+    expect(quotes[1].getAttribute("href")).toContain("q=1");
+    // A single-quote finding has no per-quote links.
+    expect(screen.queryByTestId(`document-quote-${FINDINGS[3].id}-0`)).toBeNull();
+  });
+
   it("says so when the document has no quotes", () => {
     renderWithProviders(<DocumentQuotesList projectId="p1" documentId="doc-1" findings={[]} />);
     expect(screen.getByTestId("document-quotes")).toHaveTextContent("no tiene citas");
+  });
+});
+
+describe("ADR-034 Enmienda 1: notice and auto-accepted rows", () => {
+  it("shows the AI notice on Alertas", () => {
+    renderWithProviders(<AlertsRegister projectId="p1" report={report()} />);
+    expect(screen.getByTestId("ai-notice")).toHaveTextContent(
+      "C2Pro usa IA y puede cometer errores: comprueba las citas antes de decidir.");
+  });
+
+  it("keeps an auto-accepted finding out of «Requieren tu decisión» but in «Todos», still decidable", async () => {
+    const auto = { ...finding(1, "MEDIUM", "EPC-04"), decision: "CONFIRMED", acceptanceSource: "AUTO_C2PRO" as const };
+    renderWithProviders(<SelectiveReview projectId="p1" report={report([FINDINGS[0], auto, FINDINGS[3]])} />);
+    expect(screen.getByRole("tab", { name: "Requieren tu decisión (2)" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Todos (3)" }));
+    const row = screen.getByTestId(`risk-row-${auto.id}`);
+    expect(within(row).getByTestId(`risk-status-${auto.id}`)).toHaveTextContent("Aceptado por C2Pro");
+    fireEvent.click(within(row).getByTestId(`risk-confirm-${auto.id}`));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith(auto, "CONFIRMED", ""));
   });
 });

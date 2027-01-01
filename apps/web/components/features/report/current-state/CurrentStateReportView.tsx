@@ -8,6 +8,7 @@
  */
 "use client";
 
+import { categoryLabelEs } from "@/lib/ui/project-labels";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -452,7 +453,6 @@ function DiscrepancyEvidence({
               {source.role === "original_source_row"
                 ? "Fila original del XLSX"
                 : "Cita de origen verificada"}
-              {" · "}versión {source.revision_id}
               {" · "}localizador {source.source_locator}
               {" · "}huella {hash}
             </p>
@@ -509,9 +509,6 @@ function SourceDiscrepanciesBody({
         >
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">Provisional · requiere revisión humana</Badge>
-            <span className="text-xs text-muted-foreground">
-              {finding.rule_id}
-            </span>
           </div>
           <p className="font-medium">{finding.summary}</p>
           <dl className="grid grid-cols-[max-content_1fr] gap-x-2 gap-y-1 text-xs">
@@ -557,9 +554,7 @@ function DecisionProposalsBody({
             {proposal.risk_impact ?? "sin evaluar"}
           </p>
           <p className="text-xs text-muted-foreground">
-            Documento de origen {proposal.source_document_id} · versión{" "}
-            {proposal.source_revision_id}
-            {proposal.clause_ref ? ` · cláusula ${proposal.clause_ref}` : ""}
+            {proposal.clause_ref ? `Cláusula ${proposal.clause_ref}` : "Origen verificado"}
           </p>
           {proposal.source_quote ? (
             <blockquote className="border-l-2 pl-2 text-xs">
@@ -714,7 +709,7 @@ function HealthBody({ data }: { data: SectionData<"health"> }) {
               className="rounded-md border p-2"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{category.category}</span>
+                <span className="font-medium">{categoryLabelEs(category.category)}</span>
                 <span>{healthStateLabel(category.state)}</span>
               </div>
               <p className="text-xs text-muted-foreground">

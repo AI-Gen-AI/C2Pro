@@ -7,6 +7,7 @@ TS-UT-PS-ADP-001
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 
 def _utcnow() -> datetime:
@@ -46,6 +47,8 @@ class ProjectStateORM(Base):
     procurement_refs: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list
     )
+    # Verified-subset risk coverage bound to this state (state_fingerprint).
+    risk_coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=_utcnow, nullable=False
     )

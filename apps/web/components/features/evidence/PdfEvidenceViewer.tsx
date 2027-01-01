@@ -4,6 +4,7 @@
  */
 "use client";
 
+import type { RequestedQuote } from "@/lib/pilot-review/evidence-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { env } from "@/config/env";
 import { resolveHighlightStyle } from "@/components/features/evidence/highlight-style";
@@ -26,7 +27,9 @@ interface PdfEvidenceViewerProps {
   activeHighlightId: string | null;
   onHighlightClick: (id: string) => void;
   /** A finding's or alert's quote: the viewer opens on its page and highlights it in the page text. */
-  quote?: { page: number | null; text: string } | null;
+  quote?: RequestedQuote | null;
+  /** Pilot mode: do not list the raw clause chunks ("Texto citado del documento") with their ids under the PDF. */
+  hideCitedText?: boolean;
 }
 
 const WATERMARK_STORAGE_KEY = "s3-03-watermark-state";
@@ -56,6 +59,7 @@ export function PdfEvidenceViewer({
   activeHighlightId,
   onHighlightClick,
   quote = null,
+  hideCitedText = false,
 }: PdfEvidenceViewerProps) {
   const [isPdfReady, setIsPdfReady] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(activeHighlightId);
@@ -100,6 +104,13 @@ export function PdfEvidenceViewer({
       setCurrentHighlights(highlights);
     }
   }, [fileUrl, highlights]);
+
+  // Another citation of the SAME document (the PDF stays loaded and is not refetched): open its page.
+  const quotePage = quote?.page ?? null;
+  const quoteKey = quote ? `${quote.page ?? ""}|${quote.text}` : null;
+  useEffect(() => {
+    if (quoteKey !== null && quotePage !== null) setStatePage(quotePage);
+  }, [quoteKey, quotePage]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -255,7 +266,7 @@ export function PdfEvidenceViewer({
       <div data-testid="pdf-page-state" className="sr-only">
         Page: {statePage}
       </div>
-      {activeHighlights.length > 0 ? (
+      {activeHighlights.length > 0 && !hideCitedText ? (
         <div className="border-t p-4">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Texto citado del documento
@@ -284,7 +295,7 @@ export function PdfEvidenceViewer({
                   {highlight.text}
                 </button>
                 <span className="shrink-0 whitespace-nowrap pt-2 text-xs text-muted-foreground">
-                  {highlight.clauseId} · pág. {highlight.page}
+                  Pág. {highlight.page}
                 </span>
               </div>
             ))}

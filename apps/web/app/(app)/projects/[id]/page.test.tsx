@@ -352,8 +352,59 @@ describe("ProjectOverviewPage", () => {
 
     renderWithProviders(<ProjectOverviewPage />);
 
-    expect(screen.getByText(/contrato: análisis completado · 3 decisiones pendientes/i)).toBeInTheDocument();
+    // F5: a B1 Resumen is the report plus one compact documents line; no legacy dashboard.
+    expect(screen.getByTestId("overview-documents-line")).toHaveTextContent(
+      "Documentos: contrato listo · presupuesto no subido · cronograma no subido",
+    );
+    expect(screen.getByRole("link", { name: /ver coherencia/i })).toHaveAttribute("href", "/projects/proj_real_001/coherence");
+    expect(screen.queryByText(/indicadores del proyecto/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/documentos para evaluar la coherencia/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/alertas recientes/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/pendiente de aprobación/i)).not.toBeInTheDocument();
+  });
+
+  it("B1: contract-only Resumen shows the exposure index (validated and projected) and no Coherence score", () => {
+    const rows = [
+      ["SCOPE", null, null, "INSUFFICIENT_EVIDENCE"], ["BUDGET", 28.6, 39.8, null], ["TIME", 11.3, 11.3, null],
+      ["TECHNICAL", null, null, "INSUFFICIENT_EVIDENCE"], ["LEGAL", 44.9, 58.7, null], ["QUALITY", null, 9.5, "PENDING_APPROVAL"],
+    ] as const;
+    getDashboardMock.mockReturnValue({
+      data: {
+        project_id: "proj_real_001", coherence_score: null, sub_scores: {}, alert_count: 0, document_count: 1,
+        evaluation_is_stale: false,
+        exposure: {
+          validated: 37.6, projected: 51.9, pending_reason: null,
+          unscored_pending_count: 2, coverage_incomplete: true, unexamined_pages: 4,
+          sub_scores: rows.map(([dimension, validated, projected, pending_reason]) => ({ dimension, validated, projected, pending_reason })),
+        },
+      },
+      isLoading: false,
+      error: null,
+    });
+    listProjectAlertsMock.mockReturnValue({ data: { items: [] }, isLoading: false, error: null });
+    useSelectiveRunMock.mockReturnValue({ selective: true, isLoading: false, byDocument: new Map(), pendingDecisions: 20 });
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc-contract", name: "Contract.pdf", type: "contract", fileSize: 1, status: "processing", lifecycleStatus: "review_required" }],
+      loading: false, error: null, refetch: vi.fn(),
+    });
+
+    renderWithProviders(<ProjectOverviewPage />);
+
+    expect(screen.getByTestId("exposure-explainer")).toHaveTextContent(
+      "¿Qué mide? Índice de 0 a 100 que indica el nivel de riesgo identificado en cada área del proyecto; no representa un importe económico ni una probabilidad.",
+    );
+    expect(screen.getByTestId("exposure-validated-help")).toHaveTextContent("Validada: exposición correspondiente a los riesgos ya aceptados o confirmados.");
+    expect(screen.getByTestId("exposure-projected-help")).toHaveTextContent("Proyectada: exposición que incluye también los riesgos identificados pendientes de revisión.");
+    expect(screen.getByRole("region", { name: "Exposición del proyecto" })).toBeInTheDocument();
+    expect(screen.getByTestId("exposure-validated")).toHaveTextContent("37.6");
+    expect(screen.getByTestId("exposure-projected")).toHaveTextContent("51.9");
+    expect(screen.getByTestId("exposure-dimension-BUDGET")).toHaveTextContent("Presupuesto28.639.8");
+    expect(screen.getByTestId("exposure-dimension-SCOPE")).toHaveTextContent("Sin hallazgos en esta área");
+    expect(screen.getByTestId("exposure-unscored")).toHaveTextContent("2 hallazgos pendientes sin gravedad: no incluidos en la proyección.");
+    expect(screen.getByTestId("exposure-coverage-incomplete")).toHaveTextContent("Análisis con páginas no examinadas (4): la exposición puede estar infravalorada.");
+    expect(screen.queryByTestId("overview-coherence-score")).not.toBeInTheDocument();
+    expect(screen.queryByText(/indicadores del proyecto/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("overview-documents-line")).toBeInTheDocument();
   });
 
   it("links to the alerts route from the recent alerts panel", () => {

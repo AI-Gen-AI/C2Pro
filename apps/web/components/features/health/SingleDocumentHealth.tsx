@@ -5,8 +5,8 @@
  *
  * Answers four questions for one uploaded contract: what do I know, what evidence
  * supports it, what is missing, what should I do next. It reads the Health contract
- * published by #581 through the GENERATED client only — there is no second Health API
- * and no parallel data shape.
+ * published by #581 through the generated client, with the additive risk
+ * coverage metadata from #1433.
  *
  * Two product invariants are enforced here, in the render, not merely documented:
  *
@@ -41,6 +41,9 @@ import {
   type HealthVector,
 } from "@/lib/api/generated/models";
 import { useGetProjectHealthApiV1ProjectsProjectIdHealthGet } from "@/lib/api/generated/project-health/project-health";
+import { RiskCoverageSummary, type HealthVectorWithRiskCoverage } from "./RiskCoverageSummary";
+import { HealthB10Dimensions } from "./HealthB10Dimensions";
+import { projectHealthB10 } from "./health-b10-adapter";
 
 const CATEGORY_ORDER: CoherenceCategory[] = [
   CoherenceCategory.SCOPE,
@@ -305,7 +308,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export function SingleDocumentHealth({ projectId }: { projectId: string }) {
-  const { data, isLoading, isError, error } =
+  const { data: response, isLoading, isFetching, isPaused, isError, error } =
     // Health is derived from decisions made elsewhere (an approved revision), so it is revalidated
     // every time the view opens instead of trusting a copy cached for minutes.
     useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId, { query: { refetchOnMount: "always" } });
@@ -345,12 +348,41 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
     );
   }
 
+  const documentHealth = <VerifiedDocumentHealth data={response} projectId={projectId} />;
+  const b10 = projectHealthB10(response, projectId);
+  if (b10.kind === "absent") return documentHealth;
+
+  return (
+    <div className="space-y-5">
+      {isFetching || isPaused ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {isPaused
+            ? "No se han podido actualizar las dimensiones de salud. Comprueba la conexión."
+            : "Actualizando las dimensiones de salud…"}
+        </p>
+      ) : b10.kind === "invalid" ? (
+        <p role="alert" className="text-sm text-muted-foreground">
+          No se pudieron mostrar las dimensiones de salud. Vuelve a abrir la pestaña para intentarlo de nuevo.
+        </p>
+      ) : (
+        <HealthB10Dimensions dimensions={b10.cards} />
+      )}
+      {documentHealth}
+    </div>
+  );
+}
+
+function VerifiedDocumentHealth({ data, projectId }: {
+  data: HealthVectorWithRiskCoverage | undefined;
+  projectId: string;
+}) {
   const coverage = data?.single_document_coverage;
   if (!coverage) {
     // Not evaluated is not the same as evaluated-and-empty; say so rather than
     // rendering six confident "unknown" tiles for an analysis that never ran.
     return (
       <Shell>
+        <RiskCoverageSummary vector={data} />
         <p data-testid="health-unavailable" className="text-sm text-muted-foreground">
           Este proyecto aún no tiene una evaluación del documento. Sube y analiza un
           contrato para ver la cobertura por categoría.
@@ -365,6 +397,7 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
 
   return (
     <Shell>
+      <RiskCoverageSummary vector={data} />
       <GranularityDisclosure
         granularity={data?.single_document_evidence_granularity}
       />

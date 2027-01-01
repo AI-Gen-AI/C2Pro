@@ -9,14 +9,28 @@ from src.analysis.adapters.graph import n4_governed_bridge as bridge
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.core.ai import anthropic_wrapper as wrapper_module
 from src.core.ai.model_router import ModelTier
+from tests.support.document_egress_fakes import admit_mock_wrapper
 
 
 class _MockTransportStop(BaseException):
     """Stop at the transport boundary without invoking fallback or settlement."""
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 @pytest.fixture
 def seam(monkeypatch):
+    admit_mock_wrapper(monkeypatch)
     source = "Clause 1: The contractor shall provide a warranty of 24 months."
     revision, tenant = uuid4(), uuid4()
     authority = SimpleNamespace(revision_id=revision, tenant_id=tenant)
@@ -111,7 +125,7 @@ async def test_effective_a5_bridge_request(monkeypatch, seam, attempt, cap):
     assert req.request_id == str(reservation)
     assert req.model == "claude-sonnet-4-6"
     assert req.tool_choice == {"type": "tool", "name": "record_window_findings"}
-    assert req.metadata["prompt_version"] == "n4-compact-window-v2"
+    assert req.metadata["prompt_version"] == "n4-compact-window-v3"
     assert req.bypass_cache
     assert "n4_reserved_usd" not in req.metadata
 

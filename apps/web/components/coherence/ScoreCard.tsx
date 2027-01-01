@@ -13,29 +13,31 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useCountUp } from '@/hooks/useCountUp';
+import { categoryHasEvidence } from '@/lib/coherence/triad-discrepancies';
 
 const CATEGORY_CONFIG: Record<
   string,
   { icon: LucideIcon; color: string; label: string }
 > = {
-  SCOPE: { icon: Target, color: '#00ACC1', label: 'Scope' },
-  BUDGET: { icon: DollarSign, color: '#6929C4', label: 'Budget' },
-  QUALITY: { icon: CheckCircle, color: '#1192E8', label: 'Quality' },
-  TECHNICAL: { icon: Settings, color: '#005D5D', label: 'Technical' },
+  SCOPE: { icon: Target, color: '#00ACC1', label: 'Alcance' },
+  BUDGET: { icon: DollarSign, color: '#6929C4', label: 'Presupuesto' },
+  QUALITY: { icon: CheckCircle, color: '#1192E8', label: 'Calidad' },
+  TECHNICAL: { icon: Settings, color: '#005D5D', label: 'Técnico' },
   LEGAL: { icon: Scale, color: '#9F1853', label: 'Legal' },
-  TIME: { icon: Clock, color: '#FA4D56', label: 'Time' },
+  TIME: { icon: Clock, color: '#FA4D56', label: 'Plazo' },
 };
 
 function getSeverity(score: number | null) {
   // ADR-009 \u00A718: null evidence is NOT incoherence. Render neutral "Pending"
   // chip with a non-destructive variant. Red is reserved for validated
   // incoherence only.
-  if (score === null) {
-    return { label: 'Pending', variant: 'outline' as const, shape: '\u25CB' };
+  // An exact 0 is the engine's placeholder for a category with no evidence (computed scores are floored above 0).
+  if (!categoryHasEvidence(score)) {
+    return { label: 'Sin datos suficientes', variant: 'outline' as const, shape: '\u25CB' };
   }
-  if (score >= 80) return { label: 'Good', variant: 'success' as const, shape: '\u25CF' };
-  if (score >= 60) return { label: 'Warning', variant: 'warning' as const, shape: '\u25C6' };
-  return { label: 'Critical', variant: 'destructive' as const, shape: '\u25B2' };
+  if (score >= 80) return { label: 'Bien', variant: 'success' as const, shape: '\u25CF' };
+  if (score >= 60) return { label: 'Atención', variant: 'warning' as const, shape: '\u25C6' };
+  return { label: 'Crítico', variant: 'destructive' as const, shape: '\u25B2' };
 }
 
 interface ScoreCardProps {
@@ -58,8 +60,9 @@ export function ScoreCard({
   onClick,
 }: ScoreCardProps) {
   const config = CATEGORY_CONFIG[category] ?? CATEGORY_CONFIG.SCOPE;
+  const hasEvidence = categoryHasEvidence(score);
   const severity = getSeverity(score);
-  const animated = useCountUp(score);
+  const animated = useCountUp(hasEvidence ? score : null);
   const displayScore = animated === null ? '\u2014' : animated;
   const Icon = config.icon;
 
@@ -68,7 +71,8 @@ export function ScoreCard({
       className={cn(
         'cursor-pointer transition-all duration-200 hover:shadow-md',
         'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2',
-        selected && 'ring-1'
+        selected && 'ring-1',
+        !hasEvidence && 'bg-muted/30 text-muted-foreground'
       )}
       style={{
         borderColor: selected ? config.color : undefined,
@@ -78,7 +82,7 @@ export function ScoreCard({
       onClick={onClick}
       tabIndex={0}
       role="button"
-      aria-label={`${config.label} score ${score === null ? 'pending' : `${score}/100`}, ${alertCount === null ? 'alert count unknown' : `${alertCount} alerts`}, ${severity.label}`}
+      aria-label={`${config.label}: ${!hasEvidence ? 'sin datos suficientes' : `${score}/100`}, ${alertCount === null ? 'número de alertas desconocido' : `${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'}`}, ${severity.label}`}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -105,7 +109,7 @@ export function ScoreCard({
               {displayScore}
             </span>
             <span className="text-[11px] text-muted-foreground">
-              {score === null ? 'pending' : '/100'}
+              {!hasEvidence ? 'sin datos' : '/100'}
             </span>
           </div>
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -117,7 +121,10 @@ export function ScoreCard({
           </div>
         </div>
 
-        <Badge variant={severity.variant} className="shrink-0 gap-1 text-[11px]">
+        <Badge
+          variant={severity.variant}
+          className={cn('shrink-0 gap-1 text-[11px]', !hasEvidence && 'border-transparent bg-muted text-muted-foreground')}
+        >
           <span aria-hidden>{severity.shape}</span>
           {severity.label}
         </Badge>
@@ -125,7 +132,7 @@ export function ScoreCard({
         {alertCount !== null && alertCount > 0 && (
           <span
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-destructive/10 font-mono text-[11px] font-semibold text-destructive"
-            aria-label={`${alertCount} alerts`}
+            aria-label={`${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'}`}
           >
             {alertCount}
           </span>

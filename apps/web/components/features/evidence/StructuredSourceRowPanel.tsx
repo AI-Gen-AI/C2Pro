@@ -97,9 +97,6 @@ export function StructuredSourceRowPanel({
           <p data-testid="structured-source-family">
             {FAMILY_LABEL[query.data.family]} · versión {query.data.rev_no}
           </p>
-          <p className="text-muted-foreground">
-            Versión <span className="font-mono">{query.data.revision_id}</span>
-          </p>
           <p className="text-muted-foreground" data-testid="structured-source-sha">
             SHA-256 <span className="break-all font-mono">{query.data.blob_sha256}</span>
           </p>

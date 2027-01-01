@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { ReviewFindingsPanel } from '@/components/features/review/ReviewFindingsPanel';
 import { useReviewCapabilities } from '@/components/features/review/useReviewCapabilities';
 import { ReviewItemCard } from '@/components/features/review/ReviewItemCard';
+import { ReviewQueueFeedback } from '@/components/features/review/ReviewQueueFeedback';
 import { REVIEW_COPY, evaluatedReviewConfidence } from '@/components/features/review/review-copy';
 import {
   Dialog,
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { useProject } from '@/hooks/useProject';
 import { showToast } from '@/lib/ui/toast';
+import { deadlineQueryKey } from '@/lib/alerts/deadline-query-key';
 import {
   useListReviewQueueApiV1HitlQueueGet,
   useApproveItemApiV1HitlQueueItemIdApprovePost,
@@ -38,7 +40,7 @@ import { DecideStructuredSourceTrustBodyDecision } from '@/lib/api/generated/mod
 import { ReviewStatus } from '@/lib/api/generated/models/reviewStatus';
 import { getGetProjectHealthApiV1ProjectsProjectIdHealthGetQueryKey } from '@/lib/api/generated/project-health/project-health';
 import { TechnicalDetail } from '@/components/ui/technical-detail';
-import { friendlyError, technicalText } from '@/lib/ui/user-messages';
+import { friendlyError, severityLabelEs, technicalText } from '@/lib/ui/user-messages';
 import {
   getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey,
   getGetCoherenceDashboardApiV1CoherenceDashboardProjectIdGetQueryKey,
@@ -197,11 +199,11 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
   // A review decision changes the document's lifecycle (it resumes or needs changes). The Documents
   // list is cached for minutes and stops polling on a "review required" row, so without this it
   // keeps showing the pre-decision state until a manual reload.
-  // HITL can change trusted document lifecycle AND Health/Coherence. Keep all
-  // three views synchronized after the server records a decision; no automatic
-  // Score or analysis-complete claim is made by these cache invalidations.
+  // A decision can change the authoritative contract dates, Health and Coherence.
+  // Refresh their caches without assuming that asynchronous analysis has completed.
   const refreshProjectAfterDecision = () => {
     void queryClient.invalidateQueries({ queryKey: ['project-documents', projectId] });
+    void queryClient.invalidateQueries({ queryKey: deadlineQueryKey(projectId) });
     void queryClient.invalidateQueries({
       queryKey: getGetProjectHealthApiV1ProjectsProjectIdHealthGetQueryKey(projectId),
     });
@@ -262,7 +264,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
     [projectId, pageLimit, statusFilter],
   );
 
-  const { data: queueData, isLoading, error, refetch } =
+  const { data: queueData, isLoading, isFetching, error, refetch } =
     // A new revision of an already-reviewed document opens a NEW review row. The queue is cached for
     // minutes, so opening the page must always ask the server instead of showing the previous
     // (already decided) queue with nothing left to approve.
@@ -494,23 +496,10 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
 
   if (selectiveView && !isLoading && !error && items.length === 0) return null;
 
-  if (isLoading) {
-    if (selectiveView) return null;
-    return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground" data-testid="review-loading">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        Cargando la cola de revisión...
-      </div>
-    );
-  }
+  if (isLoading) return selectiveView ? null : <ReviewQueueFeedback state="loading" />;
 
   if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center py-24 text-destructive" data-testid="review-error" role="alert">
-        {friendlyError(error, 'No se pudo cargar la cola de revisión')}
-        <TechnicalDetail error={error} />
-      </div>
-    );
+    return <ReviewQueueFeedback state="error" error={error} fetching={isFetching} onRetry={() => void refetch()} />;
   }
 
   return (
@@ -563,8 +552,8 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
               <p className="mt-1 text-xs text-muted-foreground" data-testid="review-receipt-server-status">
                 {lastChecked
                   ? serverStatus
-                    ? `Estado en el servidor a las ${lastChecked.toLocaleTimeString()}: ${serverStatus}.`
-                    : `Comprobado a las ${lastChecked.toLocaleTimeString()}: esta revisión no se encontró en la cola del proyecto.`
+                    ? `Estado en el servidor a las ${lastChecked.toLocaleTimeString('es-ES')}: ${serverStatus}.`
+                    : `Comprobado a las ${lastChecked.toLocaleTimeString('es-ES')}: esta revisión no se encontró en la cola del proyecto.`
                   : serverStatus
                     ? `Estado en el servidor: ${serverStatus}.`
                     : 'Aún no se ha comprobado.'}
@@ -628,9 +617,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
 
       {/* Queue List */}
       {items.length === 0 ? (
-        <div className="rounded-lg border bg-card p-12 text-center text-muted-foreground" data-testid="review-empty">
-          No hay elementos de revisión
-        </div>
+        <ReviewQueueFeedback state="empty" projectId={projectId} filtered={statusFilter !== 'all'} onReset={() => setFilter('all')} />
       ) : (
         <div className="space-y-3" data-testid="review-queue">
           {items.map((item) => (
@@ -697,7 +684,7 @@ function LegacyReviewPage({ selectiveView = false }: Readonly<{ selectiveView?: 
               <div>
                 <span className="font-medium">Impacto:</span>{' '}
                 <Badge className={impactColor(modal.item.impact_level)}>
-                  {modal.item.impact_level}
+                  {severityLabelEs(modal.item.impact_level)}
                 </Badge>
               </div>
               <div>
@@ -831,7 +818,7 @@ export default function ReviewPage() {
   if (!selective) return <LegacyReviewPage />;
   return (
     <div className="space-y-8" data-testid="review-selective">
-      <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+      <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
         required={pilot.needsDocumentChoice ?? false} />
       {pilot.report ? <SelectiveReview key={pilot.report.documentId ?? 'doc'} projectId={projectId} report={pilot.report} /> : null}
       <LegacyReviewPage selectiveView />

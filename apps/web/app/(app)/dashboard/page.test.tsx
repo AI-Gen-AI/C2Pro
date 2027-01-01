@@ -84,7 +84,7 @@ describe("AppDashboardPage", () => {
     });
 
     expect(
-      screen.getByRole("link", { name: /back to projects/i }),
+      screen.getByRole("link", { name: /volver a proyectos/i }),
     ).toHaveAttribute("href", "/projects");
   });
 
@@ -102,9 +102,9 @@ describe("AppDashboardPage", () => {
       expect(getProjectsMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByText(/no projects yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/aún no hay proyectos/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /create project/i }),
+      screen.getByRole("link", { name: /crear proyecto/i }),
     ).toHaveAttribute("href", "/projects");
   });
 
@@ -122,9 +122,9 @@ describe("AppDashboardPage", () => {
       expect(getProjectsMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByRole("heading", { name: /get started fast/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /empieza en un minuto/i })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /start with sample project/i }),
+      screen.getByRole("button", { name: /empezar con un proyecto de ejemplo/i }),
     ).toBeInTheDocument();
   });
 
@@ -151,7 +151,7 @@ describe("AppDashboardPage", () => {
       expect(getSummaryMock).toHaveBeenCalledWith("project-1");
     });
 
-    expect(screen.queryByText(/no projects yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/aún no hay proyectos/i)).not.toBeInTheDocument();
   });
 
   it("shows the load error box for real failures, not the zero-projects state", async () => {
@@ -164,49 +164,59 @@ describe("AppDashboardPage", () => {
     renderWithProviders(<AppDashboardPage />);
 
     await waitFor(() => {
-      expect(screen.getByText(/network down/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/no se pudieron cargar los datos del panel/i),
+      ).toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: /reintentar/i })).toBeInTheDocument();
 
     expect(
-      screen.queryByRole("link", { name: /create project/i }),
+      screen.queryByRole("link", { name: /crear proyecto/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("redirects c2pro admins to the admin workspace from the dashboard route", async () => {
-    useAuthMock.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      userRole: "c2pro_admin",
-    });
+  it.each(["c2pro_admin", "tenant_admin"])(
+    "does not redirect %s to non-existent /admin routes and loads the dashboard",
+    async (userRole) => {
+      useAuthMock.mockReturnValue({
+        isAuthenticated: true,
+        isLoading: false,
+        userRole,
+      });
+      useAuthStoreMock.mockImplementation(
+        (selector: (state: { token: string | null }) => unknown) =>
+          selector({ token: "token-123" }),
+      );
+      getProjectsMock.mockResolvedValue([]);
+
+      renderWithProviders(<AppDashboardPage />);
+
+      await waitFor(() => {
+        expect(getProjectsMock).toHaveBeenCalledTimes(1);
+      });
+      expect(replaceMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("retries the load from the error box", async () => {
     useAuthStoreMock.mockImplementation(
       (selector: (state: { token: string | null }) => unknown) =>
         selector({ token: "token-123" }),
     );
-
-    renderWithProviders(<AppDashboardPage />);
-
-    await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/admin/c2pro");
-    });
-    expect(getProjectsMock).not.toHaveBeenCalled();
-  });
-
-  it("redirects tenant admins to the tenant admin workspace from the dashboard route", async () => {
-    useAuthMock.mockReturnValue({
-      isAuthenticated: true,
-      isLoading: false,
-      userRole: "tenant_admin",
-    });
-    useAuthStoreMock.mockImplementation(
-      (selector: (state: { token: string | null }) => unknown) =>
-        selector({ token: "token-123" }),
+    getProjectsMock.mockRejectedValueOnce(new Error("Network down"));
+    getProjectsMock.mockResolvedValueOnce([]);
+    sessionStorage.setItem(
+      "s3-11-onboarding-preference",
+      JSON.stringify({ dismissed: true, resumeLater: false }),
     );
 
     renderWithProviders(<AppDashboardPage />);
 
+    const retry = await screen.findByRole("button", { name: /reintentar/i });
+    retry.click();
+
     await waitFor(() => {
-      expect(replaceMock).toHaveBeenCalledWith("/admin/tenant");
+      expect(getProjectsMock).toHaveBeenCalledTimes(2);
     });
-    expect(getProjectsMock).not.toHaveBeenCalled();
   });
 });

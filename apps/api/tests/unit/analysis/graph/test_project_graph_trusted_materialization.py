@@ -226,3 +226,78 @@ async def test_alert_correlation_is_explicitly_pending_until_alerts_integration(
     node = result["node_results"][0]
     assert node.status is NodeStatus.SKIPPED
     assert node.degradation_reason == "alert correlation integration unavailable"
+
+
+@pytest.mark.asyncio
+async def test_graph_snapshot_accepts_b10_source_binding_without_changing_v0():
+    """TS-UD-HEALTH-B10-006: the graph path pins B10 and still deduplicates a retry."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from src.analysis.adapters.graph.project_graph import write_snapshot
+    from src.health.application.b10_scoring import B10ScoringService
+    from src.health.domain.b10 import BudgetComparison, MoneyEvidence, RevisionEvidence
+
+    project, tenant = uuid4(), uuid4()
+    source, forecast = uuid4(), uuid4()
+
+    class Snapshots:
+        def __init__(self):
+            self.rows = []
+
+        async def latest(self, *_args):
+            return self.rows[-1] if self.rows else None
+
+        async def append_snapshot(self, value):
+            self.rows.append(value)
+            return value
+
+    class Cost:
+        total = Decimal(106)
+        forecast_revision = forecast
+        cutoff = None
+
+        async def read_cost(self, project_id, tenant_id, cutoff):
+            assert (project_id, tenant_id) == (project, tenant)
+            self.cutoff = self.cutoff or cutoff
+            before = RevisionEvidence(
+                revision_id=source, locator="Budget!F5", observed_at=self.cutoff
+            )
+            after = RevisionEvidence(
+                revision_id=self.forecast_revision, locator="Forecast!F5", observed_at=self.cutoff
+            )
+            return BudgetComparison(
+                contracted=MoneyEvidence(amount=Decimal(100), currency="EUR", source=before),
+                forecast=MoneyEvidence(amount=self.total, currency="EUR", source=after),
+                forecast_update_due_at=self.cutoff + timedelta(days=1),
+                totals_complete=True,
+                scope_reconciled=True,
+                tax_basis_matches=True,
+            )
+
+    cost, repo = Cost(), Snapshots()
+    v0_health = {"composite_score": 87, "dimensions": [{"dimension": "risk", "score": 87}]}
+    state = {
+        "project_id": project,
+        "tenant_id": tenant,
+        "trigger_event_id": None,
+        "artifacts": [],
+        "coherence_result": ProjectCoherenceResult(
+            overall_score=None, signal_count=0, finding_count=0, artifact_count=0, llm_on=False
+        ),
+        "health_result": v0_health,
+        "snapshot_repository": repo,
+        "b10_scoring": B10ScoringService(cost=cost),
+    }
+    first = await write_snapshot(state)
+    assert repo.rows[0].health_vector["b10"]["cost"]["score"] == 40
+    assert {
+        key: value for key, value in repo.rows[0].health_vector.items() if key != "b10"
+    } == v0_health
+    second = await write_snapshot(state)
+    assert first["snapshot_id"] == second["snapshot_id"]
+    cost.total = Decimal(110)
+    cost.forecast_revision = uuid4()
+    third = await write_snapshot(state)
+    assert third["snapshot_id"] != first["snapshot_id"]
+    assert repo.rows[-1].health_vector["b10"]["cost"]["score"] == 0

@@ -89,6 +89,7 @@ class ReviewItemResponse(BaseModel):
     # reject routes answer 409); ``candidate_binding`` is the exact id/version/hash to decide.
     trust_kind: Literal["structured_source"] | None = None
     candidate_binding: dict[str, Any] | None = None
+    health_use: dict[str, Any] | None = None
 
     class Config:
         from_attributes = True

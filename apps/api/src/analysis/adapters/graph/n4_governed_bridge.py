@@ -40,6 +40,8 @@ from src.analysis.domain.n4_reference_register import build_reference_register
 from src.analysis.domain.n4_source_windows import plan_n4_source_windows
 from src.analysis.domain.risk_provenance import classify_quote
 from src.core.ai.anthropic_wrapper import AnthropicWrapper
+from src.core.ai.document_egress import bind_document_egress
+from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 from src.core.ai.model_router import ModelTier
 from src.core.database import get_session_factory
 from src.core.processing_authority import ProcessingStage, current_authority
@@ -106,6 +108,12 @@ def _identity(state: Mapping[str, Any]) -> tuple[Any, UUID, str]:
     return authority, project, projection
 
 
+# A short contract (about 8-12 pages) fits in one window, so the model can see
+# contradictions between distant clauses (e.g. a period in the conditions vs the
+# milestone table). The per-window escrow still bounds each call's cost.
+N4_GRAPH_MAX_WINDOW_CHARS = 32_000
+
+
 def _limits() -> tuple[Decimal, Decimal, int, int]:
     try:
         run = Decimal(os.environ["C2PRO_N4_GRAPH_RUN_USD"])
@@ -117,7 +125,7 @@ def _limits() -> tuple[Decimal, Decimal, int, int]:
     if (
         not run.is_finite() or not call.is_finite()
         or run <= 0 or call <= 0 or call > run or run > Decimal("10")
-        or call > Decimal("1") or max_chars < 1000 or max_chars > 20_000
+        or call > Decimal("1") or max_chars < 1000 or max_chars > N4_GRAPH_MAX_WINDOW_CHARS
         or overlap < 0 or overlap >= max_chars // 3
     ):
         raise N4GraphBridgeBlocked("N4 cost or source window policy outside allowed bounds")
@@ -338,6 +346,7 @@ def assess_n4_run(
     reservations: Sequence[Mapping[str, Any]],
     source_sha256: str,
     page_spans: Sequence[Any] | None = None,
+    global_review_snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return N4Coverage for a reviewable run or raise ``N4RunIncomplete``.
 
@@ -365,8 +374,30 @@ def assess_n4_run(
         and outcome.examined_windows == len(examined)
     )
     terminal = bool(windows) and len(examined) + len(blocked) == len(windows)
+    from src.analysis.application.n4_directed_coverage import CLOSED_RECOVERY_STOPS
+
+    diagnostic = global_review_snapshot.get("diagnostics") if global_review_snapshot else None
+    # The global engine has one physical window. A verified settled partial
+    # checkpoint may contain useful findings even though that window is not
+    # EXAMINED. Never pass this exception to legacy whole-artifact approval.
+    partial_global = bool(
+        global_review_snapshot and isinstance(diagnostic, dict)
+        and global_review_snapshot.get("engine") == "review_global_v1"
+        and global_review_snapshot.get("run_id") == str(outcome.run_id)
+        and global_review_snapshot.get("source_sha256") == source_sha256
+        and global_review_snapshot.get("complete") is False
+        and global_review_snapshot.get("open_reservations") == 0
+        and diagnostic.get("coverage_problem") in CLOSED_RECOVERY_STOPS
+        and diagnostic.get("section_coverage")
+        and outcome.status == "PARTIAL"
+        and outcome.coverage_status == N4CoverageStatus.COMPLETE_WITH_GAPS
+        and expected_total == 1 and len(blocked) == 1
+        and blocked[0].get("blocked_reason") in CLOSED_RECOVERY_STOPS
+        and outcome.settled_receipt_windows == 1 and outcome.persisted_result_windows == 1
+        and reservations and all(r.get("status") == "SETTLED" for r in reservations)
+    )
     if (
-        not ledger_consistent or not terminal or inflight or not examined
+        not ledger_consistent or not terminal or inflight or (not examined and not partial_global)
         or int(outcome.persisted_result_windows) < 1
     ):
         raise N4RunIncomplete(
@@ -401,6 +432,8 @@ def assess_n4_run(
         total_windows=expected_total, examined_windows=len(examined),
         gap_windows=gap_windows,
     )
+    if partial_global:
+        status = N4CoverageStatus.COMPLETE_WITH_GAPS
     if status is N4CoverageStatus.INCOMPLETE:  # defensive: unreachable if terminal
         raise N4RunIncomplete(
             run_id=outcome.run_id, status=outcome.status,
@@ -419,6 +452,8 @@ def assess_n4_run(
         "examined_windows": len(examined),
         "gap_windows": gap_windows,
         "gaps": gaps,
+        **({"global_partial_coverage": True, "section_coverage": diagnostic["section_coverage"]}
+           if partial_global and isinstance(diagnostic, dict) else {}),
     }
 
 
@@ -902,7 +937,7 @@ async def _run_global_in_graph(
     async with httpx.AsyncClient(
         headers={"Authorization": f"Bearer {key}"},
         timeout=httpx.Timeout(settings.timeout_s, connect=min(15, settings.timeout_s)),
-        follow_redirects=False, transport=httpx.AsyncHTTPTransport(retries=0),
+        follow_redirects=False, trust_env=False, transport=httpx.AsyncHTTPTransport(retries=0, trust_env=False),
     ) as client:
         report = await run_global_review(
             ledger=ledger, provider=OpenAIReviewProvider(client, settings.route),
@@ -916,16 +951,24 @@ async def _run_global_in_graph(
 
 async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
     """Run N4 against exact N2 source; sanitize the entire opt-in global path."""
+    if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
+        raise N4GraphBridgeBlocked("N4 graph ledger is disabled")
+    if os.getenv("C2PRO_AI_MOCK") == "1":
+        raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     global_engine = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
-    if not global_engine:
-        return await _run_governed_n4_in_graph(state, global_engine=False)
+    path = EgressPath.N4_GLOBAL if global_engine else EgressPath.N4_DIRECT
     try:
-        return await _run_governed_n4_in_graph(state, global_engine=True)
+        async with bind_document_egress(state, path):
+            return await _run_governed_n4_in_graph(state, global_engine=global_engine)
+    except EgressBlocked:
+        raise
     except N4GraphBridgeBlocked as exc:
         # Internal bounded errors (including N4RunIncomplete) retain their
         # type and structured fields, but never a raw chained exception.
         raise exc from None
     except Exception as exc:
+        if not global_engine:
+            raise
         # Covers preflight, generation, ledger reads and candidate projection.
         raise N4GraphBridgeBlocked(f"global review failed: {type(exc).__name__}") from None
 
@@ -933,10 +976,6 @@ async def run_governed_n4_in_graph(state: Mapping[str, Any]) -> dict[str, Any]:
 async def _run_governed_n4_in_graph(
     state: Mapping[str, Any], *, global_engine: bool,
 ) -> dict[str, Any]:
-    if os.getenv("C2PRO_N4_GRAPH_LEDGER_ENABLED") != "1":
-        raise N4GraphBridgeBlocked("N4 graph ledger is disabled")
-    if os.getenv("C2PRO_AI_MOCK") == "1":
-        raise N4GraphBridgeBlocked("N4 governed graph refuses mock model mode")
     authority, project_id, source_text = _identity(state)
     run_cap, per_call, chars, overlap = _limits()
     review_diagnostics = None
@@ -1012,9 +1051,14 @@ async def _run_governed_n4_in_graph(
     windows, reservations = await _load_run_ledger(
         authority.tenant_id, outcome.run_id,
     )
+    from src.analysis.domain.selective_review import enabled as selective_enabled
+
     coverage = assess_n4_run(
         outcome=outcome, windows=windows, reservations=reservations,
         source_sha256=source_sha256, page_spans=spans,
+        **({"global_review_snapshot": review_diagnostics}
+           if global_engine and selective_enabled() and state.get("doc_type") in {"contract", "other"}
+           else {}),
     )
     if outcome.status == "COMPLETE" and (
         coverage["status"] != N4CoverageStatus.COMPLETE.value

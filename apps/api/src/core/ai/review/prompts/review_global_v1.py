@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.analysis.domain.n4_compact_window_response import EPC_CONTROL_DIMENSIONS
 
-PROMPT_VERSION = "review-global-v1"
+PROMPT_VERSION = "review-global-v1-directed-coverage-v4"
 PLAYBOOK_DIR = Path(__file__).resolve().parent.parent / "playbook"
 CORE_PLAYBOOK_PATH = PLAYBOOK_DIR / "core_general.yaml"
 PAGE_MARKER = "<<<PAGINA {n}>>>"
@@ -60,7 +60,7 @@ class _Strict(BaseModel):
 
 
 class Quote(_Strict):
-    text: str = Field(description="Copia literal exacta del documento, sin parafrasear.")
+    text: str = Field(description="Copia literal exacta en el idioma del documento, sin traducción ni paráfrasis.")
     page: int = Field(description="Número de la marca <<<PAGINA n>>> donde empieza la cita.")
     clause_ref: str | None = Field(
         description="Cláusula o anexo, tal como aparece en el documento."
@@ -94,8 +94,17 @@ class ControlCoverage(_Strict):
     note: str = Field(description="Una frase en español que justifica el estado.")
 
 
+class ExaminedPageRange(_Strict):
+    page_start: int
+    page_end: int
+
+
 class ReviewGlobalOutput(_Strict):
     document_examined_completely: bool
+    examined_page_ranges: list[ExaminedPageRange] = Field(
+        default_factory=list,
+        description="Rangos inclusivos de páginas físicas íntegramente leídas; no incluyas páginas omitidas.",
+    )
     findings: list[ReviewFinding]
     control_coverage: list[ControlCoverage] = Field(
         description="Exactamente un registro por control EPC-01..EPC-20."
@@ -315,7 +324,8 @@ máxima es NINGUNA no crees hallazgo, solo márcalo AUSENTE en la cobertura.
 
 REGLAS DE EVIDENCIA (obligatorias)
 5. Cada cita es una COPIA LITERAL EXACTA del documento: mismas palabras, números, signos y \
-negaciones. Nunca parafrasees, resumas ni completes una cita. Incluye la frase entera con \
+negaciones. No traduzcas citas del inglés ni de ningún otro idioma. Nunca parafrasees, \
+resumas ni completes una cita. Incluye la frase entera con \
 todas sus cifras, porcentajes, excepciones y condiciones. Si una frase continúa en la \
 página siguiente, cita solo la parte de la página indicada.
 6. No inventes cifras, cláusulas ni obligaciones que no estén citadas. Si un importe se \
@@ -324,13 +334,29 @@ retraso posibles = porcentaje del precio expuesto).
 7. Separa lo que el documento dice (citas) de tu interpretación (análisis).
 
 SEVERIDAD (desde el punto de vista del contratista)
+Pregunta de control para CRITICA: "¿recomendaría un director de compras con experiencia NO \
+firmar ni adjudicar sin cambiar esto?". Si la respuesta honesta es "se negocia, pero se \
+podría firmar", NO es CRITICA.
 - CRITICA: solo si se cumple una línea "Crítico si" del control, o hay exposición económica \
 sin límite, pérdida de derechos esenciales (cobro, prórroga, resolución) o contradicción \
-que impide saber qué se ha pactado en precio, plazo o alcance.
+que impide saber qué se ha pactado en precio, plazo o alcance; y además supera la pregunta \
+de control. Las cláusulas habituales en contratos EPC aunque desfavorables (preavisos de \
+reclamación de 28 días, lista cerrada de fuerza mayor, aval de anticipo a primer \
+requerimiento, compensación de penalizaciones contra pagos) son ALTA salvo que el texto \
+concreto las agrave más allá de la práctica de mercado, y entonces explícalo en el análisis.
 - ALTA: exposición económica relevante y probable, o carga desequilibrada que conviene \
 negociar antes de firmar.
 - MEDIA: riesgo real pero acotado o poco probable.
 - BAJA: mejora de redacción o riesgo menor.
+- Calibración: aplica la pregunta de control a cada hallazgo CRITICA y rebaja a ALTA los que \
+no la superen. No rebajes una CRITICA real.
+
+COMPLETITUD
+- La calibración de severidad nunca reduce el número de problemas que reportas.
+- Reporta cada problema material como hallazgo propio, también los de severidad MEDIA y BAJA.
+- No fusiones problemas que surgen de obligaciones o cláusulas distintas.
+- Para cada uno de los 20 controles EPC, considera todas las cláusulas relevantes antes de \
+concluir.
 
 CALIDAD Y RUIDO
 - Un hallazgo por problema. Si el mismo problema aparece en varias cláusulas, agrúpalo con \
@@ -341,13 +367,19 @@ importes o plazos va al control de la materia, no a EPC-20.
 de estilo sin efecto.
 - No hay número máximo de hallazgos: incluye todos los que cumplan estas reglas.
 - negotiation_ask debe ser concreta y aplicable (qué cambio de texto o de cifra pedir).
-- Todo el texto de salida, en español.
+- Escribe el análisis en español, al igual que el título, la propuesta de negociación y las notas. \
+Conserva en su idioma original las citas, las referencias a cláusulas y los nombres de anexos.
 
 COBERTURA
 - control_coverage: un registro por cada control EPC-01 a EPC-20, con su estado: CONFORME, \
-CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA.
-- document_examined_completely = false si no has podido leer alguna parte; nunca lo \
-pongas en true si no es cierto.
+CON_RIESGO, AUSENTE, EN_DOCUMENTO_NO_APORTADO o NO_APLICA. CON_RIESGO si el control \
+tiene al menos un hallazgo RIESGO o INCOHERENCIA de CUALQUIER severidad. CONFORME solo si el \
+control se ha examinado y no tiene ningún hallazgo RIESGO ni INCOHERENCIA.
+- examined_page_ranges: rangos inclusivos de páginas físicas íntegramente leídas. No incluyas \
+páginas parcialmente leídas, omitidas ni páginas que solo aparecen en un índice.
+- document_examined_completely = false si no has podido leer alguna parte del cuerpo recibido; \
+nunca lo pongas en true si no es cierto. En un pase dirigido, la cobertura se refiere al cuerpo \
+dirigido, conserva los números físicos y no declares ausencias de todo el documento.
 
 PLAYBOOK (controles genéricos; aplícalos al texto, no los des por presentes; las líneas \
 marcadas [pack …] son propias del sector del proyecto)

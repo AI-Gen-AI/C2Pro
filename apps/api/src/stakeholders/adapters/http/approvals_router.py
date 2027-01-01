@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.approval import ApprovalStatus
 from src.core.database import get_session
 from src.core.security import CurrentTenantId, CurrentUserId
+from src.stakeholders.adapters.http.router import require_stakeholder_editor
 from src.stakeholders.adapters.persistence.sqlalchemy_stakeholder_repository import (
     SqlAlchemyStakeholderRepository,
 )
@@ -64,6 +65,7 @@ def get_review_use_case(
     "/{resource_type}/{resource_id}",
     response_model=ApprovalResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_stakeholder_editor)],
     summary="Approve, reject, or correct AI-generated resources",
 )
 async def review_resource(

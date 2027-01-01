@@ -142,7 +142,15 @@ class TestRouterNodeThinDelegation:
 
     @pytest.mark.asyncio
     async def test_delegates_to_use_case_when_unknown(self, monkeypatch) -> None:
+        from contextlib import asynccontextmanager
+
         from src.analysis.adapters.graph import nodes
+
+        @asynccontextmanager
+        async def isolated_admission(_state, _path):
+            yield
+
+        monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
 
         ai = _FakeAI(payload={"doc_type": "budget"})
         monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai, raising=False)
@@ -986,6 +994,18 @@ class TestSaveToDbNodeShortCircuit:
 
 
 class TestExtractorAIToolDelegation:
+    @pytest.fixture(autouse=True)
+    def isolate_disclosure_port(self, monkeypatch):
+        from contextlib import asynccontextmanager
+
+        from src.analysis.adapters.graph import nodes
+
+        @asynccontextmanager
+        async def isolated_admission(_state, _path):
+            yield
+
+        monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
+
     @pytest.mark.asyncio
     async def test_risk_extractor_uses_tool_registry(self, monkeypatch) -> None:
         from src.analysis.adapters.graph import nodes

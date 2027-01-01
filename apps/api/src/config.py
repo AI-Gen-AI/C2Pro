@@ -307,6 +307,7 @@ class Settings(BaseSettings):
     # persist REAL RAG chunks -- that is the seam that failed in production -- so
     # only the provider network call is replaced, never the chunking or the write.
     embeddings_mock: bool = Field(default=False, validation_alias="C2PRO_EMBEDDINGS_MOCK")
+    rag_embeddings_local: bool = Field(default=False, validation_alias="C2PRO_RAG_EMBEDDINGS_LOCAL")
     # Operator override that routes past the HITL gate. A run that skips the
     # interrupt still leaves a PROPOSED (untrusted) candidate, but one with no
     # resumable interrupt -- no canonical approval can ever reach it. Forbidden
@@ -335,6 +336,11 @@ class Settings(BaseSettings):
     sentry_dsn: str | None = Field(default=None, description="Sentry DSN para error tracking")
     sentry_environment: str | None = None
     sentry_traces_sample_rate: float = Field(default=0.1, ge=0, le=1)
+
+    # Operational alerts: shared secret the pilot watchdog presents to read
+    # GET /health/telemetry. Unset means the endpoint answers 404 and no
+    # traffic aggregate is exposed.
+    ops_telemetry_token: str | None = Field(default=None, validation_alias="OPS_TELEMETRY_TOKEN")
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -463,6 +469,18 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         """Verifica si está en desarrollo."""
         return self.environment == "development"
+
+    @property
+    def local_auth_enabled(self) -> bool:
+        """Si el backend sirve su propia autenticación (registro y login propios, JWT local).
+
+        Sólo en desarrollo y pruebas, y sólo si el entorno se declaró de forma explícita: sin
+        declarar, cuenta como cerrado. En el resto de entornos la identidad la resuelve el
+        proveedor externo y estos endpoints no se sirven.
+        """
+        if "environment" not in self.model_fields_set:
+            return False
+        return self.environment in {"development", "test"}
 
     @property
     def max_upload_size_bytes(self) -> int:

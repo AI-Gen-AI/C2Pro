@@ -285,7 +285,7 @@ export function EntityValidationCard({
               <p>¿Seguro que quieres aprobar este elemento extraído?</p>
               <div className="mt-3 p-3 bg-muted rounded-lg">
                 <p className="font-medium text-sm text-foreground">
-                  {entity.type}
+                  {entityTypeLabel(entity.type)}
                 </p>
                 <p className="text-sm mt-1" data-contract-text>
                   {entity.text.substring(0, 150)}...
@@ -357,7 +357,7 @@ export function EntityValidationCard({
               <p>¿Seguro que quieres rechazar este elemento extraído?</p>
               <div className="mt-3 p-3 bg-muted rounded-lg">
                 <p className="font-medium text-sm text-foreground">
-                  {entity.type}
+                  {entityTypeLabel(entity.type)}
                 </p>
                 <p className="text-sm mt-1" data-contract-text>
                   {entity.text.substring(0, 150)}...

@@ -9,6 +9,15 @@
  * - `selective_reviews[]`: one entry per (document_id, document_revision_id), each current for its own document.
  * - Join HITL <-> Alertas only by `alert_id` / `finding_hash`, never by position or title.
  * - One decision path: POST /alerts/{alert_id}/review.
+ *
+ * ADR-034 Enmienda 1 (aceptación automática, `C2PRO_AUTO_ACCEPT_NON_GATED=1`):
+ * - Alerts carry `acceptance_source: "AUTO_C2PRO" | "HUMAN"` (key absent when there is none) next to `approval_status`.
+ *   A non-gated finding C2Pro accepted is `approval_status: "APPROVED"`, `status: "acknowledged"` and
+ *   `acceptance_source: "AUTO_C2PRO"`; a person's override via POST /alerts/{id}/review turns it into HUMAN
+ *   ("Confirmar") or REJECTED ("No procede", reason mandatory).
+ * - Each `selective_reviews[]` entry has `counts: { confirmed_human, accepted_auto, dismissed, pending_decision }`.
+ * - The coherence dashboard has `includes_auto_accepted` + `includes_auto_accepted_label` while the trusted projection
+ *   holds C2Pro-accepted findings no person confirmed.
  */
 export const B1_PROJECT = "proj_pilot_001";
 export const B1_DOC = "22222222-2222-4222-8222-222222222222";
@@ -16,6 +25,7 @@ export const B1_REVISION = "33333333-3333-4333-8333-333333333333";
 export const B1_OLD_REVISION = "44444444-4444-4444-8444-444444444444";
 export const B1_QUOTE = "El Contratista responderá de los daños indirectos sin límite alguno";
 export const B1_QUOTE_PAGE = 7;
+export const B1_PAGE_COUNT = 30;
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const TYPES = ["RIESGO", "INCOHERENCIA", "AUSENCIA"] as const;
@@ -46,11 +56,30 @@ export interface B1AlertMetadataDto {
   quotes: { text: string; page: number; status: string }[];
 }
 
+export interface SelectiveDecisionCountsDto {
+  confirmed_human: number;
+  accepted_auto: number;
+  dismissed: number;
+  pending_decision: number;
+}
+
 export interface SelectiveReviewDto {
   document_id: string;
   document_revision_id: string;
   finding_count: number;
+  counts?: SelectiveDecisionCountsDto;
   control_coverage: { epc_control_id: string; status: CoverageStatus }[];
+  coverage_status: "COMPLETE" | "COMPLETE_WITH_GAPS" | "UNKNOWN" | "LEGACY";
+  page_count?: number;
+  section_coverage?: { page_start: number; page_end: number; status: "EXAMINED" | "NOT_EXAMINED" }[];
+}
+
+function completeCoverage(): Pick<SelectiveReviewDto, "coverage_status" | "page_count" | "section_coverage"> {
+  return {
+    coverage_status: "COMPLETE",
+    page_count: B1_PAGE_COUNT,
+    section_coverage: [{ page_start: 1, page_end: B1_PAGE_COUNT, status: "EXAMINED" }],
+  };
 }
 
 /** The alerts UUIDv5 stand-in: stable per finding index. */
@@ -90,6 +119,22 @@ export function b1Alert(i: number, revision = B1_REVISION, doc = B1_DOC, prefix 
   };
 }
 
+/**
+ * A non-gated finding C2Pro accepted without a person (Enmienda 1): decided, active, and open to a human override.
+ * Pass `source: "HUMAN"` for the same row after a person pressed "Confirmar".
+ */
+export function b1AutoAccepted(i: number, source: "AUTO_C2PRO" | "HUMAN" = "AUTO_C2PRO", revision = B1_REVISION, doc = B1_DOC, prefix = "alert") {
+  const alert = b1Alert(i, revision, doc, prefix);
+  return {
+    ...alert,
+    approval_status: "APPROVED",
+    acceptance_source: source,
+    status: "acknowledged",
+    severity_status: "ASSESSED",
+    alert_metadata: { ...alert.alert_metadata, hitl_review_row_id: null, severity_status: "ASSESSED" },
+  };
+}
+
 /** The B1 list response: `selective_reviews` is the authority for the 20 controls and the finding count. */
 export function b1List(count: number, coverage = coverageRows(), revision = B1_REVISION) {
   return {
@@ -100,6 +145,7 @@ export function b1List(count: number, coverage = coverageRows(), revision = B1_R
       document_revision_id: revision,
       finding_count: count,
       control_coverage: coverage,
+      ...completeCoverage(),
     }] as SelectiveReviewDto[],
   };
 }
@@ -113,8 +159,8 @@ export function b1ListTwoDocuments(countA: number, countB: number) {
     ],
     total: countA + countB,
     selective_reviews: [
-      { document_id: B1_DOC, document_revision_id: B1_REVISION, finding_count: countA, control_coverage: coverageRows({ "EPC-01": "CON_RIESGO" }) },
-      { document_id: B1_DOC_2, document_revision_id: B1_REVISION_2, finding_count: countB, control_coverage: coverageRows({ "EPC-02": "AUSENTE" }) },
+      { document_id: B1_DOC, document_revision_id: B1_REVISION, finding_count: countA, control_coverage: coverageRows({ "EPC-01": "CON_RIESGO" }), ...completeCoverage() },
+      { document_id: B1_DOC_2, document_revision_id: B1_REVISION_2, finding_count: countB, control_coverage: coverageRows({ "EPC-02": "AUSENTE" }), ...completeCoverage() },
     ] as SelectiveReviewDto[],
   };
 }

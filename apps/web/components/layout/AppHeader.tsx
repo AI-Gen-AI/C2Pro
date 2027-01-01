@@ -23,6 +23,8 @@ import {
 } from '@/stores/app-mode';
 import { useSidebarStore } from '@/stores/sidebar';
 
+import { sectionTitleEs } from '@/lib/ui/section-titles';
+
 interface AppHeaderProps {
   title?: string;
   breadcrumb?: string[];
@@ -32,7 +34,7 @@ export function AppHeader({ title, breadcrumb }: AppHeaderProps) {
   const { signOut } = useClerk();
   const { user } = useUser();
   const pathname = usePathname();
-  const sectionTitle = title ?? (/^\/projects\/[^/]+\/review(?:\/|$)/.test(pathname ?? '') ? 'Revisión' : 'Dashboard');
+  const sectionTitle = title ?? sectionTitleEs(pathname);
   const { toggle } = useSidebarStore();
   
   const demoEnvironmentEnabled = useAppModeStore(

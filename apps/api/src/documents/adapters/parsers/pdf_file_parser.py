@@ -7,8 +7,10 @@ This adapter provides functionality to extract text and its positional offsets f
 using PyMuPDF (Fitz), with OCR fallback for scanned documents using Tesseract.
 """
 
+import asyncio
 import io
 import os
+import threading
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -23,8 +25,12 @@ from src.documents.adapters.parsers.table_extractor import (
     extract_page_tables,
     summarize_table_timeouts,
 )
+from src.documents.domain.ocr_geometry import words_from_tesseract
 
 logger = structlog.get_logger()
+
+# PyMuPDF documents are not shared across threads; serialize PDF parsing in-process.
+_PDF_PARSE_LOCK = threading.Lock()
 
 # OCR imports - optional, will be None if not available. `pytesseract` and
 # `Image` stay public module attributes: tests patch pdf_file_parser.Image.
@@ -124,6 +130,31 @@ class PDFExtractionBlocks(list[dict[str, Any]]):
         self.page_diagnostics: list[dict[str, Any]] = []
 
 
+def _text_from_tsv(data: dict[str, Any]) -> str:
+    """Reconstruct Tesseract reading order, retaining line/paragraph breaks.
+
+    Word offsets are computed from this exact string, never from a second
+    OCR invocation. Empty hierarchy rows do not contribute text.
+    """
+    parts: list[str] = []
+    previous: tuple[int, ...] | None = None
+    for i, raw in enumerate(data["text"]):
+        word = str(raw).strip()
+        if not word:
+            continue
+        group = tuple(int(data[k][i]) for k in ("block_num", "par_num", "line_num"))
+        if previous is not None:
+            if group[:2] != previous[:2]:
+                parts.append("\n\n")
+            elif group != previous:
+                parts.append("\n")
+            else:
+                parts.append(" ")
+        parts.append(word)
+        previous = group
+    return "".join(parts)
+
+
 class PDFFileParser:
     """
     Adapter class for parsing PDF files.
@@ -132,17 +163,29 @@ class PDFFileParser:
     """
 
     def __init__(self, ocr_language: str = "spa+eng", *,
-                 table_extractor: TableExtractor | None = None):
+                 table_extractor: TableExtractor | None = None,
+                 ocr_timeout_seconds: float = 120):
         """
         Initialize PDF parser.
 
         Args:
             ocr_language: Tesseract language code(s) for OCR. Default is Spanish + English.
         """
+        if not 0 < ocr_timeout_seconds < float("inf"):
+            raise ValueError("OCR timeout must be finite and positive")
+        self.ocr_timeout_seconds = ocr_timeout_seconds
         self.ocr_language = ocr_language
         self.table_extractor = table_extractor
 
     async def extract_text_and_offsets(self, pdf_path: Path) -> list[dict[str, Any]]:
+        # Open, render and close the PyMuPDF document in the same worker thread.
+        return await asyncio.to_thread(self._extract_serialized, pdf_path)
+
+    def _extract_serialized(self, pdf_path: Path) -> list[dict[str, Any]]:
+        with _PDF_PARSE_LOCK:
+            return self._extract_text_and_offsets_sync(pdf_path)
+
+    def _extract_text_and_offsets_sync(self, pdf_path: Path) -> list[dict[str, Any]]:
         """
         Extracts text blocks and their bounding box offsets from a PDF document.
         Falls back to OCR for pages with no extractable text.
@@ -169,6 +212,7 @@ class PDFFileParser:
         extractor = (self.table_extractor or PyMuPDFTableExtractor()) if tables_enabled else None
         page_table_budget, table_seconds_remaining = configured_table_budgets() if tables_enabled else (0.0, 0.0)
 
+        document = None
         try:
             document = fitz.open(pdf_path)
             total_pages = document.page_count
@@ -205,6 +249,7 @@ class PDFFileParser:
                         ocr_text = self._ocr_page(
                             page, page_num, diagnostic=observation,
                         )
+                        word_boxes = observation.pop("_word_boxes", [])
                         if ocr_text:
                             ocr_chars = len(ocr_text)
                             # Full-page bitmap is a render extent, NOT a
@@ -215,6 +260,7 @@ class PDFFileParser:
                                 "bbox": (0, 0, page.rect.width, page.rect.height),
                                 "page": page_num + 1,
                                 "ocr": True,
+                                **({"ocr_word_boxes": word_boxes} if word_boxes else {}),
                             }
                             if reason == "sparse_native_text":
                                 if ocr_text.casefold() in page_text.casefold():
@@ -279,8 +325,6 @@ class PDFFileParser:
 
                 text_blocks.extend(page_text_blocks)
 
-            document.close()
-
             if tables_enabled:
                 logger.info("pdf_table_timeouts", **summarize_table_timeouts(text_blocks.page_diagnostics))
 
@@ -293,7 +337,10 @@ class PDFFileParser:
                 )
 
         except Exception as e:
-            raise PDFParsingError(f"Failed to parse PDF {pdf_path}: {e}")
+            raise PDFParsingError(f"Failed to parse PDF {pdf_path}: {e}") from e
+        finally:
+            if document is not None:
+                document.close()
 
         return text_blocks
 
@@ -340,14 +387,18 @@ class PDFFileParser:
             img_data = pix.tobytes("png")
             image = Image.open(io.BytesIO(img_data))
 
-            # Run OCR
-            ocr_text: str = pytesseract.image_to_string(image, lang=self.ocr_language)
-
-            # Clean up
-            ocr_text = ocr_text.strip()
+            # One subprocess per page; text and boxes share the same source.
+            data = pytesseract.image_to_data(
+                image, lang=self.ocr_language, output_type=pytesseract.Output.DICT,
+                timeout=self.ocr_timeout_seconds,
+            )
+            ocr_text = _text_from_tsv(data)
             if ocr_text:
                 if diagnostic is not None:
                     diagnostic["outcome"] = "succeeded"
+                    words = words_from_tesseract(ocr_text, data, image.width, image.height)
+                    if words:
+                        diagnostic["_word_boxes"] = words
                 logger.debug("ocr_page_success", page=page_num + 1, chars=len(ocr_text))
                 return ocr_text
             if diagnostic is not None:

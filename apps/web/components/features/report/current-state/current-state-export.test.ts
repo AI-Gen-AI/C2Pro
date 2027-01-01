@@ -482,25 +482,25 @@ describe("currentStateExportFilename", () => {
   it("names the file after the project and generation time", () => {
     const report = buildCurrentStateReport();
     expect(currentStateExportFilename(report, "csv")).toBe(
-      "current-state-report-HN-01-20260913T120000Z.csv",
+      "informe-estado-actual-HN-01-20260913T120000Z.csv",
     );
     expect(currentStateExportFilename(report, "json")).toBe(
-      "current-state-report-HN-01-20260913T120000Z.json",
+      "informe-estado-actual-HN-01-20260913T120000Z.json",
     );
   });
 
-  it("falls back to the project id and strips unsafe filename characters", () => {
+  it("falls back to the project name and strips unsafe filename characters", () => {
     const report = buildCurrentStateReport();
     const noCode = { ...report, project: { ...report.project, code: null } };
     expect(currentStateExportFilename(noCode, "json")).toBe(
-      "current-state-report-5d5c2a3e-1f7e-4c4a-9a51-2d9a7b0c1e11-20260913T120000Z.json",
+      "informe-estado-actual-Hospital-North-20260913T120000Z.json",
     );
     const unsafe = {
       ...report,
       project: { ...report.project, code: "../HN 01/x" },
     };
     expect(currentStateExportFilename(unsafe, "csv")).toBe(
-      "current-state-report-HN-01-x-20260913T120000Z.csv",
+      "informe-estado-actual-HN-01-x-20260913T120000Z.csv",
     );
   });
 

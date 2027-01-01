@@ -57,17 +57,17 @@ describe("CategoryV2Panel", () => {
   it("renders backend category status, coverage, conflicts, missing evidence, and recommendations", () => {
     render(<CategoryV2Panel payload={payload} />);
 
-    expect(screen.getByText("Evidence-aware categories")).toBeInTheDocument();
-    expect(screen.getByText("Budget")).toBeInTheDocument();
+    expect(screen.getByText("Categorías basadas en evidencia")).toBeInTheDocument();
+    expect(screen.getByText("Presupuesto")).toBeInTheDocument();
     expect(screen.getByText("82")).toBeInTheDocument();
-    expect(screen.getByText("Evidence coverage 75%")).toBeInTheDocument();
-    expect(screen.getByText("1 detected conflict")).toBeInTheDocument();
+    expect(screen.getByText("Cobertura de evidencia 75%")).toBeInTheDocument();
+    expect(screen.getByText("1 conflicto detectado")).toBeInTheDocument();
     expect(screen.getByText("Budget total mismatch")).toBeInTheDocument();
     expect(screen.getByText("Review contract and budget totals.")).toBeInTheDocument();
 
-    expect(screen.getByText("Time")).toBeInTheDocument();
-    expect(screen.getByText("Score unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Evidence coverage 25%")).toBeInTheDocument();
+    expect(screen.getByText("Plazo")).toBeInTheDocument();
+    expect(screen.getByText("Índice no disponible")).toBeInTheDocument();
+    expect(screen.getByText("Cobertura de evidencia 25%")).toBeInTheDocument();
     expect(screen.getByText("baseline schedule")).toBeInTheDocument();
     expect(screen.getByText("critical path")).toBeInTheDocument();
     expect(screen.getByText("Upload an approved schedule.")).toBeInTheDocument();

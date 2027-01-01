@@ -11,12 +11,12 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from src.core.json_types import JsonDict
 
 # Import domain enums
-from src.projects.domain.models import ProjectStatus, ProjectType
+from src.projects.domain.models import ProjectPhase, ProjectStatus, ProjectType
 
 # ===========================================
 # REQUEST DTOs (Input)
@@ -28,6 +28,7 @@ class ProjectCreateRequest(BaseModel):
     description: str | None = Field(None, max_length=5000)
     code: str | None = Field(None, max_length=50, description="Internal project code")
     project_type: ProjectType = ProjectType.CONSTRUCTION
+    phase: ProjectPhase | None = None
     estimated_budget: float | None = Field(None, ge=0, description="Estimated budget")
     currency: str = Field(default="EUR", max_length=3)
     start_date: datetime | None = None
@@ -55,6 +56,7 @@ class ProjectUpdateRequest(BaseModel):
     code: str | None = Field(None, max_length=50)
     project_type: ProjectType | None = None
     status: ProjectStatus | None = None
+    phase: ProjectPhase | None = None
     estimated_budget: float | None = Field(None, ge=0)
     currency: str | None = Field(None, max_length=3)
     start_date: datetime | None = None
@@ -75,6 +77,7 @@ class ProjectDetailResponse(BaseModel):
     code: str | None
     project_type: ProjectType
     status: ProjectStatus
+    phase: ProjectPhase | None = Field(default=None, validation_alias=AliasChoices("phase", "project_phase"))
     estimated_budget: float | None
     currency: str
     start_date: datetime | None

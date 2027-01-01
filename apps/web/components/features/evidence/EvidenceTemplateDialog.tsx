@@ -95,7 +95,7 @@ export function EvidenceTemplateDialog({
 
         <DialogFooter className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-3">
           <Button variant="outline" className="rounded-xl bg-background/95 shadow-sm" onClick={() => onOpenChange(false)}>
-            Close
+            Cerrar
           </Button>
           <Button className="rounded-xl shadow-sm" onClick={() => onOpenChange(false)}>
             Usar plantilla

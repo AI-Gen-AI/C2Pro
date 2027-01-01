@@ -3,6 +3,8 @@ import { CoherenceClient } from "@/components/coherence/CoherenceClient";
 import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
 import { getDashboardSummary } from "@/lib/api/services/dashboard";
 import { auth } from "@clerk/nextjs/server";
+import Link from "next/link";
+import { REQUEST_TIMEOUT_MESSAGE, isRequestTimeoutError } from "@/lib/api/auth-refresh";
 import { CoherenceActions } from "./coherence-actions";
 
 export default async function ProjectCoherencePage({
@@ -17,6 +19,9 @@ export default async function ProjectCoherencePage({
 
   let summary: DashboardSummary | null = null;
   let loadError: string | null = null;
+  // No Clerk session/token is a different situation from "the project has no documents yet":
+  // the user must sign in again, uploading documents would not help.
+  let noSession = false;
 
   try {
     if (process.env.NODE_ENV !== "production" && scenario) {
@@ -32,11 +37,19 @@ export default async function ProjectCoherencePage({
             Authorization: `Bearer ${token}`,
           },
         });
+      } else {
+        noSession = true;
       }
     }
-  } catch {
-    // The raw error text is backend/network English: the screen says it in Spanish.
-    loadError = "No se han podido cargar los datos de coherencia ahora mismo";
+  } catch (error) {
+    if ((error as { status?: number } | null)?.status === 401) {
+      noSession = true;
+    } else {
+      // The raw error text is backend/network English: the screen says it in Spanish.
+      loadError = isRequestTimeoutError(error)
+        ? REQUEST_TIMEOUT_MESSAGE.replace(/\.$/, "")
+        : "No se han podido cargar los datos de coherencia ahora mismo";
+    }
   }
 
   return (
@@ -49,7 +62,23 @@ export default async function ProjectCoherencePage({
         </div>
       ) : null}
 
-      {!loadError && !summary ? <CoherenceNotReadyCard projectId={id} /> : null}
+      {noSession ? (
+        <div
+          role="alert"
+          data-testid="coherence-no-session"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-bg px-4 py-3 text-sm text-warning"
+        >
+          <span>
+            No hemos podido verificar tu sesión, así que no se muestran los datos de
+            coherencia. Vuelve a iniciar sesión para verlos.
+          </span>
+          <Link href="/sign-in" className="font-semibold underline">
+            Iniciar sesión
+          </Link>
+        </div>
+      ) : null}
+
+      {!loadError && !noSession && !summary ? <CoherenceNotReadyCard projectId={id} /> : null}
 
       {summary ? <CoherenceClient summary={summary} /> : null}
     </div>

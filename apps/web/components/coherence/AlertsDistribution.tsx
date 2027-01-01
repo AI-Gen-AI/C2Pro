@@ -10,10 +10,10 @@ interface AlertsDistributionProps {
 }
 
 const SEVERITY_CONFIG = [
-  { key: 'critical', label: 'Critical', color: 'hsl(0, 72%, 42%)' },
-  { key: 'high', label: 'High', color: 'hsl(21, 90%, 41%)' },
-  { key: 'medium', label: 'Medium', color: 'hsl(36, 80%, 40%)' },
-  { key: 'low', label: 'Low', color: 'hsl(152, 60%, 30%)' },
+  { key: 'critical', label: 'Críticas', color: 'hsl(0, 72%, 42%)' },
+  { key: 'high', label: 'Altas', color: 'hsl(21, 90%, 41%)' },
+  { key: 'medium', label: 'Medias', color: 'hsl(36, 80%, 40%)' },
+  { key: 'low', label: 'Bajas', color: 'hsl(152, 60%, 30%)' },
 ] as const;
 
 export function AlertsDistribution({
@@ -27,7 +27,7 @@ export function AlertsDistribution({
 
   return (
     <div>
-      <h3 className="mb-4 text-sm font-semibold">Alert Distribution</h3>
+      <h3 className="mb-4 text-sm font-semibold">Distribución de alertas de coherencia</h3>
       <div className="mb-4 grid grid-cols-4 gap-3">
         {SEVERITY_CONFIG.map((s) => (
           <div
@@ -53,8 +53,8 @@ export function AlertsDistribution({
       <div className="flex items-center gap-2 rounded-md border border-destructive/15 bg-destructive/5 px-3.5 py-2.5 text-xs text-muted-foreground">
         <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
         <span>
-          <strong className="text-foreground">{urgentCount}</strong> alerts
-          require immediate review
+          <strong className="text-foreground">{urgentCount}</strong>{' '}
+          {urgentCount === 1 ? 'alerta requiere' : 'alertas requieren'} revisión inmediata
         </span>
       </div>
     </div>

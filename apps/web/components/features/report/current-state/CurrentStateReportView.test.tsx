@@ -526,7 +526,7 @@ describe("CurrentStateReportView", () => {
     expect(card).toHaveTextContent("ni líneas base aprobadas de presupuesto o cronograma");
     expect(card).toHaveTextContent("92 days");
     expect(card).toHaveTextContent(
-      `versión ${revQuote} · localizador verified-quote:abcdef123 · huella ${"a".repeat(64)}`,
+      `localizador verified-quote:abcdef123 · huella ${"a".repeat(64)}`,
     );
     expect(within(card).getAllByTestId("source-discrepancy-item")).toHaveLength(
       1,
@@ -694,7 +694,7 @@ describe("CurrentStateReportView", () => {
     expect(list).toHaveTextContent("Clarify liquidated damages cap · high");
     expect(list).toHaveTextContent("Request a capped LD clause");
     expect(list).toHaveTextContent(
-      `Documento de origen ${sourceDocumentId} · versión ${sourceRevisionId}`,
+      "Origen verificado",
     );
     expect(list).not.toHaveTextContent("PROPOSED_REQUIRES_HUMAN_REVIEW");
     expect(list).not.toHaveTextContent("undefined");

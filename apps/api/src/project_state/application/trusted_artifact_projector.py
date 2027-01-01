@@ -21,6 +21,13 @@ from src.analysis.domain.contracts import DocumentArtifact
 from src.documents.domain.models import Clause as SourceClause
 from src.evidence.domain.runtime_trust import EvidenceRef, EvidenceTier
 from src.project_state.domain.aggregate import ProjectState
+from src.project_state.domain.coverage import (
+    ExcludedRisk,
+    ExclusionReason,
+    RiskCoverage,
+    build_risk_coverage,
+)
+from src.project_state.domain.coverage_binding import bind_coverage
 from src.project_state.domain.entities import Clause, ProjectRisk
 
 
@@ -47,6 +54,8 @@ class ProjectionDiagnostics:
 class TrustedStateCandidate:
     state: ProjectState
     diagnostics: ProjectionDiagnostics
+    # Verified-subset coverage: what was projected vs excluded (and why).
+    coverage: RiskCoverage
 
 
 def _as_uuid(value: str | UUID | None, *, label: str) -> UUID:
@@ -76,8 +85,19 @@ def build_trusted_state_candidate(
     seen_risk_ids: set[UUID] = set()
     clauses: list[Clause] = []
     risks: list[ProjectRisk] = []
-    rejected_risks = 0
+    excluded_risks: list[ExcludedRisk] = []
     missing_clause_revisions = 0
+
+    def _exclude(reason: ExclusionReason, risk: object) -> None:
+        excluded_risks.append(
+            ExcludedRisk(
+                reason=reason,
+                document_id=doc_id,
+                revision_id=revision,
+                title=str(getattr(risk, "title", "") or ""),
+                clause_ref=getattr(risk, "clause_ref", None),
+            )
+        )
 
     for bundle in sorted(
         bundles, key=lambda b: (str(b.artifact.document_id), str(b.artifact.document_revision_id))
@@ -137,7 +157,7 @@ def build_trusted_state_candidate(
                 or not isinstance(risk.source_quote, str)
                 or not risk.source_quote.strip()
             ):
-                rejected_risks += 1
+                _exclude("unverified_quote", risk)
                 continue
             # Exactly one physically anchored clause; reject stitched, other
             # document/revision quotes, and ambiguous duplicate provenance.
@@ -145,7 +165,7 @@ def build_trusted_state_candidate(
                 c for c in physical_clauses if risk.source_quote in (c.full_text or "")
             ]
             if len(matching_clauses) != 1:
-                rejected_risks += 1
+                _exclude("no_anchor" if not matching_clauses else "ambiguous_anchor", risk)
                 continue
             physical_clause = matching_clauses[0]
             # Stable across extraction-list permutations; repeated identical
@@ -181,21 +201,26 @@ def build_trusted_state_candidate(
                 )
             )
 
+    unbound = ProjectState(
+        project_id=project_id,
+        tenant_id=tenant_id,
+        document_revision_ids=sorted(revisions, key=str),
+        clauses=sorted(clauses, key=lambda item: str(item.entity_id)),
+        risks=sorted(risks, key=lambda item: str(item.entity_id)),
+    )
+    # Coverage travels WITH the state it describes (bound by fingerprint).
+    state = bind_coverage(unbound, build_risk_coverage(included=len(risks), excluded=excluded_risks))
+    assert state.risk_coverage is not None
     return TrustedStateCandidate(
-        state=ProjectState(
-            project_id=project_id,
-            tenant_id=tenant_id,
-            document_revision_ids=sorted(revisions, key=str),
-            clauses=sorted(clauses, key=lambda item: str(item.entity_id)),
-            risks=sorted(risks, key=lambda item: str(item.entity_id)),
-        ),
+        state=state,
         diagnostics=ProjectionDiagnostics(
             input_bundles=len(bundles),
             revision_bound_clauses=len(clauses),
             source_bound_risks=len(risks),
-            rejected_unverified_risks=rejected_risks,
+            rejected_unverified_risks=len(excluded_risks),
             missing_clause_source_revisions=missing_clause_revisions,
         ),
+        coverage=state.risk_coverage,
     )
 
 

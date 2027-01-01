@@ -1,4 +1,4 @@
-"""Persist source XLSX budget lines and schedule activities by immutable revision.
+"""TS-UD-DOC-XLS-001: Persist source XLSX budget and schedule units by immutable revision.
 
 No WBS/BOM promotion, no generated embedding, no LLM. Source rows are evidence
 observations only; neither a verified baseline nor an approved budget.
@@ -97,9 +97,8 @@ async def stage_structured_source_units(
 ) -> dict[str, Any]:
     """Reparse in strict evidence mode, then stage original source rows atomically.
 
-    An Excel formula in a consumed field makes the source UNASSESSED; never use
-    cached values as proof. An XLSX with other unprocessed worksheets is PARTIAL
-    even though its active-sheet source rows remain useful observations.
+    Evaluated formula results retain their source and recalculation provenance;
+    unresolved consumed formulas remain UNASSESSED. Never trust cached values.
     """
     if family not in {"budget", "schedule"}:
         raise ValueError("SOURCE_UNIT_FAMILY_INVALID")
@@ -147,6 +146,9 @@ async def stage_structured_source_units(
                 [{**scope, **row} for row in prepared[start : start + 250]],
             )
 
+    observed_coverage = getattr(verified_rows, "coverage", None)
+    if isinstance(observed_coverage, dict) and observed_coverage:
+        parser_coverage = observed_coverage
     parser_status = (
         str(parser_coverage.get("status", "UNVERIFIED"))
         if isinstance(parser_coverage, dict)
@@ -157,7 +159,8 @@ async def stage_structured_source_units(
         "reason": "rows_observed_not_approved_baseline" if prepared else "no_verified_source_rows",
         "units": len(prepared),
         "parser_coverage": parser_status,
-        "source_scope": "active_worksheet_only",
+        "source_scope": "header_selected_worksheet",
+        "warnings": parser_coverage.get("warnings", []) if isinstance(parser_coverage, dict) else [],
     }
 
 

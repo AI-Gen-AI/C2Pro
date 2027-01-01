@@ -16,6 +16,9 @@ class N4Findings:
     findings: tuple[dict[str, Any], ...]
     unresolved_refs: tuple[str, ...] = ()
     incomplete_reason: str | None = None
+    # Private, deterministic coverage checkpoint in the existing N4 window.
+    # No raw provider response or new table.
+    coverage_snapshot: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

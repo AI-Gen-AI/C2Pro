@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle2, Clock, FileText, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileText, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { DocumentType } from "@/lib/api/generated/models";
@@ -13,7 +13,14 @@ export type TripletSlotType = Extract<DocumentType, "contract" | "budget" | "sch
  * `analyzed`: a B1 (selective review) contract. Its findings exist and are decided one by one, so it is present for
  * coherence purposes and is never "pending approval".
  */
-export type TripletSlotState = "missing" | "processing" | "awaiting_approval" | "analyzed" | "ready";
+export type TripletSlotState =
+  | "missing"
+  | "processing"
+  | "stored_for_review"
+  | "awaiting_approval"
+  | "analyzed"
+  | "ready"
+  | "error";
 
 export type TripletSlot = {
   type: TripletSlotType;
@@ -45,6 +52,20 @@ function isReadyStatus(status: unknown): boolean {
   return ["analyzed", "parsed"].includes(String(status ?? "").toLowerCase());
 }
 
+/**
+ * A document whose processing or analysis ended in a fault, or whose automatic retry was
+ * exhausted (`failed_retryable`). It is never "in process": the summary has to show the same
+ * failure the document row shows, or the two views contradict each other.
+ */
+function isFailedStatus(document: Pick<DocumentInfo, "status" | "lifecycleStatus">): boolean {
+  const lifecycle = String(document.lifecycleStatus ?? "").toLowerCase();
+  return (
+    lifecycle === "failed_retryable" ||
+    lifecycle === "error" ||
+    String(document.status ?? "").toLowerCase() === "error"
+  );
+}
+
 export function deriveTripletChecklist(
   documents: Pick<DocumentInfo, "type" | "status" | "lifecycleStatus">[],
   options: { selective?: boolean } = {},
@@ -62,9 +83,13 @@ export function deriveTripletChecklist(
         ? "ready"
         : matchingDocuments.some((document) => isAwaitingApprovalStatus(document.lifecycleStatus))
           ? options.selective && type === "contract" ? "analyzed" : "awaiting_approval"
-          : matchingDocuments.length > 0
-            ? "processing"
-            : "missing",
+          : matchingDocuments.length === 0
+            ? "missing"
+            : matchingDocuments.every((document) => document.status === "stored_for_review")
+              ? "stored_for_review"
+              : matchingDocuments.some((document) => isFailedStatus(document))
+                ? "error"
+                : "processing",
     } satisfies TripletSlot;
   });
 
@@ -89,14 +114,25 @@ type TripletChecklistProps = {
 
 export function stateLabel(state: TripletSlotState): string {
   if (state === "ready") return "Listo";
+  if (state === "error") return "Error";
   if (state === "analyzed") return "Análisis completado";
   if (state === "processing") return "En proceso";
+  if (state === "stored_for_review") return "Fuente guardada";
   if (state === "awaiting_approval") return "Pendiente de aprobación";
   return "No subido";
 }
 
 function slotText(slot: TripletSlot, pendingDecisions: number | null | undefined): string {
   return slot.state === "analyzed" ? selectiveStatusLabel(pendingDecisions) : stateLabel(slot.state);
+}
+
+/** One sentence per document type whose processing failed; null when nothing failed. */
+export function failedSourcesNotice(checklist: TripletChecklistState): string | null {
+  const failed = checklist.slots.filter((slot) => slot.state === "error");
+  if (failed.length === 0) return null;
+  const names = failed.map((slot) => `el ${slot.label.toLowerCase()}`).join(" y ");
+  const plural = failed.length > 1;
+  return `${names.charAt(0).toUpperCase()}${names.slice(1)} ${plural ? "no se pudieron analizar" : "no se pudo analizar"}. Revisa ${plural ? "los documentos" : "el documento"} en Documentos: mientras siga en error, la fuente no cuenta como analizada y no se evalúa la coherencia.`;
 }
 
 /** One sentence per document type that waits for a decision; null when nothing does. */
@@ -109,12 +145,17 @@ export function awaitingApprovalNotice(checklist: TripletChecklistState): string
 }
 
 function stateVariant(state: TripletSlotState) {
+  if (state === "error") return "destructive";
   if (state === "ready" || state === "analyzed") return "default";
   if (state === "processing" || state === "awaiting_approval") return "secondary";
   return "outline";
 }
 
 function SlotIcon({ state }: { state: TripletSlotState }) {
+  if (state === "error") {
+    return <AlertTriangle className="h-4 w-4 text-destructive" />;
+  }
+
   if (state === "ready" || state === "analyzed") {
     return <CheckCircle2 className="h-4 w-4 text-primary" />;
   }
@@ -138,6 +179,7 @@ export function TripletChecklist({
 }: TripletChecklistProps) {
   const checklist = deriveTripletChecklist(documents, { selective });
   const notice = awaitingApprovalNotice(checklist);
+  const failedNotice = failedSourcesNotice(checklist);
 
   if (compact) {
     return (
@@ -158,6 +200,11 @@ export function TripletChecklist({
             </div>
           ))}
         </div>
+        {failedNotice ? (
+          <p role="status" data-testid="triplet-failed" className="mt-3 text-sm text-destructive">
+            {failedNotice}
+          </p>
+        ) : null}
         {notice ? (
           <p role="status" data-testid="triplet-awaiting-approval" className="mt-3 text-sm text-amber-900">
             {notice}
@@ -232,6 +279,15 @@ export function TripletChecklist({
           </div>
         ))}
       </div>
+      {failedNotice ? (
+        <p
+          role="status"
+          data-testid="triplet-failed"
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+          {failedNotice}
+        </p>
+      ) : null}
       {notice ? (
         <p
           role="status"

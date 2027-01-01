@@ -30,7 +30,7 @@ const target = (overrides: Partial<EvidenceTarget> = {}): EvidenceTarget => ({
 describe("resolveRequestedQuote", () => {
   it("resolves the indexed quote with the quote's own page, ignoring the link's page", () => {
     const state = resolveRequestedQuote(report([finding()]), target({ page: 77 }));
-    expect(state).toEqual({ quote: { page: 9, text: "segunda" }, unavailable: false });
+    expect(state).toEqual({ quote: expect.objectContaining({ page: 9, text: "segunda" }), unavailable: false });
   });
 
   it("an index that does not exist is unavailable, never the first quote", () => {

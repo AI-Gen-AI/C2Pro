@@ -71,8 +71,40 @@ describe("usePilotFindings", () => {
     });
     const review = (revision: string, count: number, cov = coverage(), document = "d1") => ({
       document_id: document, document_revision_id: revision, finding_count: count, control_coverage: cov,
+      coverage_status: "LEGACY",
     });
     const ok = (data: unknown) => ({ data, isLoading: false, isSuccess: true, isError: false, error: null });
+
+    it.each([
+      { label: "discontinuous", status: "COMPLETE_WITH_GAPS", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+        { page_start: 41, page_end: 74, status: "NOT_EXAMINED" },
+      ], controls: undefined, expected: "COMPLETE_WITH_GAPS", valid: false },
+      { label: "missing with invalid controls", status: "COMPLETE_WITH_GAPS", pages: undefined,
+        controls: ["INVALID"], expected: "COMPLETE_WITH_GAPS", valid: false },
+      { label: "truncated", status: "COMPLETE", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+      ], controls: undefined, expected: "UNKNOWN", valid: false },
+      { label: "complete", status: "COMPLETE", pages: [
+        { page_start: 1, page_end: 74, status: "EXAMINED" },
+      ], controls: undefined, expected: "COMPLETE", valid: true },
+      { label: "valid partial", status: "COMPLETE_WITH_GAPS", pages: [
+        { page_start: 1, page_end: 39, status: "EXAMINED" },
+        { page_start: 40, page_end: 74, status: "NOT_EXAMINED" },
+      ], controls: ["EPC-02"], expected: "COMPLETE_WITH_GAPS", valid: true },
+      { label: "missing status", status: undefined, pages: undefined,
+        controls: ["INVALID"], expected: "UNKNOWN", valid: false },
+    ])("keeps global coverage honest for $label with zero findings", async ({ status, pages, controls, expected, valid }) => {
+      const usePilotFindings = await loadHook();
+      alertsMock.mockReturnValue(ok({ items: [], total: 0, selective_reviews: [{
+        ...review("r1", 0), coverage_status: status, page_count: 74,
+        section_coverage: pages, unexamined_controls: controls,
+      }] }));
+      const { result } = renderHook(() => usePilotFindings("p1"));
+      expect(result.current.report?.coverageStatus).toBe(expected);
+      expect(Boolean(result.current.report?.sectionCoverage)).toBe(valid);
+      expect(result.current.report?.findings).toHaveLength(0);
+    });
 
     it("0 alerts with a completed analysis: a report with the 20 controls, never the HITL queue", async () => {
       const usePilotFindings = await loadHook();
@@ -82,6 +114,7 @@ describe("usePilotFindings", () => {
       expect(result.current.report?.selective).toBe(true);
       expect(result.current.report?.integrity).toBe("ok");
       expect(result.current.report?.coverage).toHaveLength(20);
+      expect(result.current.report?.coverageStatus).toBe("LEGACY");
       expect(result.current.noAnalysis).toBe(false);
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
@@ -134,7 +167,7 @@ describe("usePilotFindings", () => {
       expect(renderHook(() => usePilotFindings("p1")).result.current.report?.integrity).toBe("mismatch");
     });
 
-    it("several documents: nothing is picked until one is chosen, then only that document's analysis is shown", async () => {
+    it("several documents: the latest selective run is shown until another document is requested", async () => {
       const usePilotFindings = await loadHook();
       const data = {
         items: [alertIn("a-old", "r1", "EPC-01", "2026-12-01T10:00:00Z"), alertIn("b-new", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
@@ -142,17 +175,36 @@ describe("usePilotFindings", () => {
         selective_reviews: [review("r1", 1, coverage({ "EPC-01": "CUBIERTO" })), review("r2", 1, coverage({ "EPC-02": "CON_RIESGO" }), "d2")],
       };
       alertsMock.mockReturnValue(ok(data));
-      const unchosen = renderHook(() => usePilotFindings("p1")).result.current;
-      expect(unchosen.needsDocumentChoice).toBe(true);
-      expect(unchosen.report).toBeNull();
-      expect(unchosen.noAnalysis).toBe(false);
-      expect(unchosen.documents.map((d) => d.documentId)).toEqual(["d1", "d2"]);
+      const latest = renderHook(() => usePilotFindings("p1")).result.current;
+      expect(latest.needsDocumentChoice).toBe(false);
+      expect(latest.report?.revisionId).toBe("r2");
+      expect(latest.selectedDocumentId).toBe("d2");
+      expect(latest.report?.findings.map((f) => f.id)).toEqual(["b-new"]);
+      expect(latest.documents.map((d) => d.documentId)).toEqual(["d1", "d2"]);
+      // The latest run is the one whose alerts were created last, not the last entry of the list.
+      alertsMock.mockReturnValue(ok({ ...data, selective_reviews: [...data.selective_reviews].reverse() }));
+      expect(renderHook(() => usePilotFindings("p1")).result.current.report?.revisionId).toBe("r2");
+      alertsMock.mockReturnValue(ok({
+        ...data,
+        items: [alertIn("a-new", "r1", "EPC-01", "2026-12-12T10:00:00Z"), alertIn("b-old", "r2", "EPC-02", "2026-12-08T10:00:00Z")],
+      }));
+      expect(renderHook(() => usePilotFindings("p1")).result.current.report?.revisionId).toBe("r1");
+      alertsMock.mockReturnValue(ok(data));
       const first = renderHook(() => usePilotFindings("p1", { documentId: "d1" })).result.current;
       expect(first.report?.revisionId).toBe("r1");
       expect(first.report?.findings.map((f) => f.id)).toEqual(["a-old"]);
       expect(first.report?.coverage?.find((c) => c.controlId === "EPC-02")?.status).toBe("NO_EVALUADO");
       const second = renderHook(() => usePilotFindings("p1", { documentId: "d2" })).result.current;
       expect(second.report?.findings.map((f) => f.id)).toEqual(["b-new"]);
+    });
+
+    it("B1 alerts without a matching selective_reviews entry are an unaccredited read, never a legacy result", async () => {
+      const usePilotFindings = await loadHook();
+      alertsMock.mockReturnValue(ok({ items: [alertIn("a1", "r1")], total: 1 }));
+      const { result } = renderHook(() => usePilotFindings("p1"));
+      expect(result.current.report?.source).toBe("alerts");
+      expect(result.current.report?.selective).toBe(false);
+      expect(result.current.report?.coverageStatus).toBe("UNKNOWN");
     });
 
     it("a document the list does not know shows nothing (stale link) instead of another document", async () => {
@@ -178,5 +230,29 @@ describe("usePilotFindings", () => {
       expect(result.current.report).toBeNull();
       expect(queueMock.mock.calls[0][1].query.enabled).toBe(false);
     });
+  });
+
+  it("publishes the server decision counts of the selected analysis (Enmienda 1) and ignores malformed ones", async () => {
+    const usePilotFindings = await loadHook();
+    const review = (counts: unknown) => ({
+      document_id: "d1", document_revision_id: "r1", finding_count: 1, control_coverage: [], counts,
+    });
+    const item = { ...b1Alert, alert_metadata: { ...b1Alert.alert_metadata, document_revision_id: "r1" } };
+    alertsMock.mockReturnValue({
+      data: {
+        items: [item], total: 1,
+        selective_reviews: [review({ confirmed_human: 1, accepted_auto: 30, dismissed: 2, pending_decision: 4 })],
+      },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const { result } = renderHook(() => usePilotFindings("p1"));
+    expect(result.current.report?.decisionCounts).toEqual(
+      { confirmedHuman: 1, acceptedAuto: 30, dismissed: 2, pendingDecision: 4 });
+    alertsMock.mockReturnValue({
+      data: { items: [item], total: 1, selective_reviews: [review({ confirmed_human: 1, accepted_auto: -2 })] },
+      isLoading: false, isSuccess: true, isError: false, error: null,
+    });
+    const again = renderHook(() => usePilotFindings("p1"));
+    expect(again.result.current.report?.decisionCounts).toBeNull();
   });
 });

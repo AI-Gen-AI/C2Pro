@@ -15,7 +15,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.alerts.adapters.persistence.contract_deadlines import canonical_deadline_alert_filter
 from src.alerts.application.ports.alert_repository import IAlertRepository
+from src.alerts.domain.contract_deadline import require_generic_alert
 from src.alerts.domain.enums import AlertSeverity, AlertStatus, ApprovalStatus
 from src.alerts.domain.models import Alert
 from src.analysis.adapters.persistence.models import Alert as AlertORM
@@ -163,6 +165,7 @@ class SqlAlchemyAlertRepository(IAlertRepository):
         query = select(AlertORM).where(
             AlertORM.project_id == project_id,
             AlertORM.tenant_id == tenant_id,
+            canonical_deadline_alert_filter(),
         )
         if status:
             query = query.where(AlertORM.status == status.value)
@@ -185,7 +188,9 @@ class SqlAlchemyAlertRepository(IAlertRepository):
         severity: AlertSeverity | None = None,
     ) -> list[Alert]:
         """List alerts for a tenant with optional filters."""
-        query = select(AlertORM).where(AlertORM.tenant_id == tenant_id)
+        query = select(AlertORM).where(
+            AlertORM.tenant_id == tenant_id, canonical_deadline_alert_filter()
+        )
         if project_id:
             query = query.where(AlertORM.project_id == project_id)
         if document_id:
@@ -279,6 +284,7 @@ class SqlAlchemyAlertRepository(IAlertRepository):
         if orm_alert:
             from src.analysis.domain.selective_review import marker
 
+            require_generic_alert(orm_alert.rule_id)
             if marker(orm_alert.alert_metadata or {}) is not None:
                 raise ValueError("selective_review_decision_required")
             await self._session.delete(orm_alert)

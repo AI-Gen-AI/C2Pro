@@ -1,3 +1,5 @@
+import type { QuoteBox, QuoteStatus } from "./findings";
+
 /**
  * Link from a finding or an alert to the source PDF: the page it was found on and which quote to highlight.
  *
@@ -63,4 +65,8 @@ export function readEvidenceTarget(params: { get(name: string): string | null })
 export interface RequestedQuote {
   page: number | null;
   text: string;
+  /** Verification status of the quote, shown when the page has no text layer (scanned contract). */
+  status?: QuoteStatus | null;
+  /** Optional normalised rectangles (0-1) to draw over the page. */
+  boxes?: QuoteBox[];
 }

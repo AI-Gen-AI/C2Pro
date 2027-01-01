@@ -251,6 +251,7 @@ def _to_review_item_response(item: ReviewItem) -> ReviewItemResponse:
         if item.metadata.get("trust_kind") == "structured_source"
         else None,
         candidate_binding=_exposed_binding(item.metadata),
+        health_use=item.metadata.get("health_use") if item.metadata.get("trust_kind") == "structured_source" else None,
     )
 
 

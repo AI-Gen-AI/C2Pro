@@ -7,6 +7,7 @@
 import { useParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { AlertReviewCenter, type ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import { ProjectDeadlines } from "@/components/features/alerts/ProjectDeadlines";
 import { TechnicalDetail } from "@/components/ui/technical-detail";
 import { friendlyError } from "@/lib/ui/user-messages";
 import { structuredSourcesOf } from "@/lib/alerts/structured-sources";
@@ -20,6 +21,7 @@ import {
 } from "@/lib/api/generated/alerts/alerts";
 import { getGetCoherenceDashboardApiCoherenceDashboardProjectIdGetQueryKey } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useQueryClient } from "@tanstack/react-query";
+import { COHERENCE_UNAVAILABLE_NOTE, isSystemGatingAlert } from "@/lib/alerts/alert-presentation";
 import { AlertsRegister } from "@/components/features/pilot/AlertsRegister";
 import { DocumentSelector } from "@/components/features/pilot/DocumentSelector";
 import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
@@ -134,8 +136,9 @@ export default function AlertsPage() {
   const { data, isLoading, error } =
     useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
 
-  const alerts = useMemo(() => 
-    (data?.items ?? []).map(mapAlertToReviewAlert),
+  const gatingAlert = (data?.items ?? []).some((item) => isSystemGatingAlert(item));
+  const alerts = useMemo(() =>
+    (data?.items ?? []).filter((item) => !isSystemGatingAlert(item) && item.rule_code !== "contract_deadline").map(mapAlertToReviewAlert),
     [data?.items]
   );
 
@@ -183,19 +186,20 @@ export default function AlertsPage() {
     [refreshProjectState],
   );
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Cargando las alertas…
-      </div>
-    );
-  }
+  const deadlines = <ProjectDeadlines projectId={id} mode="alerts" />;
 
-  if (error) {
+  if (isLoading || error) {
     return (
-      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
-        {friendlyError(error, "No se pudieron cargar las alertas")}
-        <TechnicalDetail error={error} />
+      <div className="space-y-6">
+        {isLoading ? (
+          <div className="flex items-center justify-center py-24 text-muted-foreground">Cargando las alertas…</div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
+            {friendlyError(error, "No se pudieron cargar las alertas")}
+            <TechnicalDetail error={error} />
+          </div>
+        )}
+        {deadlines}
       </div>
     );
   }
@@ -203,15 +207,21 @@ export default function AlertsPage() {
   if (pilot.report?.selective || pilot.needsDocumentChoice) {
     return (
       <div className="space-y-4">
-        <DocumentSelector documents={pilot.documents ?? []} value={documentId} onChange={setDocumentId}
+        <DocumentSelector documents={pilot.documents ?? []} value={documentId ?? pilot.selectedDocumentId ?? null} onChange={setDocumentId}
           required={pilot.needsDocumentChoice ?? false} />
         {pilot.report ? <AlertsRegister key={pilot.report.documentId ?? "doc"} projectId={id} report={pilot.report} /> : null}
+        {deadlines}
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {gatingAlert ? (
+        <p role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="coherence-unavailable-note">
+          {COHERENCE_UNAVAILABLE_NOTE}
+        </p>
+      ) : null}
       <AlertReviewCenter
         projectId={id}
         alerts={alerts}
@@ -219,6 +229,7 @@ export default function AlertsPage() {
         onReject={rejectAlert}
         onResolve={resolveAlert}
       />
+      {deadlines}
     </div>
   );
 }

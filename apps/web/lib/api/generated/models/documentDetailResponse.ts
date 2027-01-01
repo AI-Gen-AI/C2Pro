@@ -40,6 +40,7 @@
 import type { DocumentDetailResponseClauses } from "./documentDetailResponseClauses";
 import type { DocumentStatus } from "./documentStatus";
 import type { DocumentType } from "./documentType";
+import type { ProcessingFailure } from "./processingFailure";
 
 /**
  * Detailed document response.
@@ -57,6 +58,7 @@ export interface DocumentDetailResponse {
   file_size_bytes?: number | null;
   parsed_at?: string | null;
   parsing_error?: string | null;
+  processing_failure?: ProcessingFailure | null;
   created_at?: string | null;
   updated_at?: string | null;
   version?: number;

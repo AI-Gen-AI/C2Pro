@@ -88,6 +88,7 @@ class ReviewService:
         self, *, task: ReviewTask, system_prompt: str, user_prompt: str,
         output_schema: type[T], max_output_tokens: int,
         map_findings: Callable[[T], N4Findings],
+        directed_attempt: int | None = None,
     ) -> ReviewResult[T] | ReplayedReview | ReviewReconciliation:
         """The caller supplies N4 mapping (WP3); no standalone generic cache.
 
@@ -101,12 +102,17 @@ class ReviewService:
             or not 0 < max_output_tokens <= route.output_tokens
         ):
             raise ValueError("request does not match approved route")
-        for attempt in (2, 1):
+        if directed_attempt is not None and (
+            task.step != "n4-global-coverage" or directed_attempt not in (3, 4)
+        ):
+            raise ValueError("directed recovery requires a bounded global task")
+        attempts = (directed_attempt,) if directed_attempt is not None else (1, 2)
+        for attempt in reversed(attempts):
             existing = await self.ledger.lookup(task, attempt)
             if existing is not None:
                 return _existing(existing)
         limit = max_output_tokens
-        for attempt in (1, 2):
+        for attempt in attempts:
             estimated = await self.provider.count_tokens(
                 system_prompt=system_prompt, user_prompt=user_prompt,
                 output_schema=output_schema, model=task.model, max_output_tokens=limit,
@@ -134,7 +140,7 @@ class ReviewService:
                     if record.status != "SETTLED" or record.blocked_reason != "REVIEW_OUTPUT_TRUNCATED":
                         return _existing(record)
                     doubled = min(2 * limit, route.output_tokens)
-                    if attempt == 2 or doubled == limit:
+                    if attempt == attempts[-1] or doubled == limit:
                         raise
                     limit = doubled
                     continue

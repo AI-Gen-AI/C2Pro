@@ -96,14 +96,14 @@ describe("CurrentStateReportMode", () => {
 
     screen.getByRole("button", { name: "Descargar JSON" }).click();
     expect(downloadMock).toHaveBeenCalledWith(
-      "current-state-report-HN-01-20260913T120000Z.json",
+      "informe-estado-actual-HN-01-20260913T120000Z.json",
       JSON.stringify(report, null, 2),
       "application/json;charset=utf-8",
     );
 
     screen.getByRole("button", { name: "Descargar CSV" }).click();
     const [filename, content, mime] = downloadMock.mock.calls[1];
-    expect(filename).toBe("current-state-report-HN-01-20260913T120000Z.csv");
+    expect(filename).toBe("informe-estado-actual-HN-01-20260913T120000Z.csv");
     expect(content.startsWith("report_schema_version,")).toBe(true);
     expect(mime).toBe("text/csv;charset=utf-8");
   });

@@ -675,6 +675,16 @@ class SqlAlchemyDocumentRepository(IDocumentRepository):
             expected_outcome=expected_outcome,
         )
 
+    async def mark_processing_dispatch_unconfirmed(
+        self, tenant_id: UUID, document_id: UUID, generation: int,
+    ) -> None:
+        from src.core.processing_authority import mark_dispatch_unconfirmed
+
+        await mark_dispatch_unconfirmed(
+            self.session, tenant_id=tenant_id, document_id=document_id, generation=generation,
+        )
+        await self.session.commit()
+
     async def commit(self) -> None:
         await self.session.commit()
 

@@ -124,10 +124,14 @@ def _workbook(path: Path, family: str, node: UUID, extra: str = "") -> str:
 
 
 async def _document(
-    db: AsyncSession, w: dict, tmp_path: Path, storage: _Storage, family: str = "budget"
+    db: AsyncSession, w: dict, tmp_path: Path, storage: _Storage, family: str = "budget", *, source_bytes: bytes | None = None
 ) -> dict:
     path = tmp_path / f"{family}-{uuid4().hex[:6]}.xlsx"
-    digest = _workbook(path, family, w["node"])
+    if source_bytes is None:
+        digest = _workbook(path, family, w["node"])
+    else:
+        path.write_bytes(source_bytes)
+        digest = hashlib.sha256(source_bytes).hexdigest()
     document_id, revision_id = uuid4(), uuid4()
     key = f"synthetic/adr032/{revision_id}.xlsx"
     storage.mapping[key] = path

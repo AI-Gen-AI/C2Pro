@@ -11,11 +11,11 @@ describe("S3-11 RED - OnboardingEntry", () => {
     render(<OnboardingEntry onStartSampleProject={() => {}} />);
 
     expect(
-      screen.getByRole("button", { name: /start with sample project/i }),
+      screen.getByRole("button", { name: /empezar con un proyecto de ejemplo/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: /onboarding checklist/i })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: /lista de pasos/i })).toBeInTheDocument();
     expect(
-      screen.getByText(/non-production sample workspace for evaluation only/i),
+      screen.getByText(/espacio de ejemplo, sin datos reales/i),
     ).toBeInTheDocument();
   });
 
@@ -24,13 +24,13 @@ describe("S3-11 RED - OnboardingEntry", () => {
       <OnboardingEntry
         onStartSampleProject={() => {}}
         initialState="failed"
-        errorMessage="Provisioning timed out"
+        errorMessage="El aprovisionamiento ha tardado demasiado"
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/provisioning timed out/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/el aprovisionamiento ha tardado demasiado/i);
     expect(
-      screen.getByRole("button", { name: /retry setup/i }),
+      screen.getByRole("button", { name: /reintentar/i }),
     ).toBeInTheDocument();
   });
 
@@ -38,10 +38,10 @@ describe("S3-11 RED - OnboardingEntry", () => {
     const onStart = vi.fn();
     render(<OnboardingEntry onStartSampleProject={onStart} />);
 
-    expect(screen.getByRole("heading", { name: /get started fast/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /empieza en un minuto/i })).toBeInTheDocument();
     expect(screen.getByRole("status")).toBeInTheDocument();
 
-    const cta = screen.getByRole("button", { name: /start with sample project/i });
+    const cta = screen.getByRole("button", { name: /empezar con un proyecto de ejemplo/i });
     cta.focus();
     fireEvent.keyDown(cta, { key: "Enter" });
     expect(onStart).toHaveBeenCalled();

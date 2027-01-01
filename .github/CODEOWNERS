@@ -1,0 +1,24 @@
+# Propietarios del código: quién tiene que revisar antes de fusionar.
+#
+# GitHub lee este fichero de la RAMA BASE de la PR, no de la rama que se propone.
+# Para que la revisión sea obligatoria hay que activar además «Require review from
+# Code Owners» en la protección de la rama (ver el cuerpo de la PR que añadió este fichero).
+
+# Por defecto, todo el repositorio.
+*                                 @AI-Gen-AI
+
+# Gobierno del repositorio: flujos de trabajo, guardas y ajustes de la CI.
+/.github/                         @AI-Gen-AI
+
+# Autenticación, aislamiento por tenant y configuración de la aplicación.
+/apps/api/src/core/               @AI-Gen-AI
+/apps/api/src/config.py           @AI-Gen-AI
+
+# Esquema y migraciones.
+/apps/api/alembic/                @AI-Gen-AI
+/docs/api/                        @AI-Gen-AI
+/apps/web/schema/                 @AI-Gen-AI
+
+# Despliegue del piloto y de producción.
+/.github/workflows/pilot-cd.yml   @AI-Gen-AI
+/.github/workflows/release.yml    @AI-Gen-AI

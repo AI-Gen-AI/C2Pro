@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import epcEnglish from "../../../../../evals/fixtures/b12/epc-en.json";
 import { ReviewFindingsPanel } from "./ReviewFindingsPanel";
 import { reviewFindingsKey } from "./useReviewCapabilities";
 
@@ -75,6 +76,25 @@ describe("ReviewFindingsPanel", () => {
     vi.clearAllMocks();
     list.mockResolvedValue(view());
     record.mockResolvedValue({ event_id: "e", ledger_revision: 1, replayed: false });
+  });
+
+  it("acknowledges a coverage notice without claiming a contractual confirmation", async () => {
+    list.mockResolvedValue(view({
+      decision_scope: "PER_FINDING_TRUST_DECISION", final_approval: "NONE",
+      findings: [finding(0, { alert_id: "coverage-alert", risk: {
+        title: "Cobertura pendiente", description: "Páginas no examinadas: 40.",
+        finding_type: "COBERTURA", coverage_notice: { status: "NOT_EXAMINED" },
+      } })],
+    }));
+    reviewAlert.mockResolvedValue({});
+    renderPanel();
+    const notice = await screen.findByTestId("coverage-review-notice");
+    expect(notice).toHaveTextContent("Páginas no examinadas: 40");
+    expect(screen.queryByRole("button", { name: /Confirmar hallazgo/i })).toBeNull();
+    await userEvent.click(within(notice).getByRole("button", { name: "Reconocer cobertura pendiente" }));
+    await waitFor(() => expect(reviewAlert).toHaveBeenCalledWith("coverage-alert", { decision: "approve", comment: "" }));
+    expect(record).not.toHaveBeenCalled();
+    expect(await screen.findByText("Aviso reconocido; cobertura sigue pendiente.")).toBeInTheDocument();
   });
 
   it("hides empty impact and action placeholders while preserving clause and literal quote", async () => {
@@ -197,6 +217,10 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId(`review-findings-scope-${ROW}`)).toHaveTextContent(/No se aprueba el contrato desde esta pantalla/i);
       expect(panel).not.toHaveTextContent(/Aprobación final bloqueada/i);
       expect(screen.queryByTestId(`derive-panel-${ROW}`)).toBeNull();
+      // The second figure counts findings already CONFIRMED with a verified source, and says so.
+      const progress = screen.getByTestId(`review-findings-progress-${ROW}`);
+      expect(progress).toHaveTextContent(/de 2 hallazgos confirmados con cita verificada\./);
+      expect(progress).not.toHaveTextContent(/permite confirmar|según el sistema/i);
     });
 
     it("decides through POST /alerts/{alert_id}/review (the only B1 path), offers no correction and needs a reason for No procede", async () => {
@@ -254,6 +278,20 @@ describe("ReviewFindingsPanel", () => {
       expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(QUOTE);
       expect(screen.getByTestId("finding-trace-0")).toHaveTextContent(/Cita encontrada en el texto · página por confirmar/i);
       expect(screen.queryByTestId("finding-quote-missing-0")).toBeNull();
+    });
+
+    it("B12 keeps the English EPC penalty citation literal beside Spanish review text", async () => {
+      const [, quote] = epcEnglish.clauses[7];
+      list.mockResolvedValue(view({ findings: [finding(0, { risk: {
+        title: "Penalización por retraso", description: "Penalización diaria con un tope acumulado.",
+        category: "LEGAL", clause_ref: "8", source_quote: quote, source_quote_status: "VERIFIED",
+      } })] }));
+      renderPanel();
+      await screen.findByTestId("finding-0");
+      expect(screen.getByTestId("finding-clause-0")).toHaveTextContent("Referencia contractual: 8");
+      expect(screen.getByTestId("finding-quote-0").textContent).toContain(quote);
+      expect(screen.getByTestId("finding-description-0")).toHaveTextContent("Análisis (generado por IA): Penalización diaria con un tope acumulado.");
+      expect(screen.getByTestId("finding-description-0")).not.toHaveTextContent(quote);
     });
 
     it("never shows text as a quotation unless the server verified it: a withheld quote says so", async () => {

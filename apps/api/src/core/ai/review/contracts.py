@@ -154,16 +154,22 @@ class ReviewTask:
     model: str
     prompt_version: str
 
+    @property
+    def attempts(self) -> tuple[int, ...]:
+        # Only the versioned whole-document recovery task has two additional
+        # paid slots; the original WP1 contract is unchanged for every other task.
+        return (1, 2, 3, 4) if self.step == "n4-global-coverage" else (1, 2)
+
     def key(self, attempt: int = 1) -> str:
-        if attempt not in (1, 2):
-            raise ValueError("only one length retry is permitted")
+        if attempt not in self.attempts:
+            raise ValueError("review attempt outside the bounded task")
         if any(not value or ":" in value for value in (self.step, self.prompt_version)):
             raise ValueError("step and prompt_version must be nonempty stable identifiers")
         identity = (
             f"review:{self.run_id}:{self.document_id}:{self.step}:"
             f"{self.model}:{self.prompt_version}"
         )
-        return sha256((identity if attempt == 1 else f"{identity}:2").encode()).hexdigest()
+        return sha256((identity if attempt == 1 else f"{identity}:{attempt}").encode()).hexdigest()
 
 
 def input_token_delta(estimated: int, billed: int) -> Decimal:

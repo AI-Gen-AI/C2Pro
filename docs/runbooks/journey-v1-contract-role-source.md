@@ -1,0 +1,17 @@
+# Fuente contractual cerrada para roles (D5)
+
+Este control es específico de Roles/RACI. No cambia el análisis general del contrato, N2, N4 ni las propuestas de roles ausentes. No hay activación, asignación de administradores ni migración de permisos existentes por defecto.
+
+## Autoridad y registro
+
+Un usuario activo necesita una asignación explícita en el proyecto y tenant correspondientes. Ser administrador del tenant o tener permisos de revisión HITL no habilita D5. El alta de administradores D5 no está expuesta en esta API; antes del piloto se debe decidir quién puede provisionarla y retirarla. Sin asignaciones, el control no se puede activar. Un usuario API, de solo lectura o inactivo no puede activar ni revocar, aunque exista una fila de asignación.
+
+Con la funcionalidad de RACI habilitada, el API de proyecto ofrece `POST /projects/{project_id}/contract-role-source/activation` y `/revocation`, y `GET /projects/{project_id}/contract-role-source`, bajo `/api/v1`. Las tres acciones requieren un administrador del proyecto. La activación pide a ese administrador las referencias estructuradas a los documentos, revisiones e inventarios de cláusulas que ha revisado, y el motivo `approved_contract_review`. El servidor comprueba el inventario, construye su propia vinculación y guarda el actor, hora y motivo dentro de la misma transacción. La revocación guarda esos tres datos y no elimina la activación anterior. Para cambiar la fuente hay que revocar y volver a activar. Los motivos son un catálogo cerrado, no un campo de notas en el que se pueda copiar un contrato.
+
+El ámbito activado no abarca otros contratos del proyecto. El registro no implica que el conjunto seleccionado sea el universo contractual del proyecto. Una activación no subsana un artefacto no vigente, ni un artefacto marcado `trusted` activa D5. Para cada lectura el servidor vuelve a comprobar la activación y la coincidencia del inventario, sus páginas y la revisión vigente, bajo bloqueos mantenidos hasta terminar el uso en la transacción. Ante una revocación o modificación en curso, no se devuelve un resultado dudoso: el cliente puede volver a solicitarlo tras el cambio. No se debe guardar en caché ni reutilizar para una tarea fuera de esa transacción.
+
+## Salida y abstención
+
+Solo salen etiquetas de rol de un catálogo fijo, UUID de la cláusula y página física PDF. El UUID se usa para resolver el localizador, no como texto visible de interfaz. El código comprueba dentro de PostgreSQL que los fragmentos registrados son cortes exactos del texto persistido, cubren sus caracteres no blancos sin solapes y tienen una página fiable fijada a la revisión. Un documento sin ese mapa, con páginas no ubicables, con cláusulas sin página única o sin inventario válido falla cerrado. Esto no certifica que el parser haya capturado todos los contenidos del PDF original. DOCX, contratos con referencias que no se pueden situar y cláusulas que atraviesan varias páginas no están soportados por este corte.
+
+El reconocedor inicial solo acepta designaciones completas muy acotadas en ES/EN, sin nombres, condicionantes o frases adicionales. La abstención puede ser frecuente; una lista vacía no afirma que no haya roles en el contrato. No se guardan asignaciones ni se crea o decide un RACI. El texto se inspecciona en la misma base que ya lo custodia; no se selecciona como resultado SQL ni se pasa a aplicación, modelo, trazas, respuestas, cola o exportación. No se usa NER como prueba de privacidad y no se hacen llamadas a proveedores.

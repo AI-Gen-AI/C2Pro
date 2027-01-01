@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from decimal import Decimal
 from hashlib import sha256
@@ -45,6 +46,18 @@ from src.core.ai.review.token_counter import openai_encoding
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def admit_simulated_wire(monkeypatch):
+    """Review protocol tests use a fake SDK or an HTTP MockTransport."""
+    from src.core.ai.review import providers
+
+    @asynccontextmanager
+    async def wire(**_kwargs):
+        yield None
+
+    monkeypatch.setattr(providers, "document_wire_guard", wire)
+
+
 class Output(BaseModel):
     answer: str
 
@@ -83,9 +96,15 @@ def test_tokenizer_modern_and_unknown(monkeypatch, caplog):
         raise KeyError("unrecognized")
 
     monkeypatch.setattr(tiktoken, "encoding_for_model", unknown)
+    openai_encoding.cache_clear()
+    # gpt-6.* is explicitly mapped: no KeyError path, no warning.
     assert openai_encoding("gpt-6.2-sol").name == "o200k_base"
+    assert "review_tokenizer_fallback" not in caplog.text
+    # An unmapped model still falls back, with a single warning.
+    assert openai_encoding("acme-unknown-1").name == "o200k_base"
     assert "review_tokenizer_fallback" in caplog.text
-    assert caplog.records[-1].model == "gpt-6.2-sol"
+    assert caplog.records[-1].model == "acme-unknown-1"
+    openai_encoding.cache_clear()
 
 
 @pytest.mark.parametrize("estimated,billed,expected", [(85, 100, "-0.15"), (115, 100, "0.15")])
@@ -162,6 +181,8 @@ async def test_anthropic_mock_sdk(truncated):
                                      input={"answer": "ok"})],
         )),
     ))
+    client.base_url = "https://api.anthropic.com"
+    client.api_key = "synthetic-fixture"
     client.with_options = lambda **_options: client
     provider = AnthropicReviewProvider(client, r)
     assert await provider.count_tokens(**request(r)) == 42

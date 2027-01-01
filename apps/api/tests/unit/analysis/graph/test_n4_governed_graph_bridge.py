@@ -26,6 +26,18 @@ from src.modules.hitl.domain.finding_source_membership import risk_source_item_i
 _TEST_REVISION = "00000000-0000-0000-0000-000000000001"
 
 
+@pytest.fixture(autouse=True)
+def isolate_disclosure_port(monkeypatch):
+    """These tests isolate bridge logic; PostgreSQL/wire tests own admission."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def isolated_admission(_state, _path):
+        yield
+
+    monkeypatch.setattr(bridge, "bind_document_egress", isolated_admission)
+
+
 def _payload(claim, refs, source, **kwargs):
     return bridge._candidate_payload(claim, refs, source, revision_id=_TEST_REVISION, **kwargs)
 
@@ -279,6 +291,7 @@ def test_dedup_keeps_only_one_unambiguous_persisted_n4_proposal(
 @pytest.mark.parametrize("run,window,chars", [
     ("11", "0.02", "12000"),
     ("1", "0.25", "3000"),
+    ("2", "0.40", "32000"),
 ])
 def test_graph_ledger_accepts_explicit_bounded_cost_policy(monkeypatch, run, window, chars):
     monkeypatch.setenv("C2PRO_N4_GRAPH_RUN_USD", run)
@@ -1256,3 +1269,11 @@ def test_a7_invalid_explicit_span_cannot_fall_back_without_map(invalid):
     assert risk["page_verification_status"] == "PAGE_UNRESOLVED"
     assert risk["source_quote"] is None
     assert risk["source_quote_status"] == "PAGE_UNRESOLVED"
+
+
+def test_graph_ledger_rejects_window_above_short_contract_cap(monkeypatch):
+    monkeypatch.setenv("C2PRO_N4_GRAPH_RUN_USD", "2")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_WINDOW_USD", "0.40")
+    monkeypatch.setenv("C2PRO_N4_GRAPH_WINDOW_CHARS", "32001")
+    with pytest.raises(bridge.N4GraphBridgeBlocked):
+        bridge._limits()

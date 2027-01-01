@@ -128,20 +128,23 @@ async def test_response_cleanup_on_success_or_interrupted_send(tmp_path, interru
     response = _OwnedDownloadResponse(path)
     sent = []
     async def receive():
-        # The client remains connected; the interrupted case is induced by send.
+        # Never report a disconnect: Starlette races the body against a disconnect
+        # listener, and an instant disconnect wins on Python 3.12's scheduler.
         await asyncio.Event().wait()
-        return {"type": "http.disconnect"}
     async def send(message):
         assert message["type"] != "http.response.pathsend"
         assert path.exists()
         if interrupt and message["type"] == "http.response.body":
-            raise asyncio.CancelledError
+            # A client that goes away surfaces as an OSError from send(). A raw
+            # CancelledError is swallowed by anyio's task group on Python 3.12,
+            # which made this test depend on the interpreter, not on cleanup.
+            raise OSError("client disconnected")
         sent.append(message)
     scope = {"type": "http", "method": "GET", "headers": [],
              "asgi": {"version": "3.0", "spec_version": "2.4"},
              "extensions": {"http.response.pathsend": {}}}
     if interrupt:
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises((OSError, BaseExceptionGroup)):
             await response(scope, receive, send)
     else:
         await response(scope, receive, send)

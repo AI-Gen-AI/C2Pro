@@ -17,6 +17,7 @@ from src.core.database import get_raw_session, init_db
 from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
 from src.core.tenants.types import TenantId, require_tenant_id
+from src.health.adapters.b10_runtime import integrated_b10_scoring
 from src.project_state.adapters.persistence.project_state_repository import (
     SqlAlchemyProjectStateRepository,
 )
@@ -199,6 +200,7 @@ async def _write_project_snapshot_async(
                 # {analysis_id} -> analyses.result_json -> persisted assessment.
                 event_repository=SqlAlchemyProjectEventRepository(session),
                 analysis_repository=SqlAlchemyAnalysisRepository(session, tenant_id=tenant_id),
+                b10=integrated_b10_scoring(session),
             ).write_snapshot(
                 project_id=project_id,
                 tenant_id=tenant_id,
