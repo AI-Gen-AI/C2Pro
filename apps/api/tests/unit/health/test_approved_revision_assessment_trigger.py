@@ -76,6 +76,20 @@ async def test_a_broker_outage_never_breaks_the_read(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_an_unreadable_approval_does_not_present_unverified_coverage(monkeypatch):
+    """If the approval cannot be read, the coverage it would vouch for is not shown as current."""
+    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot(coverage=True)) is True
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_approval_without_coverage_is_not_stale(monkeypatch):
+    """Nothing to hide: with no coverage in the snapshot there is nothing to withhold."""
+    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot()) is False
+
+
+@pytest.mark.asyncio
 async def test_a_superseded_coverage_is_reported_as_stale(wiring):
     """Approved B, assessed A: the caller must not present A's coverage as current."""
     _, enqueue = wiring

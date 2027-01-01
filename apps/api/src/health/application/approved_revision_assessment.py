@@ -224,7 +224,8 @@ async def enqueue_if_pending(
     Returns True when the coverage in ``latest`` belongs to a superseded approval, so the caller does
     not present it as current. A dispatch failure does not change that answer: the read endpoint never
     fails because of recovery, and it never shows an older revision's coverage as current because the
-    broker is unavailable.
+    broker is unavailable. An unreadable approval is treated the same way: its currency cannot be
+    proven, so a coverage already in the snapshot is not presented as current either.
     """
     from src.core.database import get_session_with_tenant
 
@@ -232,8 +233,12 @@ async def enqueue_if_pending(
         async with get_session_with_tenant(tenant) as db:
             approval = await latest_approval(db, project, tenant)
     except Exception:  # noqa: BLE001 - a read endpoint never fails because of recovery
-        logger.warning("health_assessment_dispatch_failed", project_id=str(project), exc_info=True)
-        return False
+        logger.warning(
+            "health_assessment_approval_read_failed", project_id=str(project), exc_info=True
+        )
+        # The approval could not be read, so no coverage in the snapshot can be proven current: it is
+        # not presented. Everything else in Health is returned untouched.
+        return carries_coverage(latest)
     if approval is None or is_assessed(latest, approval):
         return False
     superseded = carries_coverage(latest)
