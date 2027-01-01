@@ -44,6 +44,9 @@ jobs:
       C2PRO_AI_MOCK: "1"
       C2PRO_EMBEDDINGS_MOCK: "1"
       C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE: "1"
+      # Sin revisión selectiva el producto no publica `selective_reviews` y la guía nunca puede
+      # pararse en el paso de revisión: el contador de decisiones pendientes sale de ahí.
+      C2PRO_SELECTIVE_REVIEW: "1"
       STORAGE_PROVIDER: local
       LOCAL_STORAGE_PATH: /tmp/c2pro-storage
     services:
