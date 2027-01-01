@@ -16,6 +16,7 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
+import { resolveDirectBackendBaseUrl } from "./direct-backend";
 import {
   AuthContextChangedError,
   explicitCredentialsMatchSession,
@@ -227,22 +228,7 @@ async function resolveUploadBaseUrl(): Promise<string> {
   // In UAT/production with a configured absolute API base, the backend URL is
   // already known. Avoid the optional same-origin runtime lookup, which is not
   // mounted on some Vercel preview deployments and otherwise creates a 404.
-  if (/^https?:\/\//i.test(env.API_BASE_URL)) {
-    return env.API_BASE_URL;
-  }
-
-  try {
-    const res = await fetch("/api/runtime/backend-url", { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as { apiBaseUrl?: string | null };
-      if (data.apiBaseUrl && /^https?:\/\//i.test(data.apiBaseUrl)) {
-        return data.apiBaseUrl;
-      }
-    }
-  } catch {
-    // Network/parse failure — fall back to the proxy below.
-  }
-  return env.API_BASE_URL;
+  return resolveDirectBackendBaseUrl();
 }
 
 /**
