@@ -161,9 +161,13 @@ function startDownload(
       if (controller.signal.aborted) throw timedOut ? new PdfTimeout() : new Error("aborted");
       if (!token) throw new Error("Missing session");
       touch();
+      const tenantId = useAuthStore.getState().tenantId;
       const attempt = (href: string) =>
         fetch(href, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(tenantId ? { "X-Tenant-ID": tenantId } : {}),
+          },
           cache: "no-store",
           credentials: "same-origin",
           redirect: "error",
@@ -177,6 +181,11 @@ function startDownload(
         if (!direct || controller.signal.aborted) throw error;
         // The backend refused the cross-origin call (CORS) or the network failed: the
         // document still has to open, so fall back to the same-origin proxy once.
+        response = await attempt(target.url);
+      }
+      if (direct && response.status !== 200) {
+        // The cross-origin call reached the backend but did not return the file (403, 404,
+        // a redirect rule): retry once through the proxy before giving up on the document.
         response = await attempt(target.url);
       }
       if (response.status !== 200) throw new Error("PDF download refused");
