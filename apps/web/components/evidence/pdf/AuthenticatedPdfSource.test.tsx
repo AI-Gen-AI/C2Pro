@@ -216,8 +216,11 @@ describe("viewer-scoped authenticated PDF", () => {
     // La API configurada es absoluta y de otro origen: la descarga no pasa por el proxy de Vercel,
     // así que no hay destino alternativo al que reintentar. Un 500 se queda en un solo intento.
     const external = "https://api.pilot.example.com/api/v1";
-    const previous = env.API_BASE_URL;
-    env.API_BASE_URL = external;
+    // El objeto de configuración es de solo lectura para el resto del código; aquí se cambia a
+    // propósito y se restaura al final de la prueba.
+    const mutableEnv = env as unknown as { API_BASE_URL: string };
+    const previous = mutableEnv.API_BASE_URL;
+    mutableEnv.API_BASE_URL = external;
     directBase.resolve.mockResolvedValue(external);
     const absolute = external + "/documents/synthetic/download?revision_id=r1";
     fetchPdf.mockImplementationOnce(async () => ({status:500}));
@@ -227,7 +230,7 @@ describe("viewer-scoped authenticated PDF", () => {
       expect(fetchPdf).toHaveBeenCalledTimes(1);
       expect(fetchPdf.mock.calls[0][0]).toBe(absolute);
     } finally {
-      env.API_BASE_URL = previous;
+      mutableEnv.API_BASE_URL = previous;
     }
   });
 
