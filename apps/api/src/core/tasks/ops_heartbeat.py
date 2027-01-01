@@ -17,13 +17,9 @@ import socket
 from datetime import UTC, datetime
 from typing import Any
 
-import structlog
-
-from src.core.cache import get_cache_service, init_cache
+from src.core.cache import get_cache_service
 from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
-
-logger = structlog.get_logger()
 
 HEARTBEAT_CACHE_KEY = "ops:scheduler:heartbeat"
 # Longer than the probe's tolerance, so a briefly unreachable Redis does not
@@ -38,30 +34,10 @@ def build_heartbeat(*, moment: datetime | None = None, host: str | None = None) 
     return {"at": stamp.isoformat(), "host": host or socket.gethostname()}
 
 
-async def _cache_or_init() -> Any | None:
-    """The shared cache, initialised here when this process never did.
-
-    ``init_cache()`` runs in the API lifespan. Beat and the workers are their
-    own processes and never run it, so ``get_cache_service()`` answered ``None``
-    there and every beat was skipped: the heartbeat was never written and
-    ``/health/scheduler`` reported a scheduler that had stopped, for a
-    scheduler that was ticking.
-    """
+async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
+    """Store the heartbeat. Returns False when the cache is not configured."""
 
     cache = get_cache_service()
-    if cache is not None:
-        return cache
-    try:
-        return await init_cache()
-    except Exception as exc:  # noqa: BLE001 - an unreachable cache must not fail the beat
-        logger.warning("scheduler_heartbeat_cache_init_failed", error=str(exc))
-        return None
-
-
-async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
-    """Store the heartbeat. Returns False when the cache is unavailable."""
-
-    cache = await _cache_or_init()
     if cache is None:
         return False
     await cache.set_json(HEARTBEAT_CACHE_KEY, payload or build_heartbeat(), HEARTBEAT_TTL_SECONDS)
