@@ -54,7 +54,7 @@ async def read_project_synthetic_declared(
     An unreadable answer is ``False``: the gate keeps requiring the customer authorization
     instead of exempting a project on a failed read.
     """
-    kind = await session.scalar(
+    kind: object = await session.scalar(
         text(
             """
             SELECT kind FROM public.project_synthetic_data_declarations
