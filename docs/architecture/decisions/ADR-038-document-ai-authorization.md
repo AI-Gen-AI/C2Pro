@@ -44,3 +44,43 @@ Antes de habilitar una cuenta real, G2 solicita la evidencia por la vía autoriz
 - [ADR-037, D5](./ADR-037-phase-2-project-controls.md) y la decisión de [#1470](https://github.com/AI-Gen-AI/C2Pro/pull/1470) mantienen una autorización separada: la activa y revoca un administrador por proyecto y queda auditada. Su salida es cerrada: solo etiquetas de rol y referencias de cláusula y página, sin texto del contrato. D5 no concede permiso de salida de IA ni se habilita con la autorización de este ADR.
 
 Se descarta usar la tasa de detección de N2 como permiso de envío, activar el procesamiento para todo el tenant por defecto o recurrir al texto original o a otro proveedor cuando la puerta rechaza un envío.
+
+## Enmienda del 1/1/2027: proyectos sintéticos o de prueba
+
+**Estado:** decisión de producto del fundador, 1/1/2027. Amplía el punto 4 de la decisión; no cambia
+nada más del ADR.
+
+Un proyecto **marcado explícitamente como sintético o de prueba** no exige autorización de cliente
+para enviar sus documentos al proveedor de IA. El motivo es el del punto 4: si el proyecto no
+contiene datos de ningún cliente, no hay cliente cuyo consentimiento recabar. La marca es una
+declaración por proyecto, no por documento ni por revisión.
+
+Qué exime y qué no:
+
+- **Exime** de la exigencia de `project_ai_customer_authorizations` y del evento de concesión: sin
+  autorización registrada, el proyecto marcado puede analizar.
+- **No exime** de la atestación del destino (no entrenamiento, retención mínima verificada o nula),
+  de la identidad de la credencial y del modelo, ni de las comprobaciones de endpoint y `store`. La
+  marca exime el permiso del cliente, no los controles técnicos del proveedor. Tampoco cambia la
+  pantalla de consentimiento ni la administración de IA del proyecto: siguen existiendo, y siguen
+  siendo el camino cuando el proyecto deja de ser sintético.
+
+Cómo se otorga:
+
+- Solo puede declararla o retirarla un **administrador activo del tenant** (`admin` u `owner`), por
+  la vía de operación: `apps/api/scripts/project_synthetic_mark.py` con `--declare` o `--withdraw`,
+  `--operator`, `--reason` y `--confirm`. Un miembro del proyecto no puede eximir su propio proyecto:
+  el trigger de la base de datos rechaza cualquier otro actor.
+- La marca vive en `project_synthetic_data_declarations`, append-only: la última declaración manda y
+  cada fila guarda actor, operador, motivo, instante y secuencia. Actualizar o borrar una fila está
+  prohibido por trigger. La declaración toma el mismo bloqueo de proyecto que la puerta de salida,
+  así que no puede colarse en mitad de un envío.
+- La pantalla de autorización de IA y la cabecera del proyecto muestran que el proyecto es
+  sintético. Quién puso la marca se muestra solo a los administradores de IA del proyecto, con el
+  mismo criterio que las referencias de evidencia.
+- La base de la salida queda registrada como `project_synthetic`, nunca como consentimiento de
+  cliente, para que el registro de auditoría no confunda una exención con un permiso.
+
+Queda abierto, para cuando el producto lo necesite: si la marca debe eximir también la atestación
+del destino en un entorno de pruebas sin cuenta verificada. Hoy no lo hace (punto 3 y 4 de este
+ADR).

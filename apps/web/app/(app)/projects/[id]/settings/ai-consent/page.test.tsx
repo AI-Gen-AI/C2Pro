@@ -119,4 +119,24 @@ describe("ProjectAiConsentPage", () => {
     await waitFor(() => expect(screen.getByTestId("project-ai-consent-error")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /volver a intentar/i })).toBeInTheDocument();
   });
+  it("en un proyecto sintético dice que no necesita autorización de cliente y quién puso la marca", async () => {
+    useParamsMock.mockReturnValue({ id: "proj-ai-1" });
+    getMock.mockResolvedValue({
+      data: state({
+        synthetic_declared: true,
+        synthetic_declared_at: "2027-01-01T09:00:00Z",
+        synthetic_declared_by: "ops:g2",
+      }),
+    });
+
+    renderWithProviders(<ProjectAiConsentPage />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("project-ai-consent-synthetic")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("project-ai-consent-synthetic")).toHaveTextContent(
+      /no necesita autorización de cliente/i,
+    );
+    expect(screen.getByTestId("project-ai-consent-synthetic")).toHaveTextContent("ops:g2");
+  });
 });

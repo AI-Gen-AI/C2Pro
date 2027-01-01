@@ -47,6 +47,11 @@ export type ProjectAiAuthorizationState = {
   caller_is_project_ai_admin: boolean;
   available_authorizations: AvailableAuthorization[];
   assigned_admins: number;
+  // Marca de proyecto sintético/de prueba (ADR-038): exime de la autorización de cliente, no del
+  // resto de la puerta. Quién la puso solo lo ve un administrador de IA del proyecto.
+  synthetic_declared?: boolean;
+  synthetic_declared_at?: string | null;
+  synthetic_declared_by?: string | null;
 };
 
 const STATE_LABELS: Record<EffectiveConsent, string> = {
@@ -153,8 +158,9 @@ export default function ProjectAiConsentPage() {
         </Button>
         <h1 className="text-3xl font-bold tracking-tight">Autorización de IA</h1>
         <p className="text-muted-foreground">
-          Permite que C2Pro envíe los documentos de este proyecto al proveedor externo de IA para
-          analizarlos. Se decide una vez por proyecto, no por documento.
+          {state?.synthetic_declared
+            ? "Este proyecto está marcado como sintético, así que no necesita autorización de cliente para analizar con IA. Aquí se ve el estado de la autorización de cliente, por si deja de ser un proyecto de prueba."
+            : "Permite que C2Pro envíe los documentos de este proyecto al proveedor externo de IA para analizarlos. Se decide una vez por proyecto, no por documento."}
         </p>
       </div>
 
@@ -178,6 +184,28 @@ export default function ProjectAiConsentPage() {
         </Card>
       ) : state ? (
         <>
+          {state.synthetic_declared ? (
+            <Card data-testid="project-ai-consent-synthetic">
+              <CardContent className="space-y-2 py-4 text-sm text-muted-foreground">
+                <p className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+                  <Badge variant="outline">Proyecto sintético</Badge>
+                  <span>
+                    Este proyecto está marcado como proyecto de prueba con datos sintéticos, así
+                    que no necesita autorización de cliente para analizar con IA.
+                  </span>
+                </p>
+                <p>
+                  La marca la pone operación y queda registrada
+                  {state.synthetic_declared_by ? ` por ${state.synthetic_declared_by}` : ""}
+                  {formatInstant(state.synthetic_declared_at ?? null)
+                    ? ` el ${formatInstant(state.synthetic_declared_at ?? null)}`
+                    : ""}
+                  . Sigue haciendo falta que el destino de IA del proyecto esté habilitado: sin eso
+                  no sale ningún documento.
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-3">
