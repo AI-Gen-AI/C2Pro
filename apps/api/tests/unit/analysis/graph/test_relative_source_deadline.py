@@ -71,6 +71,15 @@ def test_relative_deadline_conserves_three_independent_evidence_objects():
     (START, DURATION.replace(
         "the whole of the Works, including the passing of all tests, so as to be entitled to the "
         "Taking-Over Certificate", "the Works if the permit is granted")),
+    (START, DURATION.replace(
+        "the whole of the Works, including the passing of all tests, so as to be entitled to the "
+        "Taking-Over Certificate", "the Works for Building A")),
+    (START, DURATION.replace(
+        "the whole of the Works, including the passing of all tests, so as to be entitled to the "
+        "Taking-Over Certificate", "the Works relating to the access road")),
+    (START, DURATION.replace(
+        "the whole of the Works, including the passing of all tests, so as to be entitled to the "
+        "Taking-Over Certificate", "the Works upon receipt of the required permit")),
 ])
 def test_invalid_or_qualified_date_not_assessed(start, duration):
     contract, quotes, row = _case(start, duration)

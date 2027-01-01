@@ -18,17 +18,27 @@ DURATION_PATTERN = re.compile(
     r"\bwithin\s+(?:(?P<words>[a-zA-Z -]{1,70})\s*\(\s*(?P<parenthesized>[0-9]{1,4})\s*\)|(?P<plain>[0-9]{1,4}))"
     r"\s+(?:calendar\s+)?days\s+from\s+the\s+Commencement\s+Date\s*\.", re.I,
 )
-# Texto entre «the Works» y «within»: solo vale si sigue hablando del conjunto. Un alcance parcial
-# («for Lot A», «of Phase 1») o una condición («if the permit is granted») fijan el plazo de una parte
-# o de un supuesto, no el del conjunto, y compararlos con el Taking-Over general afirmaría un retraso
-# contractual que el contrato no dice.
-_PARTIAL_SCOPE = re.compile(
-    r"\b(?:lot|phase|section|part|stage|package|zone|area|portion|milestone|element|item)s?\b", re.I
+# Texto admitido entre «the Works» y «within». Es una lista blanca a propósito: solo pasa lo que no
+# puede acotar el alcance. Cualquier otra cosa se abstiene, porque un plazo parcial («for Lot A», «for
+# Building A», «relating to the access road») o condicional («if the permit is granted», «upon receipt
+# of the required permit») fija el plazo de una parte o de un supuesto, no el del conjunto, y
+# compararlo con el Taking-Over general afirmaría un retraso contractual que el contrato no dice.
+# Enumerar palabras prohibidas no basta: siempre queda una formulación fuera.
+_GLOBAL_BETWEEN = frozenset(
+    {
+        "",
+        "as a whole",
+        "in its entirety",
+        "taken as a whole",
+        "including the passing of all tests so as to be entitled to the taking-over certificate",
+    }
 )
-_CONDITION = re.compile(
-    r"\b(?:if|unless|once|when|whenever|conditional(?:ly)?|provided|subject\s+to|in\s+the\s+event)\b",
-    re.I,
-)
+
+
+def _global_scope(between: str) -> bool:
+    """True only when the text between «the Works» and «within» cannot narrow the scope."""
+    text = " ".join(between.lower().replace(",", " ").split()).strip(" .;:")
+    return text in _GLOBAL_BETWEEN
 _QUALIFIED = re.compile(r"\b(?:except|unless|not|subject\s+to|provided\s+that|notwithstanding|however|but)\b", re.I)
 _SMALL = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 _TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
@@ -62,8 +72,7 @@ def completion_days(quote: str) -> int | None:
     match = DURATION_PATTERN.fullmatch(quote.strip())
     if match is None or _QUALIFIED.search(quote):
         return None
-    between = match.group("between") or ""
-    if _PARTIAL_SCOPE.search(between) or _CONDITION.search(between):
+    if not _global_scope(match.group("between") or ""):
         return None
     days = int(match.group("parenthesized") or match.group("plain"))
     if not 1 <= days <= 9999:
