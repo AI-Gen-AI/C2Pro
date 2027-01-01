@@ -304,7 +304,7 @@ export default function ProjectDocumentsPage() {
   const handleUploadComplete = () => {
     setUploadDialogOpen(false);
     setDefaultUploadType(null);
-    refetch();
+    return refetch();
   };
 
   const handleOpenUploadDialog = (type?: ApiDocumentType) => {
@@ -546,7 +546,7 @@ export default function ProjectDocumentsPage() {
             maxFileSizeBytes={50 * 1024 * 1024}
             defaultType={defaultUploadType ?? undefined}
             onUploadComplete={handleUploadComplete}
-            onPartialUploadAccepted={() => void refetch()}
+            onPartialUploadAccepted={() => refetch()}
           />
         </DialogContent>
       </Dialog>

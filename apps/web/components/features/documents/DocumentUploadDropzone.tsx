@@ -36,8 +36,8 @@ type DocumentUploadDropzoneProps = {
   projectId: string;
   maxFileSizeBytes?: number;
   defaultType?: DocumentType;
-  onUploadComplete?: () => void;
-  onPartialUploadAccepted?: () => void;
+  onUploadComplete?: () => void | Promise<unknown>;
+  onPartialUploadAccepted?: () => void | Promise<unknown>;
 };
 
 function getExtension(fileName: string): string {
@@ -168,6 +168,24 @@ export function DocumentUploadDropzone({
     setStagedUploads((current) => current.filter((item) => item.id !== id));
   };
 
+  /**
+   * Refresca el registro y no afirma nada hasta conocer el resultado. El callback puede devolver
+   * una promesa (el `refetch` real lo es): «lista actualizada» solo se dice cuando ha terminado
+   * bien, porque quien lo lee decide con eso si vuelve a subir un archivo que quizá ya está dentro.
+   */
+  const refreshRegister = async (
+    refresh: (() => void | Promise<unknown>) | undefined,
+    messages: { pending: string; ok: string; fail: string },
+  ): Promise<void> => {
+    setStatusMessage(messages.pending);
+    try {
+      await refresh?.();
+      setStatusMessage(messages.ok);
+    } catch {
+      setStatusMessage(messages.fail);
+    }
+  };
+
   const uploadStagedFiles = async (): Promise<void> => {
     if (stagedUploads.length === 0) {
       setMessage("No hay archivos seleccionados");
@@ -223,14 +241,14 @@ export function DocumentUploadDropzone({
           ? `Subida aceptada para ${stagedUploads.length} archivo(s). De ${acceptedWithoutDetails} no se pudo leer la respuesta del servidor: revisa la lista de documentos. Aún falta que se procesen.`
           : `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
       );
-      setStatusMessage("Subida aceptada");
       setStagedUploads([]);
-      // El registro se refresca siempre; si el refresco falla, no cambia lo que ya se ha dicho.
-      try {
-        onUploadComplete?.();
-      } catch {
-        setStatusMessage("Subida aceptada; no se pudo refrescar la lista");
-      }
+      // «Subida aceptada» es cierto pase lo que pase con la lista: aquí no se afirma nada de ella.
+      setStatusMessage("Subida aceptada");
+      void refreshRegister(onUploadComplete, {
+        pending: "Subida aceptada; actualizando la lista…",
+        ok: "Subida aceptada",
+        fail: "Subida aceptada; no se pudo actualizar la lista",
+      });
     } catch (error) {
       if (acceptedUploads.length > 0) {
         const remainingCount = stagedUploads.length - acceptedUploads.length;
@@ -243,24 +261,22 @@ export function DocumentUploadDropzone({
         setMessage(
           `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} ${comoReintentar}`,
         );
-        setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes`);
         // A partial success refreshes the document register but MUST NOT close
         // the parent's upload dialog: its remaining staged files need retry.
-        try {
-          onPartialUploadAccepted?.();
-        } catch {
-          setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes (no se pudo refrescar la lista)`);
-        }
+        await refreshRegister(onPartialUploadAccepted, {
+          pending: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes. Actualizando la lista…`,
+          ok: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes (lista actualizada)`,
+          fail: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes (no se pudo actualizar la lista)`,
+        });
       } else if (isUnknownUploadState(error)) {
         // Ni aceptada ni fallida: se refresca el registro para que se pueda comprobar y el
         // diálogo sigue abierto con el archivo preparado, sin reintentar a ciegas.
         setMessage(formatUploadFailureMessage(error));
-        setStatusMessage("Lista actualizada: comprueba si el archivo llegó antes de reintentar");
-        try {
-          onPartialUploadAccepted?.();
-        } catch {
-          setStatusMessage("Comprueba si el archivo llegó antes de reintentar (no se pudo refrescar la lista)");
-        }
+        await refreshRegister(onPartialUploadAccepted, {
+          pending: "Actualizando la lista para comprobar si el archivo llegó…",
+          ok: "Lista actualizada: comprueba si el archivo llegó antes de reintentar",
+          fail: "No se pudo actualizar la lista: comprueba a mano si el archivo llegó antes de reintentar",
+        });
       } else {
         setMessage(formatUploadFailureMessage(error));
         setStatusMessage("");

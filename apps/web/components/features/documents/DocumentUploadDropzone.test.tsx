@@ -594,7 +594,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(
       await screen.findByText(/no sabemos si la subida llegó: el servidor no respondió/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/no se pudo refrescar la lista/i)).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo actualizar la lista/i)).toBeInTheDocument();
     // El archivo sigue preparado y no se ha reintentado solo.
     expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
     expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
@@ -636,5 +636,75 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(onUploadComplete).not.toHaveBeenCalled();
     expect(screen.getByText("contrato.pdf")).toBeInTheDocument();
     expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("no anuncia «lista actualizada» hasta que el refresco termina, y lo dice si falla", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValue(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+
+    // Refresco asíncrono que tarda: mientras está pendiente no se puede afirmar nada.
+    let resolver: () => void = () => {};
+    const onPartialUploadAccepted = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolver = resolve;
+        }),
+    );
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_lento"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    // Pendiente: se dice que se está actualizando, nunca que ya está actualizada.
+    expect(
+      await screen.findByText(/actualizando la lista para comprobar si el archivo llegó/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lista actualizada/i)).not.toBeInTheDocument();
+
+    resolver();
+
+    expect(
+      await screen.findByText(/lista actualizada: comprueba si el archivo llegó/i),
+    ).toBeInTheDocument();
+  });
+
+  it("si el refresco asíncrono falla, dice que no se pudo actualizar y no afirma que la lista esté al día", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn(() => Promise.reject(new Error("el GET falló")));
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_falla"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no se pudo actualizar la lista: comprueba a mano si el archivo llegó/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lista actualizada/i)).not.toBeInTheDocument();
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
   });
 });
