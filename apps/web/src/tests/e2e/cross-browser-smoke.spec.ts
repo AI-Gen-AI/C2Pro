@@ -17,7 +17,7 @@ test.describe("TASK-024 cross-browser smoke", () => {
     await page.getByRole("link", { name: /ver demo ilustrativa/i }).click();
 
     await expect(
-      page.getByRole("heading", { name: "Customer QA Scenario" }),
+      page.getByRole("heading", { name: "Coherencia del proyecto" }),
     ).toBeVisible({ timeout: 20_000 });
   });
 });

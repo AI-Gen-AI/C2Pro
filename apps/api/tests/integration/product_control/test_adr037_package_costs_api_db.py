@@ -24,7 +24,7 @@ from tests.integration.product_control.test_adr025_wbs_legacy_data_migration imp
     _drop_scratch_database,
     _recreate_scratch_database,
 )
-from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope, _user
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _project, _scope, _user
 from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
 
 pytestmark = [
@@ -88,6 +88,7 @@ async def test_the_three_amounts_round_trip_and_never_mix(monkeypatch, tmp_path)
         _alembic("upgrade", "head")
         async with sessionmaker() as db:
             owner, outsider = await _scope(db), await _scope(db)
+            other_project = await _project(db, owner.tenant)
             viewer = await _user(db, owner.tenant, UserRole.VIEWER)
             _, nodes, baseline = await _baseline_one(db, owner)
             _, outsider_nodes, _ = await _baseline_one(db, outsider)
@@ -139,6 +140,24 @@ async def test_the_three_amounts_round_trip_and_never_mix(monkeypatch, tmp_path)
             assert empty["forecast"] is None and empty["purchased"] is None
             assert empty["variance_vs_forecast"] is None and empty["margin_vs_contracted"] is None
             assert empty["unbudgeted_cost"] is None and empty["lines"] == []
+
+            # Las partidas contratadas: solo el rol `contracted` del proyecto, con dos decimales
+            # (la base guarda seis), y la lista no cruza proyectos ni inquilinos.
+            parts_url = f"{path}/contracted-parts"
+            listed = await http.get(parts_url)
+            assert listed.status_code == 200, listed.text
+            assert listed.json()["parts"] == [
+                {"item_code": CONTRACTED, "description": None, "amount": "1000.00", "currency": "EUR"},
+            ]
+            assert (
+                await http.get(f"/projects/{other_project}/procurement-plan/contracted-parts")
+            ).json()["parts"] == []
+            assert (await http.get(foreign + "/contracted-parts")).status_code == 404
+            assert (await http.get(f"/projects/{uuid4()}/procurement-plan/contracted-parts")).status_code == 404
+            # Leer la lista es leer el plan: no exige permiso de edición.
+            state["read_only"] = True
+            assert (await http.get(parts_url)).status_code == 200
+            state["read_only"] = False
 
             state["read_only"] = True
             assert (await http.put(amount_url, json={"amount": "950.00"})).status_code == 403

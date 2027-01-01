@@ -16,7 +16,7 @@ test.describe("S1-12 E2E demo access", () => {
       page.getByRole("link", { name: "Ver demo ilustrativa" }).click(),
     ]);
 
-    await expect(page.getByRole("heading", { name: "Customer QA Scenario" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Coherencia del proyecto" })).toBeVisible({
       timeout: 20_000,
     });
   });

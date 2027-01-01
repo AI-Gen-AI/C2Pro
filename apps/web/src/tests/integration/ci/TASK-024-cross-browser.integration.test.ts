@@ -32,6 +32,6 @@ describe("TASK-024 RED - cross-browser coverage", () => {
     expect(spec).toContain("TASK-024");
     expect(spec).toContain('await page.goto("/",');
     expect(spec).toContain("ver demo ilustrativa");
-    expect(spec).toContain("Customer QA Scenario");
+    expect(spec).toContain("Coherencia del proyecto");
   });
 });

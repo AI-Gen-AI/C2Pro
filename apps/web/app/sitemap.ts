@@ -6,6 +6,10 @@ import type { MetadataRoute } from "next";
 
 const baseUrl = "https://www.c2pro.io";
 
+// Fecha de compilación: el sitemap no puede anunciar un `lastModified` de julio
+// mientras la portada cambia cada semana.
+const lastModified = new Date();
+
 const languages = {
   es: `${baseUrl}/`,
   en: `${baseUrl}/en`,
@@ -16,7 +20,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {
       url: `${baseUrl}/`,
-      lastModified: new Date("2026-07-08T00:00:00.000Z"),
+      lastModified,
       priority: 1,
       alternates: {
         languages,
@@ -24,7 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/en`,
-      lastModified: new Date("2026-07-08T00:00:00.000Z"),
+      lastModified,
       priority: 0.9,
       alternates: {
         languages,

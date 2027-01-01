@@ -188,19 +188,19 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
     },
     console: {
       barTitle: "C2Pro · Workspace del proyecto",
-      badges: ["Vista ilustrativa", "Human approval queue"],
+      badges: ["Vista ilustrativa", "Cola de aprobación humana"],
       rows: [
-        { name: "Contrato_principal.pdf", status: "Evidence linked", tone: "neutral" },
+        { name: "Contrato_principal.pdf", status: "Evidencia vinculada", tone: "neutral" },
         { name: "Cronograma_obra.pdf", status: "2 desviaciones", tone: "warning" },
         { name: "Presupuesto_v3.xlsx", status: "Desviación 2,8 %", tone: "risk" },
         { name: "Oferta_proveedor_A.pdf", status: "Sin incidencias", tone: "success" },
       ],
-      evidenceKey: "Coherencia · Presupuesto · DET-BUD-SUM",
+      evidenceKey: "Coherencia · Presupuesto",
       quote:
         "«La suma de partidas (636 M) difiere del total declarado (654 M): desviación del 2,8 %.»",
       tags: ["Contrato", "Cronograma", "Presupuesto"],
       foot: "Validación · Especialista en compras",
-      footBadge: "Pending approval",
+      footBadge: "Pendiente de aprobación",
     },
     dimensions: {
       eyebrow: "Auditoría tridimensional",
@@ -405,7 +405,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
         { name: "Budget_v3.xlsx", status: "2.8 % deviation", tone: "risk" },
         { name: "Supplier_offer_A.pdf", status: "No issues", tone: "success" },
       ],
-      evidenceKey: "Coherence · Budget · DET-BUD-SUM",
+      evidenceKey: "Coherence · Budget",
       quote:
         "“The sum of line items (636 M) differs from the declared total (654 M): a 2.8 % deviation.”",
       tags: ["Contract", "Schedule", "Budget"],

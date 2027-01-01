@@ -459,27 +459,38 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
 
             # El día del proyecto es el de Madrid, el mismo que fecha el plan y la base.
             today = plan._project_today()
-            # Plazo acreditado de 20 días y fecha en obra a 27: «comprar antes de» cae a 7 días.
+            # Plazo acreditado de 20 días más el ciclo de compra del proyecto (15) = 35. La fecha
+            # en obra a 45 deja «comprar antes de» a 10 días: por debajo del 50 % (17,5) pero por
+            # encima del 25 % (8,75), que es justo lo que separa la banda crítica de la estándar.
             async with sessionmaker() as db:
                 await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
                                  {"tenant": str(owner.tenant)})
-                for stage, days in (("fabrication", 10), ("transport", 4), ("inspection_or_fat", 3), ("customs", 3)):
+                # El orden guardado es obligatorio: sin él el plan no calcula «comprar antes de»
+                # (no suma etapas en serie a ciegas). La cadena es fabricación → inspección →
+                # transporte → aduana, y fabricación puede arrancar en adjudicación.
+                cadena = (
+                    ("fabrication", 10, []),
+                    ("inspection_or_fat", 3, ["fabrication"]),
+                    ("transport", 4, ["inspection_or_fat"]),
+                    ("customs", 3, ["transport"]),
+                )
+                for stage, days, predecessors in cadena:
                     await db.execute(text("""
                         INSERT INTO procurement_package_route_steps
                             (id, tenant_id, project_id, package_id, stage, calendar_days, evidence_origin,
                              evidence_ref, predecessors, recorded_by)
                         VALUES (:id, :tenant, :project, :package, :stage, :days, 'user_confirmed',
-                                'confirmacion sintetica', NULL, :actor)
+                                'confirmacion sintetica', :predecessors, :actor)
                     """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
                            "package": package["id"], "stage": stage, "days": days,
-                           "actor": owner.author.user_id})
+                           "predecessors": predecessors, "actor": owner.author.user_id})
                 await db.execute(text("""
                     UPDATE procurement_packages
                     SET required_on_site = :on_site, timing_confirmed_at = now(), timing_confirmed_by = :actor,
                         route_order_evidence_origin = 'user_confirmed',
                         route_order_evidence_ref = 'confirmacion sintetica'
                     WHERE id = :package
-                """), {"on_site": today + timedelta(days=27), "actor": owner.author.user_id,
+                """), {"on_site": today + timedelta(days=45), "actor": owner.author.user_id,
                        "package": package["id"]})
                 await db.commit()
 
@@ -488,7 +499,7 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
             assert marked_plan["packages"][0]["critical"] is True
             # Los días se cuentan contra el «as_of» que devuelve el propio plan, así la aserción
             # no depende del reloj de la máquina.
-            expected_days = ((today + timedelta(days=7)) - date.fromisoformat(marked_plan["as_of"])).days
+            expected_days = ((today + timedelta(days=10)) - date.fromisoformat(marked_plan["as_of"])).days
             assert marked_plan["deadlines"][0]["days_remaining"] == expected_days
             assert marked_plan["deadlines"][0]["band"] == "tight"  # por debajo del 50 % del plazo acreditado
             assert (await http.put(flag_url, json={"critical": False})).status_code == 200

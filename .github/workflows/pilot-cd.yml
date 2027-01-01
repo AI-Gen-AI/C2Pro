@@ -1,16 +1,29 @@
 # Pilot continuous deployment (C2Pro M-3).
 #
 # WHAT IT DOES
-#   When CI on integration/journey-v1 is green for a commit, deploy API, worker
+#   When someone dispatches this workflow for a commit on
+#   integration/journey-v1, wait for that commit's CI, then deploy API, worker
 #   and scheduler to the Railway pilot and the web app to Vercel from that SAME
-#   commit, then run an automatic smoke test (health, test login, read the plan
+#   commit, and run an automatic smoke test (health, test login, read the plan
 #   of the synthetic project). A failed step stops the chain: nothing after it
 #   runs, and the run is annotated with what failed.
 #
 #   It waits for CI itself (polls the "CI Status" check run of the exact commit)
 #   instead of listening to a workflow_run event: workflow_run only fires from a
-#   workflow that exists on the default branch, and this one lives on
+#   workflow that exists on the default branch, and the deployable copy lives on
 #   integration/journey-v1.
+#
+# MANUAL ONLY
+#   A push to integration/journey-v1 does not deploy. The pilot moves when
+#   someone dispatches this workflow: Actions -> Pilot CD -> Run workflow, with
+#   ref integration/journey-v1 and the sha input empty (= that ref's head). This
+#   is a decision of 2026-01-01: no automatic pilot deploys.
+#
+#   GitHub only accepts workflow_dispatch for a workflow file that exists on the
+#   default branch, so this same file also lives on main. A dispatch runs the
+#   copy of the ref it is given: with ref integration/journey-v1 it runs that
+#   branch's copy. Dispatching with ref main deploys nothing: the target commit
+#   is not an ancestor of integration/journey-v1 and the gate stops there.
 #
 # VERCEL: WHY A TOKEN DEPLOY AND NOT THE GIT TRIGGER
 #   The pilot's Vercel project does not deploy integration/journey-v1 from Git
@@ -26,6 +39,17 @@
 #   the pilot web would not be at the deployed commit. Consequence: every pilot
 #   deploy builds the web once, even when apps/web did not change.
 #
+#   The deployment is created as a PREVIEW (target: "preview"), because the
+#   pilot project's environment variables are scoped to the preview target: a
+#   production deployment would be built without NEXT_PUBLIC_API_URL and the
+#   Clerk keys. The pilot is served at the stable alias in PILOT_WEB_URL, and
+#   after the deployment is READY this workflow points that alias at it, so the
+#   smoke tests the build it just created and not the previous one. PILOT_WEB_URL
+#   has to be that stable alias (a host), not a per-deployment URL, and the host
+#   is allow-listed in PILOT_WEB_ALIAS_ALLOWLIST (fixed in this file, not read
+#   from a variable): the alias write is a remote effect, so it is guarded the
+#   same way as the project id.
+#
 # SAFE BY DEFAULT
 #   It is OFF until someone turns it on: every run starts with the gate job,
 #   which does nothing unless the repository variable PILOT_CD_ENABLED is
@@ -39,10 +63,14 @@
 #                                      Project-Access-Token).
 #     VERCEL_TOKEN                     Vercel access token with deploy rights on
 #                                      the pilot web project.
-#     PILOT_CLERK_SECRET_KEY           Pilot Clerk *development* instance secret
-#                                      (sk_test_...). Used only to mint a
-#                                      short-lived session token for the smoke
-#                                      test. The script refuses a live key.
+#     PILOT_CLERK_SECRET_KEY           Optional if CLERK_SECRET_KEY already holds
+#                                      the pilot's Clerk *development* instance
+#                                      secret (sk_test_...): the workflow falls
+#                                      back to CLERK_SECRET_KEY, so the same key
+#                                      is not duplicated under two names. Used
+#                                      only to mint a short-lived session token
+#                                      for the smoke test; the script refuses a
+#                                      live key.
 #     PILOT_VERCEL_BYPASS_SECRET       Optional: the pilot web project's
 #                                      Protection Bypass for Automation secret.
 #                                      The pilot web sits behind Vercel
@@ -68,15 +96,24 @@
 #     PILOT_VERCEL_TEAM_ID             Optional, only for a team-owned project.
 #     PILOT_API_URL                    Pilot API base URL, e.g.
 #                                      https://<pilot-api-host>
-#     PILOT_WEB_URL                    Pilot web URL, e.g.
-#                                      https://<pilot-web-host>
+#     PILOT_WEB_URL                    The pilot's stable web alias: the host
+#                                      this workflow re-points at each
+#                                      deployment, e.g. https://<pilot-alias>
 #     PILOT_CLERK_TEST_EMAIL           Clerk user used for the smoke login.
 #     PILOT_CLERK_TEST_ORG_ID          Optional: organization that carries the
 #                                      pilot tenant. Omitted, the smoke uses the
 #                                      user's only membership and fails if the
 #                                      user has more than one.
-#     PILOT_SMOKE_PROJECT_ID           Synthetic project whose WBS plan and
-#                                      procurement plan are read.
+#     PILOT_SMOKE_PROJECT_ID           Optional: a project seeded for the smoke,
+#                                      whose WBS plan and procurement plan are
+#                                      read and required to carry data. When it is
+#                                      absent the smoke creates (or reuses) its
+#                                      own project and runs in BASIC mode: it
+#                                      checks that the endpoints answer with the
+#                                      right shape, and both the job summary and
+#                                      a warning state that the functional gate is
+#                                      NOT accredited. Only the seeded form
+#                                      accredits it.
 #
 # WHY THIS FILE CHANGES NOTHING ELSE
 #   It is additive: no existing workflow, trigger, secret or platform setting is
@@ -85,17 +122,17 @@
 name: Pilot CD
 
 on:
-  push:
-    branches: ["integration/journey-v1"]
+  # Manual only: a push to integration/journey-v1 never deploys. See MANUAL ONLY
+  # at the top of this file.
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit to deploy (default: current integration/journey-v1 tip)"
+        description: "Commit sha to deploy, full or abbreviated (default: the head of the ref the dispatch runs on)"
         required: false
         type: string
 
-# One pilot deploy at a time. A running deploy is never cancelled by the next
-# push; the newer run waits its turn.
+# One pilot deploy at a time. A running deploy is never cancelled by a new
+# dispatch; the newer run waits its turn.
 concurrency:
   group: pilot-cd
   cancel-in-progress: false
@@ -109,6 +146,12 @@ env:
   # here, not read from a variable, so the guard cannot be satisfied by the same
   # value it is checking.
   PILOT_VERCEL_PROJECT_ALLOWLIST: "prj_S2IOAK2CF7ZvNG5DYomeoVEB36mk"
+  # The only web host this workflow may re-point. Fixed here, not read from a
+  # variable, for the same reason as the Vercel project allowlist: a guard
+  # cannot be satisfied by the value it checks. This workflow writes the alias
+  # (POST /v2/deployments/{id}/aliases), so the host has to be allow-listed
+  # before anything is touched.
+  PILOT_WEB_ALIAS_ALLOWLIST: "c2pro-jv1-uat-aigen.vercel.app"
   # Production project names, refused by name as a second line of defence behind
   # the allow-listed project ids.
   PRODUCTION_RAILWAY_PROJECT_NAMES: "c2pro-api"
@@ -134,6 +177,13 @@ jobs:
         run: |
           set -euo pipefail
           raw="${REQUESTED_SHA:-$GITHUB_SHA}"
+          # $raw is written to $GITHUB_OUTPUT below, so it has to be a commit id
+          # and nothing else: a newline or an '=' in the input would append extra
+          # outputs and steer the deploy. Full or abbreviated sha only.
+          if [[ ! "$raw" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::The sha input is not a commit id (${#raw} characters). Give a full or abbreviated commit sha, not a branch or tag name."
+            exit 1
+          fi
           if [ "${ENABLED:-}" != "true" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "raw=$raw" >> "$GITHUB_OUTPUT"
@@ -154,7 +204,7 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          CLERK_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          CLERK_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY || secrets.CLERK_SECRET_KEY }}
           SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
           SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
           SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
@@ -169,7 +219,7 @@ jobs:
           missing=""
           [ -n "${RAILWAY_TOKEN:-}" ]     || missing="$missing RAILWAY_TOKEN(secret)"
           [ -n "${VERCEL_TOKEN:-}" ]      || missing="$missing VERCEL_TOKEN(secret)"
-          [ -n "${CLERK_KEY:-}" ]         || missing="$missing PILOT_CLERK_SECRET_KEY(secret)"
+          [ -n "${CLERK_KEY:-}" ]         || missing="$missing PILOT_CLERK_SECRET_KEY(secret, o CLERK_SECRET_KEY)"
           [ -n "${SERVICE_API:-}" ]       || missing="$missing PILOT_RAILWAY_SERVICE_API_ID"
           [ -n "${SERVICE_WORKER:-}" ]    || missing="$missing PILOT_RAILWAY_SERVICE_WORKER_ID"
           [ -n "${SERVICE_SCHEDULER:-}" ] || missing="$missing PILOT_RAILWAY_SERVICE_SCHEDULER_ID"
@@ -178,11 +228,20 @@ jobs:
           [ -n "${API_URL:-}" ]           || missing="$missing PILOT_API_URL"
           [ -n "${WEB_URL:-}" ]           || missing="$missing PILOT_WEB_URL"
           [ -n "${CLERK_EMAIL:-}" ]       || missing="$missing PILOT_CLERK_TEST_EMAIL"
-          [ -n "${SMOKE_PROJECT:-}" ]     || missing="$missing PILOT_SMOKE_PROJECT_ID"
           if [ -n "$missing" ]; then
             echo "::error::Pilot CD is enabled but its configuration is incomplete:$missing"
             exit 1
           fi
+          # The smoke only mints sessions against a development instance, so a
+          # key that cannot do that has to stop the run here, not after the
+          # deployment has already moved the pilot.
+          case "${CLERK_KEY:-}" in
+            sk_test_*|test_*) ;;
+            *)
+              echo "::error::CLERK_KEY is not a Clerk development key (sk_test_...): the smoke would refuse it after deploying. Nothing was deployed."
+              exit 1
+              ;;
+          esac
 
       - name: Refuse to deploy to production hosts
         if: steps.switch.outputs.deploy == 'true'
@@ -191,7 +250,14 @@ jobs:
           WEB_URL: ${{ vars.PILOT_WEB_URL }}
         run: |
           set -euo pipefail
-          host_of() { local u="${1#*://}"; u="${u%%/*}"; echo "${u%%:*}"; }
+          # Normalize before comparing: the host is case-insensitive and a
+          # trailing dot names the same host, so a literal match is not a guard.
+          host_of() {
+            local u="${1#*://}"
+            u="${u%%/*}"
+            u="${u%%:*}"
+            printf '%s' "$u" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//'
+          }
           for url in "$API_URL" "$WEB_URL"; do
             case "$(host_of "$url")" in
               c2pro.io|www.c2pro.io|c2pro-production.up.railway.app)
@@ -200,6 +266,36 @@ jobs:
                 ;;
             esac
           done
+
+      - name: Require the pilot web alias
+        if: steps.switch.outputs.deploy == 'true'
+        env:
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
+        run: |
+          set -euo pipefail
+          lower="$(printf '%s' "${WEB_URL:-}" | tr '[:upper:]' '[:lower:]')"
+          case "$lower" in
+            http://*|https://*) ;;
+            *)
+              echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') must be an http(s) URL."
+              exit 1
+              ;;
+          esac
+          host="${lower#*://}"
+          host="${host%%/*}"
+          host="${host%%\?*}"
+          host="${host%%#*}"
+          host="${host%%:*}"
+          host="$(printf '%s' "$host" | sed 's/\.$//')"
+          allowed=0
+          for candidate in $PILOT_WEB_ALIAS_ALLOWLIST; do
+            if [ "$host" = "$candidate" ]; then allowed=1; fi
+          done
+          if [ "$allowed" -ne 1 ]; then
+            echo "::error::PILOT_WEB_URL ('$WEB_URL') names '$host', which is not an allow-listed pilot alias ($PILOT_WEB_ALIAS_ALLOWLIST). This workflow re-points that alias, so it refuses to run with any other host."
+            exit 1
+          fi
+          echo "Pilot web alias: $host"
 
       - name: Checkout the target commit
         if: steps.switch.outputs.deploy == 'true'
@@ -231,14 +327,18 @@ jobs:
 
       - name: Require the commit to be on integration/journey-v1
         if: steps.switch.outputs.deploy == 'true'
+        env:
+          TARGET_SHA: ${{ steps.normalize.outputs.sha }}
         run: |
           set -euo pipefail
+          # The commit that gets deployed is the normalized one, not HEAD: a short
+          # sha in the input is checked out as-is, so HEAD is not the target.
           git fetch --quiet origin "$PILOT_BRANCH"
-          if ! git merge-base --is-ancestor HEAD "origin/$PILOT_BRANCH"; then
-            echo "::error::$(git rev-parse HEAD) is not on $PILOT_BRANCH; the pilot only deploys integrated commits."
+          if ! git merge-base --is-ancestor "$TARGET_SHA" "origin/$PILOT_BRANCH"; then
+            echo "::error::$TARGET_SHA is not on $PILOT_BRANCH; the pilot only deploys integrated commits."
             exit 1
           fi
-          echo "$(git rev-parse HEAD) is on $PILOT_BRANCH."
+          echo "$TARGET_SHA is on $PILOT_BRANCH."
 
       - name: Wait for green CI on this exact commit
         if: steps.switch.outputs.deploy == 'true'
@@ -444,6 +544,7 @@ jobs:
           TARGET_SHA: ${{ needs.gate.outputs.sha }}
           VERCEL_PROJECT: ${{ vars.PILOT_VERCEL_PROJECT_ID }}
           VERCEL_TEAM: ${{ vars.PILOT_VERCEL_TEAM_ID }}
+          WEB_URL: ${{ vars.PILOT_WEB_URL }}
         run: |
           set -euo pipefail
           api="https://api.vercel.com"
@@ -490,13 +591,18 @@ jobs:
           done
           echo "Vercel project: $project_name ($project_id)"
 
+          # The pilot web is deployed as a PREVIEW deployment on purpose: the
+          # pilot project's environment variables are scoped to the preview
+          # target, so a production deployment would be built without
+          # NEXT_PUBLIC_API_URL and the Clerk keys and would serve a broken app
+          # while this job still said green.
           body="$(jq -cn \
             --arg name "$project_name" \
             --arg project "$VERCEL_PROJECT" \
             --arg ref "$PILOT_BRANCH" \
             --arg sha "$TARGET_SHA" \
             --argjson repoId "$PILOT_VERCEL_GIT_REPO_ID" \
-            '{name: $name, project: $project, target: "production",
+            '{name: $name, project: $project, target: "preview",
               gitSource: {type: "github", repoId: $repoId, ref: $ref, sha: $sha},
               projectSettings: {commandForIgnoringBuildStep: "exit 1"}}')"
 
@@ -545,6 +651,44 @@ jobs:
             break
           done
 
+          # The pilot is served at the stable alias in PILOT_WEB_URL, not at the
+          # per-deployment URL. A preview deployment does not move that alias on
+          # its own, so without this step the pilot would keep serving the
+          # previous build and the smoke would test it and pass.
+          #
+          # The alias this step writes is the one in PILOT_WEB_ALIAS_ALLOWLIST,
+          # never a value read from a variable: the gate has already checked
+          # that PILOT_WEB_URL names it, and it is checked again here, so the
+          # write cannot land on another host even if the gate were bypassed.
+          alias_host="$(printf '%s' "${WEB_URL:-}" | tr '[:upper:]' '[:lower:]')"
+          alias_host="${alias_host#*://}"
+          alias_host="${alias_host%%/*}"
+          alias_host="${alias_host%%\?*}"
+          alias_host="${alias_host%%#*}"
+          alias_host="${alias_host%%:*}"
+          alias_host="$(printf '%s' "$alias_host" | sed 's/\.$//')"
+          allowed_alias=""
+          for candidate in $PILOT_WEB_ALIAS_ALLOWLIST; do
+            if [ "$alias_host" = "$candidate" ]; then allowed_alias="$candidate"; fi
+          done
+          if [ -z "$allowed_alias" ]; then
+            echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') names '$alias_host', which is not an allow-listed pilot alias ($PILOT_WEB_ALIAS_ALLOWLIST). Nothing was re-pointed."
+            exit 1
+          fi
+          alias_host="$allowed_alias"
+          alias_resp="$(curl -sS -X POST "${api}/v2/deployments/${dep_id}/aliases${team_q}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            --data-binary "$(jq -cn --arg a "$alias_host" '{alias: $a}')")"
+          # The assignment response is not the proof: the deployment's own alias
+          # list is. Read it back and require the alias to be there.
+          aliases_now="$(vercel_get "${api}/v2/deployments/${dep_id}/aliases${team_q}")"
+          if ! jq -e --arg a "$alias_host" '[.aliases[]?.alias] | index($a) != null' >/dev/null <<<"$aliases_now"; then
+            echo "::error::Vercel did not point ${alias_host} at ${dep_id}: $(jq -c '.error // .' <<<"$alias_resp") / $(jq -c '.error // .' <<<"$aliases_now")"
+            exit 1
+          fi
+          echo "Vercel: ${alias_host} now serves ${dep_id} ($TARGET_SHA)"
+
   smoke:
     name: Smoke the pilot
     needs: [gate, deploy-backend, deploy-web]
@@ -564,7 +708,7 @@ jobs:
           PILOT_API_URL: ${{ vars.PILOT_API_URL }}
           PILOT_WEB_URL: ${{ vars.PILOT_WEB_URL }}
           PILOT_SMOKE_PROJECT_ID: ${{ vars.PILOT_SMOKE_PROJECT_ID }}
-          PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY || secrets.CLERK_SECRET_KEY }}
           PILOT_VERCEL_BYPASS_SECRET: ${{ secrets.PILOT_VERCEL_BYPASS_SECRET }}
           PILOT_CLERK_TEST_EMAIL: ${{ vars.PILOT_CLERK_TEST_EMAIL }}
           PILOT_CLERK_TEST_ORG_ID: ${{ vars.PILOT_CLERK_TEST_ORG_ID }}
@@ -594,3 +738,4 @@ jobs:
             jq -cn --arg text "$message" '{text: $text}' \
               | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK" > /dev/null
           fi
+

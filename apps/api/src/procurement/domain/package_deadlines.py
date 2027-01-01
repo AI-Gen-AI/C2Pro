@@ -16,6 +16,9 @@ class ProcurementTimingOrigin(StrEnum):
     APPROVED_SOURCE = "approved_source"
     USER_CONFIRMED = "user_confirmed"
     SUPPLIER_CONFIRMED = "supplier_confirmed"
+    # Valor por defecto del proyecto (por ejemplo el ciclo de compra): no es una
+    # confirmación de nadie sobre este paquete, así que no puede viajar como tal.
+    PROJECT_DEFAULT = "project_default"
     C2PRO_ESTIMATE = "c2pro_estimate"
 
 
@@ -80,6 +83,15 @@ class DeadlineValue:
     @property
     def is_estimate(self) -> bool:
         return any(source.origin == ProcurementTimingOrigin.C2PRO_ESTIMATE for source in self.sources)
+
+
+@dataclass(frozen=True, slots=True)
+class BuyBy:
+    """Verified launch limit and the duration of its controlling path, when known."""
+
+    limit: DeadlineValue | None = None
+    lead_days: int | None = None
+    missing_inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
