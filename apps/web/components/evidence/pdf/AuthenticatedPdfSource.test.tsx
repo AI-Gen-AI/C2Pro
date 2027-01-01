@@ -188,6 +188,38 @@ describe("viewer-scoped authenticated PDF", () => {
     expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
     expect(createUrl).toHaveBeenCalledTimes(1);
   });
+  it("no repite la petición al proxy cuando ya se usó como recuperación", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    fetchPdf
+      .mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); })
+      .mockImplementationOnce(async () => ({status:403}));
+    render(viewer());
+    await screen.findByRole("alert");
+    // Dos peticiones en total: la directa y un solo reintento por el proxy. Nunca tres.
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+  });
+
+  it("un error HTTP del destino directo reintenta una sola vez por el proxy", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    fetchPdf
+      .mockImplementationOnce(async () => ({status:403}))
+      .mockImplementationOnce(async () => ({status:200, blob:async()=>new Blob(["%PDF-1.7 synthetic"],{type:"application/pdf"})}));
+    render(viewer());
+    await screen.findByTestId("source");
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+  });
+
+  it("sin destino alternativo no duplica la petición", async () => {
+    // Sin base absoluta no hay destino directo: una sola petición, y un error HTTP no se reintenta.
+    directBase.resolve.mockResolvedValue("/api");
+    fetchPdf.mockImplementationOnce(async () => ({status:403}));
+    render(viewer());
+    await screen.findByRole("alert");
+    expect(fetchPdf).toHaveBeenCalledTimes(1);
+  });
+
   it("F6: clearPdfCache (project change) revokes the object URL and the next view downloads again", async () => {
     const view = render(viewer());
     await screen.findByTestId("source");

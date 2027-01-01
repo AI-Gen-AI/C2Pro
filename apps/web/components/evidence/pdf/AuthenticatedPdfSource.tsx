@@ -174,19 +174,26 @@ function startDownload(
           signal: controller.signal,
         });
       const direct = await directTargetFor(target);
+      // La recuperación es el proxy del mismo origen, y solo sirve si es una URL distinta: cuando la
+      // API ya es absoluta y de otro origen, `directTargetFor` devuelve la misma URL y reintentar no
+      // aporta nada. Se usa como mucho una vez, para que una entrega no acabe en tres peticiones.
+      const fallback = direct && direct !== target.url ? target.url : null;
+      let usedFallback = false;
       let response: Response;
       try {
         response = await attempt(direct ?? target.url);
       } catch (error) {
-        if (!direct || controller.signal.aborted) throw error;
+        if (!fallback || controller.signal.aborted) throw error;
         // The backend refused the cross-origin call (CORS) or the network failed: the
         // document still has to open, so fall back to the same-origin proxy once.
-        response = await attempt(target.url);
+        usedFallback = true;
+        response = await attempt(fallback);
       }
-      if (direct && response.status !== 200) {
+      if (fallback && !usedFallback && response.status !== 200) {
         // The cross-origin call reached the backend but did not return the file (403, 404,
         // a redirect rule): retry once through the proxy before giving up on the document.
-        response = await attempt(target.url);
+        usedFallback = true;
+        response = await attempt(fallback);
       }
       if (response.status !== 200) throw new Error("PDF download refused");
       touch();
