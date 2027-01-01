@@ -12,7 +12,6 @@ Refers to Suite ID: TS-OPS-CELERY-QUEUE-001.
 import os
 
 from celery import Celery
-from celery.schedules import crontab
 
 import src.analysis.adapters.ai.tools  # noqa: F401 - registers @register_tool classes for workers
 from src.config import settings
@@ -27,6 +26,11 @@ from src.core.tasks.redis_urls import (
     resolve_broker_url,
     resolve_result_backend_url,
 )
+
+try:  # the test suite replaces `celery` with a stub module with no subpackages
+    from celery.schedules import crontab as _crontab
+except ImportError:  # pragma: no cover - only the isolated test SDK does this
+    _crontab = None
 
 # --- Celery Application Instance ---
 
@@ -140,7 +144,11 @@ celery_app.conf.update(
         # beat; the task is idempotent per period.
         "n4-budget-rollover-month-start": {
             "task": "ops.provision_n4_budget_period",
-            "schedule": crontab(minute=15, hour=3, day_of_month="1,2,3"),
+            "schedule": (
+                _crontab(minute=15, hour=3, day_of_month="1,2,3")
+                if _crontab is not None
+                else 86400.0
+            ),
         },
         "hitl-resume-reconcile": {
             "task": "hitl_resume.reconcile",
