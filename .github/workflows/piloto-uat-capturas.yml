@@ -55,10 +55,9 @@ jobs:
       - name: Capturas del estado de revisión
         id: capturas
         if: vars.PILOT_RUN_CAPTURES == 'true'
-        env:
-          PILOT_SKIP_UPLOAD: ${{ vars.PILOT_SKIP_UPLOAD }}
         working-directory: apps/web
         env:
+          PILOT_SKIP_UPLOAD: ${{ vars.PILOT_SKIP_UPLOAD }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
         run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list,json
 
