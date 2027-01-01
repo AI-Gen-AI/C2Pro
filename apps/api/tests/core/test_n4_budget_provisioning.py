@@ -2,9 +2,10 @@
 
 ``reserve_call`` refuses a window whose TENANT/PROJECT/DOCUMENT bucket is
 absent for the current period, so a month with no provisioned caps stops every
-analysis with ``BUDGET_OR_RESERVATION_UNAVAILABLE``. These tests pin the two
-things that must never happen while fixing that: inventing a cap for a scope
-that had none, and raising one that already exists.
+analysis with ``BUDGET_OR_RESERVATION_UNAVAILABLE``. These tests pin the things
+that must never happen while fixing that: inventing a cap for a scope that had
+none, raising one that already exists, and recreating a cap an operator deleted
+on purpose.
 """
 
 from __future__ import annotations
@@ -38,25 +39,34 @@ class _Session:
         periods: list[str] | None = None,
         insert_rows: list[dict[str, str]] | None = None,
         tenants: list[UUID] | None = None,
+        already_provisioned: bool = False,
     ) -> None:
         self._period = period
         self._periods = periods or []
         self._insert_rows = insert_rows or []
         self._tenants = tenants or []
+        self._already = already_provisioned
         self.calls: list[tuple[str, dict[str, Any] | None]] = []
 
-    async def scalar(self, statement: Any) -> str:
+    async def scalar(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
+        sql = str(statement)
+        if "n4_budget_rollovers" in sql:
+            return 1 if self._already else None
         return self._period
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _Result:
         sql = str(statement)
         self.calls.append((sql, params))
+        if "set_config" in sql:
+            return _Result()
         if "SELECT DISTINCT period_key" in sql:
             return _Result([(p,) for p in self._periods])
-        if "SELECT DISTINCT tenant_id" in sql:
+        if "SELECT id FROM public.tenants" in sql:
             return _Result([(t,) for t in self._tenants])
         if "INSERT INTO public.n4_budget_buckets" in sql:
             return _Result(self._insert_rows)
+        if "INSERT INTO public.n4_budget_rollovers" in sql:
+            return _Result()
         raise AssertionError(f"unexpected statement: {sql}")
 
 
@@ -92,11 +102,25 @@ async def test_provision_skips_a_tenant_with_no_earlier_period() -> None:
         "source_period": None,
         "copied": {},
     }
-    assert not [sql for sql, _ in session.calls if "INSERT INTO" in sql]
+    assert not [sql for sql, _ in session.calls if "INSERT INTO public.n4_budget_buckets" in sql]
 
 
 @pytest.mark.asyncio
-async def test_provision_copies_the_previous_period_caps() -> None:
+async def test_provision_sets_the_tenant_before_touching_the_rls_table() -> None:
+    """`n4_budget_buckets` has FORCE RLS: without the setting the sweep sees nothing."""
+
+    session = _Session(periods=["2026-12"])
+
+    await rollover.provision_period(session, tenant_id=TENANT)
+
+    statements = [sql for sql, _ in session.calls]
+    set_at = next(i for i, sql in enumerate(statements) if "set_config" in sql)
+    read_at = next(i for i, sql in enumerate(statements) if "SELECT DISTINCT period_key" in sql)
+    assert set_at < read_at
+
+
+@pytest.mark.asyncio
+async def test_provision_copies_the_previous_period_caps_and_marks_the_period() -> None:
     session = _Session(
         periods=["2026-12"],
         insert_rows=[{"scope_kind": "TENANT"}, {"scope_kind": "PROJECT"}, {"scope_kind": "PROJECT"}],
@@ -110,17 +134,32 @@ async def test_provision_copies_the_previous_period_caps() -> None:
         "source_period": "2026-12",
         "copied": {"TENANT": 1, "PROJECT": 2},
     }
-    insert_sql, params = [call for call in session.calls if "INSERT INTO" in call[0]][0]
+    insert_sql, params = [
+        call for call in session.calls if "INSERT INTO public.n4_budget_buckets" in call[0]
+    ][0]
     assert params == {
         "tenant": str(TENANT),
         "current": "2027-01",
         "previous": "2026-12",
-        "kinds": rollover.ROLLOVER_SCOPE_KINDS,
+        "kinds": list(rollover.ROLLOVER_SCOPE_KINDS),
     }
     # Never raise a cap that already exists, and never invent one for a scope
     # that had none: the statement copies rows and does nothing on conflict.
     assert "ON CONFLICT DO NOTHING" in insert_sql
     assert "UPDATE" not in insert_sql.upper()
+    # The period is marked so a deliberately deleted cap is not recreated.
+    marker = [call for call in session.calls if "INSERT INTO public.n4_budget_rollovers" in call[0]]
+    assert marker and marker[0][1]["copied"] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_provisioned_period_is_never_provisioned_again() -> None:
+    session = _Session(periods=["2026-12"], already_provisioned=True)
+
+    outcome = await rollover.provision_period(session, tenant_id=TENANT)
+
+    assert outcome["status"] == "already_provisioned"
+    assert not [sql for sql, _ in session.calls if "INSERT INTO public.n4_budget_buckets" in sql]
 
 
 @pytest.mark.asyncio
@@ -130,8 +169,8 @@ async def test_provision_never_carries_the_run_scope_over() -> None:
 
     await rollover.provision_period(session, tenant_id=TENANT)
 
-    _, params = [call for call in session.calls if "INSERT INTO" in call[0]][0]
-    assert params["kinds"] == ("TENANT", "PROJECT", "DOCUMENT")
+    _, params = [call for call in session.calls if "INSERT INTO public.n4_budget_buckets" in call[0]][0]
+    assert params["kinds"] == ["TENANT", "PROJECT", "DOCUMENT"]
 
 
 @pytest.mark.asyncio
@@ -142,6 +181,21 @@ async def test_provision_uses_the_database_period_by_default() -> None:
 
     assert outcome["period"] == "2027-03"
     assert outcome["source_period"] == "2027-02"
+
+
+@pytest.mark.asyncio
+async def test_an_empty_tenant_sweep_is_not_reported_as_ok() -> None:
+    session = _Session(tenants=[])
+
+    outcome = await rollover.provision_all_tenants(session)
+
+    assert outcome == {
+        "status": "no_tenants_visible",
+        "period": "2027-01",
+        "tenants": 0,
+        "copied": 0,
+        "skipped": 0,
+    }
 
 
 @pytest.mark.asyncio
@@ -156,3 +210,15 @@ async def test_provision_all_tenants_runs_each_tenant_and_counts() -> None:
     outcome = await rollover.provision_all_tenants(session)
 
     assert outcome == {"status": "ok", "period": "2027-01", "tenants": 2, "copied": 2, "skipped": 0}
+
+
+def test_the_task_is_registered_in_a_clean_worker() -> None:
+    """Beat names `ops.provision_n4_budget_period`: an unlisted module never registers it."""
+
+    import importlib
+
+    from src.core.tasks.celery_app import celery_app
+
+    assert "src.core.tasks.n4_budget_provisioning" in celery_app.conf.include
+    importlib.import_module("src.core.tasks.n4_budget_provisioning")
+    assert "ops.provision_n4_budget_period" in celery_app.tasks

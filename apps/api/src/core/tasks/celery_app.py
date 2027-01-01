@@ -12,6 +12,7 @@ Refers to Suite ID: TS-OPS-CELERY-QUEUE-001.
 import os
 
 from celery import Celery
+from celery.schedules import crontab
 
 import src.analysis.adapters.ai.tools  # noqa: F401 - registers @register_tool classes for workers
 from src.config import settings
@@ -64,6 +65,7 @@ celery_app = Celery(
         "src.core.tasks.snapshot_retention",
         "src.core.tasks.hitl_resume_reconciler",
         "src.core.tasks.document_recovery",
+        "src.core.tasks.n4_budget_provisioning",
     ],
 )
 
@@ -129,9 +131,16 @@ celery_app.conf.update(
         # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
         # Carry the configured caps over; never invent one. Daily, so a missed
         # beat or a deploy on the 1st still provisions before the first run.
-        "n4-budget-rollover-daily": {
+        # The accounting month changes and every N4 analysis stops with
+        # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
+        # Carry the configured caps over; never invent one. A crontab on the
+        # first days of the month, not a 24 h interval: an interval restarts on
+        # every deploy, so a deploy on the 1st could push the first run past the
+        # first analysis of the month. Repeats on the 2nd and 3rd catch a missed
+        # beat; the task is idempotent per period.
+        "n4-budget-rollover-month-start": {
             "task": "ops.provision_n4_budget_period",
-            "schedule": 86400.0,
+            "schedule": crontab(minute=15, hour=3, day_of_month="1,2,3"),
         },
         "hitl-resume-reconcile": {
             "task": "hitl_resume.reconcile",
