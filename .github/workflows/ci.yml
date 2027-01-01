@@ -214,6 +214,12 @@ jobs:
         run: |
           python -m pytest \
             tests/unit/ \
+            tests/modules/ingestion/adapters/ocr/test_google_vision_adapter_swarm.py \
+            tests/modules/hitl/adapters/notifications/test_webhook_notification_service.py \
+            tests/modules/hitl/adapters/notifications/test_slack_notification_service.py \
+            tests/modules/hitl/adapters/notifications/test_email_notification_service.py \
+            tests/modules/observability/adapters/test_i12_payload_sanitization_hardening.py \
+            tests/modules/observability/adapters/test_i12_langsmith_adapter_integration_contract.py \
             -m "not integration" \
             --tb=short \
             --junit-xml=unit-test-results.xml \
@@ -292,8 +298,10 @@ jobs:
         id: spacy-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.spacy-meta.outputs.site }}/es_core_news_md
-          key: spacy-es-core-news-md-3.7.0-${{ runner.os }}
+          path: |
+            ${{ steps.spacy-meta.outputs.site }}/es_core_news_md
+            ${{ steps.spacy-meta.outputs.site }}/es_core_news_md-3.7.0.dist-info
+          key: spacy-es-core-news-md-3.7.0-installed-${{ runner.os }}
 
       - name: Install es_core_news_md 3.7.0 wheel (pinned, mirrors Dockerfile:39)
         if: steps.spacy-cache.outputs.cache-hit != 'true'
@@ -301,6 +309,8 @@ jobs:
 
       - name: Run Presidio NER gate tests (SEC-003)
         working-directory: apps/api
+        env:
+          C2PRO_REQUIRE_REAL_PRESIDIO: "1"
         run: |
           python -m pytest \
             tests/unit/core/test_privacy_anonymizer_presidio.py \
@@ -536,7 +546,10 @@ jobs:
   backend-integration:
     name: Backend Integration Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 -> 30 minutes: the every-*_db.py-suite step below adds the migration
+    # suites that used to skip here. The budget covers the added runtime, it
+    # does not change what any step runs.
+    timeout-minutes: 30
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     env:
@@ -566,10 +579,21 @@ jobs:
       - name: Bootstrap test infrastructure
         run: C2PRO_REDIS_TEST_PORT=6379 python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db
 
+      - name: Prepare migrated-schema database for PQ1054
+        working-directory: apps/api
+        env:
+          MIGRATED_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          MIGRATED_INTEGRITY_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_pq1054_migrated_test
+        run: |
+          set -euo pipefail
+          psql "$MIGRATED_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_pq1054_migrated_test'
+          DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN" \
+            python -m alembic upgrade head
+
       - name: PQ1054 real PostgreSQL and psql regression (no skips)
         working-directory: apps/api
         env:
-          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@localhost:5433/c2pro_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_pq1054_migrated_test
         run: |
           set -euo pipefail
           command -v psql
@@ -617,14 +641,95 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest tests/integration/product_control/test_adr037_procurement_wbs_migration_db.py \
-            tests/integration/product_control/test_adr037_procurement_plan_api_db.py -q -ra \
+            tests/integration/product_control/test_adr037_procurement_plan_api_db.py \
+            tests/integration/product_control/test_adr037_procurement_multi_wbs_nodes_db.py \
+            tests/integration/procurement/test_adr037_procurement_rls_isolation_db.py \
+            tests/integration/product_control/test_adr037_procurement_plan_alerts_db.py -q -ra \
             --junit-xml=procurement-plan-pg.xml --cov=src --cov-append --cov-report=
           python - <<'PYTHON'
           import xml.etree.ElementTree as ET
           suite = ET.parse("procurement-plan-pg.xml").getroot().find("testsuite")
-          if (suite is None or int(suite.attrib["tests"]) < 2
+          if (suite is None or int(suite.attrib["tests"]) < 10
                   or any(int(suite.attrib[key]) for key in ("skipped", "errors", "failures"))):
               raise SystemExit("Procurement plan PostgreSQL regression failed or skipped")
+          PYTHON
+
+      # Every *_db.py suite under tests/integration must actually run against a
+      # real PostgreSQL. Until now only the product_control and persistence
+      # directories carried a DSN in CI (backend-migrations), so a *_db.py suite
+      # anywhere else -- and the same suites inside this job -- reported SKIPPED
+      # and the job stayed green without proving anything. The file list is
+      # discovered, never hardcoded: a new *_db.py suite is gated the moment it
+      # lands, and any skip fails the step.
+      - name: Every *_db.py integration suite on real PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          # Two disposable databases of their own. The migration suites DROP and
+          # recreate the scratch one; the structural probes read the migrated one.
+          # Neither is TEST_DATABASE_URL, which the pytest fixtures rebuild.
+          C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_db_suites_ci_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_db_suites_migrated_test
+          # A missing DSN becomes a failure instead of a skip.
+          C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
+          DB_SUITES_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+        run: |
+          set -euo pipefail
+          psql "$DB_SUITES_ADMIN_DSN" -v ON_ERROR_STOP=1 -q \
+            -c 'DROP DATABASE IF EXISTS c2pro_db_suites_migrated_test'
+          psql "$DB_SUITES_ADMIN_DSN" -v ON_ERROR_STOP=1 -q \
+            -c 'CREATE DATABASE c2pro_db_suites_migrated_test'
+          DATABASE_URL="$C2PRO_MIGRATED_TEST_DSN" TEST_DATABASE_URL="$C2PRO_MIGRATED_TEST_DSN" \
+            python -m alembic upgrade head
+          mapfile -t DB_SUITES < <(find tests/integration -type f -name '*_db.py' | sort)
+          if [ "${#DB_SUITES[@]}" -eq 0 ]; then
+            echo "::error::No *_db.py suite found under tests/integration"
+            exit 1
+          fi
+          printf 'Discovered %d *_db.py suites:\n' "${#DB_SUITES[@]}"
+          printf '  %s\n' "${DB_SUITES[@]}"
+          python -m pytest "${DB_SUITES[@]}" -q -ra --tb=short \
+            --junit-xml=db-suites-pg.xml
+          DB_SUITES_FOUND="$(printf '%s\n' "${DB_SUITES[@]}")" python - <<'PYTHON'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("db-suites-pg.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else root.findall(".//testsuite")
+          cases = list(root.iter("testcase"))
+          tests = sum(int(s.get("tests", 0)) for s in suites)
+          skipped = sum(int(s.get("skipped", 0)) for s in suites)
+          failures = sum(int(s.get("failures", 0)) for s in suites)
+          errors = sum(int(s.get("errors", 0)) for s in suites)
+          classnames = [case.get("classname", "") for case in cases]
+          expected = [
+              line.strip()
+              for line in os.environ["DB_SUITES_FOUND"].splitlines()
+              if line.strip()
+          ]
+          def module_name(path: str) -> str:
+              return path[: -len(".py")].replace("/", ".")
+
+          def executed(path: str) -> int:
+              module = module_name(path)
+              return sum(
+                  1 for name in classnames if name == module or name.startswith(module + ".")
+              )
+
+          missing = [path for path in expected if executed(path) == 0]
+          for path in expected:
+              print(f"*_db.py suite ran: {path} tests={executed(path)}")
+          print(
+              f"*_db.py evidence: suites={len(expected)} tests={tests} "
+              f"skipped={skipped} failures={failures} errors={errors}"
+          )
+          if skipped:
+              raise SystemExit(
+                  "*_db.py suites skipped: a database suite that skips proves nothing"
+              )
+          if failures or errors:
+              raise SystemExit("*_db.py suites failed")
+          if tests == 0 or missing:
+              raise SystemExit(f"*_db.py suites collected no tests or never ran: {missing}")
           PYTHON
 
       - name: Upload deadline and purchasing PostgreSQL coverage data
@@ -846,6 +951,11 @@ jobs:
         with:
           name: deadline-pg-coverage
           path: apps/api/coverage-data/deadline-pg
+      - name: Download D5 PostgreSQL coverage data
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: d5-pg-coverage
+          path: apps/api/coverage-data/d5-pg
       - name: Merge and enforce backend coverage ratchet
         working-directory: apps/api
         run: |
@@ -856,6 +966,7 @@ jobs:
           cp coverage-data/c25-c26-security/.coverage.c25_c26* .
           cp coverage-data/n4-pg/.coverage.n4pg .coverage.n4pg
           cp coverage-data/deadline-pg/.coverage.deadlinespg .coverage.deadlinespg
+          cp coverage-data/d5-pg/.coverage.d5pg .coverage.d5pg
           coverage combine
           coverage report --fail-under=70
           coverage xml -o merged-coverage.xml
@@ -912,18 +1023,85 @@ jobs:
           C2PRO_REQUIRE_BUDGET_FORECAST_TEST_DSN: "1"
         run: python -m pytest tests/integration/budget_forecast -q
 
-      # The default pytest `db` fixture builds its schema with ORM create_all, which
-      # hides Alembic drift (IR-5 FK target, IR-6 enum labels, ADR-025 canonical WBS).
-      # These suites run against the database the previous step migrated, plus a
-      # disposable *_test database for the ADR-025 legacy-data upgrade/downgrade
-      # round trip. REQUIRE=1 turns a missing DSN into a failure instead of a skip.
-      - name: Migrated-schema integrity tests (IR-6, ADR-025)
+      # The default pytest `db` fixture rebuilds TEST_DATABASE_URL with ORM
+      # create_all and may leave it empty. Do not point migrated-schema probes
+      # at that database: they must run against real Alembic/RLS, independent
+      # of pytest ordering. Keep the destructive migration scratch DB separate.
+      - name: Prepare migrated-schema integrity database
         working-directory: apps/api
         env:
-          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          MIGRATED_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          MIGRATED_INTEGRITY_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
+        run: |
+          set -euo pipefail
+          psql "$MIGRATED_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_migrated_schema_test'
+          DATABASE_URL="$MIGRATED_INTEGRITY_DSN" TEST_DATABASE_URL="$MIGRATED_INTEGRITY_DSN" \
+            python -m alembic upgrade head
+
+      - name: Migrated-schema integrity tests (IR-6, ADR-025)
+        id: migrated-schema-integrity
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_test
+          C2PRO_MIGRATED_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_migrated_schema_test
           C2PRO_MIGRATION_SCRATCH_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_adr025_migration_test
           C2PRO_REQUIRE_MIGRATED_TEST_DSN: "1"
-        run: python -m pytest tests/integration/persistence tests/integration/product_control -q
+        run: |
+          set -euo pipefail
+          snapshot() {
+            psql "$C2PRO_MIGRATED_TEST_DSN" -XAt -v ON_ERROR_STOP=1 -c \
+              "SELECT current_database(), version_num, to_regclass('public.projects') FROM public.alembic_version"
+          }
+          before=$(snapshot)
+          test -n "$before"
+          python -m pytest tests/integration/persistence tests/integration/product_control \
+            -q -ra --junit-xml=migrated-schema-integrity.xml
+          after=$(snapshot)
+          printf 'Migrated-schema before: %s\nMigrated-schema after: %s\n' "$before" "$after"
+          test "$before" = "$after"
+
+      - name: Upload migrated-schema integrity results
+        if: always() && steps.migrated-schema-integrity.outcome != 'skipped'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: migrated-schema-integrity
+          path: apps/api/migrated-schema-integrity.xml
+          if-no-files-found: error
+          retention-days: 3
+
+      # The general migrated-schema suite can reset c2pro_test. D5 always uses
+      # its own freshly migrated source, not the test_engine database.
+      - name: D5 closed contract role source on PostgreSQL (no skips)
+        working-directory: apps/api
+        env:
+          D5_ADMIN_DSN: postgresql://postgres:postgres@127.0.0.1:5433/postgres
+          C2PRO_ROLE_SOURCE_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5433/c2pro_d5_scratch_test
+          C2PRO_REQUIRE_ROLE_SOURCE_TEST_DSN: "1"
+          COVERAGE_FILE: .coverage.d5pg
+        run: |
+          set -euo pipefail
+          psql "$D5_ADMIN_DSN" -v ON_ERROR_STOP=1 -q -c 'CREATE DATABASE c2pro_d5_scratch_test'
+          DATABASE_URL="$C2PRO_ROLE_SOURCE_TEST_DSN" TEST_DATABASE_URL="$C2PRO_ROLE_SOURCE_TEST_DSN" \
+            python -m alembic upgrade head
+          python -m pytest tests/integration/stakeholders/test_role_contract_*_pg.py -q -rs \
+            --junit-xml=d5-pg-results.xml --cov=src --cov-report=
+          python - <<'PYTHON'
+          import xml.etree.ElementTree as ET
+
+          cases = list(ET.parse("d5-pg-results.xml").getroot().iter("testcase"))
+          assert len(cases) >= 28, "D5 PostgreSQL tests were not all collected"
+          assert all(not list(case.iter("skipped")) for case in cases), "D5 PostgreSQL tests skipped"
+          PYTHON
+
+      - name: Upload D5 PostgreSQL coverage data
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: d5-pg-coverage
+          path: apps/api/.coverage.d5pg
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
 
       # JV1-A0c: the N4 ledger/bridge PostgreSQL suites (C2PRO_N4_SCRATCH_DSN) were
       # silently skipped in every CI lane. They need their OWN fresh Alembic-migrated
@@ -947,6 +1125,22 @@ jobs:
           # TEST_DATABASE_URL has precedence over DATABASE_URL in Settings.
           DATABASE_URL="$N4_SCRATCH_DSN" TEST_DATABASE_URL="$N4_SCRATCH_DSN" \
             python -m alembic upgrade head
+
+      # N4 disclosure tests exercise Presidio's real anonymizer. Provision the
+      # pinned model here so spaCy never attempts a runtime compatibility lookup.
+      - name: Install SHA-256-verified Spanish spaCy model for N4 tests
+        run: |
+          set -euo pipefail
+          wheel="$RUNNER_TEMP/es_core_news_md-3.7.0-py3-none-any.whl"
+          curl --fail --proto '=https' --proto-redir '=https' \
+            --location --retry 3 --max-time 180 \
+            --output "$wheel" \
+            "https://github.com/explosion/spacy-models/releases/download/es_core_news_md-3.7.0/es_core_news_md-3.7.0-py3-none-any.whl"
+          printf '%s  %s\n' \
+            '0d6d6ebed875869a9759c8c096f2cef581fa32d861646030f771c83e5799de82' "$wheel" \
+            | sha256sum --check --status
+          python -m pip install --no-deps --force-reinstall "$wheel"
+          python -c 'import importlib.metadata as metadata; import spacy; assert metadata.version("es-core-news-md") == "3.7.0"; spacy.load("es_core_news_md")'
 
       - name: N4 ledger PostgreSQL suites (JV1-A0c, no skips, A2 IDs)
         working-directory: apps/api
@@ -1021,6 +1215,29 @@ jobs:
                   "src/analysis/adapters/persistence/n4_incremental_store.py"
               ).read_text(encoding="utf-8")
           )
+          egress_suite = pathlib.Path("tests/integration/analysis/test_n4_document_egress_pg.py")
+          egress_required = [
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n3]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_legacy]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_direct]",
+              "test_no_dispatch_until_project_grant_and_wire_evidence_then_revoke[n4_global]",
+              "test_n3_and_legacy_real_graph_send_only_n2_over_intercepted_anthropic_sdk",
+              "test_project_ai_audit_and_admin_tables_enforce_tenant_rls",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[consent]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[no_consent]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[synthetic_inventory]",
+              "test_rag_embedding_wire_uses_project_consent_or_verified_corpus[local]",
+              "test_rag_query_checks_its_project_and_live_customer_record",
+              "test_rag_answer_requires_its_own_recipient_attestation_before_sending_context",
+          ]
+          egress_missing = [
+              name for name in egress_required
+              if results.get(f"{egress_suite.stem}::{name}") != "passed"
+          ]
+          bridge_module = "test_n4_governed_graph_bridge_pg"
+          bridge_case = "test_graph_bridge_persists_retrieves_exact_revision_candidates_without_duplication"
+          if results.get(f"{bridge_module}::{bridge_case}") != "passed":
+              egress_missing.append(bridge_case)
           a2_missing = [n for n in A2_REQUIRED if results.get(f"{A2_MODULE}::{n}") != "passed"]
           summary = (
               f"N4 PostgreSQL gate: tests={len(results)} passed={counts['passed']} "
@@ -1037,6 +1254,8 @@ jobs:
               errors.append("N4 PostgreSQL suites must run with 0 skips and 0 failures")
           if a2_present and a2_missing:
               errors.append(f"A2 acceptance cases not executed+passed: {a2_missing}")
+          if egress_suite.exists() and egress_missing:
+              errors.append(f"document AI disclosure cases not executed+passed: {egress_missing}")
           for error in errors:
               print(f"::error::{error}")
           if errors:

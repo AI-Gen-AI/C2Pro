@@ -569,12 +569,12 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Falta configurar el límite de gasto de IA");
+    expect(screen.getByTestId("document-row-doc_error_budget")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de contract-1\.9mb\.pdf/i })).not.toBeInTheDocument();
   });
 
-  it("shows an N4 budget block as Budget required without offering blind Retry", () => {
+  it("shows an N4 budget block as a blocked state without offering blind Retry", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [
         {
@@ -594,8 +594,8 @@ describe("ProjectDocumentsPage", () => {
       refetch: vi.fn(),
     });
     render(<ProjectDocumentsPage />);
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Falta configurar el límite de gasto de IA");
-    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("No hay un límite de gasto de IA autorizado para el proyecto");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Bloqueado: falta configurar el tope de gasto de IA");
+    expect(screen.getByTestId("document-row-doc_budget_blocked")).toHaveTextContent("Sin tope aprobado no se analiza nada");
     expect(screen.getByLabelText("Errores")).toHaveTextContent("1");
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento de large-contract\.pdf/i })).not.toBeInTheDocument();
   });
@@ -676,22 +676,60 @@ describe("ProjectDocumentsPage", () => {
     );
   });
 
-  it("shows the backend error state when documents fail to load", () => {
+  it("does not turn an unavailable document list into a false empty project", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
+      hasData: false,
       loading: false,
-      error: new Error("boom"),
-      refetch: vi.fn(),
+      error: new Error("Internal document source unavailable"),
+      refetch,
     });
 
     render(<ProjectDocumentsPage />);
 
-    expect(
-      screen.getByText("No se pudieron cargar los documentos: boom"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar los documentos");
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aún no has subido documentos/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Volver a cargar los documentos" }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    expect(apiClientPostMock).not.toHaveBeenCalled();
   });
 
-  it("shows the loading state while documents are being fetched", () => {
+  it("keeps an already-read empty list, and the open upload dialog, when a refresh fails", async () => {
+    const refetch = vi.fn().mockResolvedValue(undefined);
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [],
+      hasData: true,
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch,
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    // La lista se leyó vacía: se puede subir, y el diálogo está abierto con su contenido.
+    fireEvent.click(screen.getByRole("button", { name: /subir documento/i }));
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+
+    // Con el diálogo abierto el resto de la página queda fuera del árbol accesible, así que
+    // se busca por texto: lo que importa es que la página sigue montada y avisa de lectura previa.
+    const retry = screen.getByText("Volver a cargar los documentos").closest("button");
+    expect(retry).not.toBeNull();
+    fireEvent.click(retry!);
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId("documents-page")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /subir documentos/i })).toBeInTheDocument();
+    expect(screen.getByText("Upload Dropzone")).toBeInTheDocument();
+    expect(screen.getByText(/Se muestra la última lista disponible/)).toBeInTheDocument();
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("announces the initial read without displaying zero counts or upload actions", () => {
     useProjectDocumentsMock.mockReturnValue({
       documents: [],
       loading: true,
@@ -701,7 +739,32 @@ describe("ProjectDocumentsPage", () => {
 
     render(<ProjectDocumentsPage />);
 
-    expect(screen.getByText("Cargando documentos...")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando documentos...");
+    expect(screen.queryByText(/0 documentos en total/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Subir documento" })).not.toBeInTheDocument();
+  });
+
+  it("labels cached documents as a previous read when an update fails", () => {
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [{ id: "doc_synthetic", name: "Demo-EPC.pdf", type: "contract", status: "parsed", fileSize: 1 }],
+      hasData: true,
+      loading: false,
+      error: new Error("Internal document source unavailable"),
+      refetch: vi.fn(),
+    });
+
+    render(<ProjectDocumentsPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Se muestra la última lista disponible");
+    expect(screen.getByRole("link", { name: "Demo-EPC.pdf" })).toBeInTheDocument();
+    expect(screen.queryByText(/Internal document source unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("still shows the upload next step when a successful read returns an empty project", () => {
+    useProjectDocumentsMock.mockReturnValue({ documents: [], loading: false, error: null, refetch: vi.fn() });
+    render(<ProjectDocumentsPage />);
+    expect(screen.getByText(/Aún no has subido documentos/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Subir documento" })).toBeInTheDocument();
   });
 
   it("navigates back to the project overview", () => {
@@ -1012,7 +1075,7 @@ describe("ProjectDocumentsPage", () => {
         status: "error", lifecycleStatus: "error", retryable: true,
         statusDetail: "Traceback: synthetic private stack",
         processingFailure: {
-          code: "N4_BUDGET_EXCEEDED", message: "Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe",
+          code: "N4_BUDGET_EXCEEDED", message: "Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.",
           failed_at: "2026-12-21T08:30:00Z", retryable: false,
         },
       }], loading: false, error: null, refetch: vi.fn(),
@@ -1020,7 +1083,7 @@ describe("ProjectDocumentsPage", () => {
     render(<ProjectDocumentsPage />);
     const notice = screen.getByTestId("document-processing-failure");
     expect(notice).toHaveTextContent("Límite de gasto de IA alcanzado");
-    expect(notice).toHaveTextContent("Se ha alcanzado el límite de gasto de IA del proyecto. Pide a la persona responsable que lo amplíe");
+    expect(notice).toHaveTextContent("Se ha alcanzado el tope de gasto de IA del proyecto. Un administrador del proyecto tiene que ampliarlo antes de volver a analizar.");
     expect(notice.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T08:30:00Z");
     expect(screen.queryByText(/traceback/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reintentar el procesamiento/i })).not.toBeInTheDocument();

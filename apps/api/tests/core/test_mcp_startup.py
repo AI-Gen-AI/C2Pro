@@ -30,6 +30,8 @@ async def test_lifespan_initializes_mcp_server_on_startup() -> None:
 
     with (
         patch("src.main.init_db", new=AsyncMock()),
+        patch("src.main.ensure_checkpointer_ready", new=AsyncMock()),
+        patch("src.main.close_checkpointer_resources", new=AsyncMock()),
         patch("src.main.init_cache", new=AsyncMock()),
         patch("src.main.close_db", new=AsyncMock()),
         patch("src.main.close_cache", new=AsyncMock()),
@@ -56,6 +58,8 @@ async def test_lifespan_initializes_and_flushes_sentry_when_dsn_configured() -> 
 
     with (
         patch("src.main.init_db", new=AsyncMock()),
+        patch("src.main.ensure_checkpointer_ready", new=AsyncMock()),
+        patch("src.main.close_checkpointer_resources", new=AsyncMock()),
         patch("src.main.init_cache", new=AsyncMock()),
         patch("src.main.close_db", new=AsyncMock()),
         patch("src.main.close_cache", new=AsyncMock()),
@@ -71,11 +75,14 @@ async def test_lifespan_initializes_and_flushes_sentry_when_dsn_configured() -> 
         async with lifespan(app):
             pass
 
-    mock_sentry_init.assert_called_once_with(
-        dsn="https://example@sentry.io/1",
-        environment="staging",
-        traces_sample_rate=0.25,
-    )
+    mock_sentry_init.assert_called_once()
+    options = mock_sentry_init.call_args.kwargs
+    assert options["dsn"] == "https://example@sentry.io/1"
+    assert options["environment"] == "staging"
+    assert options["traces_sample_rate"] == 0.25
+    assert options["max_request_body_size"] == "never"
+    assert not options["send_default_pii"] and not options["include_local_variables"]
+    assert callable(options["before_send"]) and callable(options["before_send_transaction"])
     mock_sentry_flush.assert_called_once_with()
 
 
@@ -91,6 +98,8 @@ async def test_lifespan_skips_sentry_when_dsn_missing() -> None:
 
     with (
         patch("src.main.init_db", new=AsyncMock()),
+        patch("src.main.ensure_checkpointer_ready", new=AsyncMock()),
+        patch("src.main.close_checkpointer_resources", new=AsyncMock()),
         patch("src.main.init_cache", new=AsyncMock()),
         patch("src.main.close_db", new=AsyncMock()),
         patch("src.main.close_cache", new=AsyncMock()),
@@ -121,6 +130,8 @@ async def test_lifespan_skips_invalid_sentry_dsn_without_failing_startup() -> No
 
     with (
         patch("src.main.init_db", new=AsyncMock()),
+        patch("src.main.ensure_checkpointer_ready", new=AsyncMock()),
+        patch("src.main.close_checkpointer_resources", new=AsyncMock()),
         patch("src.main.init_cache", new=AsyncMock()),
         patch("src.main.close_db", new=AsyncMock()),
         patch("src.main.close_cache", new=AsyncMock()),

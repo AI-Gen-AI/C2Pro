@@ -928,6 +928,111 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization:
+    get:
+      tags:
+      - Project AI authorization
+      summary: Read Project Ai Authorization
+      description: 'The project''s AI consent state, as the administration screen
+        needs it.
+
+
+        ``effective`` is derived, never stored: ``never`` when no decision exists,
+        ``granted`` when the
+
+        last decision is a grant whose customer authorization is still valid, ``revoked``
+        after a
+
+        revocation, and ``expired`` when the grant''s authorization is no longer valid.
+        An unknown
+
+        project answers 404 rather than disclosing whether it exists in another tenant.'
+      operationId: read_project_ai_authorization_api_v1_projects__project_id__document_ai_authorization_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectAiAuthorizationView'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/grant:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Grant Project Ai
+      operationId: grant_project_ai_api_v1_projects__project_id__document_ai_authorization_grant_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GrantProjectAi'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/document-ai-authorization/revoke:
+    post:
+      tags:
+      - Project AI authorization
+      summary: Revoke Project Ai
+      operationId: revoke_project_ai_api_v1_projects__project_id__document_ai_authorization_revoke_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeProjectAi'
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/health:
     get:
       tags:
@@ -3982,12 +4087,7 @@ paths:
       tags:
       - AI Feedback
       summary: Submit Ai Feedback
-      description: 'Submits feedback about an AI interaction.
-
-
-        This endpoint accepts user feedback (e.g., ratings, corrections) and
-
-        associates it with a specific AI interaction trace in LangSmith.'
+      description: Accept feedback for an AI trace owned by the authenticated tenant.
       operationId: submit_ai_feedback_api_v1_ai_feedback_post
       requestBody:
         content:
@@ -6253,6 +6353,7 @@ paths:
           enum:
           - contracted
           - forecast
+          - cost_baseline
           type: string
           title: Role
       requestBody:
@@ -6446,6 +6547,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/need-activities:
+    get:
+      tags:
+      - procurement-plan
+      summary: List Need Activities
+      operationId: list_need_activities_api_v1_projects__project_id__procurement_plan_packages__package_id__need_activities_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NeedActivityOptions'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/need-date-preview:
+    get:
+      tags:
+      - procurement-plan
+      summary: Preview Need Date
+      operationId: preview_need_date_api_v1_projects__project_id__procurement_plan_packages__package_id__need_date_preview_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      - name: link_event_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Link Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NeedDatePreview'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages:
     post:
       tags:
@@ -6529,6 +6709,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/critical:
+    put:
+      tags:
+      - procurement-plan
+      summary: Set Package Critical
+      description: "Marca o desmarca el paquete como cr\xEDtico; es un dato de entrada,\
+        \ no un c\xE1lculo."
+      operationId: set_package_critical_api_v1_projects__project_id__procurement_plan_packages__package_id__critical_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackageCritical'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcurementPackageView'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/status-events:
     post:
       tags:
@@ -6567,6 +6793,325 @@ paths:
                 $ref: '#/components/schemas/ProcurementPackageStatusEvent'
         '404':
           description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/contracted-parts:
+    get:
+      tags:
+      - procurement-plan
+      summary: Read Contracted Parts
+      description: "Partidas contratadas del proyecto, para elegir de d\xF3nde cuelga\
+        \ una l\xEDnea de coste."
+      operationId: read_contracted_parts_api_v1_projects__project_id__procurement_plan_contracted_parts_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractedParts'
+        '404':
+          description: Project not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/costs:
+    get:
+      tags:
+      - procurement-plan
+      summary: Read Package Costs
+      operationId: read_package_costs_api_v1_projects__project_id__procurement_plan_packages__package_id__costs_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageCostsDetail'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - procurement-plan
+      summary: Link Package Cost Line
+      operationId: link_package_cost_line_api_v1_projects__project_id__procurement_plan_packages__package_id__costs_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkPackageCostLine'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageCostsDetail'
+        '404':
+          description: Package not found
+        '409':
+          description: That cost line is already linked
+        '422':
+          description: The code has no approved cost line or the parent is not contracted
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/amount:
+    put:
+      tags:
+      - procurement-plan
+      summary: Set Package Amount
+      operationId: set_package_amount_api_v1_projects__project_id__procurement_plan_packages__package_id__amount_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackageAmount'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageCostsDetail'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/costs/{item_code}:
+    delete:
+      tags:
+      - procurement-plan
+      summary: Unlink Package Cost Line
+      operationId: unlink_package_cost_line_api_v1_projects__project_id__procurement_plan_packages__package_id__costs__item_code__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: item_code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Item Code
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: That cost line is not linked to this package
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts:
+    get:
+      tags:
+      - procurement-plan
+      summary: Read Package Contracted Parts
+      description: Partidas contratadas que cuelgan de este paquete, para elegirlas
+        en el editor.
+      operationId: read_package_contracted_parts_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractedParts'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      tags:
+      - procurement-plan
+      summary: Link Package Contracted Part
+      operationId: link_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractedPartLink'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractedParts'
+        '404':
+          description: Package not found
+        '409':
+          description: That part is already linked to this package
+        '422':
+          description: The project has no contracted part with that code
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts/{item_code}:
+    delete:
+      tags:
+      - procurement-plan
+      summary: Unlink Package Contracted Part
+      operationId: unlink_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts__item_code__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: item_code
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Item Code
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '204':
+          description: Successful Response
+        '404':
+          description: That part is not linked to this package
+        '409':
+          description: That part still has cost lines linked
         '422':
           description: Validation Error
           content:
@@ -9689,6 +10234,51 @@ components:
       - scope_key
       - tax_basis
       title: ContractedBudgetUse
+    ContractedPart:
+      properties:
+        item_code:
+          type: string
+          title: Item Code
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Amount
+        currency:
+          type: string
+          title: Currency
+      additionalProperties: false
+      type: object
+      required:
+      - item_code
+      - amount
+      - currency
+      title: ContractedPart
+    ContractedPartLink:
+      properties:
+        item_code:
+          type: string
+          title: Item Code
+      additionalProperties: false
+      type: object
+      required:
+      - item_code
+      title: ContractedPartLink
+    ContractedParts:
+      properties:
+        parts:
+          items:
+            $ref: '#/components/schemas/ContractedPart'
+          type: array
+          title: Parts
+          default: []
+      additionalProperties: false
+      type: object
+      title: ContractedParts
     ControlCheck:
       properties:
         id:
@@ -9855,6 +10445,15 @@ components:
       required:
       - overrun_threshold
       title: CostAudit
+    Coverage:
+      type: string
+      enum:
+      - covered
+      - partial
+      - in_progress
+      - pending
+      - no_purchases
+      title: Coverage
     CreateAlertRequest:
       properties:
         project_id:
@@ -12613,6 +13212,8 @@ components:
       - N4_PARTIAL_RESULTS
       - N4_PRIOR_RUN_RECONCILIATION_REQUIRED
       - RETRY_UNAVAILABLE
+      - STRUCTURED_SOURCE_FORMAT
+      - AI_AUTHORIZATION_REQUIRED
       title: FailureCode
     FindingClassification:
       properties:
@@ -12954,6 +13555,17 @@ components:
       required:
       - status
       title: GlobalV2
+    GrantProjectAi:
+      properties:
+        customer_authorization_ref:
+          type: string
+          format: uuid
+          title: Customer Authorization Ref
+      additionalProperties: false
+      type: object
+      required:
+      - customer_authorization_ref
+      title: GrantProjectAi
     HTTPValidationError:
       properties:
         detail:
@@ -13474,6 +14086,25 @@ components:
       - high
       title: InterestLevel
       description: Level of interest of the stakeholder.
+    LinkPackageCostLine:
+      properties:
+        item_code:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Item Code
+        parent_item_code:
+          anyOf:
+          - type: string
+            maxLength: 160
+            minLength: 1
+          - type: 'null'
+          title: Parent Item Code
+      additionalProperties: false
+      type: object
+      required:
+      - item_code
+      title: LinkPackageCostLine
     LoginRequest:
       properties:
         email:
@@ -13672,6 +14303,15 @@ components:
       required:
       - id
       title: MilestoneAudit
+    MilestoneBand:
+      type: string
+      enum:
+      - on_time
+      - fair
+      - late
+      - no_evidence
+      - closed
+      title: MilestoneBand
     MilestoneLink:
       properties:
         key:
@@ -13792,6 +14432,85 @@ components:
       - currency
       - source
       title: MoneyEvidence
+    NeedActivityOption:
+      properties:
+        link_event_id:
+          type: string
+          format: uuid
+          title: Link Event Id
+        activity_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity Name
+        activity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity
+        row_locator:
+          type: string
+          title: Row Locator
+      additionalProperties: false
+      type: object
+      required:
+      - link_event_id
+      - activity_name
+      - activity
+      - row_locator
+      title: NeedActivityOption
+    NeedActivityOptions:
+      properties:
+        activities:
+          items:
+            $ref: '#/components/schemas/NeedActivityOption'
+          type: array
+          title: Activities
+        list_may_be_incomplete:
+          type: boolean
+          title: List May Be Incomplete
+      additionalProperties: false
+      type: object
+      required:
+      - activities
+      - list_may_be_incomplete
+      title: NeedActivityOptions
+    NeedDateMissing:
+      type: string
+      enum:
+      - no_link_to_need_milestone
+      - no_approved_schedule_baseline
+      - ambiguous_approved_schedule_baseline
+      - linked_schedule_revision_is_not_current
+      - linked_need_milestone_unavailable
+      - need_milestone_link_not_current_or_not_authorized
+      - linked_need_milestone_ambiguous
+      title: NeedDateMissing
+    NeedDatePreview:
+      properties:
+        needed_on_site:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Needed On Site
+        activity:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity
+        row_locator:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Row Locator
+        missing_reason:
+          anyOf:
+          - $ref: '#/components/schemas/NeedDateMissing'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: NeedDatePreview
     NotModeledSection:
       properties:
         status:
@@ -13949,6 +14668,185 @@ components:
           title: Sessionid
       type: object
       title: OnboardingRetryRequest
+    PackageCostLineView:
+      properties:
+        item_code:
+          type: string
+          title: Item Code
+        parent_item_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Parent Item Code
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          title: Amount
+        currency:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Currency
+      additionalProperties: false
+      type: object
+      required:
+      - item_code
+      - amount
+      title: PackageCostLineView
+    PackageCostsByNode:
+      properties:
+        currency:
+          type: string
+          title: Currency
+        contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Contracted
+        forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Forecast
+        purchased:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Purchased
+        variance_vs_forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Variance Vs Forecast
+        margin_vs_contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Margin Vs Contracted
+        unbudgeted_cost:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Unbudgeted Cost
+        node_id:
+          type: string
+          format: uuid
+          title: Node Id
+      additionalProperties: false
+      type: object
+      required:
+      - currency
+      - node_id
+      title: PackageCostsByNode
+    PackageCostsByPackage:
+      properties:
+        currency:
+          type: string
+          title: Currency
+        contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Contracted
+        forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Forecast
+        purchased:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Purchased
+        variance_vs_forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Variance Vs Forecast
+        margin_vs_contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Margin Vs Contracted
+        unbudgeted_cost:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Unbudgeted Cost
+        package_id:
+          type: string
+          format: uuid
+          title: Package Id
+      additionalProperties: false
+      type: object
+      required:
+      - currency
+      - package_id
+      title: PackageCostsByPackage
+    PackageCostsDetail:
+      properties:
+        currency:
+          type: string
+          title: Currency
+        contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Contracted
+        forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Forecast
+        purchased:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Purchased
+        variance_vs_forecast:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Variance Vs Forecast
+        margin_vs_contracted:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Margin Vs Contracted
+        unbudgeted_cost:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Unbudgeted Cost
+        lines:
+          items:
+            $ref: '#/components/schemas/PackageCostLineView'
+          type: array
+          title: Lines
+      additionalProperties: false
+      type: object
+      required:
+      - currency
+      - lines
+      title: PackageCostsDetail
     PackageSourcingStrategy:
       type: string
       enum:
@@ -13956,6 +14854,17 @@ components:
       - subcontract_with_supply
       - subcontract_installation_only
       title: PackageSourcingStrategy
+    PackageStatus:
+      type: string
+      enum:
+      - pending_offers
+      - in_offers
+      - awarded
+      - order_issued
+      - in_fabrication
+      - in_transit
+      - received_on_site
+      title: PackageStatus
     PasswordChangeRequest:
       properties:
         current_password:
@@ -13980,6 +14889,56 @@ components:
       - new_password
       title: PasswordChangeRequest
       description: "Request para cambio de contrase\xF1a."
+    PlanMilestoneAlertView:
+      properties:
+        package_id:
+          type: string
+          format: uuid
+          title: Package Id
+        package_reference:
+          type: string
+          title: Package Reference
+        package_name:
+          type: string
+          title: Package Name
+        kind:
+          type: string
+          title: Kind
+        title:
+          type: string
+          title: Title
+        due_date:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Due Date
+        severity:
+          $ref: '#/components/schemas/AlertSeverity'
+        band:
+          $ref: '#/components/schemas/MilestoneBand'
+        missing_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Missing Reason
+        is_estimate:
+          type: boolean
+          title: Is Estimate
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - package_id
+      - package_reference
+      - package_name
+      - kind
+      - title
+      - due_date
+      - severity
+      - band
+      - missing_reason
+      title: PlanMilestoneAlertView
     PowerLevel:
       type: string
       enum:
@@ -14105,6 +15064,35 @@ components:
       - code
       - place
       title: ProcurementIncoterm
+    ProcurementPackageStatusEvent:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+        id:
+          type: string
+          format: uuid
+          title: Id
+        recorded_at:
+          type: string
+          format: date-time
+          title: Recorded At
+        actor_id:
+          type: string
+          format: uuid
+          title: Actor Id
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      - id
+      - recorded_at
+      - actor_id
+      title: ProcurementPackageStatusEvent
     ProcurementPackageView:
       properties:
         id:
@@ -14142,6 +15130,9 @@ components:
             $ref: '#/components/schemas/ProcurementPackageStatusEvent'
           type: array
           title: Status History
+        critical:
+          type: boolean
+          title: Critical
       additionalProperties: false
       type: object
       required:
@@ -14154,6 +15145,7 @@ components:
       - wbs_history
       - current_status
       - status_history
+      - critical
       title: ProcurementPackageView
     ProcurementPlanView:
       properties:
@@ -14170,12 +15162,42 @@ components:
             $ref: '#/components/schemas/ProcurementPackageView'
           type: array
           title: Packages
+        deadlines:
+          items:
+            $ref: '#/components/schemas/PurchaseDeadlineView'
+          type: array
+          title: Deadlines
+        coverage:
+          items:
+            $ref: '#/components/schemas/PurchaseCoverageView'
+          type: array
+          title: Coverage
+        package_costs:
+          items:
+            $ref: '#/components/schemas/PackageCostsByPackage'
+          type: array
+          title: Package Costs
+          default: []
+        node_costs:
+          items:
+            $ref: '#/components/schemas/PackageCostsByNode'
+          type: array
+          title: Node Costs
+          default: []
+        milestone_alerts:
+          items:
+            $ref: '#/components/schemas/PlanMilestoneAlertView'
+          type: array
+          title: Milestone Alerts
+          default: []
       additionalProperties: false
       type: object
       required:
       - project_id
       - as_of
       - packages
+      - deadlines
+      - coverage
       title: ProcurementPlanView
     ProcurementWBSLinkHistory:
       properties:
@@ -14230,6 +15252,55 @@ components:
       - baseline_id
       - baseline_no
       title: ProcurementWBSLinkView
+    ProjectAiAuthorizationView:
+      properties:
+        project_id:
+          type: string
+          format: uuid
+          title: Project Id
+        effective:
+          type: string
+          title: Effective
+        last_decision_kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Decision Kind
+        last_decision_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Last Decision At
+        last_decision_authorization_ref:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Last Decision Authorization Ref
+        caller_is_project_ai_admin:
+          type: boolean
+          title: Caller Is Project Ai Admin
+        available_authorizations:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          type: array
+          title: Available Authorizations
+          default: []
+        assigned_admins:
+          type: integer
+          title: Assigned Admins
+          default: 0
+      additionalProperties: false
+      type: object
+      required:
+      - project_id
+      - effective
+      - caller_is_project_ai_admin
+      title: ProjectAiAuthorizationView
+      description: 'Read-only consent state. Identifiers, labels and instants only:
+        no evidence text, no secrets.'
     ProjectCreateRequest:
       properties:
         name:
@@ -14954,6 +16025,106 @@ components:
       - artifact_hash
       title: ProjectionCandidate
       description: 'The exact #714 candidate envelope the projection substituted.'
+    PurchaseBand:
+      type: string
+      enum:
+      - late
+      - tight
+      - on_time
+      title: PurchaseBand
+    PurchaseCoverageView:
+      properties:
+        node_id:
+          type: string
+          format: uuid
+          title: Node Id
+        code:
+          type: string
+          title: Code
+        name:
+          type: string
+          title: Name
+        depth:
+          type: integer
+          title: Depth
+        state:
+          anyOf:
+          - $ref: '#/components/schemas/Coverage'
+          - type: 'null'
+        package_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Package Ids
+        outstanding_package_ids:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Outstanding Package Ids
+        first_open_package_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: First Open Package Id
+      additionalProperties: false
+      type: object
+      required:
+      - node_id
+      - code
+      - name
+      - depth
+      - state
+      - package_ids
+      - outstanding_package_ids
+      - first_open_package_id
+      title: PurchaseCoverageView
+    PurchaseDeadlineView:
+      properties:
+        package_id:
+          type: string
+          format: uuid
+          title: Package Id
+        buy_by:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Buy By
+        is_estimate:
+          type: boolean
+          title: Is Estimate
+        days_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Days Remaining
+        band:
+          anyOf:
+          - $ref: '#/components/schemas/PurchaseBand'
+          - type: 'null'
+        purchased:
+          type: boolean
+          title: Purchased
+        missing_reason:
+          anyOf:
+          - type: string
+            const: timing_not_confirmed
+          - type: 'null'
+          title: Missing Reason
+      additionalProperties: false
+      type: object
+      required:
+      - package_id
+      - buy_by
+      - is_estimate
+      - days_remaining
+      - band
+      - purchased
+      - missing_reason
+      title: PurchaseDeadlineView
     QueryResult:
       properties:
         data:
@@ -15167,6 +16338,20 @@ components:
       - analyses
       - total_analyses
       title: RecentAnalysesResponse
+    RecordProcurementPackageStatus:
+      properties:
+        status:
+          $ref: '#/components/schemas/PackageStatus'
+        effective_on:
+          type: string
+          format: date
+          title: Effective On
+      additionalProperties: false
+      type: object
+      required:
+      - status
+      - effective_on
+      title: RecordProcurementPackageStatus
     RefreshTokenRequest:
       properties:
         refresh_token:
@@ -15954,6 +17139,22 @@ components:
       required:
       - revision_id
       title: RevisionStatus
+    RevocationReason:
+      type: string
+      enum:
+      - customer_withdrew
+      - scope_changed
+      - policy_hold
+      title: RevocationReason
+    RevokeProjectAi:
+      properties:
+        reason:
+          $ref: '#/components/schemas/RevocationReason'
+      additionalProperties: false
+      type: object
+      required:
+      - reason
+      title: RevokeProjectAi
     RiskCoverage:
       properties:
         state_fingerprint:
@@ -16282,6 +17483,35 @@ components:
       - finding_count
       - control_coverage
       title: SelectiveReviewSummary
+    SetPackageAmount:
+      properties:
+        amount:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,16}|(?=[\d.]{1,19}0*$)\d{0,16}\.\d{0,2}0*$)
+          - type: 'null'
+          title: Amount
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          title: Currency
+      additionalProperties: false
+      type: object
+      required:
+      - currency
+      title: SetPackageAmount
+    SetPackageCritical:
+      properties:
+        critical:
+          type: boolean
+          title: Critical
+      additionalProperties: false
+      type: object
+      required:
+      - critical
+      title: SetPackageCritical
     Severity:
       type: string
       enum:
@@ -20224,60 +21454,6 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
-    ProcurementPackageStatusEvent:
-      properties:
-        status:
-          $ref: '#/components/schemas/PackageStatus'
-        effective_on:
-          type: string
-          format: date
-          title: Effective On
-        id:
-          type: string
-          format: uuid
-          title: Id
-        recorded_at:
-          type: string
-          format: date-time
-          title: Recorded At
-        actor_id:
-          type: string
-          format: uuid
-          title: Actor Id
-      additionalProperties: false
-      type: object
-      required:
-      - status
-      - effective_on
-      - id
-      - recorded_at
-      - actor_id
-      title: ProcurementPackageStatusEvent
-    RecordProcurementPackageStatus:
-      properties:
-        status:
-          $ref: '#/components/schemas/PackageStatus'
-        effective_on:
-          type: string
-          format: date
-          title: Effective On
-      additionalProperties: false
-      type: object
-      required:
-      - status
-      - effective_on
-      title: RecordProcurementPackageStatus
-    PackageStatus:
-      type: string
-      enum:
-      - pending_offers
-      - in_offers
-      - awarded
-      - order_issued
-      - in_fabrication
-      - in_transit
-      - received_on_site
-      title: PackageStatus
   securitySchemes:
     HTTPBearer:
       type: http

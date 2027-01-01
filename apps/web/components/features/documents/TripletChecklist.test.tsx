@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@/src/tests/test-utils";
 import {
   deriveTripletChecklist,
+  failedSourcesNotice,
   TripletChecklist,
 } from "@/components/features/documents/TripletChecklist";
 import type { DocumentInfo } from "@/types/document";
@@ -149,5 +150,47 @@ describe("B1 selective run (contract analysed, not pending)", () => {
     render(<TripletChecklist documents={docs.slice(0, 1)} selective compact />);
     expect(screen.getByText(/contrato: análisis completado/i)).toBeInTheDocument();
     expect(screen.queryByTestId("triplet-awaiting-approval")).not.toBeInTheDocument();
+  });
+});
+
+describe("a source whose document failed is not 'en proceso'", () => {
+  it("derives an explicit error state for a budget whose processing failed", () => {
+    const result = deriveTripletChecklist([doc("contract", "parsed"), doc("budget", "error")]);
+
+    expect(result.slots).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "budget", state: "error" }),
+      ]),
+    );
+    expect(result.complete).toBe(false);
+  });
+
+  it("keeps the error state after Retry fails again (processing status, exhausted retry lifecycle)", () => {
+    // The retry re-enqueues the same file, it fails again, and the durable lifecycle says so
+    // while the legacy polling status may still read "processing".
+    const retried = doc("budget", "processing", "failed_retryable");
+
+    expect(deriveTripletChecklist([retried]).slots[1].state).toBe("error");
+    expect(deriveTripletChecklist([retried]).slots[1].state).not.toBe("processing");
+  });
+
+  it("shows Error and the failed-source notice, never 'En proceso'", () => {
+    render(<TripletChecklist documents={[doc("contract", "parsed"), doc("budget", "error")]} />);
+
+    expect(screen.getByText("Error")).toBeInTheDocument();
+    const notice = screen.getByTestId("triplet-failed");
+    expect(notice).toHaveTextContent(/el presupuesto no se pudo analizar/i);
+    expect(notice).toHaveTextContent(/no cuenta como analizada/i);
+    expect(screen.queryByText("En proceso")).not.toBeInTheDocument();
+  });
+
+  it("a ready revision of the same type still wins over a failed one", () => {
+    const result = deriveTripletChecklist([
+      doc("budget", "error"),
+      { ...doc("budget", "parsed", "analyzed"), id: "budget-newer" },
+    ]);
+
+    expect(result.slots[1].state).toBe("ready");
+    expect(failedSourcesNotice(result)).toBeNull();
   });
 });

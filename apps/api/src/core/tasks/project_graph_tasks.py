@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from langsmith import tracing_context
 from sqlalchemy import select, text
 
 from src.analysis.adapters.graph.project_graph import (
@@ -297,7 +298,9 @@ async def run_project_graph_once(
         graph_input["b10_scoring"] = b10_scoring
     if alert_correlation_runner is not None:
         graph_input["alert_correlation_runner"] = alert_correlation_runner
-    result = await build_project_graph().ainvoke(graph_input)
+    # Structured quotes/trusted artifacts may contain documentary text.
+    with tracing_context(enabled=False, parent=False):
+        result = await build_project_graph().ainvoke(graph_input)
     failed_nodes = [
         node.node
         for node in result.get("node_results", [])

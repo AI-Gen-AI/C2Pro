@@ -57,6 +57,7 @@ from src.core.middleware import (
     RateLimitMiddleware,
     RequestLoggingMiddleware,
     TenantIsolationMiddleware,
+    UnhandledErrorMiddleware,
 )
 from src.core.observability.monitoring import configure_logging
 from src.core.observability.router import router as observability_router
@@ -75,6 +76,9 @@ from src.modules.hitl.adapters.http.notification_settings_router import (
 )
 from src.modules.hitl.adapters.http.router import router as hitl_router
 from src.procurement.adapters.http.package_plan_router import router as package_plan_router
+from src.projects.adapters.http.project_ai_authorization_router import (
+    router as project_ai_authorization_router,
+)
 from src.projects.adapters.http.router import router as projects_router
 from src.reporting.adapters.http.router import router as project_reports_router
 from src.temporal.adapters.http.router import router as temporal_router
@@ -163,12 +167,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             app.state.decision_hitl_service = di_services.hitl
             logger.info("decision_intelligence_services_initialized")
 
-        sentry_enabled = bool(settings.sentry_dsn)
-        app.state.sentry_enabled = sentry_enabled
-        if sentry_enabled:
+        sentry_dsn = settings.sentry_dsn
+        app.state.sentry_enabled = bool(sentry_dsn)
+        if sentry_dsn:
             try:
-                sentry_sdk.init(
-                    dsn=settings.sentry_dsn,
+                from src.core.observability.monitoring import init_sentry
+
+                init_sentry(
+                    dsn=sentry_dsn,
                     environment=settings.sentry_environment or settings.environment,
                     traces_sample_rate=settings.sentry_traces_sample_rate,
                 )
@@ -279,6 +285,12 @@ def create_application() -> FastAPI:
     app.add_middleware(RequestLoggingMiddleware)
     app.add_middleware(TenantIsolationMiddleware)
 
+    # Un 500 no puede salir sin CORS: en Starlette el handler de `Exception` vive en
+    # ServerErrorMiddleware, por fuera de CORS, y el navegador convierte ese 500 en net::ERR_FAILED
+    # («Failed to fetch») aunque el documento se haya guardado. Este middleware va por dentro de
+    # CORS y responde el 500 por el camino normal, para que CORS le añada sus cabeceras.
+    app.add_middleware(UnhandledErrorMiddleware)
+
     # CORS must wrap auth/tenant middleware so even early 401/500 responses keep CORS headers.
     app.add_middleware(
         CORSMiddleware,
@@ -322,6 +334,7 @@ def create_application() -> FastAPI:
     app.include_router(health_router, prefix=api_v1_prefix)  # prefixed: /api/v1/health/... (gateway, deploy workflow)
     app.include_router(auth_router, prefix=api_v1_prefix)
     app.include_router(projects_router, prefix=api_v1_prefix)
+    app.include_router(project_ai_authorization_router, prefix=api_v1_prefix)
     app.include_router(project_health_router, prefix=api_v1_prefix)
     app.include_router(project_reports_router, prefix=api_v1_prefix)
     app.include_router(documents_router, prefix=api_v1_prefix)
@@ -416,8 +429,13 @@ def create_application() -> FastAPI:
             from src.stakeholders.adapters.http.raci_router import (
                 router as raci_router,
             )
+            from src.stakeholders.adapters.http.role_contract_router import (
+                router as role_contract_router,
+            )
+
             app.include_router(raci_global_router, prefix=api_v1_prefix)
             app.include_router(raci_router, prefix=api_v1_prefix)
+            app.include_router(role_contract_router, prefix=api_v1_prefix)
             logger.info("router_registered", feature="raci_generation")
         except ImportError:
             logger.warning("router_unavailable", feature="raci_generation", reason="module_not_ready")

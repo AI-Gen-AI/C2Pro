@@ -17,6 +17,7 @@ from src.core.ai.llm_client import (
     LLMRequest,
 )
 from src.core.exceptions import AIServiceError
+from tests.support.document_egress_fakes import admit_mock_llm_sdk
 
 
 def _message(stop: str, data: str):
@@ -35,7 +36,7 @@ def _stream(msg):
 
 def _client(messages) -> LLMClient:
     client = object.__new__(LLMClient)
-    client.client = SimpleNamespace(messages=messages)
+    client.client = SimpleNamespace(base_url="https://api.anthropic.com", api_key="synthetic", messages=messages)
     client._calculate_cost = lambda **kwargs: (
         (kwargs["input_tokens"] * 3 + kwargs["output_tokens"] * 15) / 1_000_000
     )
@@ -60,6 +61,7 @@ def _request() -> LLMRequest:
 
 @pytest.mark.asyncio
 async def test_full_source_streaming_runs_off_the_async_event_loop(monkeypatch) -> None:
+    admit_mock_llm_sdk(monkeypatch)
     from src.core.ai import llm_client as module
 
     main_thread = threading.get_ident()
@@ -110,6 +112,7 @@ def test_failure_after_billed_fragment_preserves_partial_usage() -> None:
 
 @pytest.mark.asyncio
 async def test_no_auto_restart_and_partial_usage_counted_on_failure(monkeypatch) -> None:
+    admit_mock_llm_sdk(monkeypatch)
     from src.core.ai import llm_client as module
 
     stream = MagicMock(

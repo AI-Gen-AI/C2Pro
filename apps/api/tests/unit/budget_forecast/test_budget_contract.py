@@ -62,7 +62,29 @@ def test_budget_forecast_supabase_is_exact_mirror_of_alembic() -> None:
 
 def test_budget_candidate_has_a_single_global_alembic_head() -> None:
     scripts = ScriptDirectory(str(ROOT / "apps/api/alembic"))
-    assert scripts.get_heads() == ["20261223_0004"]
+    assert scripts.get_heads() == ["20261230_0003"]
+    critical = scripts.get_revision("20261230_0003")
+    assert critical is not None and critical.down_revision == "20261230_0002"
+    audit = scripts.get_revision("20261230_0002")
+    assert audit is not None and audit.down_revision == "20261230_0001"
+    package_links = scripts.get_revision("20261230_0001")
+    assert package_links is not None and package_links.down_revision == "20261225_0001"
+    package_links = scripts.get_revision("20261230_0001")
+    assert package_links is not None and package_links.down_revision == "20261225_0001"
+    madrid = scripts.get_revision("20261230_0002")
+    assert madrid is not None and madrid.down_revision == "20261230_0001"
+    role_source = scripts.get_revision("20261225_0001")
+    assert role_source is not None and role_source.down_revision == "20261223_0005"
+    role_review = scripts.get_revision("20261223_0005")
+    assert role_review is not None and role_review.down_revision == "20261229_0001"
+    baseline = scripts.get_revision("20261229_0001")
+    assert baseline is not None and baseline.down_revision == "20261228_0001"
+    timing = scripts.get_revision("20261228_0001")
+    assert timing is not None and timing.down_revision == "20261227_0001"
+    operator = scripts.get_revision("20261227_0001")
+    assert operator is not None and operator.down_revision == "20261225_0002"
+    egress = scripts.get_revision("20261225_0002")
+    assert egress is not None and egress.down_revision == "20261223_0004"
     statuses = scripts.get_revision("20261223_0004")
     assert statuses is not None and statuses.down_revision == "20261223_0003"
     components = scripts.get_revision("20261223_0003")

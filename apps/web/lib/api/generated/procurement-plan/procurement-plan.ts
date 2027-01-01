@@ -54,13 +54,22 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  ContractedPartLink,
+  ContractedParts,
   CreateProcurementPackage,
   HTTPValidationError,
+  LinkPackageCostLine,
+  NeedActivityOptions,
+  NeedDatePreview,
+  PackageCostsDetail,
+  PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
   ProcurementPackageStatusEvent,
   ProcurementPackageView,
   ProcurementPlanView,
   ReassignProcurementPackage,
   RecordProcurementPackageStatus,
+  SetPackageAmount,
+  SetPackageCritical,
 } from "../models";
 
 import { orvalApiClient } from "../../client";
@@ -328,6 +337,537 @@ export function useReadProcurementPlanApiV1ProjectsProjectIdProcurementPlanGet<
 }
 
 /**
+ * @summary List Need Activities
+ */
+export const listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet =
+  (projectId: string, packageId: string, signal?: AbortSignal) => {
+    return orvalApiClient<NeedActivityOptions>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-activities`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryKey =
+  (projectId: string, packageId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-activities`,
+    ] as const;
+  };
+
+export const getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryKey(
+        projectId,
+        packageId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+        >
+      >
+    > = ({ signal }) =>
+      listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet(
+        projectId,
+        packageId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+      >
+    >
+  >;
+export type ListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryError =
+  HTTPValidationError;
+
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List Need Activities
+ */
+
+export function useListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getListNeedActivitiesApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedActivitiesGetQueryOptions(
+      projectId,
+      packageId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Preview Need Date
+ */
+export const previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet =
+  (
+    projectId: string,
+    packageId: string,
+    params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<NeedDatePreview>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-date-preview`,
+      method: "GET",
+      params,
+      signal,
+    });
+  };
+
+export const getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryKey =
+  (
+    projectId: string,
+    packageId: string,
+    params?: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/need-date-preview`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+      >
+    >,
+    TError = HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryKey(
+        projectId,
+        packageId,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+        >
+      >
+    > = ({ signal }) =>
+      previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet(
+        projectId,
+        packageId,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+      >
+    >
+  >;
+export type PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryError =
+  HTTPValidationError;
+
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Preview Need Date
+ */
+
+export function usePreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet<
+  TData = Awaited<
+    ReturnType<
+      typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+    >
+  >,
+  TError = HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  params: PreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof previewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getPreviewNeedDateApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdNeedDatePreviewGetQueryOptions(
+      projectId,
+      packageId,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
  * @summary Create Procurement Package
  */
 export const createProcurementPackageApiV1ProjectsProjectIdProcurementPlanPackagesPost =
@@ -574,6 +1114,127 @@ export const useReassignProcurementPackageApiV1ProjectsProjectIdProcurementPlanP
     );
   };
 /**
+ * Marca o desmarca el paquete como crítico; es un dato de entrada, no un cálculo.
+ * @summary Set Package Critical
+ */
+export const setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut =
+  (
+    projectId: string,
+    packageId: string,
+    setPackageCritical: SetPackageCritical,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ProcurementPackageView>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/critical`,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: setPackageCritical,
+      signal,
+    });
+  };
+
+export const getSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; data: SetPackageCritical },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageCritical },
+    TContext
+  > => {
+    const mutationKey = [
+      "setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+        >
+      >,
+      { projectId: string; packageId: string; data: SetPackageCritical }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >
+  >;
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationBody =
+  SetPackageCritical;
+export type SetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Set Package Critical
+ */
+export const useSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; data: SetPackageCritical },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof setPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageCritical },
+    TContext
+  > => {
+    return useMutation(
+      getSetPackageCriticalApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCriticalPutMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
  * @summary Record Procurement Package Status
  */
 export const recordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPost =
@@ -708,6 +1369,1358 @@ export const useRecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementP
   > => {
     return useMutation(
       getRecordProcurementPackageStatusApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdStatusEventsPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Partidas contratadas del proyecto, para elegir de dónde cuelga una línea de coste.
+ * @summary Read Contracted Parts
+ */
+export const readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<ContractedParts>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/contracted-parts`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryKey =
+  (projectId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/contracted-parts`,
+    ] as const;
+  };
+
+export const getReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+        >
+      >
+    > = ({ signal }) =>
+      readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+      >
+    >
+  >;
+export type ReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryError =
+  void | HTTPValidationError;
+
+export function useReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read Contracted Parts
+ */
+
+export function useReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadContractedPartsApiV1ProjectsProjectIdProcurementPlanContractedPartsGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Read Package Costs
+ */
+export const readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet =
+  (projectId: string, packageId: string, signal?: AbortSignal) => {
+    return orvalApiClient<PackageCostsDetail>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/costs`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey =
+  (projectId: string, packageId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/costs`,
+    ] as const;
+  };
+
+export const getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryKey(
+        projectId,
+        packageId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+        >
+      >
+    > = ({ signal }) =>
+      readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet(
+        projectId,
+        packageId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+      >
+    >
+  >;
+export type ReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryError =
+  void | HTTPValidationError;
+
+export function useReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read Package Costs
+ */
+
+export function useReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadPackageCostsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsGetQueryOptions(
+      projectId,
+      packageId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Link Package Cost Line
+ */
+export const linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost =
+  (
+    projectId: string,
+    packageId: string,
+    linkPackageCostLine: LinkPackageCostLine,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<PackageCostsDetail>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/costs`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: linkPackageCostLine,
+      signal,
+    });
+  };
+
+export const getLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPostMutationOptions =
+  <TError = void, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; data: LinkPackageCostLine },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: LinkPackageCostLine },
+    TContext
+  > => {
+    const mutationKey = [
+      "linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+        >
+      >,
+      { projectId: string; packageId: string; data: LinkPackageCostLine }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type LinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+      >
+    >
+  >;
+export type LinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPostMutationBody =
+  LinkPackageCostLine;
+export type LinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPostMutationError =
+  void;
+
+/**
+ * @summary Link Package Cost Line
+ */
+export const useLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost =
+  <TError = void, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; data: LinkPackageCostLine },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof linkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPost
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: LinkPackageCostLine },
+    TContext
+  > => {
+    return useMutation(
+      getLinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Set Package Amount
+ */
+export const setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut =
+  (
+    projectId: string,
+    packageId: string,
+    setPackageAmount: SetPackageAmount,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<PackageCostsDetail>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/amount`,
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      data: setPackageAmount,
+      signal,
+    });
+  };
+
+export const getSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPutMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; data: SetPackageAmount },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageAmount },
+    TContext
+  > => {
+    const mutationKey = [
+      "setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+        >
+      >,
+      { projectId: string; packageId: string; data: SetPackageAmount }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type SetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPutMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+      >
+    >
+  >;
+export type SetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPutMutationBody =
+  SetPackageAmount;
+export type SetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPutMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Set Package Amount
+ */
+export const useSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; data: SetPackageAmount },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof setPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPut
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: SetPackageAmount },
+    TContext
+  > => {
+    return useMutation(
+      getSetPackageAmountApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdAmountPutMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Unlink Package Cost Line
+ */
+export const unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete =
+  (
+    projectId: string,
+    packageId: string,
+    itemCode: string,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<void>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/costs/${itemCode}`,
+      method: "DELETE",
+      signal,
+    });
+  };
+
+export const getUnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDeleteMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; itemCode: string },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; itemCode: string },
+    TContext
+  > => {
+    const mutationKey = [
+      "unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+        >
+      >,
+      { projectId: string; packageId: string; itemCode: string }
+    > = (props) => {
+      const { projectId, packageId, itemCode } = props ?? {};
+
+      return unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete(
+        projectId,
+        packageId,
+        itemCode,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type UnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDeleteMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+      >
+    >
+  >;
+
+export type UnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDeleteMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Unlink Package Cost Line
+ */
+export const useUnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; itemCode: string },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDelete
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; itemCode: string },
+    TContext
+  > => {
+    return useMutation(
+      getUnlinkPackageCostLineApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdCostsItemCodeDeleteMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * Partidas contratadas que cuelgan de este paquete, para elegirlas en el editor.
+ * @summary Read Package Contracted Parts
+ */
+export const readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet =
+  (projectId: string, packageId: string, signal?: AbortSignal) => {
+    return orvalApiClient<ContractedParts>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/contracted-parts`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryKey =
+  (projectId: string, packageId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/contracted-parts`,
+    ] as const;
+  };
+
+export const getReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    packageId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryKey(
+        projectId,
+        packageId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+        >
+      >
+    > = ({ signal }) =>
+      readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet(
+        projectId,
+        packageId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        packageId !== null &&
+        packageId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+      >
+    >
+  >;
+export type ReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryError =
+  void | HTTPValidationError;
+
+export function useReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read Package Contracted Parts
+ */
+
+export function useReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet<
+  TData = Awaited<
+    ReturnType<
+      typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  packageId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof readPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getReadPackageContractedPartsApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsGetQueryOptions(
+      projectId,
+      packageId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * @summary Link Package Contracted Part
+ */
+export const linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost =
+  (
+    projectId: string,
+    packageId: string,
+    contractedPartLink: ContractedPartLink,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<ContractedParts>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/contracted-parts`,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      data: contractedPartLink,
+      signal,
+    });
+  };
+
+export const getLinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPostMutationOptions =
+  <TError = void, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; data: ContractedPartLink },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: ContractedPartLink },
+    TContext
+  > => {
+    const mutationKey = [
+      "linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+        >
+      >,
+      { projectId: string; packageId: string; data: ContractedPartLink }
+    > = (props) => {
+      const { projectId, packageId, data } = props ?? {};
+
+      return linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost(
+        projectId,
+        packageId,
+        data,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type LinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+      >
+    >
+  >;
+export type LinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPostMutationBody =
+  ContractedPartLink;
+export type LinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPostMutationError =
+  void;
+
+/**
+ * @summary Link Package Contracted Part
+ */
+export const useLinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost =
+  <TError = void, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; data: ContractedPartLink },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof linkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPost
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; data: ContractedPartLink },
+    TContext
+  > => {
+    return useMutation(
+      getLinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsPostMutationOptions(
+        options,
+      ),
+      queryClient,
+    );
+  };
+/**
+ * @summary Unlink Package Contracted Part
+ */
+export const unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete =
+  (
+    projectId: string,
+    packageId: string,
+    itemCode: string,
+    signal?: AbortSignal,
+  ) => {
+    return orvalApiClient<void>({
+      url: `/api/v1/projects/${projectId}/procurement-plan/packages/${packageId}/contracted-parts/${itemCode}`,
+      method: "DELETE",
+      signal,
+    });
+  };
+
+export const getUnlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDeleteMutationOptions =
+  <TError = void | HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+        >
+      >,
+      TError,
+      { projectId: string; packageId: string; itemCode: string },
+      TContext
+    >;
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; itemCode: string },
+    TContext
+  > => {
+    const mutationKey = [
+      "unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete",
+    ];
+    const { mutation: mutationOptions } = options
+      ? options.mutation &&
+        "mutationKey" in options.mutation &&
+        options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } };
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+        >
+      >,
+      { projectId: string; packageId: string; itemCode: string }
+    > = (props) => {
+      const { projectId, packageId, itemCode } = props ?? {};
+
+      return unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete(
+        projectId,
+        packageId,
+        itemCode,
+      );
+    };
+
+    return { mutationFn, ...mutationOptions };
+  };
+
+export type UnlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDeleteMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+      >
+    >
+  >;
+
+export type UnlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDeleteMutationError =
+  void | HTTPValidationError;
+
+/**
+ * @summary Unlink Package Contracted Part
+ */
+export const useUnlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete =
+  <TError = void | HTTPValidationError, TContext = unknown>(
+    options?: {
+      mutation?: UseMutationOptions<
+        Awaited<
+          ReturnType<
+            typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+          >
+        >,
+        TError,
+        { projectId: string; packageId: string; itemCode: string },
+        TContext
+      >;
+    },
+    queryClient?: QueryClient,
+  ): UseMutationResult<
+    Awaited<
+      ReturnType<
+        typeof unlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDelete
+      >
+    >,
+    TError,
+    { projectId: string; packageId: string; itemCode: string },
+    TContext
+  > => {
+    return useMutation(
+      getUnlinkPackageContractedPartApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdContractedPartsItemCodeDeleteMutationOptions(
         options,
       ),
       queryClient,

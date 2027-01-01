@@ -24,6 +24,65 @@ logger = structlog.get_logger()
 
 WBS_IMPORT_SOURCE_FK = "fk_wbs_import_sources_revision"
 
+# Rows that legitimately outlive the document: they block the delete on purpose, and every one of
+# them is a 409 the user can understand. Before this list existed, any of them escaped as an
+# unhandled IntegrityError, so the buyer saw "Request failed with status code 500".
+_PROVENANCE_BLOCK_MESSAGES: tuple[tuple[str, str], ...] = (
+    (
+        WBS_IMPORT_SOURCE_FK,
+        "Este documento es la fuente de una importación de WBS: es historia de procedencia y no se puede borrar.",
+    ),
+    (
+        "fk_n4_runs_revision",
+        "Este documento tiene un registro de análisis de IA que se conserva como evidencia y no se puede borrar.",
+    ),
+    (
+        "fk_hitl_finding_decisions_revision",
+        "Este documento tiene decisiones de revisión humana registradas y no se puede borrar.",
+    ),
+    (
+        "extracted_from_document_id",
+        "Hay interesados extraídos de este documento: no se puede borrar mientras lo referencien.",
+    ),
+    (
+        "fk_clauses_revision_identity",
+        "Hay cláusulas vinculadas a una revisión de este documento y no se puede borrar.",
+    ),
+)
+_DELETE_BLOCKED_DETAIL = (
+    "El documento tiene registros asociados que impiden borrarlo. "
+    "Contacta con la persona responsable del proyecto."
+)
+
+
+FOREIGN_KEY_VIOLATION = "23503"
+
+
+def _sqlstate(exc: IntegrityError) -> str:
+    """The PostgreSQL SQLSTATE of the driver error, or an empty string when it is not exposed."""
+    orig = getattr(exc, "orig", None)
+    for attribute in ("sqlstate", "pgcode"):
+        value = getattr(orig, attribute, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def _integrity_constraint(exc: IntegrityError) -> str:
+    """The known provenance constraint named by the database error, or an empty string."""
+    message = str(getattr(exc, "orig", exc))
+    for constraint, _detail in _PROVENANCE_BLOCK_MESSAGES:
+        if constraint in message:
+            return constraint
+    return ""
+
+
+def _delete_blocked_detail(constraint: str) -> str:
+    for known, detail in _PROVENANCE_BLOCK_MESSAGES:
+        if known == constraint:
+            return detail
+    return _DELETE_BLOCKED_DETAIL
+
 
 class DeleteDocumentUseCase:
     def __init__(
@@ -49,11 +108,26 @@ class DeleteDocumentUseCase:
         except IntegrityError as exc:
             # PC-2b.3: a WBS source parsed into an import is provenance history (the import, and any
             # IMPORT_REVIEW change set built from it, must never lose its source). Nothing is removed.
-            if WBS_IMPORT_SOURCE_FK not in str(exc.orig):
+            # The same holds for the N4 ledger, human review decisions, extracted stakeholders and
+            # revision-bound clauses: the delete is refused, never an unhandled 500. The constraint
+            # is logged so the next occurrence is diagnosable without the server traceback.
+            sqlstate = _sqlstate(exc)
+            if sqlstate != FOREIGN_KEY_VIOLATION:
+                # Only a foreign-key refusal is a legitimate "this document is referenced". Any other
+                # integrity error is a defect and must keep failing loudly.
                 raise
+            constraint = _integrity_constraint(exc)
+            # Never the whole exception: the constraint name and the SQLSTATE are enough to diagnose
+            # it, and the driver message can carry row values.
+            logger.warning(
+                "document_delete_blocked_by_integrity",
+                document_id=str(document_id),
+                constraint=constraint or "unrecognized",
+                sqlstate=sqlstate,
+            )
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This WBS source document has WBS imports: it is provenance history and cannot be deleted.",
+                detail=_delete_blocked_detail(constraint),
             ) from exc
 
         prefix = document_object_prefix(scoped_tenant_id, document.project_id, document.id)

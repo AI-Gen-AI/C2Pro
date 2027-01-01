@@ -22,6 +22,7 @@ from src.core.ai.direct_provider_fallback import (
 )
 from src.core.ai.llm_client import LLMRequest
 from src.core.ai.model_router import ModelTier
+from tests.support.document_egress_fakes import admit_mock_direct_http
 
 
 class FakeWrapper:
@@ -83,6 +84,7 @@ async def test_n4_provider_preserves_original_sha_and_committed_escrow(monkeypat
 
 @pytest.mark.asyncio
 async def test_n4_direct_fallback_uses_reserved_uuid_without_second_invoice(monkeypatch):
+    admit_mock_direct_http(monkeypatch)
     monkeypatch.setenv("C2PRO_DIRECT_FALLBACK_ENABLED", "1")
     network_calls = []
     def handler(req: httpx.Request):

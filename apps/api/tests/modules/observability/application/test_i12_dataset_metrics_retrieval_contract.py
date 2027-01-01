@@ -13,8 +13,10 @@ from src.modules.observability.application.ports import LangSmithAdapter
 class _MockLangSmithClientForMetrics:
     def __init__(self, payload: object) -> None:
         self.payload = payload
+        self.calls: list[str] = []
 
     def get_dataset_eval_metrics(self, dataset_name: str) -> object:
+        self.calls.append(dataset_name)
         return self.payload
 
 
@@ -33,7 +35,7 @@ async def test_i12_get_dataset_eval_metrics_returns_recent_and_baseline_red() ->
         )
     )
 
-    metrics = await adapter.get_dataset_eval_metrics("extraction_eval_dataset")
+    metrics = await adapter.get_dataset_eval_metrics("c2pro_metrics")
 
     assert metrics == {
         "recent_metrics": {"recall": 0.87, "groundedness": 0.91},
@@ -51,7 +53,7 @@ async def test_i12_get_dataset_eval_metrics_fills_missing_keys_with_empty_maps_r
         langsmith_client=_MockLangSmithClientForMetrics(payload={"recent_metrics": {"recall": 0.87}})
     )
 
-    metrics = await adapter.get_dataset_eval_metrics("partial_eval_dataset")
+    metrics = await adapter.get_dataset_eval_metrics("c2pro_metrics")
 
     assert metrics["recent_metrics"] == {"recall": 0.87}
     assert metrics["baseline_metrics"] == {}
@@ -72,9 +74,26 @@ async def test_i12_get_dataset_eval_metrics_sanitizes_malformed_payload_red() ->
         )
     )
 
-    metrics = await adapter.get_dataset_eval_metrics("malformed_eval_dataset")
+    metrics = await adapter.get_dataset_eval_metrics("c2pro_metrics")
 
     assert metrics == {
         "recent_metrics": {},
         "baseline_metrics": {},
     }
+
+
+@pytest.mark.asyncio
+async def test_i12_get_dataset_eval_metrics_rejects_unapproved_dataset_without_calling_sdk() -> None:
+    client = _MockLangSmithClientForMetrics(payload={"recent_metrics": {"recall": 1.0}})
+    adapter = LangSmithAdapter(langsmith_client=client)
+
+    assert await adapter.get_dataset_eval_metrics("unapproved-dataset-input") == {
+        "recent_metrics": {},
+        "baseline_metrics": {},
+    }
+    assert client.calls == []
+    assert await adapter.get_dataset_eval_metrics("c2pro_metrics") == {
+        "recent_metrics": {"recall": 1.0},
+        "baseline_metrics": {},
+    }
+    assert client.calls == ["c2pro_metrics"]
