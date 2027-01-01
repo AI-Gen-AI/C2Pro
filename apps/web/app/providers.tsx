@@ -58,18 +58,20 @@ export function Providers({ children }: ProvidersProps) {
     );
   }
 
-  const shell = (
-    <QueryClientProvider client={client}>
-      <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
-        {children}
-      </ThemeProvider>
-    </QueryClientProvider>
-  );
-
   return (
     <>
       <SentryInit />
-      {isMarketingPath(pathname) ? shell : <ClerkShell>{shell}</ClerkShell>}
+      {/* QueryClient por fuera de ClerkShell: AuthSync y el modo demo usan
+          react-query y no pueden quedar sin cliente. */}
+      <QueryClientProvider client={client}>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+          {isMarketingPath(pathname) ? (
+            children
+          ) : (
+            <ClerkShell>{children}</ClerkShell>
+          )}
+        </ThemeProvider>
+      </QueryClientProvider>
     </>
   );
 }
