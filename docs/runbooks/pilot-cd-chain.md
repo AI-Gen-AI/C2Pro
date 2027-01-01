@@ -13,13 +13,20 @@ Complementa el [runbook operativo del piloto](./journey-v1-pilot.md) y el [runbo
 | Scheduler | Railway, proyecto del piloto, servicio `scheduler` |
 | Web | Vercel, proyecto del piloto (el único permitido) |
 
-Orden: gate → Railway (API primero, que aplica `alembic upgrade head` al arrancar; después worker y scheduler) → Vercel → smoke con `python3 .github/scripts/pilot_cd_smoke.py` (health, login de prueba y lectura del plan del proyecto sintético). Un fallo corta la cadena: lo posterior no se despliega y el run queda anotado; el job `alert` avisa por webhook si se ha configurado.
+Orden: gate → Railway (API primero, que aplica `alembic upgrade head` al arrancar; después worker y scheduler) → Vercel → smoke con `python3 .github/scripts/pilot_cd_smoke.py` (health, login de prueba y lectura del plan del proyecto sintético). Un fallo corta la cadena: lo posterior no se despliega y el run queda anotado; el job `alert` avisa por webhook si se ha configurado. En el workflow: `deploy-backend` (`.github/workflows/pilot-cd.yml:276`), `deploy-web` (`:432`), `smoke` (`:548`) y `alert` (`:574`).
 
-El workflow no toca producción: rechaza por nombre los proyectos `c2pro-api` (Railway) y `v0-c2-pro` (Vercel), y exige que el token de Railway sea del proyecto allowlistado. También exige que el commit pedido esté en `integration/journey-v1` y espera hasta 60 minutos a que el check `CI Status` de ese mismo commit esté verde.
+Guardas antes de tocar nada, todas en `.github/workflows/pilot-cd.yml`:
+
+- **Hosts de producción rechazados.** Si `PILOT_API_URL` o `PILOT_WEB_URL` apuntan a `c2pro.io`, `www.c2pro.io` o `c2pro-production.up.railway.app`, el gate falla (`:187-204`).
+- **Nombres de proyecto de producción rechazados**, como segunda línea: `c2pro-api` (Railway) y `v0-c2-pro` (Vercel) (`:114-115`).
+- **El token de Railway tiene que ser del proyecto del piloto**: se compara el proyecto del token con `PILOT_RAILWAY_PROJECT_ID` y si no coinciden el despliegue se corta (`:378`).
+- **El proyecto web tiene que ser el allowlistado**, que está fijado en el propio workflow y no se lee de una variable, para que la guarda no se satisfaga con el mismo valor que comprueba (`:111`).
+- **Solo commits integrados**: el commit pedido tiene que ser ancestro de `origin/integration/journey-v1` (`:237`).
+- **CI verde del mismo commit**: espera hasta 60 minutos a que el check `CI Status` de ese SHA esté en verde (`:243-250`).
 
 ## Interruptor: PILOT_CD_ENABLED
 
-Es una **variable de repositorio** (Settings → Secrets and variables → Actions → Variables), no un secreto. Solo el valor exacto `true` activa el despliegue; cualquier otro valor, o su ausencia, deja el workflow en verde **sin desplegar**.
+Es una **variable de repositorio** (Settings → Secrets and variables → Actions → Variables), no un secreto. Solo el valor exacto `true` activa el despliegue; cualquier otro valor, o su ausencia, deja el workflow en verde **sin desplegar** (`.github/workflows/pilot-cd.yml:129-139`, la comparación es `!= "true"`).
 
 Consecuencia práctica: **un run verde de Pilot CD no acredita ningún despliegue.** Hay que abrir el run y mirar los jobs:
 
@@ -34,7 +41,7 @@ El mensaje "Pilot CD is off" queda en el resumen del run (pestaña Summary), no 
 
 ## Cómo se acota el commit desplegado
 
-Si el servicio no publica su commit, la acreditación depende de la plataforma. Antes de suponer que una ruta de versión existe, conviene saber que las rutas públicas del middleware de tenant son `/health`, `/docs`, `/redoc`, `/openapi.json`, `/` y las de auth; cualquier otra responde 401 del middleware exista o no la ruta, y **un 401 no prueba que el endpoint exista**.
+Si el servicio no publica su commit, la acreditación depende de la plataforma. Antes de suponer que una ruta de versión existe, conviene saber que las rutas públicas del middleware de tenant son `/health`, `/api/v1/health`, `/docs`, `/redoc`, `/openapi.json`, `/api/v1/openapi.json`, `/`, `/api/v1/projects/health` y las de auth (`apps/api/src/core/middleware/tenant_isolation.py:140-155`); cualquier otra responde 401 del middleware exista o no la ruta, y **un 401 no prueba que el endpoint exista**. El comando de abajo usa `/api/v1/openapi.json`, que sí está en esa lista.
 
 Método disponible sin acceso a la plataforma: **comparar el OpenAPI que sirve el piloto con el del repo**.
 
@@ -75,31 +82,40 @@ Con acceso a la plataforma:
 
 Configuración que el workflow exige antes de desplegar (Settings → Secrets and variables → Actions):
 
-| Nombre | Tipo | Uso |
-|---|---|---|
-| `RAILWAY_TOKEN` | secreto | Token de proyecto de Railway del piloto (se envía como `Project-Access-Token`) |
-| `VERCEL_TOKEN` | secreto | Token con permiso de despliegue en el proyecto web del piloto |
-| `PILOT_CLERK_SECRET_KEY` | secreto | Instancia Clerk *development* del piloto (`sk_test_...`); el script rechaza una clave live |
-| `PILOT_VERCEL_BYPASS_SECRET` | secreto, opcional | Protection Bypass for Automation; sin él el smoke recibe 401 en la web (SSO de Vercel) |
-| `PILOT_ALERT_WEBHOOK_URL` | secreto, opcional | Recibe un JSON por fallo |
-| `PILOT_CD_ENABLED` | variable | `true` activa; cualquier otro valor apaga |
-| `PILOT_RAILWAY_PROJECT_ID` | variable | Proyecto del piloto; el token tiene que ser de ese proyecto |
-| `PILOT_RAILWAY_SERVICE_API_ID` | variable | Servicio API: id completo, prefijo único o nombre exacto |
-| `PILOT_RAILWAY_SERVICE_WORKER_ID` | variable | Servicio worker |
-| `PILOT_RAILWAY_SERVICE_SCHEDULER_ID` | variable | Servicio scheduler |
-| `PILOT_VERCEL_PROJECT_ID` | variable | Tiene que ser el id de la allowlist del workflow |
-| `PILOT_VERCEL_TEAM_ID` | variable, opcional | Solo si el proyecto es de un equipo |
-| `PILOT_API_URL` | variable | Base del API del piloto |
-| `PILOT_WEB_URL` | variable | Base de la web del piloto |
-| `PILOT_CLERK_TEST_EMAIL` | variable | Usuario del login de prueba |
-| `PILOT_CLERK_TEST_ORG_ID` | variable, opcional | Organización del tenant del piloto; sin ella el smoke exige una sola pertenencia |
-| `PILOT_SMOKE_PROJECT_ID` | variable | Proyecto sintético cuyo plan se lee en el smoke |
+| Nombre | Tipo | ¿Obligatoria? | Uso |
+|---|---|---|---|
+| `RAILWAY_TOKEN` | secreto | sí | Token de proyecto de Railway del piloto (se envía como `Project-Access-Token`) |
+| `VERCEL_TOKEN` | secreto | sí | Token con permiso de despliegue en el proyecto web del piloto |
+| `PILOT_CLERK_SECRET_KEY` | secreto | sí | Instancia Clerk *development* del piloto (`sk_test_...`); el script rechaza una clave live |
+| `PILOT_CD_ENABLED` | variable | sí, para desplegar | `true` activa; cualquier otro valor apaga |
+| `PILOT_RAILWAY_PROJECT_ID` | variable | sí | Proyecto del piloto; el token tiene que ser de ese proyecto |
+| `PILOT_RAILWAY_SERVICE_API_ID` | variable | sí | Servicio API: id completo, prefijo único o nombre exacto |
+| `PILOT_RAILWAY_SERVICE_WORKER_ID` | variable | sí | Servicio worker |
+| `PILOT_RAILWAY_SERVICE_SCHEDULER_ID` | variable | sí | Servicio scheduler |
+| `PILOT_VERCEL_PROJECT_ID` | variable | sí | Tiene que ser el id de la allowlist del workflow |
+| `PILOT_API_URL` | variable | sí | Base del API del piloto |
+| `PILOT_WEB_URL` | variable | sí | Base de la web del piloto |
+| `PILOT_CLERK_TEST_EMAIL` | variable | sí | Usuario del login de prueba |
+| `PILOT_SMOKE_PROJECT_ID` | variable | sí | Proyecto sintético cuyo plan se lee en el smoke |
+| `PILOT_VERCEL_BYPASS_SECRET` | secreto | no | Protection Bypass for Automation de la web del piloto |
+| `PILOT_ALERT_WEBHOOK_URL` | secreto | no | Recibe un JSON por fallo |
+| `PILOT_VERCEL_TEAM_ID` | variable | no | Solo si el proyecto web es de un equipo |
+| `PILOT_CLERK_TEST_ORG_ID` | variable | no | Organización del tenant del piloto |
 
-Con el interruptor en `true` y cualquier valor de la tabla vacío, el gate falla con la lista de lo que falta y no despliega.
+**Qué bloquea y qué no.** El gate comprueba doce valores: los tres secretos obligatorios y las nueve variables obligatorias de la tabla (`.github/workflows/pilot-cd.yml:152-185`). Si con el interruptor en `true` falta alguno de esos doce, el gate falla con la lista de lo que falta y no despliega. Las cuatro filas marcadas como no obligatorias **no** bloquean el despliegue; qué pasa si faltan:
+
+| Falta | Consecuencia |
+|---|---|
+| `PILOT_VERCEL_BYPASS_SECRET` | El smoke de la web recibe 401/403 de Deployment Protection y falla con el mensaje que pide ese secreto (`.github/scripts/pilot_cd_smoke.py:141-155`). La cadena se corta en el smoke, no antes. |
+| `PILOT_ALERT_WEBHOOK_URL` | No hay aviso por webhook; el run queda igualmente anotado (`.github/workflows/pilot-cd.yml:585`). |
+| `PILOT_VERCEL_TEAM_ID` | El despliegue web va sin equipo, que es lo correcto para un proyecto personal (`.github/workflows/pilot-cd.yml:446`). |
+| `PILOT_CLERK_TEST_ORG_ID` | El smoke exige que el usuario de prueba tenga una sola pertenencia (`.github/workflows/pilot-cd.yml:570`). |
 
 ## Activar y desactivar
 
-1. Configurar secretos y variables de la tabla anterior.
+Encender la cadena es una decisión de quien gobierna el proyecto; este runbook describe cómo funciona y no autoriza a activarla.
+
+1. Configurar los doce valores obligatorios de la tabla anterior y, si se quieren, los cuatro opcionales.
 2. Poner `PILOT_CD_ENABLED=true`.
 3. Lanzar el workflow (Actions → Pilot CD → Run workflow) o empujar a `integration/journey-v1`, y comprobar en el run que los tres jobs de despliegue se ejecutan y no se saltan.
 4. Para apagar: cualquier otro valor, o borrar la variable. No requiere cambio de código.
