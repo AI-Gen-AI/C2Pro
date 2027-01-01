@@ -22178,6 +22178,33 @@
             "type": "integer",
             "title": "Assigned Admins",
             "default": 0
+          },
+          "synthetic_declared": {
+            "type": "boolean",
+            "title": "Synthetic Declared",
+            "default": false
+          },
+          "synthetic_declared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Declared At"
+          },
+          "synthetic_declared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Declared By"
           }
         },
         "additionalProperties": false,
