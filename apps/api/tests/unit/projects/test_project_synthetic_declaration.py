@@ -175,4 +175,4 @@ def test_the_migration_and_its_supabase_mirror_carry_the_same_sql() -> None:
     mirror = _API_ROOT.parents[1] / "supabase" / "migrations" / migration.SUPABASE_MIRROR
 
     assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()
-    assert migration.down_revision == "20261230_0003"
+    assert migration.down_revision == "20261230_0004"

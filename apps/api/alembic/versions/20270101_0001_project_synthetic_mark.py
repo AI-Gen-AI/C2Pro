@@ -10,14 +10,14 @@ retirarla (la operación ejecuta el comando auditado). El trigger toma el mismo 
 puerta de salida, de modo que una declaración y un envío en curso no se cruzan.
 
 Revision ID: 20270101_0001
-Revises: 20261230_0003
+Revises: 20261230_0004
 """
 from __future__ import annotations
 
 from alembic import op
 
 revision = "20270101_0001"
-down_revision = "20261230_0003"
+down_revision = "20261230_0004"
 branch_labels = None
 depends_on = None
 

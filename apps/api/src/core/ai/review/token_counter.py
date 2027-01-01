@@ -1,6 +1,7 @@
 """Model-specific input token counting, independent from core.ai.token_counter."""
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from typing import Any
@@ -9,20 +10,40 @@ import tiktoken
 
 _log = logging.getLogger(__name__)
 
+# Config-driven model-prefix -> encoding map for review models that tiktoken
+# does not know yet. Longest/first prefix wins. Ops-configured routes only.
+REVIEW_TOKENIZER_ENCODINGS: tuple[tuple[str, str], ...] = (
+    ("gpt-6", "o200k_base"),
+    ("gpt-5", "o200k_base"),
+    ("gpt-4.1", "o200k_base"),
+    ("gpt-4o", "o200k_base"),
+    ("o1", "o200k_base"),
+    ("o3", "o200k_base"),
+    ("o4", "o200k_base"),
+)
+DEFAULT_REVIEW_ENCODING = "o200k_base"
 
+
+@functools.cache
+def _encoding_by_name(name: str) -> tiktoken.Encoding:
+    """Load once per process; tiktoken reads TIKTOKEN_CACHE_DIR (baked in image)."""
+    return tiktoken.get_encoding(name)
+
+
+@functools.cache
 def openai_encoding(model: str) -> tiktoken.Encoding:
-    modern = model.startswith(("gpt-4o", "gpt-4.1", "gpt-5"))
+    """Resolve and cache the encoding for a model: no KeyError, no per-run warning."""
+    for prefix, name in REVIEW_TOKENIZER_ENCODINGS:
+        if model.startswith(prefix):
+            return _encoding_by_name(name)
     try:
-        encoding = tiktoken.encoding_for_model(model)
+        return tiktoken.encoding_for_model(model)
     except KeyError:
-        # The route/model must have been explicitly configured by Ops.
+        # Unmapped model: warn once per process (result is cached), then fall back.
         _log.warning("review_tokenizer_fallback", extra={
-            "model": model, "encoding": "o200k_base",
+            "model": model, "encoding": DEFAULT_REVIEW_ENCODING,
         })
-        return tiktoken.get_encoding("o200k_base")
-    if modern and encoding.name != "o200k_base":
-        return tiktoken.get_encoding("o200k_base")
-    return encoding
+        return _encoding_by_name(DEFAULT_REVIEW_ENCODING)
 
 
 def count_openai_input(model: str, request: dict[str, Any]) -> int:
