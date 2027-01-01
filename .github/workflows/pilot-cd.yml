@@ -582,12 +582,15 @@ jobs:
             echo "::error::PILOT_WEB_URL ('${WEB_URL:-empty}') is not an http(s) URL; it has to be the pilot's stable alias."
             exit 1
           fi
-          assigned="$(curl -sS -X POST "${api}/v2/deployments/${dep_id}/aliases${team_q}" \
+          alias_resp="$(curl -sS -X POST "${api}/v2/deployments/${dep_id}/aliases${team_q}" \
             -H "Authorization: Bearer ${VERCEL_TOKEN}" \
             -H 'Content-Type: application/json' \
             --data-binary "$(jq -cn --arg a "$alias_host" '{alias: $a}')")"
-          if [ "$(jq -r '.alias // empty' <<<"$assigned")" != "$alias_host" ]; then
-            echo "::error::Vercel did not point ${alias_host} at ${dep_id}: $(jq -c '.error // .' <<<"$assigned")"
+          # The assignment response is not the proof: the deployment's own alias
+          # list is. Read it back and require the alias to be there.
+          aliases_now="$(vercel_get "${api}/v2/deployments/${dep_id}/aliases${team_q}")"
+          if ! jq -e --arg a "$alias_host" '[.aliases[]?.alias] | index($a) != null' >/dev/null <<<"$aliases_now"; then
+            echo "::error::Vercel did not point ${alias_host} at ${dep_id}: $(jq -c '.error // .' <<<"$alias_resp") / $(jq -c '.error // .' <<<"$aliases_now")"
             exit 1
           fi
           echo "Vercel: ${alias_host} now serves ${dep_id} ($TARGET_SHA)"
