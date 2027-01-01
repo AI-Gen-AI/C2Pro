@@ -62,6 +62,16 @@ CLAUSE_TYPE_TERMS: Mapping[str, Terms] = {
     },
 }
 
+# A clause whose SUBJECT is the execution deadline ("el plazo de ejecución de las obras será de 18
+# meses") is a DELIVERY clause even when it also names the SCOPE word it qualifies ("obras"): these
+# compound phrases are checked before the fixed SCOPE-before-DELIVERY order (#1131). They only apply
+# once PENALTY/PAYMENT/WARRANTY have already failed to match, so a penalty, payment or warranty clause
+# that happens to mention one of these phrases keeps its own type. English is unaffected: the issue and
+# these phrases are Spanish-specific (see CLAUSE_TYPE_ORDER for the rest of the priority rule).
+DEADLINE_SUBJECT_TERMS: Terms = {
+    "es": ("plazo de ejecucion", "plazo de entrega", "fecha de finalizacion"),
+}
+
 # Words that tell which role a percentage plays in a penalty clause. Both roles are read inside ONE
 # sentence that itself names a penalty (a PENALTY term above). A term claims only the nearest
 # percentage: a DAILY term may sit before or after its number ("0,1% diario", "tasa diaria del 0,1%"),

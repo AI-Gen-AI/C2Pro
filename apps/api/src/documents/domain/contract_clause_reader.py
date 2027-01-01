@@ -17,6 +17,7 @@ from src.documents.domain.contract_clause_lexicon import (
     CAP_STOP_WORDS,
     CLAUSE_TYPE_ORDER,
     CLAUSE_TYPE_TERMS,
+    DEADLINE_SUBJECT_TERMS,
     DELAY_TERMS,
     OTHER_PERIOD_ADJECTIVES,
     OTHER_PERIOD_NOUNS,
@@ -57,10 +58,34 @@ def _all_terms(terms: Terms) -> Iterable[str]:
         yield from language_terms
 
 
+def _first_position(folded: str, terms: Terms) -> int | None:
+    """Start of the earliest match of any of ``terms`` in already folded text, or None."""
+    starts = [m.start() for term in _all_terms(terms) if (m := _term_pattern(term).search(folded))]
+    return min(starts, default=None)
+
+
+def _deadline_is_the_subject(folded: str) -> bool:
+    """A deadline phrase comes before any SCOPE word, so it is what the clause is about (#1131)."""
+    deadline = _first_position(folded, DEADLINE_SUBJECT_TERMS)
+    if deadline is None:
+        return False
+    scope = _first_position(folded, CLAUSE_TYPE_TERMS["SCOPE"])
+    return scope is None or deadline < scope
+
+
 def infer_clause_type_name(text: str) -> str | None:
-    """Name of the first clause type (in ``CLAUSE_TYPE_ORDER``) with a matching term, or None."""
+    """Name of the first clause type (in ``CLAUSE_TYPE_ORDER``) with a matching term, or None.
+
+    Before the SCOPE step, a ``DEADLINE_SUBJECT_TERMS`` phrase ("plazo de ejecución", "plazo de
+    entrega", "fecha de finalización") claims DELIVERY even when the clause also names the SCOPE word
+    it qualifies ("las obras"): the clause's subject is the deadline, not the scope (#1131). If the SCOPE
+    word comes first ("Objeto: las obras ... El plazo de ejecución ..."), the clause stays SCOPE. This only
+    runs once PENALTY/PAYMENT/WARRANTY have already failed to match, so their clauses keep their type.
+    """
     folded = fold(text)
     for name in CLAUSE_TYPE_ORDER:
+        if name == "SCOPE" and _deadline_is_the_subject(folded):
+            return "DELIVERY"
         if any(_term_pattern(term).search(folded) for term in _all_terms(CLAUSE_TYPE_TERMS[name])):
             return name
     return None
