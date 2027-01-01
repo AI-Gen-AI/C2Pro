@@ -224,6 +224,19 @@ describe("useProjectDocuments", () => {
     expect(getProjectDocumentsMock).toHaveBeenCalledTimes(2);
   });
 
+  it("refetch rejects when the GET fails, so the caller can tell it apart from a refresh", async () => {
+    getProjectDocumentsMock
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("documents down"));
+
+    const { result } = renderHook(() => useProjectDocuments("proj-5"), {
+      wrapper: createTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await expect(result.current.refetch()).rejects.toThrow("documents down");
+  });
+
   it("polls while documents are in flight and stops after analysis completes", async () => {
     vi.useFakeTimers();
     getProjectDocumentsMock

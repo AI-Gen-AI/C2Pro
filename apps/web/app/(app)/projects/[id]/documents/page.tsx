@@ -324,7 +324,11 @@ export default function ProjectDocumentsPage() {
       await deleteDocument.mutateAsync({ documentId: documentToDelete.id });
       setDeleteDialogOpen(false);
       setDocumentToDelete(null);
-      refetch();
+      // El borrado ya está hecho: si el refresco falla, se dice que no se pudo leer la lista, no que
+      // no se pudo borrar.
+      await refetch().catch(() => {
+        showToast('El documento se borró, pero no se pudo actualizar la lista. Recarga la página.');
+      });
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo eliminar el documento.'));
     } finally {
