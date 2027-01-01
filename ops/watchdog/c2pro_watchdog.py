@@ -25,11 +25,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -149,7 +152,7 @@ def _probe_state(body: Mapping[str, Any] | None) -> str | None:
 def _decode(raw: bytes) -> dict[str, Any] | None:
     try:
         parsed = json.loads(raw.decode("utf-8", "replace"))
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         return None
     return parsed if isinstance(parsed, dict) else None
 
@@ -215,7 +218,7 @@ def probe(
         started = clock()
         try:
             status, raw = fetch(url, thresholds.timeout_seconds, headers or {})
-        except Exception as exc:  # noqa: BLE001 - any transport error is a failed probe
+        except Exception as exc:  # any transport error is a failed probe
             status, body = None, None
             error = f"{type(exc).__name__}: {exc}"[:200]
         else:
@@ -262,7 +265,7 @@ def read_telemetry(
     url = base_url.rstrip("/") + TELEMETRY_PATH
     try:
         status, raw = fetch(url, thresholds.timeout_seconds, {"X-Ops-Token": token})
-    except Exception as exc:  # noqa: BLE001 - a broken read is a missing measurement
+    except Exception as exc:  # a broken read is a missing measurement
         return Telemetry(available=False, reason=f"{type(exc).__name__}: {exc}"[:160])
     if status != 200:
         return Telemetry(available=False, reason=f"http_{status}")
@@ -315,127 +318,115 @@ def evaluate(
 ) -> list[Alert]:
     """Turn the measurements into alerts. Pure: every rule is visible here."""
 
+    return [*_probe_alerts(probes, thresholds), *_traffic_alerts(telemetry, thresholds)]
+
+
+_PROBE_RULES: Final[tuple[tuple[str, str, str, str], ...]] = (
+    ("live", "api_liveness", "critical", "La API del piloto no responde"),
+    ("ready", "api_readiness", "critical", "La API del piloto no está lista"),
+    ("worker", "worker_unavailable", "critical", "El worker no está consumiendo las colas"),
+    ("scheduler", "scheduler_heartbeat", "warning", "El planificador (scheduler) no late"),
+)
+_SCHEDULER_NOTE: Final[str] = (
+    " · si el servicio acaba de arrancar, espera cinco minutos antes de escalar"
+)
+
+
+def _probe_alerts(probes: Mapping[str, Probe], thresholds: Thresholds) -> list[Alert]:
+    """One alert per endpoint that does not answer, plus the slow ones."""
+
     alerts: list[Alert] = []
-
-    live = probes.get("live")
-    if live is not None and not live.ok:
+    for name, key, severity, title in _PROBE_RULES:
+        result = probes.get(name)
+        if result is None or result.ok:
+            continue
+        note = _SCHEDULER_NOTE if name == "scheduler" else ""
         alerts.append(
             Alert(
-                key="api_liveness",
-                severity="critical",
-                title="La API del piloto no responde",
-                detail=f"{live.url} · {live.error} · {live.attempts} intento(s)",
-            )
-        )
-
-    ready = probes.get("ready")
-    if ready is not None and not ready.ok:
-        alerts.append(
-            Alert(
-                key="api_readiness",
-                severity="critical",
-                title="La API del piloto no está lista",
-                detail=f"{ready.url} · {ready.error} · {ready.attempts} intento(s)",
-            )
-        )
-
-    worker = probes.get("worker")
-    if worker is not None and not worker.ok:
-        alerts.append(
-            Alert(
-                key="worker_unavailable",
-                severity="critical",
-                title="El worker no está consumiendo las colas",
-                detail=f"{worker.url} · {worker.error} · {worker.attempts} intento(s)",
-            )
-        )
-
-    scheduler = probes.get("scheduler")
-    if scheduler is not None and not scheduler.ok:
-        alerts.append(
-            Alert(
-                key="scheduler_heartbeat",
-                severity="warning",
-                title="El planificador (scheduler) no late",
-                detail=(
-                    f"{scheduler.url} · {scheduler.error} · si el servicio acaba de "
-                    "arrancar, espera cinco minutos antes de escalar"
-                ),
+                key=key,
+                severity=severity,
+                title=title,
+                detail=f"{result.url} · {result.error} · {result.attempts} intento(s){note}",
             )
         )
 
     for name in ("live", "ready"):
-        probe_result = probes.get(name)
-        if (
-            probe_result is not None
-            and probe_result.ok
-            and probe_result.latency_ms >= thresholds.probe_latency_ms
-        ):
+        result = probes.get(name)
+        if result is None or not result.ok:
+            continue
+        if result.latency_ms >= thresholds.probe_latency_ms:
             alerts.append(
                 Alert(
                     key=f"probe_latency_{name}",
                     severity="warning",
                     title=f"La API responde lenta en {name}",
                     detail=(
-                        f"{probe_result.url} · {probe_result.latency_ms} ms "
+                        f"{result.url} · {result.latency_ms} ms "
                         f"(umbral {thresholds.probe_latency_ms:.0f} ms)"
                     ),
                 )
             )
+    return alerts
+
+
+def _traffic_alerts(telemetry: Telemetry, thresholds: Thresholds) -> list[Alert]:
+    """What the API's own rolling window says about real traffic."""
 
     if not telemetry.available:
-        if telemetry.reason != "ops_token_not_configured":
-            alerts.append(
-                Alert(
-                    key="telemetry_unavailable",
-                    severity="warning",
-                    title="No hay telemetría de tráfico del piloto",
-                    detail=(
-                        f"{TELEMETRY_PATH} · {telemetry.reason} · sin este dato no se "
-                        "puede vigilar el 5xx ni la latencia real"
-                    ),
-                )
+        if telemetry.reason == "ops_token_not_configured":
+            return []
+        return [
+            Alert(
+                key="telemetry_unavailable",
+                severity="warning",
+                title="No hay telemetría de tráfico del piloto",
+                detail=(
+                    f"{TELEMETRY_PATH} · {telemetry.reason} · sin este dato no se puede "
+                    "vigilar el 5xx ni la latencia real"
+                ),
             )
-        return alerts
+        ]
 
-    if telemetry.requests >= thresholds.min_requests:
-        if telemetry.error_rate_5xx_pct >= thresholds.error_rate_5xx_pct:
-            worst = ", ".join(
-                f"{route['route']} ({route['errors_5xx']}/{route['requests']})"
-                for route in telemetry.error_routes[:3]
-            )
-            alerts.append(
-                Alert(
-                    key="api_5xx_rate",
-                    severity="critical",
-                    title="Errores 5xx por encima del umbral",
-                    detail=(
-                        f"{telemetry.error_rate_5xx_pct:.1f}% de {telemetry.requests} "
-                        f"peticiones en {telemetry.window_seconds // 60} min "
-                        f"(umbral {thresholds.error_rate_5xx_pct:.0f}%)"
-                        + (f" · {worst}" if worst else "")
-                    ),
-                )
-            )
-        if telemetry.latency_p95_ms >= thresholds.latency_p95_ms:
-            slowest = ", ".join(
-                f"{route['route']} p95 {route['p95_ms']:.0f} ms"
-                for route in telemetry.slowest_routes[:3]
-            )
-            alerts.append(
-                Alert(
-                    key="api_latency_p95",
-                    severity="warning",
-                    title="Latencia p95 por encima del umbral",
-                    detail=(
-                        f"p95 {telemetry.latency_p95_ms:.0f} ms sobre "
-                        f"{telemetry.requests} peticiones "
-                        f"(umbral {thresholds.latency_p95_ms:.0f} ms)"
-                        + (f" · {slowest}" if slowest else "")
-                    ),
-                )
-            )
+    if telemetry.requests < thresholds.min_requests:
+        return []
 
+    alerts: list[Alert] = []
+    if telemetry.error_rate_5xx_pct >= thresholds.error_rate_5xx_pct:
+        worst = ", ".join(
+            f"{route['route']} ({route['errors_5xx']}/{route['requests']})"
+            for route in telemetry.error_routes[:3]
+        )
+        alerts.append(
+            Alert(
+                key="api_5xx_rate",
+                severity="critical",
+                title="Errores 5xx por encima del umbral",
+                detail=(
+                    f"{telemetry.error_rate_5xx_pct:.1f}% de {telemetry.requests} "
+                    f"peticiones en {telemetry.window_seconds // 60} min "
+                    f"(umbral {thresholds.error_rate_5xx_pct:.0f}%)"
+                    + (f" · {worst}" if worst else "")
+                ),
+            )
+        )
+    if telemetry.latency_p95_ms >= thresholds.latency_p95_ms:
+        slowest = ", ".join(
+            f"{route['route']} p95 {route['p95_ms']:.0f} ms"
+            for route in telemetry.slowest_routes[:3]
+        )
+        alerts.append(
+            Alert(
+                key="api_latency_p95",
+                severity="warning",
+                title="Latencia p95 por encima del umbral",
+                detail=(
+                    f"p95 {telemetry.latency_p95_ms:.0f} ms sobre "
+                    f"{telemetry.requests} peticiones "
+                    f"(umbral {thresholds.latency_p95_ms:.0f} ms)"
+                    + (f" · {slowest}" if slowest else "")
+                ),
+            )
+        )
     return alerts
 
 
@@ -473,13 +464,13 @@ def render_text(report: Mapping[str, Any]) -> str:
         )
     else:
         lines.append(f"Tráfico: sin dato ({telemetry.get('reason')})")
-    for probe_result in report.get("probes") or []:
-        state = "OK" if probe_result.get("ok") else "FALLO"
-        lines.append(
-            f"  {probe_result.get('name')}: {state} · "
-            f"{probe_result.get('latency_ms')} ms · "
-            f"{probe_result.get('state') or probe_result.get('error') or ''}"
-        )
+    lines.extend(
+        f"  {probe_result.get('name')}: "
+        f"{'OK' if probe_result.get('ok') else 'FALLO'} · "
+        f"{probe_result.get('latency_ms')} ms · "
+        f"{probe_result.get('state') or probe_result.get('error') or ''}"
+        for probe_result in report.get("probes") or []
+    )
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -505,6 +496,30 @@ def build_report(
     }
 
 
+def safe_webhook_url(url: str) -> str | None:
+    """Accept only an https webhook to a public host, never a local or private one."""
+
+    parts = urllib.parse.urlsplit(url.strip())
+    if parts.scheme != "https" or not parts.hostname:
+        return None
+    host = parts.hostname.lower()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+            return None
+        return url.strip()
+    if (
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+    ):
+        return None
+    return url.strip()
+
+
 def post_webhook(url: str, report: Mapping[str, Any], text: str) -> str:
     """Post the report as one JSON line. ``text`` is what Slack-style hooks show."""
 
@@ -518,7 +533,7 @@ def post_webhook(url: str, report: Mapping[str, Any], text: str) -> str:
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             return f"webhook {response.status}"
-    except Exception as exc:  # noqa: BLE001 - a failed webhook must not hide the alert
+    except Exception as exc:  # a failed webhook must not hide the alert
         return f"webhook error: {type(exc).__name__}: {exc}"[:160]
 
 
@@ -526,9 +541,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="C2Pro pilot watchdog")
     parser.add_argument("--api-url", default=os.getenv("C2PRO_API_URL", ""))
     parser.add_argument("--service", default="piloto")
-    parser.add_argument("--webhook-url", default=os.getenv("C2PRO_ALERT_WEBHOOK_URL", ""))
-    parser.add_argument("--json-out", default="")
-    parser.add_argument("--text-out", default="")
     parser.add_argument(
         "--no-fail",
         action="store_true",
@@ -554,17 +566,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = build_report(args.service, api_url, probes, telemetry, alerts)
     text = render_text(report)
 
-    if args.json_out:
-        with open(args.json_out, "w", encoding="utf-8") as handle:
-            json.dump(report, handle, ensure_ascii=False, indent=2)
-    if args.text_out:
-        with open(args.text_out, "w", encoding="utf-8") as handle:
-            handle.write(text)
+    # The paths are fixed and live in the report directory the runner sets, so no
+    # path ever comes from the command line.
+    report_dir = os.getenv("C2PRO_REPORT_DIR", "").strip() or tempfile.gettempdir()
+    os.makedirs(report_dir, exist_ok=True)
+    with open(os.path.join(report_dir, "alertas.json"), "w", encoding="utf-8") as handle:
+        json.dump(report, handle, ensure_ascii=False, indent=2)
+    with open(os.path.join(report_dir, "alertas.txt"), "w", encoding="utf-8") as handle:
+        handle.write(text)
 
     print(text)
-    webhook_url = str(args.webhook_url or "").strip()
+    webhook_url = os.getenv("C2PRO_ALERT_WEBHOOK_URL", "").strip()
     if webhook_url:
-        print(post_webhook(webhook_url, report, text))
+        safe = safe_webhook_url(webhook_url)
+        if safe is None:
+            print("webhook ignorado: solo se acepta https a un host público")
+        else:
+            print(post_webhook(safe, report, text))
 
     if alerts and not args.no_fail:
         return 1

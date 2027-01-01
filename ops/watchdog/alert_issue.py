@@ -8,6 +8,9 @@ body carries the numbers, and a new comment appears only when the alert set
 changes (same signature, no noise). When the pilot recovers, the issue is closed
 with the recovery note, which is the message that says "ya está".
 
+The report arrives on stdin, never as a path argument: the watchdog wrote it and
+the workflow pipes it, so no path from a command line reaches a file open here.
+
 Nothing private goes in here: the report holds endpoint states and aggregates.
 """
 
@@ -22,6 +25,8 @@ import sys
 import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
+
+from c2pro_watchdog import render_text
 
 LABEL: Final[str] = "alerta-ops"
 ISSUE_TITLE: Final[str] = "[alerta-ops] El piloto necesita atención"
@@ -52,10 +57,14 @@ def build_issue_body(report: Mapping[str, Any], text: str) -> str:
         "| Severidad | Alerta | Detalle |",
         "| --- | --- | --- |",
     ]
-    for alert in alerts:
-        severity = "CRÍTICO" if alert.get("severity") == "critical" else "AVISO"
-        detail = str(alert.get("detail", "")).replace("|", "\\|")
-        lines.append(f"| {severity} | {alert.get('title', '')} | {detail} |")
+    lines.extend(
+        "| {severity} | {title} | {detail} |".format(
+            severity="CRÍTICO" if alert.get("severity") == "critical" else "AVISO",
+            title=alert.get("title", ""),
+            detail=str(alert.get("detail", "")).replace("|", "\\|"),
+        )
+        for alert in alerts
+    )
     lines += [
         "",
         f"Tráfico: {telemetry.get('requests', 0)} peticiones · "
@@ -123,9 +132,7 @@ def _comment_texts(issue: Mapping[str, Any]) -> list[str]:
     return [str(comment.get("body", "")) for comment in comments if isinstance(comment, Mapping)]
 
 
-def publish(report: Mapping[str, Any], text: str) -> str:
-    """Create, update or close the single tracking issue. Returns what it did."""
-
+def _ensure_label() -> None:
     _gh(
         "label",
         "create",
@@ -136,46 +143,48 @@ def publish(report: Mapping[str, Any], text: str) -> str:
         "--description",
         "Alerta automática del watchdog del piloto",
     )
-    alerts = report.get("alerts") or []
-    issues = _open_issues()
 
-    if alerts:
-        body = build_issue_body(report, text)
-        if not issues:
-            path = _write_temp(body)
-            result = _gh(
-                "issue",
-                "create",
-                "--title",
-                ISSUE_TITLE,
-                "--body-file",
-                path,
-                "--label",
-                LABEL,
-            )
-            os.unlink(path)
-            if result.returncode != 0:
-                raise RuntimeError(f"gh issue create failed: {result.stderr[:300]}")
-            return f"incidencia creada: {result.stdout.strip()}"
-        issue = issues[0]
-        number = str(issue.get("number"))
-        previous = extract_signature(str(issue.get("body", "")), *_comment_texts(issue))
-        if previous == str(report.get("signature")):
-            return f"sin cambios ({len(alerts)} alertas, misma firma) en #{number}"
+
+def _publish_alerts(
+    report: Mapping[str, Any], text: str, issues: Sequence[Mapping[str, Any]]
+) -> str:
+    body = build_issue_body(report, text)
+    if not issues:
         path = _write_temp(body)
-        result = _gh("issue", "comment", number, "--body-file", path)
+        result = _gh(
+            "issue",
+            "create",
+            "--title",
+            ISSUE_TITLE,
+            "--body-file",
+            path,
+            "--label",
+            LABEL,
+        )
         os.unlink(path)
         if result.returncode != 0:
-            raise RuntimeError(f"gh issue comment failed: {result.stderr[:300]}")
-        return f"comentario añadido a #{number}"
+            raise RuntimeError(f"gh issue create failed: {result.stderr[:300]}")
+        return f"incidencia creada: {result.stdout.strip()}"
 
-    if not issues:
-        return "sin alertas y sin incidencia abierta"
+    issue = issues[0]
+    number = str(issue.get("number"))
+    previous = extract_signature(str(issue.get("body", "")), *_comment_texts(issue))
+    if previous == str(report.get("signature")):
+        return f"sin cambios ({len(report.get('alerts') or [])} alertas, misma firma) en #{number}"
+    path = _write_temp(body)
+    result = _gh("issue", "comment", number, "--body-file", path)
+    os.unlink(path)
+    if result.returncode != 0:
+        raise RuntimeError(f"gh issue comment failed: {result.stderr[:300]}")
+    return f"comentario añadido a #{number}"
 
+
+def _close_all(report: Mapping[str, Any], text: str) -> str:
     closed: list[str] = []
-    for issue in issues:
+    comment = build_recovery_comment(report, text)
+    for issue in _open_issues():
         number = str(issue.get("number"))
-        path = _write_temp(build_recovery_comment(report, text))
+        path = _write_temp(comment)
         commented = _gh("issue", "comment", number, "--body-file", path)
         os.unlink(path)
         if commented.returncode != 0:
@@ -187,20 +196,39 @@ def publish(report: Mapping[str, Any], text: str) -> str:
     return "incidencia cerrada: #" + ", #".join(closed)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Publica la alerta como incidencia")
-    parser.add_argument("--report", required=True, help="JSON escrito por el watchdog")
-    parser.add_argument("--text", default="", help="texto ya renderizado (opcional)")
-    args = parser.parse_args(argv)
+def publish(report: Mapping[str, Any], text: str) -> str:
+    """Create, update or close the single tracking issue. Returns what it did."""
 
-    with open(args.report, encoding="utf-8") as handle:
-        report = json.load(handle)
-    text = ""
-    if args.text:
-        with open(args.text, encoding="utf-8") as handle:
-            text = handle.read()
+    _ensure_label()
+    if report.get("alerts"):
+        return _publish_alerts(report, text, _open_issues())
+    issues = _open_issues()
+    if not issues:
+        return "sin alertas y sin incidencia abierta"
+    return _close_all(report, text)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Publica el informe del watchdog (JSON por stdin) como incidencia"
+    )
+    parser.parse_args(argv)
+
+    raw = sys.stdin.read()
+    if not raw.strip():
+        print("no llegó ningún informe por stdin", file=sys.stderr)
+        return 2
     try:
-        print(publish(report, text))
+        report = json.loads(raw)
+    except ValueError:
+        print("el informe por stdin no es JSON válido", file=sys.stderr)
+        return 2
+    if not isinstance(report, dict):
+        print("el informe por stdin no es un objeto JSON", file=sys.stderr)
+        return 2
+
+    try:
+        print(publish(report, render_text(report)))
     except RuntimeError as exc:
         print(f"error publicando la alerta: {exc}", file=sys.stderr)
         return 1

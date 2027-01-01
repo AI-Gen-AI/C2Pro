@@ -80,7 +80,7 @@ jobs:
 
       - name: Tests del watchdog
         run: |
-          python -m pip install --quiet --disable-pip-version-check pytest
+          python -m pip install --quiet --disable-pip-version-check --only-binary=:all: "pytest==9.1.1"
           python -m pytest ops/watchdog/tests -q
 
       - name: Sondear el piloto
@@ -89,10 +89,10 @@ jobs:
           C2PRO_API_URL: ${{ vars.PILOT_API_URL }}
           C2PRO_OPS_TOKEN: ${{ secrets.OPS_TELEMETRY_TOKEN }}
           C2PRO_ALERT_WEBHOOK_URL: ${{ secrets.PILOT_ALERT_WEBHOOK_URL }}
-        run: |
-          python ops/watchdog/c2pro_watchdog.py \
-            --json-out "$RUNNER_TEMP/alertas.json" \
-            --text-out "$RUNNER_TEMP/alertas.txt"
+          # The report path is fixed inside this directory: no path comes from
+          # a command line.
+          C2PRO_REPORT_DIR: ${{ runner.temp }}
+        run: python ops/watchdog/c2pro_watchdog.py
 
       - name: Publicar la alerta como incidencia
         if: always()
@@ -100,9 +100,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ -f "$RUNNER_TEMP/alertas.json" ]; then
-            python ops/watchdog/alert_issue.py \
-              --report "$RUNNER_TEMP/alertas.json" \
-              --text "$RUNNER_TEMP/alertas.txt"
+            python ops/watchdog/alert_issue.py < "$RUNNER_TEMP/alertas.json"
           else
             echo "El sondeo no dejó informe: revisa el paso anterior." >&2
             exit 1

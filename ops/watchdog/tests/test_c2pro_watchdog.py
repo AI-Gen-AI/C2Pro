@@ -277,7 +277,8 @@ def test_main_refuses_to_run_without_an_api_url() -> None:
     assert watchdog.main(["--api-url", ""]) == 2
 
 
-def test_main_exits_non_zero_when_there_are_alerts(monkeypatch) -> None:
+def test_main_exits_non_zero_when_there_are_alerts(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("C2PRO_REPORT_DIR", str(tmp_path))
     monkeypatch.setattr(
         watchdog,
         "probe",
@@ -299,4 +300,15 @@ def test_main_exits_non_zero_when_there_are_alerts(monkeypatch) -> None:
     )
 
     assert watchdog.main(["--api-url", "https://pilot.test"]) == 1
+    assert (tmp_path / "alertas.json").is_file()
+    assert (tmp_path / "alertas.txt").is_file()
     assert watchdog.main(["--api-url", "https://pilot.test", "--no-fail"]) == 0
+
+
+def test_only_a_public_https_webhook_is_accepted() -> None:
+    assert watchdog.safe_webhook_url("https://hooks.slack.com/services/T/B/x") is not None
+    assert watchdog.safe_webhook_url("http://hooks.slack.com/services/T/B/x") is None
+    assert watchdog.safe_webhook_url("https://localhost/hook") is None
+    assert watchdog.safe_webhook_url("https://127.0.0.1/hook") is None
+    assert watchdog.safe_webhook_url("https://10.0.0.5/hook") is None
+    assert watchdog.safe_webhook_url("https://alerts.interno.local/hook") is None

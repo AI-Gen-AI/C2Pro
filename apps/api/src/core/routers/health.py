@@ -410,7 +410,8 @@ async def scheduler_health_check() -> dict[str, Any]:
 
     try:
         heartbeat = await cache.get_json(HEARTBEAT_CACHE_KEY)
-    except Exception as exc:  # noqa: BLE001 - the probe must answer, not raise raw
+    except Exception as exc:
+        # The probe must answer with a state, not raise a raw cache error.
         logger.error("health_check_scheduler_failed", error=str(exc))
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -315,5 +315,5 @@ def record_http_request(*, method: str, path: str, status_code: int, duration_ms
         _HTTP_TELEMETRY.record(
             method=method, path=path, status_code=status_code, duration_ms=duration_ms
         )
-    except Exception:  # noqa: BLE001 - observability must never fail the request
+    except Exception:  # observability must never fail the request
         return
