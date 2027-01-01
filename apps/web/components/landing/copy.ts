@@ -152,11 +152,13 @@ export type LandingCopy = {
 
 const aiGenLinks = {
   home: "https://www.ai-gen.ai",
-  services: "https://www.ai-gen.ai/services",
+  services: "https://www.ai-gen.ai/consultoria-ia",
   lab: "https://www.ai-gen.ai/lab",
-  dossier: "https://www.ai-gen.ai/dossier",
+  // No hay dossier publicado: /dossier redirige a la portada. El pie enlaza al
+  // formulario real en su lugar.
+  contact: "https://www.ai-gen.ai/hablemos",
   about: "https://www.ai-gen.ai/about",
-  diagnostic: "https://www.ai-gen.ai/services#solicitud",
+  diagnostic: "https://www.ai-gen.ai/hablemos",
   legal: "https://www.ai-gen.ai/aviso-legal",
   privacy: "https://www.ai-gen.ai/privacidad",
   cookies: "https://www.ai-gen.ai/cookies",
@@ -350,7 +352,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
           links: [
             { label: "Advisory", href: aiGenLinks.services },
             { label: "AI-Gen Lab", href: aiGenLinks.lab },
-            { label: "Dossier", href: aiGenLinks.dossier },
+            { label: "Hablemos", href: aiGenLinks.contact },
             { label: "Nosotros", href: aiGenLinks.about },
           ],
         },
@@ -557,7 +559,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
           links: [
             { label: "Advisory", href: aiGenLinks.services },
             { label: "AI-Gen Lab", href: aiGenLinks.lab },
-            { label: "Dossier", href: aiGenLinks.dossier },
+            { label: "Talk to us", href: aiGenLinks.contact },
             { label: "Nosotros", href: aiGenLinks.about },
           ],
         },
