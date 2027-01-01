@@ -269,9 +269,35 @@ def run_case(client, case, row, approval, root, timeout, interval):
         row["elapsed_seconds"] = round(time.monotonic() - start, 3)
 
 
-def run_batch(client, cases, approval, root, output, timeout, interval):
+def private_report_path(output, base=None):
+    """Resolve the report path inside the operator's directory, refusing links and escapes.
+
+    The report is created with O_EXCL in mode 0600, so the only thing this adds is the
+    guarantee that a supplied path cannot leave the directory the operator declared,
+    cannot traverse a symbolic link and cannot overwrite an existing file.
+    """
+    base_dir = Path(base if base is not None else Path.cwd())
+    if not base_dir.is_dir() or base_dir.is_symlink():
+        raise ValueError("report_base_not_a_directory")
+    base_resolved = base_dir.resolve(strict=True)
+    candidate = Path(output)
+    if candidate.is_symlink():
+        raise ValueError("report_path_is_link")
+    parent = candidate.parent.resolve(strict=True)
+    if parent != base_resolved and base_resolved not in parent.parents:
+        raise ValueError("report_path_outside_base")
+    target = parent / candidate.name
+    if not target.name or target.name in {".", ".."}:
+        raise ValueError("report_path_invalid_name")
+    if target.exists() or target.is_symlink():
+        raise ValueError("report_path_exists")
+    return target
+
+
+def run_batch(client, cases, approval, root, output, timeout, interval, base=None):
     # Exclusive, private report; do not overwrite or reopen a previous batch.
-    descriptor = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    target = private_report_path(output, base)
+    descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS)
         writer.writeheader()
@@ -310,7 +336,13 @@ def main():
     )
     parser.add_argument("--approval", type=Path, help="Local G2 authorization JSON")
     parser.add_argument(
-        "--output", type=Path, help="New CSV path; existing files are never overwritten"
+        "--output", type=Path, help="New CSV path inside --output-dir; existing files are never overwritten"
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("."),
+        help="Directory the report must stay inside; symbolic links are refused",
     )
     parser.add_argument(
         "--timeout", type=int, default=3600, help="Maximum wait per case, seconds"
@@ -349,7 +381,14 @@ def main():
         timeout=30,
     ) as client:
         return run_batch(
-            client, cases, approval, ROOT, args.output, args.timeout, args.interval
+            client,
+            cases,
+            approval,
+            ROOT,
+            args.output,
+            args.timeout,
+            args.interval,
+            base=args.output_dir,
         )
 
 

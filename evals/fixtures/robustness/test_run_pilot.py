@@ -94,7 +94,14 @@ class RunnerTests(unittest.TestCase):
                 transport=httpx.MockTransport(pilot.request),
             ) as client:
                 result = runner.run_batch(
-                    client, self.cases, self.approval, runner.ROOT, path, timeout, 0
+                    client,
+                    self.cases,
+                    self.approval,
+                    runner.ROOT,
+                    path,
+                    timeout,
+                    0,
+                    base=path.parent,
                 )
             with path.open(newline="") as stream:
                 rows = list(csv.DictReader(stream))
@@ -144,6 +151,56 @@ class RunnerTests(unittest.TestCase):
         ):
             self.assertEqual(runner.main(), 0)
             client.assert_not_called()
+
+    def test_report_path_inside_base_accepted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            target = runner.private_report_path(base / "report.csv", base)
+            self.assertEqual(target, base.resolve() / "report.csv")
+
+    def test_report_path_outside_base_refused(self):
+        with (
+            tempfile.TemporaryDirectory() as base,
+            tempfile.TemporaryDirectory() as other,
+        ):
+            with self.assertRaises(ValueError):
+                runner.private_report_path(Path(other) / "report.csv", base)
+
+    def test_report_path_relative_escape_refused(self):
+        with (
+            tempfile.TemporaryDirectory() as base,
+            tempfile.TemporaryDirectory() as other,
+        ):
+            with self.assertRaises(ValueError):
+                runner.private_report_path(Path(base) / ".." / Path(other).name / "r.csv", base)
+
+    def test_report_path_link_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            real = base / "real.csv"
+            real.write_text("x")
+            link = base / "link.csv"
+            link.symlink_to(real)
+            with self.assertRaises(ValueError):
+                runner.private_report_path(link, base)
+
+    def test_report_path_existing_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            existing = base / "report.csv"
+            existing.write_text("x")
+            with self.assertRaises(ValueError):
+                runner.private_report_path(existing, base)
+
+    def test_run_batch_refuses_output_outside_base(self):
+        with (
+            tempfile.TemporaryDirectory() as base,
+            tempfile.TemporaryDirectory() as other,
+        ):
+            with self.assertRaises(ValueError):
+                runner.run_batch(
+                    None, [], {}, runner.ROOT, Path(other) / "r.csv", 1, 0, base=base
+                )
 
     def test_execute_needs_g2_approval(self):
         with (
