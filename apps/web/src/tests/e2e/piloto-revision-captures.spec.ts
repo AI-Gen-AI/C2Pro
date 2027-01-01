@@ -46,10 +46,19 @@ function documentRow(page: Page, filename: string) {
 }
 
 async function expectDocumentState(page: Page, filename: string, state: RegExp): Promise<void> {
-  await expect(
-    documentRow(page, filename).getByTestId("document-status-badge"),
-    `${filename} debe llegar a ${state}`,
-  ).toHaveText(state, { timeout: DOCUMENT_BUDGET_MS });
+  // En el piloto el proyecto ya puede tener una versión anterior del mismo documento (por ejemplo
+  // la que quedó bloqueada), así que se exige que ALGUNA de sus filas llegue al estado esperado,
+  // no que la fila sea única.
+  await expect
+    .poll(
+      async () => {
+        const badges = documentRow(page, filename).getByTestId("document-status-badge");
+        const texts = await badges.allInnerTexts();
+        return texts.some((text) => state.test(text));
+      },
+      { timeout: DOCUMENT_BUDGET_MS, message: `${filename} debe llegar a ${state}` },
+    )
+    .toBe(true);
 }
 
 async function createProject(page: Page, kind: string): Promise<string> {
