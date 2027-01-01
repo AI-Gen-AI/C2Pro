@@ -240,11 +240,43 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     const desktop = await cleanPage(browser, DESKTOP, site);
     const page = desktop.page;
 
+    // Diagnóstico de navegación: cada navegación del marco principal, con URL y título.
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) console.log(`NAV_PILOTO ${frame.url()}`);
+    });
+
     // La autorización de IA del piloto es POR PROYECTO: un proyecto recién creado nace bloqueado.
     // Si se indica un proyecto ya autorizado, se usa ese en vez de crear otro.
     const existingProject = process.env.PILOT_CAPTURE_PROJECT_ID?.trim();
     const projectId = existingProject ? existingProject : await createProject(page, "piloto");
     console.log(`capturas-piloto: proyecto ${projectId}${existingProject ? " (existente)" : " (nuevo)"}`);
+    console.log(`capturas-piloto: tras firmar, URL=${page.url()} título=${await page.title()}`);
+
+    // ¿El proyecto es visible para esta sesión? Es la diferencia entre «no está en el tenant» y
+    // «el guardián de sesión redirige».
+    const visibilidad = await page.evaluate(async (id) => {
+      const token = await window.Clerk?.session?.getToken();
+      const response = await fetch("/api/v1/projects", {
+        headers: { Authorization: `Bearer ${token ?? ""}` },
+      });
+      const body: any = await response.json().catch(() => null);
+      const rows = (body?.items ?? body?.projects ?? []) as any[];
+      const ids = rows.map((row) => row.id);
+      return {
+        status: response.status,
+        proyectos: ids.length,
+        incluyeElProyecto: ids.includes(id),
+        organizacionActiva: window.Clerk?.organization?.id ?? null,
+        membresias: (window.Clerk?.user?.organizationMemberships ?? []).length,
+        sesion: window.Clerk?.session?.status ?? null,
+      };
+    }, projectId);
+    console.log(`DIAGNOSTICO_PILOTO ${JSON.stringify(visibilidad)}`);
+
+    const respuestaDirecta = await page.goto(`/projects/${projectId}/documents`);
+    console.log(
+      `capturas-piloto: goto directo estado=${respuestaDirecta?.status() ?? "?"} URL=${page.url()} título=${await page.title()}`,
+    );
     const uploads = await uploadTriplet(page, projectId);
     for (const name of CONTRACTS) {
       const decided = await decideFindings(page, projectId, name);
