@@ -345,6 +345,12 @@ async function registerPackage(page: Page, projectId: string): Promise<void> {
 
 async function shoot(page: Page, name: string): Promise<void> {
   const file = path.join(OUT_DIR, `${name}.png`);
+  // El servidor de desarrollo monta su propio panel flotante (incidencias, indicador de ruta)
+  // dentro de `nextjs-portal`. No es producto: se oculta para que la captura enseñe la pantalla.
+  await page
+    .addStyleTag({ content: "nextjs-portal{display:none !important}" })
+    .catch(() => undefined);
+  await page.waitForTimeout(200);
   await page.screenshot({ path: file, fullPage: true });
   console.log(`capturas: ${file}`);
 }
