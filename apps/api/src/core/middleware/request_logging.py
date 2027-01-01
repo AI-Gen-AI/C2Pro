@@ -12,6 +12,8 @@ import structlog
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from src.core.observability.request_telemetry import record_http_request
+
 logger = structlog.get_logger()
 
 if TYPE_CHECKING:
@@ -59,6 +61,12 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
                 duration_ms=round(duration_ms, 2),
                 error=str(e),
             )
+            record_http_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                duration_ms=duration_ms,
+            )
             raise
 
         # Log request completion
@@ -71,6 +79,13 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             path=request.url.path,
             status_code=response.status_code,
             duration_ms=round(duration_ms, 2),
+        )
+        # Feed the rolling window the pilot's ops alerts read. Never raises.
+        record_http_request(
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            duration_ms=duration_ms,
         )
 
         # Add request ID to response headers
