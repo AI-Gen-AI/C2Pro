@@ -680,12 +680,12 @@ async function waitForHealth(
 
 async function createProject(page: Page, projectName: string): Promise<string> {
   await page.goto(`${baseUrl()}/projects`);
-  await page.getByRole("button", { name: /new project|create project/i }).first().click();
+  await page.getByRole("button", { name: /nuevo proyecto|crear proyecto/i }).first().click();
   const input = page.getByTestId("project-name-input");
   await expect(input).toBeEditable({ timeout: 20_000 });
   await input.fill(projectName);
-  await page.getByRole("button", { name: "Next step" }).click();
-  await page.getByRole("button", { name: "Review project" }).click();
+  await page.getByRole("button", { name: "Siguiente paso" }).click();
+  await page.getByRole("button", { name: "Revisar proyecto" }).click();
   const create = page.getByTestId("create-project-button");
   await expect(create).toBeEnabled({ timeout: 15_000 });
   await create.click();

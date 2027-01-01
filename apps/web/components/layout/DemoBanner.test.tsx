@@ -25,7 +25,7 @@ describe("DemoBanner", () => {
     renderWithProviders(<DemoBanner projectName="Atlas Plaza" />);
 
     expect(
-      screen.getByRole("status", { name: /demo mode banner/i }),
+      screen.getByRole("status", { name: /aviso del modo de demostración/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/demo workspace/i),
@@ -44,7 +44,7 @@ describe("DemoBanner", () => {
     renderWithProviders(<DemoBanner onDismiss={onDismiss} />);
 
     await user.click(
-      screen.getByRole("button", { name: /dismiss demo banner/i }),
+      screen.getByRole("button", { name: /cerrar el aviso de demostración/i }),
     );
 
     expect(onDismiss).toHaveBeenCalledTimes(1);

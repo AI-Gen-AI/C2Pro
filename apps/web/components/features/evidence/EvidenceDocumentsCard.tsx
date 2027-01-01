@@ -21,15 +21,15 @@ export function EvidenceDocumentsCard({
       <CardHeader className="border-b border-border/70">
         <CardTitle className="flex items-center gap-2">
           <Clock className="h-5 w-5" />
-          Project Documents
+          Documentos del proyecto
         </CardTitle>
       </CardHeader>
       <CardContent>
         {documentsLoading ? (
-          <p className="text-sm text-muted-foreground">Loading documents...</p>
+          <p className="text-sm text-muted-foreground">Cargando los documentos…</p>
         ) : documents.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No documents available for this project.
+            Este proyecto no tiene documentos.
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -47,7 +47,6 @@ export function EvidenceDocumentsCard({
                 <FileText className="h-8 w-8 text-muted-foreground" />
                 <div className="flex-1">
                   <p className="font-medium text-sm">{doc.name}</p>
-                  <p className="text-xs text-muted-foreground">{doc.id}</p>
                 </div>
                 {selectedDocumentId === doc.id ? (
                   <CheckCircle className="h-5 w-5 text-primary" />

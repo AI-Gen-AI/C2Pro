@@ -32,6 +32,8 @@ import { useAuthStore } from "@/stores/auth";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { RequestError } from "@/components/ui/RequestError";
+import { friendlyError } from "@/lib/ui/user-messages";
 
 const DashboardClient = dynamic(
   () =>
@@ -43,7 +45,7 @@ const DashboardClient = dynamic(
       <div className="flex min-h-[400px] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         <span className="ml-3 text-muted-foreground">
-          Loading interactive dashboard...
+          Cargando el panel interactivo...
         </span>
       </div>
     ),
@@ -52,7 +54,7 @@ const DashboardClient = dynamic(
 
 export default function AppDashboardPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading, userRole } = useAuth();
+  const { isLoading: authLoading } = useAuth();
   const token = useAuthStore((state) => state.token);
   const [projects, setProjects] = useState<ProjectListItem[]>([]);
   const [summaries, setSummaries] = useState<Record<string, DashboardSummary>>(
@@ -61,7 +63,7 @@ export default function AppDashboardPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const searchParams = useSearchParams();
@@ -78,7 +80,7 @@ export default function AppDashboardPage() {
   useEffect(() => {
     if (onboardingFail) {
       setOnboardingState("failed");
-      setOnboardingError("Provisioning timed out");
+      setOnboardingError("El aprovisionamiento ha tardado demasiado");
     }
   }, [onboardingFail]);
 
@@ -96,7 +98,7 @@ export default function AppDashboardPage() {
       console.error("Failed to start sample project:", error);
       setOnboardingState("failed");
       setOnboardingError(
-        error instanceof Error ? error.message : "Sample workspace setup failed",
+        friendlyError(error, "No se pudo preparar el espacio de ejemplo"),
       );
     }
   };
@@ -105,13 +107,6 @@ export default function AppDashboardPage() {
     storeOnboardingPreference({ dismissed: true, resumeLater: false });
     setShowOnboarding(false);
   };
-  const adminRedirectPath =
-    isAuthenticated && userRole === "c2pro_admin"
-      ? "/admin/c2pro"
-      : isAuthenticated && userRole === "tenant_admin"
-        ? "/admin/tenant"
-        : null;
-
   const loadDashboard = useCallback(async (active: boolean) => {
     setIsLoading(true);
     setLoadError(null);
@@ -147,11 +142,7 @@ export default function AppDashboardPage() {
       setSummaries(summariesMap);
     } catch (error) {
       if (!active) return;
-      setLoadError(
-        error instanceof Error
-          ? error.message
-          : "Could not load dashboard data right now.",
-      );
+      setLoadError(error);
     } finally {
       if (active) {
         setIsLoading(false);
@@ -160,13 +151,7 @@ export default function AppDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!authLoading && adminRedirectPath) {
-      router.replace(adminRedirectPath);
-    }
-  }, [adminRedirectPath, authLoading, router]);
-
-  useEffect(() => {
-    if (adminRedirectPath || !token) {
+    if (!token) {
       setProjects([]);
       setSummaries({});
       setLoadError(null);
@@ -177,7 +162,7 @@ export default function AppDashboardPage() {
     let active = true;
     loadDashboard(active).catch(() => {
       if (active) {
-        setLoadError("Could not load dashboard data right now.");
+        setLoadError(new Error("dashboard load failed"));
         setIsLoading(false);
       }
     });
@@ -185,18 +170,18 @@ export default function AppDashboardPage() {
     return () => {
       active = false;
     };
-  }, [adminRedirectPath, token, loadDashboard]);
+  }, [token, loadDashboard]);
 
   const handleBackToOverview = useCallback(() => {
     setSelectedProjectId(null);
   }, []);
 
-  if (authLoading || adminRedirectPath || !token) {
+  if (authLoading || !token) {
     return (
       <div className="flex min-h-[200px] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         <span className="ml-2 text-sm text-muted-foreground">
-          {adminRedirectPath ? "Redirecting..." : "Authenticating..."}
+          Comprobando la sesión...
         </span>
       </div>
     );
@@ -207,7 +192,7 @@ export default function AppDashboardPage() {
       <div className="flex min-h-[200px] items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         <span className="ml-2 text-sm text-muted-foreground">
-          Loading dashboard overview...
+          Cargando el panel...
         </span>
       </div>
     );
@@ -223,7 +208,7 @@ export default function AppDashboardPage() {
             errorMessage={onboardingError}
           />
           <Button variant="ghost" size="sm" onClick={handleDismissOnboarding} className="text-muted-foreground hover:text-foreground">
-            Dismiss onboarding
+            Descartar la bienvenida
           </Button>
         </div>
       );
@@ -236,17 +221,17 @@ export default function AppDashboardPage() {
         </div>
         <div className="space-y-1">
           <h2 className="text-xl font-semibold text-foreground">
-            No projects yet
+            Aún no hay proyectos
           </h2>
           <p className="max-w-md text-sm text-muted-foreground">
-            Create your first project to start analysing contracts, schedules,
-            and budgets with coherence scoring.
+            Crea tu primer proyecto para empezar a analizar contratos,
+            cronogramas y presupuestos con el score de coherencia.
           </p>
         </div>
         <Button asChild>
           <Link href="/projects">
             <Plus className="mr-2 h-4 w-4" />
-            Create project
+            Crear proyecto
           </Link>
         </Button>
       </div>
@@ -257,11 +242,13 @@ export default function AppDashboardPage() {
     return (
       <div className="space-y-5">
         <h1 className="text-[22px] font-semibold text-foreground">
-          Coherence Dashboard
+          Panel de coherencia
         </h1>
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {loadError} Verify the backend coherence endpoints are available.
-        </div>
+        <RequestError
+          error={loadError}
+          fallback="No se pudieron cargar los datos del panel"
+          onRetry={() => void loadDashboard(true)}
+        />
       </div>
     );
   }
@@ -280,10 +267,10 @@ export default function AppDashboardPage() {
             className="-ml-2"
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Overview
+            Volver al resumen
           </Button>
           <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-            Data not available for this project.
+            No hay datos disponibles para este proyecto.
           </div>
         </div>
       );
@@ -297,7 +284,7 @@ export default function AppDashboardPage() {
           className="-ml-2 mb-2 text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to Overview
+          Volver al resumen
         </Button>
         <DashboardClient data={data} projectName={project.name} />
       </div>
@@ -310,16 +297,16 @@ export default function AppDashboardPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-[22px] font-semibold text-foreground">
-            Portfolio Overview
+            Resumen de la cartera
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Cross-project coherence and alert distribution.
+            Coherencia y distribución de alertas entre proyectos.
           </p>
         </div>
         <Button asChild variant="outline" className="w-fit">
           <Link href="/projects">
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to Projects
+            Volver a Proyectos
           </Link>
         </Button>
       </div>
@@ -362,7 +349,7 @@ export default function AppDashboardPage() {
                       {alertsNotEvaluated ? NOT_EVALUATED_LABEL : alerts}
                     </div>
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      Alerts
+                      Alertas
                     </div>
                   </div>
                   <div className="space-y-1 rounded-md bg-muted/50 p-2">
@@ -374,9 +361,9 @@ export default function AppDashboardPage() {
                   </div>
                 </div>
                 <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-                  <span>Click to view drill-down</span>
+                  <span>Pulsa para ver el detalle</span>
                   <span className="text-primary group-hover:underline">
-                    View details &rarr;
+                    Ver detalle &rarr;
                   </span>
                 </div>
               </CardContent>

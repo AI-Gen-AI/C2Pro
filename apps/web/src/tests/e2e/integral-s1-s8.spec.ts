@@ -715,7 +715,7 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
             `${pointer.sourceLocator} ${pointer.blobSha256 ?? "no-sha"}`,
           );
           await openProjectTab(pageA, projectId, "alerts");
-          const link = pageA.getByRole("link", { name: `View original budget row ${pointer.sourceLocator}` }).first();
+          const link = pageA.getByRole("link", { name: `Ver el original: fila de presupuesto ${pointer.sourceLocator}` }).first();
           await expect(link, "the Alerts screen links the Budget row").toBeVisible({ timeout: 30_000 });
           await link.click();
           await pageA.waitForURL(new RegExp(`/projects/${projectId}/evidence\\?documentId=.*locator=`), { timeout: 30_000 });
@@ -1022,8 +1022,8 @@ test.describe("TS-E2E-INTEGRAL-S1S8-001: one project from login to relogin", () 
         state.snapshotDigests.before = digestOf(before);
         const userBefore = await clerkIdentity(pageA);
 
-        await pageA.getByRole("button", { name: "User menu" }).click();
-        await pageA.getByRole("menuitem", { name: /sign out/i }).click();
+        await pageA.getByRole("button", { name: "Menú de usuario" }).click();
+        await pageA.getByRole("menuitem", { name: /cerrar sesión/i }).click();
         await expect(pageA).toHaveURL(/\/sign-in/, { timeout: 30_000 });
         await pageA.waitForFunction(() => window.Clerk?.loaded === true, undefined, { timeout: 30_000 });
         const stillSigned = await pageA.evaluate(() => Boolean(window.Clerk?.session));

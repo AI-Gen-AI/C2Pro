@@ -336,6 +336,7 @@ async def test_full_prod_shape_lifecycle_legacy_adoption_rag_idempotency_and_res
     await _seed_legacy_duplicate_reviews(db, document, count=4)
 
     # -- Initial RAG ingestion (pre-existing N chunks, matching prod's 23) --
+    monkeypatch.setattr(rag_service_module.settings, "embeddings_mock", True)
     monkeypatch.setattr(rag_service_module, "_embed_texts", _fake_embed())
     rag = RagService(db_session=db)
     text_content = ("Contract clause text for RAG ingestion. " * 60).strip()

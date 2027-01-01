@@ -77,12 +77,13 @@ class TestWebhookNotificationServiceUnit:
             assert "review_item" in payload
 
             assert payload["recipient_id"] == str(recipient_id)
-            assert payload["message"] == message
+            assert payload["message"] == "Review required. Open the C2Pro dashboard."
+            assert message not in str(payload)
 
             # Review item should be serialized
             review_item_data = payload["review_item"]
             assert review_item_data["item_id"] == str(test_review_item.item_id)
-            assert review_item_data["item_type"] == test_review_item.item_type
+            assert test_review_item.item_type not in str(payload)
             assert review_item_data["confidence"] == test_review_item.confidence
 
     @pytest.mark.asyncio
@@ -254,18 +255,18 @@ class TestWebhookNotificationServiceIntegration:
             # Verify complete payload structure
             assert payload["event_type"] == "hitl.notification"
             assert payload["recipient_id"] == str(recipient_id)
-            assert payload["message"] == message
+            assert payload["message"] == "Review required. Open the C2Pro dashboard."
+            assert message not in str(payload)
 
             review_item_data = payload["review_item"]
             assert review_item_data["item_id"] == str(test_review_item.item_id)
-            assert review_item_data["item_type"] == test_review_item.item_type
+            assert test_review_item.item_type not in str(payload)
             assert review_item_data["current_status"] == test_review_item.current_status.value
             assert review_item_data["confidence"] == test_review_item.confidence
             assert review_item_data["impact_level"] == test_review_item.impact_level.value
 
-            # Metadata should be included
-            assert "item_data" in review_item_data
-            assert review_item_data["item_data"]["document_name"] == "Contract_2026_Q1.pdf"
+            assert "item_data" not in review_item_data
+            assert "Contract_2026_Q1.pdf" not in str(payload)
 
     @pytest.mark.asyncio
     async def test_exponential_backoff_on_retries(self, test_review_item):

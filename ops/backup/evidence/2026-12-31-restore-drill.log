@@ -1,0 +1,87 @@
+# Ensayo de restauración de las copias de seguridad (plan M-4) — evidencia
+#
+# Fecha: 2026-12-31, 23:34 CET
+# Rama: feat/m4-copias-seguridad-piloto, con integration/journey-v1 fusionado
+#       (merge afef1c36) y los arreglos de las revisiones del 31/12.
+# Comando: PGBIN=<binarios de PostgreSQL 18.7> ops/backup/tests/restore-drill.sh
+# Entorno: PostgreSQL 18.7 desechable (initdb + pg_ctl en /tmp), age 1.2.1,
+#          awscli 1.46.3, Python 3.10, stub local de S3 (tests/s3_stub.py),
+#          Ubuntu 22.04, 2 vCPU, 1 GB de RAM. La misma versión de PostgreSQL que
+#          usa el servicio (imagen postgres:18).
+# Datos: sintéticos (tests/seed-drill.sql). Ni un dato real, ni una credencial.
+# Resultado: DRILL RESULT: PASS (checks=43)
+#
+# Qué se comprueba además del ciclo completo (copia, retención, restauración y
+# comparación con el origen):
+#   - Sin huella no se restaura: --file sin --sha256 y objeto sin .meta.json
+#     fallan con missing_expected_sha256 sin escribir en el destino.
+#   - Una huella que no coincide falla con sha256_mismatch, y no se salta ni
+#     con --allow-unverified.
+#   - Un objeto truncado falla con age_decrypt_error.
+#   - --allow-unverified sí restaura sin huella, deja restore_unverified en el
+#     log y marca verified=no.
+#   - Una URL con dbname= en la query se rechaza (target_url_forbidden_parameter).
+#   - Nombre de base no descartable y base con tablas se rechazan.
+#
+drill_step=1_initdb
+source tables=4 rows=10 policies=2 alembic=20260403_0003
+CHECK origen sembrado con datos sintéticos y RLS          PASS
+drill_step=2_stub_s3
+CHECK stub S3 escuchando en 127.0.0.1:59629                PASS
+CHECK par de claves age generado (pública age1n5c2jv2m...) PASS
+CHECK sembrados 3 objetos previos en el prefijo (1 dentro de retención) PASS
+drill_step=3_backup
+2026-12-31T22:34:40Z event=backup_ok env=piloto key=db-backups/piloto/c2pro-piloto-20261231T223436Z.dump.age bytes=7195 plain_bytes=6995 sha256=e916e92da190c2d23bde7ca5a766f9a7b0a10bdf98db9c06e4ed4e1f5c4179d7 toc_entries=18 pruned=2 retention_days=14 elapsed_s=3 dump_ms=40 encrypt_ms=3 upload_ms=2961 prune_ms=652 total_ms=3674
+CHECK backup.sh termina con éxito                         PASS
+CHECK el log declara event=backup_ok con clave             PASS
+CHECK objeto presente en el bucket (db-backups/piloto/c2pro-piloto-20261231T223436Z.dump.age) PASS
+CHECK metadatos .meta.json junto al objeto                 PASS
+CHECK huella del objeto coincide con la del log            PASS
+CHECK el objeto subido no contiene la cabecera PGDMP (va cifrado) PASS
+CHECK retención: conserva el objeto de 2 días            PASS
+CHECK retención: purga el objeto de 15 días              PASS
+CHECK retención: purga el objeto de 20 días              PASS
+drill_step=4_restore
+table=alembic_version rows=1
+table=analyses rows=3
+table=documents rows=4
+table=tenants rows=2
+2026-12-31T22:34:40Z event=restore_ok target_db=c2pro_drill_restore tables=4 rows=10 policies=2 alembic=20260403_0003 toc_entries=18 sha256=e916e92da190c2d23bde7ca5a766f9a7b0a10bdf98db9c06e4ed4e1f5c4179d7 verified=yes elapsed_s=0 guardrails_ms=15 download_ms=634 decrypt_ms=8 restore_ms=15 verify_ms=48 total_ms=728
+CHECK restore.sh termina con éxito                        PASS
+CHECK el log declara event=restore_ok                      PASS
+restored tables=4 rows=10 policies=2 alembic=20260403_0003
+CHECK mismo número de tablas que el origen (4)            PASS
+CHECK mismo número de filas que el origen (10)            PASS
+CHECK políticas RLS restauradas (2)                       PASS
+CHECK revisión de Alembic restaurada (20260403_0003)      PASS
+drill_step=5_guardrails
+CHECK rechaza una base con nombre no descartable           PASS
+CHECK   motivo citado en el log: target_db_not_scratch     PASS
+CHECK rechaza una base destino que ya tiene tablas         PASS
+CHECK   motivo citado en el log: target_not_empty          PASS
+CHECK rechaza una URL con dbname= en la query              PASS
+CHECK   motivo citado en el log: target_url_forbidden_parameter PASS
+CHECK   no ha restaurado nada en esa base                  PASS
+drill_step=5b_integridad
+CHECK rechaza un fichero sin huella (--file sin --sha256)  PASS
+CHECK   motivo citado en el log: missing_expected_sha256   PASS
+CHECK   no ha restaurado nada en la base destino           PASS
+CHECK rechaza una huella sha256 que no coincide            PASS
+CHECK   motivo citado en el log: sha256_mismatch           PASS
+CHECK   no ha restaurado nada en la base destino           PASS
+CHECK un desajuste de huella falla aunque se pase --allow-unverified PASS
+CHECK   motivo citado en el log: sha256_mismatch           PASS
+CHECK   no ha restaurado nada en la base destino           PASS
+CHECK rechaza un objeto sin metadatos (sin huella)         PASS
+CHECK   deja constancia: meta_download_failed              PASS
+CHECK   motivo citado en el log: missing_expected_sha256   PASS
+CHECK --allow-unverified restaura sin huella               PASS
+CHECK   y lo deja escrito: restore_unverified              PASS
+CHECK   restauración marcada como no verificada           PASS
+CHECK rechaza un objeto cifrado truncado                   PASS
+CHECK   motivo citado en el log: age_decrypt_error         PASS
+
+DRILL backup_key=db-backups/piloto/c2pro-piloto-20261231T223436Z.dump.age
+DRILL source tables=4 rows=10 policies=2 alembic=20260403_0003
+DRILL restored tables=4 rows=10 policies=2 alembic=20260403_0003
+DRILL RESULT: PASS (checks=43)

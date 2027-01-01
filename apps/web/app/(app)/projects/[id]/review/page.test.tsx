@@ -2,6 +2,8 @@
  * Test Suite ID: TS-FRT-HITL-QUEUE-001
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { hitlQueueItem } from "@/src/tests/fixtures/b1-contract";
+import { englishFindings } from "@/src/tests/english-sweep";
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ReviewPage from './page';
@@ -41,8 +43,10 @@ const mockRejectMutate = vi.fn();
 const mockShowToast = vi.fn();
 
 vi.mock('@/components/features/review/ReviewFindingsPanel', () => ({
-  ReviewFindingsPanel: ({ reviewRowId }: { reviewRowId: string }) => (
-    <div data-testid={`findings-panel-${reviewRowId}`} />
+  ReviewFindingsPanel: ({ reviewRowId, onScopeChange }: { reviewRowId: string; onScopeChange?: (selective: boolean) => void }) => (
+    <div data-testid={`findings-panel-${reviewRowId}`}>
+      <button type="button" data-testid="mock-declare-selective" onClick={() => onScopeChange?.(true)}>b1</button>
+    </div>
   ),
 }));
 
@@ -87,6 +91,15 @@ vi.mock('@/lib/ui/toast', () => ({
 
 // Import after mocking
 import { useListReviewQueueApiV1HitlQueueGet } from '@/lib/api/generated/hitl/hitl';
+
+vi.mock('@/lib/pilot-review/use-selective-run', () => ({
+  useSelectiveRun: () => ({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null }),
+}));
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
 
 const mockUseQueue = vi.mocked(useListReviewQueueApiV1HitlQueueGet);
 
@@ -193,20 +206,55 @@ describe('ReviewPage', () => {
   it('shows loading state', () => {
     setupMock({ isLoading: true, data: undefined });
     render(<ReviewPage />);
-    expect(screen.getByTestId('review-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('review-loading')).toHaveAttribute('role', 'status');
+    expect(screen.queryByTestId('review-empty')).not.toBeInTheDocument();
   });
 
   it('shows error state', () => {
     setupMock({ error: new Error('Network error'), data: undefined });
-    render(<ReviewPage />);
+    const { container } = render(<ReviewPage />);
     expect(screen.getByTestId('review-error')).toBeInTheDocument();
-    expect(screen.getByText('Network error')).toBeInTheDocument();
+    expect(screen.queryByText('Network error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('review-error')).toHaveTextContent('No se pudo cargar la cola de revisión');
+    expect(englishFindings(container)).toEqual([]);
   });
 
-  it('shows empty state when no items', () => {
+  it('offers a read-only retry after the queue fails to load', async () => {
+    setupMock({ error: new Error('Network error'), data: undefined });
+    render(<ReviewPage />);
+
+    expect(screen.queryByTestId('review-empty')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a cargar la revisión' }));
+
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+    expect(mockApproveMutate).not.toHaveBeenCalled();
+    expect(mockRejectMutate).not.toHaveBeenCalled();
+  });
+
+  it('helps the buyer check document status when the whole queue is empty', () => {
     setupMock({ data: { items: [], total: 0 } });
     render(<ReviewPage />);
-    expect(screen.getByTestId('review-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('review-empty')).toHaveTextContent('No hay elementos de revisión en este proyecto');
+    expect(screen.getByRole('link', { name: 'Ir a Documentos' })).toHaveAttribute('href', '/projects/test-project-id/documents');
+  });
+
+  it('distinguishes a filter with no matches and returns to all without changing a decision', async () => {
+    mockUseQueue.mockImplementation(params => ({
+      data: params?.status ? { items: [], total: 0 } : { items: MOCK_ITEMS, total: MOCK_ITEMS.length },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    } as unknown as ReturnType<typeof useListReviewQueueApiV1HitlQueueGet>));
+    render(<ReviewPage />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Escalado' }));
+    expect(screen.getByTestId('review-empty')).toHaveTextContent('No hay elementos con el estado seleccionado');
+    expect(screen.queryByRole('link', { name: 'Ir a Documentos' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver todos los estados' }));
+
+    expect(screen.getByTestId('review-item-item-1')).toBeInTheDocument();
+    expect(mockApproveMutate).not.toHaveBeenCalled();
+    expect(mockRejectMutate).not.toHaveBeenCalled();
   });
 
   it('renders review queue with items', () => {
@@ -265,6 +313,38 @@ describe('ReviewPage', () => {
     setupMock();
     render(<ReviewPage />);
     expect(screen.getByTestId('approve-item-1')).toBeEnabled();
+  });
+
+  it('B1 contract: review_mode=SELECTIVE_PER_FINDING with resumable=false still mounts the per-finding panel and never offers whole-analysis approve/reject', () => {
+    setupMock({ data: { items: [hitlQueueItem()], total: 1 } });
+    render(<ReviewPage />);
+    expect(screen.getByTestId(`findings-panel-${hitlQueueItem().row_id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('approve-item-1')).toBeNull();
+    expect(screen.queryByTestId('reject-item-1')).toBeNull();
+    expect(screen.getByTestId('review-per-finding-item-1')).toBeInTheDocument();
+  });
+
+  it('a legacy item without review_mode keeps the old behaviour (resumable=false -> no findings panel)', () => {
+    setupMock({ data: { items: [{ ...hitlQueueItem(), item_data: { message: 'x' } }], total: 1 } });
+    render(<ReviewPage />);
+    expect(screen.queryByTestId(`findings-panel-${hitlQueueItem().row_id}`)).toBeNull();
+    expect(screen.getByTestId('approve-item-1')).toBeInTheDocument();
+  });
+
+  it('B1: once the panel reports per-finding decisions, the whole-analysis approve/reject disappear', async () => {
+    mockCapabilities.mockReturnValue({ approve_candidate: true });
+    setupMock({
+      data: {
+        items: [{ ...MOCK_ITEMS[0], resumable: true, item_data: { critique_notes: 'Contract risk requires review', document_filename: 'contract.pdf' } }],
+        total: 1,
+      },
+    });
+    render(<ReviewPage />);
+    expect(screen.getByTestId('approve-item-1')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('mock-declare-selective'));
+    expect(screen.queryByTestId('approve-item-1')).toBeNull();
+    expect(screen.queryByTestId('reject-item-1')).toBeNull();
+    expect(screen.getByTestId('review-per-finding-item-1')).toHaveTextContent('Este análisis no tiene una aprobación final');
   });
 
   it('S5-02: with APPROVE_CANDIDATE the actions stay available', () => {
@@ -337,7 +417,7 @@ describe('ReviewPage', () => {
     });
   });
 
-  it('refreshes the project documents after a decision so the row does not stay "Review required"', async () => {
+  it('refreshes documents and contractual deadlines after approval without a page reload', async () => {
     setupMock();
     mockApproveMutate.mockResolvedValue({});
     render(<ReviewPage />);
@@ -348,6 +428,9 @@ describe('ReviewPage', () => {
     await waitFor(() => {
       expect(mockInvalidateQueries).toHaveBeenCalledWith({
         queryKey: ['project-documents', 'test-project-id'],
+      });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({
+        queryKey: ['/api/v1/projects/test-project-id/deadlines'],
       });
     });
   });
@@ -372,9 +455,10 @@ describe('ReviewPage', () => {
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByText('Confirmar aprobación'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Approval failed');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Approval failed');
     expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
-    expect(mockShowToast).toHaveBeenCalledWith('Approval failed');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('No se pudo aprobar'));
   });
 
   // P0b #1090: the generated Axios client reports a generic HTTP 400 in
@@ -389,8 +473,9 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Candidate not ready: checkpoint pending');
-    expect(mockShowToast).toHaveBeenCalledWith('Candidate not ready: checkpoint pending');
+    expect(await screen.findByRole('alert')).toHaveTextContent('El análisis todavía se está preparando');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Candidate not ready');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('todavía se está preparando'));
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /confirmar aprobación/i })).not.toBeDisabled();
 
@@ -409,8 +494,9 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Approval denied: tenant mismatch');
-    expect(mockShowToast).toHaveBeenCalledWith('Approval denied: tenant mismatch');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('tenant mismatch');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('No se pudo aprobar'));
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Aprobar elemento de revisión')).toBeInTheDocument();
     expect(mockRefetch).not.toHaveBeenCalled();
@@ -426,7 +512,8 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByTestId('approve-item-1'));
     await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Aprobación rechazada: INVALID');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo completar la aprobación');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('INVALID');
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     expect(mockRefetch).not.toHaveBeenCalled();
   });
@@ -664,9 +751,10 @@ describe('ReviewPage', () => {
     await userEvent.type(screen.getByPlaceholderText(/explica por qué/i), 'Bad extraction');
     await userEvent.click(screen.getByText('Confirmar rechazo'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Resume failed: workflow error (502)');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Puede que la decisión ya esté registrada');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Resume failed');
     expect(screen.getByText('Rechazar elemento de revisión')).toBeInTheDocument();
-    expect(mockShowToast).toHaveBeenCalledWith('Resume failed: workflow error (502)');
+    expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('ya esté registrada'));
   });
 
   // C2PRO #649: one human decision must produce ONE request. The backend is
@@ -740,7 +828,7 @@ describe('ReviewPage', () => {
 
       await userEvent.click(screen.getByTestId('approve-item-1'));
       await userEvent.click(screen.getByRole('button', { name: /confirmar aprobación/i }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Resuming the analysis workflow failed');
+      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo aprobar el elemento de revisión');
 
       const retry = screen.getByRole('button', { name: /confirmar aprobación/i });
       expect(retry).not.toBeDisabled();
@@ -875,7 +963,7 @@ describe('ReviewPage', () => {
     await waitFor(() => expect(screen.getByTestId('review-decision-receipt')).toHaveTextContent(
       /hay que verificar el resultado/i,
     ));
-    expect(screen.getByRole('alert')).toHaveTextContent(/resuming the analysis workflow failed/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/ya esté registrada/i);
     expect(screen.getByRole('button', { name: /confirmar aprobación/i })).toBeDisabled();
     expect(mockApproveMutate).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: /cancelar/i }));

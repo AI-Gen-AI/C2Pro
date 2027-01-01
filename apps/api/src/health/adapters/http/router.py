@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -11,12 +12,23 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session_with_tenant
-from src.core.tenants.types import require_tenant_id
-from src.health.application.approved_revision_assessment import (
-    enqueue_if_pending,
-    insufficient_data_vector,
+from src.core.tenants.types import TenantId, require_tenant_id
+from src.health.application.approved_revision_assessment import enqueue_if_pending
+from src.health.application.b10_scoring import (
+    expire_snapshot_forecasts,
+    score_b10,
+    snapshot_cutoff,
+    unassessed_historical_b10,
 )
-from src.health.domain.health_vector import HealthVector
+from src.health.application.health_engine import assemble_health_vector
+from src.health.domain.b10 import B10Inputs
+from src.health.domain.health_vector import (
+    HealthBand,
+    HealthDimension,
+    HealthNullReason,
+    HealthSignal,
+    HealthVector,
+)
 from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
 from src.projects.ports.project_repository import ProjectRepository
 from src.temporal.adapters.persistence.project_snapshot_repository import (
@@ -82,8 +94,43 @@ async def get_project_health(
     # Read-only apart from this: an approved revision without its assessment is (re)enqueued.
     await enqueue_if_pending(project_id, tenant_id, snapshot)
     if snapshot is None:
-        return insufficient_data_vector(project_id, tenant_id)
-    return HealthVector.model_validate(snapshot.health_vector)
+        return _insufficient_data_vector(project_id, tenant_id)
+    vector = HealthVector.model_validate(snapshot.health_vector)
+    if vector.b10 is not None:
+        return vector.model_copy(
+            update={"b10": expire_snapshot_forecasts(vector.b10, now=datetime.now(UTC))}
+        )
+    return vector.model_copy(update={"b10": unassessed_historical_b10(snapshot.captured_at)})
+
+
+def _insufficient_data_vector(project_id: UUID, tenant_id: TenantId) -> HealthVector:
+    vector = assemble_health_vector(
+        project_id,
+        tenant_id,
+        signals=[
+            _unknown_signal(HealthDimension.CONTRACT, "no health snapshot available"),
+            _unknown_signal(HealthDimension.RISK, "no health snapshot available"),
+            _unknown_signal(HealthDimension.DOCUMENTATION, "no health snapshot available"),
+            _unknown_signal(HealthDimension.GOVERNANCE, "no health snapshot available"),
+        ],
+        prior_composite=None,
+    )
+    return vector.model_copy(
+        update={
+            "b10": score_b10(B10Inputs(), cutoff=snapshot_cutoff(vector.computed_at)),
+        }
+    )
+
+
+def _unknown_signal(dimension: HealthDimension, reason: str) -> HealthSignal:
+    return HealthSignal(
+        dimension=dimension,
+        score=None,
+        band=HealthBand.UNKNOWN,
+        confidence=0.0,
+        missing_data=[reason],
+        null_reason=HealthNullReason.INSUFFICIENT_EVIDENCE,
+    )
 
 
 __all__ = ["get_snapshot_repository", "router"]

@@ -4,12 +4,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen } from "@/src/tests/test-utils";
+import { b1List } from "@/src/tests/fixtures/b1-contract";
 import AnalysisPage from "./page";
 
 const getDashboardMock = vi.fn();
 const listProjectAlertsMock = vi.fn();
 const useProjectDocumentsMock = vi.fn();
-const rerunAnalysisMock = vi.fn();
 const projectHealthMock = vi.fn();
 
 vi.mock("next/navigation", () => ({
@@ -52,19 +52,9 @@ vi.mock("@/hooks/useProjectDocuments", () => ({
   useProjectDocuments: (...args: unknown[]) => useProjectDocumentsMock(...args),
 }));
 
-vi.mock("@/hooks/useProjectCoherenceActions", () => ({
-  useProjectCoherenceActions: () => ({
-    rerunAnalysis: rerunAnalysisMock,
-    evaluateCoherence: vi.fn(),
-    isRerunningAnalysis: false,
-    isEvaluating: false,
-  }),
-}));
-
 describe("Project analysis page real-data boundary", () => {
   beforeEach(() => {
     useProjectDocumentsMock.mockReset();
-    rerunAnalysisMock.mockReset();
     projectHealthMock.mockReset();
     projectHealthMock.mockReturnValue({
       data: undefined,
@@ -228,42 +218,6 @@ describe("Project analysis page real-data boundary", () => {
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.getByTitle("Requiere un documento de presupuesto")).toBeInTheDocument();
     expect(screen.queryByText("Budget Pressure")).not.toBeInTheDocument();
-  });
-
-  it("disables re-run analysis until the triplet is complete", () => {
-    getDashboardMock.mockReturnValue({
-      data: {
-        coherence_score: 84,
-        sub_scores: { BUDGET: 59 },
-        alert_count: 0,
-        document_count: 1,
-      },
-      isLoading: false,
-      error: null,
-    });
-    listProjectAlertsMock.mockReturnValue({
-      data: { items: [] },
-      isLoading: false,
-      error: null,
-    });
-    useProjectDocumentsMock.mockReturnValue({
-      documents: [
-        {
-          id: "contract",
-          name: "Contract.pdf",
-          type: "contract",
-          status: "parsed",
-        },
-      ],
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-
-    renderWithProviders(<AnalysisPage />);
-
-    expect(screen.getByRole("button", { name: /repetir análisis/i })).toBeDisabled();
-    expect(screen.getByText(/sube el contrato, el presupuesto y el cronograma/i)).toBeInTheDocument();
   });
 });
 
@@ -451,6 +405,25 @@ describe("P0b-L4-5 — Health surface placement and Coherence suppression", () =
     expect(screen.queryByText("87")).not.toBeInTheDocument();
   });
 
+  it("B1 — a selective-review contract says 'Análisis completado · N decisiones pendientes', never 'pendiente de aprobación'", () => {
+    baseMocks();
+    listProjectAlertsMock.mockReturnValue({ data: b1List(5), isLoading: false, error: null });
+    getDashboardMock.mockReturnValue({
+      data: { coherence_score: null, score_reason: "contract_pending_approval", sub_scores: {}, document_count: 1 },
+      isLoading: false,
+      error: null,
+    });
+    projectHealthMock.mockReturnValue({ data: vectorWithCoherence(true), isLoading: false, isError: false });
+
+    renderWithProviders(<AnalysisPage />);
+
+    const note = expectNoCoherenceNumber();
+    expect(note).toHaveTextContent(/análisis completado · \d+ decisiones? pendientes?/i);
+    expect(note).toHaveTextContent(/presupuesto y el cronograma/i);
+    expect(note).not.toHaveTextContent(/pendiente de aprobación/i);
+    expect(screen.queryByTitle(/aprobación del contrato/i)).not.toBeInTheDocument();
+  });
+
   it("S3 — a stale numeric dashboard cannot override an explicit pending-approval reason", () => {
     baseMocks();
     getDashboardMock.mockReturnValue({
@@ -539,5 +512,19 @@ describe("P0b-L4-5 — Health surface placement and Coherence suppression", () =
     expect(
       screen.queryByTestId("analysis-coherence-unavailable"),
     ).not.toBeInTheDocument();
+  });
+
+  it("does not offer the non-persisting preview re-analysis action", () => {
+    baseMocks();
+    projectHealthMock.mockReturnValue({
+      data: vectorWithCoherence(true),
+      isLoading: false,
+      isError: false,
+    });
+
+    renderWithProviders(<AnalysisPage />);
+
+    expect(screen.queryByRole("button", { name: /repetir análisis/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/repetir análisis/i)).not.toBeInTheDocument();
   });
 });

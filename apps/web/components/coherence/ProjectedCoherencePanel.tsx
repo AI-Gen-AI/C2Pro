@@ -13,14 +13,14 @@ import type { DashboardSummary } from "@/lib/api/contracts";
  */
 
 const REASON_COPY: Record<string, string> = {
-  score_version_mismatch: "pending proposals were scored with a different score version",
-  pending_without_engine_score: "the pending proposal has no engine score yet",
-  pending_without_score_version: "the pending proposal has no score version",
-  unknown_score_version: "the pending proposal has an unsupported score version",
-  projection_read_failed: "pending proposals could not be read",
-  pending_candidate_payload_missing: "a pending proposal could not be loaded",
-  projection_evaluation_failed: "the projected evaluation could not be computed",
-  insufficient_evidence: "the pending proposals do not provide enough evidence to score",
+  score_version_mismatch: "las propuestas pendientes se puntuaron con otra versión del índice",
+  pending_without_engine_score: "la propuesta pendiente aún no tiene puntuación del motor",
+  pending_without_score_version: "la propuesta pendiente no tiene versión de índice",
+  unknown_score_version: "la propuesta pendiente tiene una versión de índice no admitida",
+  projection_read_failed: "no se pudieron leer las propuestas pendientes",
+  pending_candidate_payload_missing: "no se pudo cargar una propuesta pendiente",
+  projection_evaluation_failed: "no se pudo calcular la evaluación proyectada",
+  insufficient_evidence: "las propuestas pendientes no aportan evidencia suficiente para puntuar",
 };
 
 function formatScore(value: number | null | undefined): string {
@@ -67,7 +67,7 @@ function panelView(summary: DashboardSummary): PanelView {
     baseline: stale ? null : numberOrNull(summary.projection_baseline_score),
     unavailable: summary.projection_status === "unavailable" || projected === null,
     reason: code ? (REASON_COPY[code] ?? code) : null,
-    proposalLabel: pending === 1 ? "proposal" : "proposals",
+    proposalLabel: pending === 1 ? "propuesta" : "propuestas",
   };
 }
 
@@ -80,7 +80,7 @@ export function ProjectedCoherencePanel({ summary }: Readonly<ProjectedCoherence
 
   return (
     <section
-      aria-label="Trusted and projected coherence"
+      aria-label="Coherencia validada y proyectada"
       className="rounded-md border bg-card p-4 shadow-sm"
     >
       <div className="flex flex-col gap-4 md:flex-row md:items-stretch">
@@ -90,13 +90,13 @@ export function ProjectedCoherencePanel({ summary }: Readonly<ProjectedCoherence
           className="flex min-w-[140px] flex-col rounded-md border border-border bg-background px-4 py-3"
         >
           <span className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-            Trusted score
+            Índice validado
           </span>
           <span className="mt-1 font-mono text-3xl font-bold text-foreground">
             {formatScore(trusted)}
           </span>
           <span className="text-xs text-muted-foreground">
-            {typeof trusted === "number" ? "Approved state only" : "Pending first approval"}
+            {typeof trusted === "number" ? "Solo estado aprobado" : "Pendiente de la primera aprobación"}
           </span>
         </div>
 
@@ -106,20 +106,20 @@ export function ProjectedCoherencePanel({ summary }: Readonly<ProjectedCoherence
           className="flex min-w-[140px] flex-col rounded-md border border-dashed border-primary/50 bg-primary/5 px-4 py-3 opacity-80"
         >
           <span className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-            Projected · provisional
+            Proyectado · provisional
           </span>
           <span className="mt-1 font-mono text-3xl font-semibold text-primary/80">
             {formatScore(projected)}
           </span>
           <span className="text-xs text-muted-foreground">
-            Projected if all pending proposals are accepted unchanged
+            Proyección si se aceptan sin cambios todas las propuestas pendientes
           </span>
         </div>
 
         <div className="flex flex-1 flex-col justify-between gap-2 text-sm">
           {delta !== null && !unavailable ? (
             <p>
-              <span className="text-muted-foreground">Change vs trusted: </span>
+              <span className="text-muted-foreground">Cambio respecto al validado: </span>
               <span
                 data-testid="coherence-projected-delta"
                 className={cn(
@@ -132,27 +132,27 @@ export function ProjectedCoherencePanel({ summary }: Readonly<ProjectedCoherence
               {baseline !== null ? (
                 <span className="text-xs text-muted-foreground" data-testid="coherence-projection-baseline">
                   {" "}
-                  (vs trusted project evaluation {formatScore(baseline)})
+                  (frente a la evaluación validada del proyecto: {formatScore(baseline)})
                 </span>
               ) : null}
             </p>
           ) : null}
           {unavailable ? (
             <p className="text-xs text-muted-foreground">
-              Projection unavailable{reason ? `: ${reason}` : ""}. The trusted score is unaffected.
+              Proyección no disponible{reason ? `: ${reason}` : ""}. El índice validado no se ve afectado.
             </p>
           ) : null}
           <p>
             <span data-testid="coherence-pending-count" className="font-semibold">
               {pending}
             </span>{" "}
-            <span className="text-muted-foreground">{proposalLabel} awaiting human review</span>
+            <span className="text-muted-foreground">{proposalLabel} {pending === 1 ? "pendiente" : "pendientes"} de revisión humana</span>
           </p>
           <Link
             href={`/projects/${summary.project_id}/review`}
             className="inline-flex h-8 w-fit items-center rounded-md border border-primary/30 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
           >
-            Review {pending} pending {proposalLabel}
+            Revisar {pending} {proposalLabel} {pending === 1 ? "pendiente" : "pendientes"}
           </Link>
         </div>
       </div>

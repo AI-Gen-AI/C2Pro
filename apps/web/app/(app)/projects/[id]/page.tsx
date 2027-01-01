@@ -15,13 +15,21 @@ import {
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from '@/lib/api/generated/coherence-dashboard/coherence-dashboard';
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from '@/lib/api/generated/alerts/alerts';
 import { useProject } from '@/hooks/useProject';
+import { useState } from 'react';
+import { DocumentSelector } from '@/components/features/pilot/DocumentSelector';
+import { ReviewReport } from '@/components/features/pilot/ReviewReport';
+import { TechnicalDetail } from '@/components/ui/technical-detail';
+import { friendlyError, statusLabelEs } from '@/lib/ui/user-messages';
+import { usePilotFindings } from '@/lib/pilot-review/use-pilot-findings';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
-import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { TripletChecklist, deriveTripletChecklist } from '@/components/features/documents/TripletChecklist';
 import { ExposurePanel } from '@/components/coherence/ExposurePanel';
 import type { AlertResponse } from '@/lib/api/generated/models';
 import {
   alertSeverityPresentation,
   hasActiveScoreWithheldAlert,
+  isSystemGatingAlert,
   SCORE_UNAVAILABLE_LABEL,
 } from '@/lib/alerts/alert-presentation';
 import {
@@ -45,15 +53,7 @@ function objectValue(value: unknown) {
 }
 
 function errorMessage(dashboardError: unknown, alertsError: unknown) {
-  if (dashboardError instanceof Error && dashboardError.message) {
-    return dashboardError.message;
-  }
-
-  if (alertsError instanceof Error && alertsError.message) {
-    return alertsError.message;
-  }
-
-  return 'No se pudo cargar el resumen del proyecto';
+  return friendlyError(dashboardError ?? alertsError, 'No se pudo cargar el resumen del proyecto');
 }
 
 function alertDotClass(severity: string | null | undefined) {
@@ -84,9 +84,7 @@ function alertBadgeVariant(severity: string | null | undefined) {
  * Test Suite ID: TASK-1347
  * Route Coverage: Project overview route uses generated backend queries.
  */
-export default function ProjectOverviewPage() {
-  const params = useParams<{ id: string }>();
-  const id = params.id;
+function ProjectIndicators({ id }: Readonly<{ id: string }>) {
 
   const {
     data: dashboard,
@@ -100,6 +98,7 @@ export default function ProjectOverviewPage() {
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
   const { data: project } = useProject(id);
   const { documents } = useProjectDocuments(id);
+  const { selective, pendingDecisions } = useSelectiveRun(id);
 
   const isLoading = dashboardLoading || alertsLoading;
   const hasError = dashboardError || !dashboard;
@@ -114,8 +113,9 @@ export default function ProjectOverviewPage() {
 
   if (hasError) {
     return (
-      <div className="flex items-center justify-center py-24 text-destructive">
+      <div className="flex flex-col items-center justify-center py-24 text-destructive" role="alert">
         {errorMessage(dashboardError, alertsError)}
+        <TechnicalDetail error={dashboardError ?? alertsError} />
       </div>
     );
   }
@@ -145,7 +145,7 @@ export default function ProjectOverviewPage() {
     ? Number(dashboard.alert_count ?? 0)
     : openAlerts.length;
 
-  const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => {
+  const recentAlerts = openAlerts.filter((alert: AlertResponse) => !isSystemGatingAlert(alert)).slice(0, 3).map((alert: AlertResponse) => {
     const severity = alertSeverityPresentation({
       severity: alert.severity,
       severityStatus: alert.severity_status,
@@ -205,7 +205,7 @@ export default function ProjectOverviewPage() {
         })}
       </div>
 
-      <TripletChecklist documents={documents} compact />
+      <TripletChecklist documents={documents} selective={selective} pendingDecisions={pendingDecisions} compact />
 
       <ExposurePanel summary={dashboard} />
 
@@ -218,7 +218,7 @@ export default function ProjectOverviewPage() {
             {project?.status ? (
               <div className="flex justify-between">
                 <span>Estado</span>
-                <Badge variant="default">{project.status}</Badge>
+                <Badge variant="default">{statusLabelEs(project.status)}</Badge>
               </div>
             ) : null}
             <div className="flex justify-between">
@@ -296,3 +296,66 @@ export default function ProjectOverviewPage() {
   );
 }
 
+
+/**
+ * B1 Resumen: the Project Exposure Index needs only the contract. Coherence (contract vs budget vs schedule)
+ * is a separate signal and stays on its own not-ready card; nothing here reads or implies a Coherence score.
+ */
+function ExposureBlock({ id }: Readonly<{ id: string }>) {
+  const { data: dashboard } = useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet(id);
+  if (!dashboard) return null;
+  return (
+    <div data-testid="overview-exposure">
+      <ExposurePanel summary={dashboard} />
+    </div>
+  );
+}
+
+/** Compact B1 line: which of the three documents is in. Coherence needs all three; the link explains why. */
+function DocumentsLine({ id }: Readonly<{ id: string }>) {
+  const { documents } = useProjectDocuments(id);
+  const checklist = deriveTripletChecklist(documents, { selective: true });
+  // A B1 run exists, so the contract was analysed whatever the legacy polling status of its document says.
+  const text = (state: string, type: string) =>
+    state === 'error' ? 'con error'
+      : type === 'contract' && state !== 'missing' ? 'listo'
+      : state === 'ready' || state === 'analyzed' ? 'listo'
+      : state === 'processing' || state === 'awaiting_approval' ? 'en proceso' : 'no subido';
+  return (
+    <p className="text-sm text-muted-foreground" data-testid="overview-documents-line">
+      Documentos: {checklist.slots.map((slot) => `${slot.label.toLowerCase()} ${text(slot.state, slot.type)}`).join(' · ')}
+      {' · '}
+      <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/projects/${id}/coherence`}>
+        Ver coherencia
+      </Link>
+    </p>
+  );
+}
+
+/**
+ * The Resumen is the review report of the contract analysis. For a B1 run that is all: the report, the control
+ * summary and one line with the documents. The legacy project indicators only show for non-B1 projects.
+ */
+export default function ProjectOverviewPage() {
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+  const [documentId, setDocumentId] = useState<string | null>(null);
+  const { report, isLoading, error, noAnalysis, documents = [], needsDocumentChoice = false, selectedDocumentId = null } =
+    usePilotFindings(id, { documentId });
+  const { data: project } = useProject(id);
+  const run = useSelectiveRun(id);
+  const b1 = run.selective || Boolean(report?.selective) || needsDocumentChoice;
+
+  return (
+    <div className="space-y-8">
+      <DocumentSelector documents={documents} value={documentId ?? selectedDocumentId} onChange={setDocumentId} required={needsDocumentChoice} />
+      <ReviewReport projectId={id} report={report} isLoading={isLoading} error={error} noAnalysis={noAnalysis} awaitingDocument={needsDocumentChoice} phase={(project as { phase?: unknown } | undefined)?.phase} />
+      {b1 ? <><ExposureBlock id={id} /><DocumentsLine id={id} /></> : run.isLoading ? null : (
+        <section aria-labelledby="project-indicators" className="space-y-3">
+          <h2 id="project-indicators" className="text-lg font-semibold">Indicadores del proyecto</h2>
+          <ProjectIndicators id={id} />
+        </section>
+      )}
+    </div>
+  );
+}

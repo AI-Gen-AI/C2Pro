@@ -25,6 +25,10 @@ import {
 } from '@/components/ui/dialog';
 import { AnalysisProgressTracker } from '@/components/features/analysis/AnalysisProgressTracker';
 import { TripletChecklist } from '@/components/features/documents/TripletChecklist';
+import { isDocumentProcessingInFlight } from '@/lib/documents/processing-state';
+import { localizeStatusDetail } from '@/lib/documents/status-detail';
+import { selectiveStatusLabel } from '@/lib/pilot-review/selective-status';
+import { useSelectiveRun } from '@/lib/pilot-review/use-selective-run';
 import type { DocumentType as ApiDocumentType } from '@/lib/api/generated/models';
 import { useProjectDocuments } from '@/hooks/useProjectDocuments';
 import { useProjectCoherenceActions } from '@/hooks/useProjectCoherenceActions';
@@ -33,6 +37,7 @@ import { useDeleteDocumentEndpointApiV1DocumentsDocumentIdDelete } from '@/lib/a
 import { showToast } from '@/lib/ui/toast';
 import { formatFileSize, type DocumentLifecycleStatus } from '@/types/document';
 import { DocumentUploadDropzone } from '@/components/features/documents/DocumentUploadDropzone';
+import { DocumentReadFeedback } from '@/components/features/documents/DocumentReadFeedback';
 import { useProject } from '@/hooks/useProject';
 import { useUserRole } from '@/lib/clerk-tenant';
 import {
@@ -48,9 +53,34 @@ const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
   review_required: 'Requiere revisión',
   analyzed: 'Analizado',
   needs_changes: 'Requiere cambios',
-  failed_retryable: 'Hay que reintentar',
+  failed_retryable: 'Análisis no completado',
   error: 'Error',
 };
+
+function processingFailureTitle(code?: string, detail?: string): string | undefined {
+  // Punto 3: sin autorización de IA el proyecto no analiza nada. El título lo dice y el detalle
+  // trae la acción del administrador; no se ofrece reintento porque no cambia el consentimiento.
+  if (code === 'AI_AUTHORIZATION_REQUIRED') {
+    return 'Bloqueado: falta autorización de IA';
+  }
+  // Punto 4: un presupuesto en PDF o Word no puede dar partidas; el formato admitido es Excel.
+  if (code === 'STRUCTURED_SOURCE_FORMAT') {
+    return 'El presupuesto debe estar en Excel (.xlsx)';
+  }
+  if (code === 'N4_BUDGET_EXCEEDED' || detail?.startsWith('AI budget limit reached.')) {
+    return 'Límite de gasto de IA alcanzado';
+  }
+  if (code === 'N4_BUDGET_NOT_CONFIGURED' || detail?.startsWith('AI budget authorization required:')) {
+    return 'Bloqueado: falta configurar el tope de gasto de IA';
+  }
+  if (code === 'N4_PARTIAL_RESULTS' || detail?.startsWith('Partial N4 findings')) {
+    return 'Resultados parciales';
+  }
+  if (code === 'N4_PRIOR_RUN_RECONCILIATION_REQUIRED' || detail?.startsWith('An earlier N4 execution')) {
+    return 'Pendiente de comprobación de una ejecución anterior';
+  }
+  return undefined;
+}
 
 const LIFECYCLE_ORDER = Object.keys(LIFECYCLE_LABELS) as DocumentLifecycleStatus[];
 
@@ -119,6 +149,9 @@ function labelType(type: string): string {
     budget: 'Presupuesto',
     schedule: 'Cronograma',
     technical_spec: 'Especificación técnica',
+    drawing: 'Plano',
+    specification: 'Especificación',
+    other: 'Otro',
   };
   const known = SPANISH_TYPES[type.toLowerCase()];
   if (known) {
@@ -135,27 +168,6 @@ function sortedUniqueTypes(rows: Array<{ type: string }>) {
   }
 
   return Array.from(types).sort((a, b) => a.localeCompare(b));
-}
-
-// #712: review_required / failed_retryable / needs_changes are durable
-// attention states, never active processing, even though their legacy
-// polling status still reads "processing"/"error" for backward compatibility.
-const TERMINAL_ATTENTION_LIFECYCLE_STATUSES = new Set<DocumentLifecycleStatus>([
-  'review_required',
-  'failed_retryable',
-  'needs_changes',
-]);
-
-function isInFlightStatus(
-  status: string | undefined,
-  lifecycleStatus: DocumentLifecycleStatus | undefined,
-): boolean {
-  if (lifecycleStatus && TERMINAL_ATTENTION_LIFECYCLE_STATUSES.has(lifecycleStatus)) {
-    return false;
-  }
-  return ['uploaded', 'queued', 'processing'].includes(
-    String(status ?? '').toLowerCase(),
-  );
 }
 
 function mutationFailureMessage(error: unknown, fallback: string): string {
@@ -178,7 +190,9 @@ export default function ProjectDocumentsPage() {
   const router = useRouter();
   const projectId = params.id as string;
   const { data: project } = useProject(projectId);
-  const { documents, loading, error, refetch } = useProjectDocuments(projectId);
+  const { documents, hasData, loading, error, refetch } = useProjectDocuments(projectId);
+  const [retryingList, setRetryingList] = useState(false);
+  const { selective, byDocument, pendingDecisions } = useSelectiveRun(projectId);
   const hasTechnicalSpecification = documents.some((doc) => doc.type === 'technical_spec');
   const { evaluateCoherence, isEvaluating } = useProjectCoherenceActions(projectId);
   const deleteDocument = useDeleteDocumentEndpointApiV1DocumentsDocumentIdDelete();
@@ -202,7 +216,7 @@ export default function ProjectDocumentsPage() {
 
   // Re-derive the original XLSX rows of an already analysed budget (same document/revision/hash).
   const { hasPermission } = useUserRole();
-  const canReextractSource = hasPermission('manage:documents');
+  const canManageDocuments = hasPermission('manage:documents');
   const [reextractTarget, setReextractTarget] = useState<{ id: string; name: string } | null>(null);
   const [isReextracting, setIsReextracting] = useState(false);
   const [reextractResult, setReextractResult] = useState<BudgetReextractionResult | null>(null);
@@ -214,7 +228,7 @@ export default function ProjectDocumentsPage() {
     try {
       setReextractResult(await reextractBudgetSourceRows(projectId, reextractTarget.id));
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'No se pudieron releer las filas de origen del presupuesto.'));
+      showToast(mutationFailureMessage(error, 'No se pudieron actualizar las partidas del Excel.'));
     } finally {
       setIsReextracting(false);
     }
@@ -240,10 +254,10 @@ export default function ProjectDocumentsPage() {
         },
       );
       setTrustTarget(null);
-      showToast('Aprobación de confianza solicitada. La decide una persona en la cola de revisión.');
+      showToast('Validación solicitada. Una persona revisará este documento.');
       router.push(`/projects/${projectId}/review`);
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'No se pudo solicitar la aprobación de confianza.'));
+      showToast(mutationFailureMessage(error, 'No se pudo pedir la validación del documento.'));
     } finally {
       setIsRequestingTrust(false);
     }
@@ -275,7 +289,13 @@ export default function ProjectDocumentsPage() {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
       await refetch();
     } catch (error) {
-      showToast(mutationFailureMessage(error, 'No se pudo reintentar el procesamiento del documento.'));
+      const status = (error as { response?: { status?: number } } | null)?.response?.status;
+      if (status === 409) {
+        showToast('Este documento ya no admite el reintento. Revisa su estado.');
+        await refetch();
+      } else {
+        showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
+      }
     } finally {
       setRetryingDocumentId(null);
     }
@@ -318,20 +338,30 @@ export default function ProjectDocumentsPage() {
         const status = resolveLifecycle(doc.lifecycleStatus, doc.status ?? 'parsed');
         return {
           id: doc.id,
+          sourceStored: doc.status === 'stored_for_review',
           name: doc.name,
           type: labelType(doc.type || 'PDF'),
           structuredFamily: doc.type === 'budget' || doc.type === 'schedule' ? doc.type : null,
-          canReextract: doc.type === 'budget' && /\.xlsx$/i.test(doc.name),
+          canReextract: doc.type === 'budget' && /\.xlsx$/i.test(doc.name) &&
+            ['analyzed', 'analysis_pending', 'review_required', 'failed_retryable'].includes(status),
           status,
           statusDetail: doc.statusDetail,
+          processingFailure: doc.processingFailure,
+          retryInProgress: doc.retryInProgress,
           // The backend is authoritative on whether Retry is honest for this
           // lifecycle state (#712); fall back to the old polling-status
           // heuristic only for payloads that predate the field.
           retryable:
+            doc.processingFailure?.retryable ??
             doc.retryable ??
             !(['processing', 'parsed', 'analyzed', 'parsed_pending_analysis'] as string[]).includes(
               doc.status ?? 'parsed',
             ),
+          // B1: a contract with a selective review is analysed and decided per finding; never "pending approval".
+          selectiveLabel:
+            status === 'review_required' && byDocument.has(doc.id)
+              ? selectiveStatusLabel(byDocument.get(doc.id)?.pendingDecisions)
+              : null,
           reviewCount: doc.reviewCount,
           // A single stable pending review deep-links straight to it; more
           // than one (or an unknown count) routes to the project's review
@@ -343,10 +373,12 @@ export default function ProjectDocumentsPage() {
                 : `/projects/${projectId}/review`
               : undefined,
           uploadedAt: doc.uploadedAt,
-          size: formatFileSize(doc.fileSize),
+          size: doc.fileSize && doc.fileSize > 0 && doc.fileSize < 1024
+            ? '<1 KB'
+            : formatFileSize(doc.fileSize),
         };
       }),
-    [documents, projectId]
+    [documents, projectId, byDocument]
   );
 
   const typeOptions = useMemo(
@@ -374,28 +406,48 @@ export default function ProjectDocumentsPage() {
   ).length;
   // Terminal failed analysis is an error/attention state even if parsing succeeded.
   const errorCount = rows.filter(
-    (row) => row.status === 'error' || row.status === 'failed_retryable',
+    (row) => row.processingFailure || row.status === 'error' || row.status === 'failed_retryable',
   ).length;
   const hasBackendDocuments = rows.length > 0;
-  const hasInFlightDocuments = documents.some((doc) =>
-    isInFlightStatus(doc.status, doc.lifecycleStatus),
-  );
+  const hasInFlightDocuments = documents.some(isDocumentProcessingInFlight);
 
-  return (
-    <div className="space-y-6" data-testid="documents-page">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-        <div className="space-y-1">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.push(`/projects/${projectId}`)}
-            className="mb-2 rounded-xl bg-background/95 shadow-sm"
-          >
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Volver al proyecto
-          </Button>
-          <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
-          <p className="text-muted-foreground">Proyecto: {projectName}</p>
+  // Un fallo al refrescar no puede borrar una lista que ya se leyó, aunque esté vacía:
+  // desmontaría el diálogo de subida y los archivos pendientes.
+  const listUnavailable = loading || (error !== null && !hasData);
+  const reloadDocumentList = async () => {
+    setRetryingList(true);
+    try {
+      await refetch();
+    } finally {
+      setRetryingList(false);
+    }
+  };
+  const readFeedback = loading ? (
+    <DocumentReadFeedback state="loading" />
+  ) : error ? (
+    <DocumentReadFeedback
+      state="error"
+      error={error}
+      hasPreviousList={hasData}
+      retrying={retryingList}
+      onRetry={() => void reloadDocumentList()}
+    />
+  ) : null;
+  const header = (
+    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+      <div className="space-y-1">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => router.push(`/projects/${projectId}`)}
+          className="mb-2 rounded-xl bg-background/95 shadow-sm"
+        >
+          <ArrowLeft className="mr-2 h-4 w-4" />
+          Volver al proyecto
+        </Button>
+        <h1 className="text-3xl font-bold tracking-tight">Documentos</h1>
+        <p className="text-muted-foreground">Proyecto: {projectName}</p>
+        {!listUnavailable ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
               {rows.length} documentos en total
@@ -404,12 +456,24 @@ export default function ProjectDocumentsPage() {
               {analyzedCount} analizados
             </span>
           </div>
-        </div>
+        ) : null}
+      </div>
+      {!listUnavailable ? (
         <Button className="rounded-xl shadow-sm" onClick={() => handleOpenUploadDialog()}>
           <Upload className="mr-2 h-4 w-4" />
           Subir documento
         </Button>
-      </div>
+      ) : null}
+    </div>
+  );
+  if (listUnavailable) {
+    return <div className="space-y-6" data-testid="documents-page">{header}{readFeedback}</div>;
+  }
+
+  return (
+    <div className="space-y-6" data-testid="documents-page">
+      {header}
+      {readFeedback}
 
       {hasInFlightDocuments ? (
         <AnalysisProgressTracker projectId={projectId} />
@@ -417,6 +481,8 @@ export default function ProjectDocumentsPage() {
 
       <TripletChecklist
         documents={documents}
+        selective={selective}
+        pendingDecisions={pendingDecisions}
         coherenceHref={`/projects/${projectId}/coherence`}
         onUploadType={handleOpenUploadDialog}
         onEvaluateCoherence={() => void evaluateCoherence()}
@@ -544,7 +610,7 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[480px] sm:rounded-2xl" data-testid="document-request-trust-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Solicitar aprobación de confianza para {trustTarget?.name}</DialogTitle>
+            <DialogTitle>Pedir validación del documento {trustTarget?.name}</DialogTitle>
             <DialogDescription>
               Esto pide a una persona que decida si la versión actual de este archivo es una fuente aprobada.
               Nada se da por bueno hasta que una persona lo apruebe en la cola de revisión, y esa aprobación no
@@ -561,7 +627,7 @@ export default function ProjectDocumentsPage() {
               onClick={() => void handleRequestTrust()}
             >
               {isRequestingTrust ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Solicitar aprobación de confianza
+              Pedir validación
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -578,10 +644,10 @@ export default function ProjectDocumentsPage() {
       >
         <DialogContent className="bg-card p-6 text-card-foreground sm:max-w-[520px] sm:rounded-2xl" data-testid="document-reextract-dialog">
           <DialogHeader className="rounded-2xl border bg-muted/70 px-4 py-4">
-            <DialogTitle>Releer las filas de origen de {reextractTarget?.name}</DialogTitle>
+            <DialogTitle>Actualizar partidas del Excel de {reextractTarget?.name}</DialogTitle>
             <DialogDescription>
-              Vuelve a leer el archivo original de la versión actual, verifica su SHA-256 y actualiza solo
-              las filas de origen extraídas. No crea ningún documento ni versión, no repite el análisis
+              Vuelve a leer el Excel original de la versión actual y comprueba que no ha cambiado.
+              Solo actualiza las partidas extraídas de ese archivo. No crea ningún documento ni versión, no repite el análisis
               y no cambia ninguna decisión de revisión.
             </DialogDescription>
           </DialogHeader>
@@ -592,7 +658,6 @@ export default function ProjectDocumentsPage() {
               <div className="flex justify-between"><dt>Cambiado</dt><dd>{reextractResult.changed ? 'sí' : 'no'}</dd></div>
               <div className="flex justify-between gap-4"><dt>Añadidas</dt><dd>{reextractResult.added_locators.join(', ') || 'ninguna'}</dd></div>
               <div className="flex justify-between gap-4"><dt>Eliminadas</dt><dd>{reextractResult.removed_locators.join(', ') || 'ninguna'}</dd></div>
-              <div className="flex justify-between gap-4"><dt>Versión</dt><dd className="break-all">{reextractResult.revision_id}</dd></div>
               <div className="flex justify-between gap-4"><dt>SHA-256</dt><dd className="break-all">{reextractResult.blob_hash}</dd></div>
             </dl>
           ) : null}
@@ -614,7 +679,7 @@ export default function ProjectDocumentsPage() {
                 onClick={() => void handleReextractSource()}
               >
                 {isReextracting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                Releer filas de origen
+                Actualizar partidas del Excel
               </Button>
             )}
           </DialogFooter>
@@ -665,12 +730,6 @@ export default function ProjectDocumentsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          No se pudieron cargar los documentos: {error.message}
-        </div>
-      ) : null}
 
       <section className="rounded-2xl border bg-card/80 p-4 shadow-sm">
         <div
@@ -773,15 +832,31 @@ export default function ProjectDocumentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                    Cargando documentos...
-                  </td>
-                </tr>
-              ) : filteredRows.length > 0 ? (
+              {filteredRows.length > 0 ? (
                 filteredRows.map((doc) => {
-                  const StatusIcon = getStatusIcon(doc.status);
+                  const retryIsActive = !doc.sourceStored && (doc.retryInProgress || retryingDocumentId === doc.id);
+                  const displayedStatus = retryIsActive ? 'processing' : doc.status;
+                  const StatusIcon = getStatusIcon(displayedStatus);
+                  const failureTitle = doc.processingFailure || doc.status === 'error' || doc.status === 'failed_retryable'
+                    ? processingFailureTitle(doc.processingFailure?.code, doc.statusDetail)
+                    : undefined;
+                  const retryButton = !doc.sourceStored && doc.retryable && !doc.retryInProgress ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Reintentar el procesamiento de ${doc.name}`}
+                      className="rounded-xl bg-background/95 shadow-sm"
+                      disabled={retryingDocumentId !== null}
+                      onClick={() => void handleRetryProcessing(doc.id)}
+                    >
+                      {retryingDocumentId === doc.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4" />
+                      )}
+                      <span>{retryingDocumentId === doc.id ? 'Reintentando…' : 'Reintentar'}</span>
+                    </Button>
+                  ) : null;
                   return (
                     <tr key={doc.id} className="transition-colors hover:bg-muted/20" data-testid={`document-row-${doc.id}`}>
                       <td className="px-4 py-4">
@@ -794,7 +869,6 @@ export default function ProjectDocumentsPage() {
                           </div>
                           <div>
                             <div className="font-medium text-foreground hover:text-primary" data-testid="document-name">{doc.name}</div>
-                            <div className="text-sm text-muted-foreground">{doc.id}</div>
                           </div>
                         </Link>
                       </td>
@@ -804,36 +878,46 @@ export default function ProjectDocumentsPage() {
                       <td className="px-4 py-4">
                         <Badge
                           variant="outline"
-                          className={`rounded-full shadow-sm ${getStatusColor(doc.status)}`}
+                          className={`rounded-full shadow-sm ${getStatusColor(displayedStatus)}`}
                           data-testid="document-status-badge"
                         >
                           <StatusIcon className="mr-1 h-3 w-3" />
-                          {(doc.status === 'failed_retryable' || doc.status === 'error') &&
-                          doc.statusDetail?.startsWith('Partial N4 findings')
-                            ? 'Resultados parciales'
-                            : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                              doc.statusDetail?.startsWith('An earlier N4 execution')
-                              ? 'Requiere conciliación'
-                              : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                          doc.statusDetail?.startsWith('AI budget authorization required:')
-                            ? 'Falta autorizar presupuesto de IA'
-                            : (doc.status === 'failed_retryable' || doc.status === 'error') &&
-                              doc.statusDetail?.startsWith('AI budget limit reached.')
-                              ? 'Límite de presupuesto de IA alcanzado'
-                              : LIFECYCLE_LABELS[doc.status]}
+                          {retryIsActive ? 'Procesando…' : doc.sourceStored ? 'Fuente guardada' : failureTitle ?? doc.selectiveLabel ?? LIFECYCLE_LABELS[doc.status]}
                         </Badge>
-                        {doc.statusDetail ? (
+                        {retryIsActive ? (
+                          <div className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">
+                            {!doc.retryInProgress ? 'Solicitando el reintento…' : doc.status === 'uploaded'
+                              ? 'Se ha solicitado el reintento. Aún no ha empezado.'
+                              : 'El documento se está procesando de nuevo.'}
+                            {retryButton && <div className="mt-2">{retryButton}</div>}
+                          </div>
+                        ) : doc.processingFailure ? (
+                          <div className="mt-2 min-w-52 max-w-72 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-950 dark:border-red-800 dark:bg-red-950/70 dark:text-red-100" data-testid="document-processing-failure">
+                            <p className="font-medium">{failureTitle ?? 'No se pudo procesar'}</p>
+                            <p className="mt-1">{doc.processingFailure.message}</p>
+                            {doc.processingFailure.failed_at && (
+                              <time dateTime={doc.processingFailure.failed_at} className="mt-1 block text-xs">
+                                {new Date(doc.processingFailure.failed_at).toLocaleString('es-ES', {
+                                  dateStyle: 'medium', timeStyle: 'short',
+                                })}
+                              </time>
+                            )}
+                            {retryButton && <div className="mt-2">{retryButton}</div>}
+                          </div>
+                        ) : doc.statusDetail ? (
                           <p className="mt-1 max-w-[220px] text-xs text-muted-foreground" data-testid="document-status-detail">
-                            {doc.statusDetail}
+                            {localizeStatusDetail(doc.statusDetail, doc.status === 'error' || doc.status === 'failed_retryable'
+                              ? 'El procesamiento no se completó.'
+                              : undefined)}
                           </p>
                         ) : null}
                       </td>
                       <td className="px-4 py-4 text-sm text-muted-foreground">{doc.size}</td>
                       <td className="px-4 py-4 text-sm text-muted-foreground" data-testid="document-date">
-                        {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString() : '-'}
+                        {doc.uploadedAt ? new Date(doc.uploadedAt).toLocaleDateString('es-ES') : '-'}
                       </td>
                       <td className="px-4 py-4">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           {(doc.statusDetail?.startsWith('Partial N4 findings') ||
                             doc.statusDetail?.startsWith('An earlier N4 execution')) && (
                             <Button variant="outline" size="sm" asChild>
@@ -866,40 +950,25 @@ export default function ProjectDocumentsPage() {
                               </Link>
                             </Button>
                           )}
-                          {doc.retryable && (
+                          {!doc.processingFailure && !retryIsActive && retryButton}
+                          {doc.structuredFamily && canManageDocuments ? (
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Reintentar el procesamiento de ${doc.name}`}
-                              className="rounded-xl bg-background/95 shadow-sm"
-                              disabled={retryingDocumentId === doc.id}
-                              onClick={() => void handleRetryProcessing(doc.id)}
-                            >
-                              {retryingDocumentId === doc.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <RefreshCw className="h-4 w-4" />
-                              )}
-                            </Button>
-                          )}
-                          {doc.structuredFamily ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              aria-label={`Solicitar aprobación de confianza para ${doc.name}`}
+                              aria-label={`Pedir validación del documento ${doc.name}`}
                               data-testid="document-request-trust"
                               className="rounded-xl bg-background/95 shadow-sm"
                               onClick={() => setTrustTarget({ id: doc.id, name: doc.name })}
                             >
                               <ShieldCheck className="mr-1 h-4 w-4" />
-                              Solicitar confianza
+                              Pedir validación
                             </Button>
                           ) : null}
-                          {doc.canReextract && canReextractSource ? (
+                          {doc.canReextract && canManageDocuments ? (
                             <Button
                               variant="outline"
                               size="sm"
-                              aria-label={`Releer las filas de origen de ${doc.name}`}
+                              aria-label={`Actualizar partidas del Excel de ${doc.name}`}
                               data-testid="document-reextract-source"
                               className="rounded-xl bg-background/95 shadow-sm"
                               onClick={() => {
@@ -908,7 +977,7 @@ export default function ProjectDocumentsPage() {
                               }}
                             >
                               <ListRestart className="mr-1 h-4 w-4" />
-                              Releer filas
+                              Actualizar partidas del Excel
                             </Button>
                           ) : null}
                           <Button
@@ -942,7 +1011,7 @@ export default function ProjectDocumentsPage() {
                   <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
                     {hasBackendDocuments
                       ? 'Ningún documento coincide con los filtros actuales'
-                      : 'No hay documentos en este proyecto'}
+                      : 'Aún no has subido documentos. Sube el contrato para iniciar la revisión.'}
                   </td>
                 </tr>
               )}

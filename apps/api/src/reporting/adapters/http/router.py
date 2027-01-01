@@ -19,6 +19,7 @@ from src.core.database import get_session_factory, get_session_with_tenant
 from src.core.tenants.types import require_tenant_id
 from src.projects.adapters.persistence.project_repository import SQLAlchemyProjectRepository
 from src.projects.ports.project_repository import ProjectRepository
+from src.reporting.adapters.http.pilot_review_router import router as pilot_review_router
 from src.reporting.adapters.sources.sqlalchemy_current_state_sources import (
     SqlAlchemyCurrentStateSources,
 )
@@ -36,6 +37,7 @@ from src.reporting.domain.current_state_report import CurrentStateReport, Projec
 PROJECT_NOT_FOUND_DETAIL: Final[str] = "Project not found"
 
 router = APIRouter(prefix="/projects", tags=["project-reports"])
+router.include_router(pilot_review_router)
 
 
 async def get_project_repository(

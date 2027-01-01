@@ -16,6 +16,7 @@ from uuid import UUID
 
 import structlog
 from langgraph.types import Command
+from langsmith import tracing_context
 
 if TYPE_CHECKING:
     from src.modules.hitl.adapters.checkpoint_service import CheckpointService
@@ -1301,16 +1302,18 @@ class ResumeWorkflowUseCase:
                 # The attempt's provenance rides along so every
                 # descendant checkpoint, and N17's own write, belong to
                 # exactly this attempt.
-                resumed_state = await graph_app.ainvoke(
-                    Command(
-                        resume={
-                            "decision": request.decision.value,
-                            "feedback": request.feedback,
-                            "resume_provenance": ownership.as_graph_provenance(),
-                        }
-                    ),
-                    resume_config,
-                )
+                # Graph state may contain original document text. Never export it to tracing.
+                with tracing_context(enabled=False, parent=False):
+                    resumed_state = await graph_app.ainvoke(
+                        Command(
+                            resume={
+                                "decision": request.decision.value,
+                                "feedback": request.feedback,
+                                "resume_provenance": ownership.as_graph_provenance(),
+                            }
+                        ),
+                        resume_config,
+                    )
 
                 if self._fault is not None:
                     await self._fault("after_graph_before_terminal_marker")

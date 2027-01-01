@@ -9,7 +9,9 @@ import logging
 import os
 import sys
 from collections import defaultdict
+from contextlib import suppress
 from typing import Any
+from uuid import UUID
 
 import sentry_sdk
 import structlog
@@ -18,6 +20,7 @@ from sentry_sdk.integrations.httpx import HttpxIntegration
 from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 
 from src.config import settings
+from src.core.observability.document_safe_telemetry import safe_time
 
 
 def configure_logging() -> None:
@@ -71,7 +74,7 @@ def configure_logging() -> None:
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
 
-def init_sentry(dsn: str, environment: str) -> None:
+def init_sentry(dsn: str, environment: str, *, traces_sample_rate: float | None = None) -> None:
     """
     Inicializa Sentry para error tracking.
 
@@ -89,44 +92,55 @@ def init_sentry(dsn: str, environment: str) -> None:
             HttpxIntegration(),
         ],
         # Performance monitoring
-        traces_sample_rate=0.1 if environment == "production" else 1.0,
-        profiles_sample_rate=0.1 if environment == "production" else 1.0,
+        traces_sample_rate=(
+            traces_sample_rate if traces_sample_rate is not None
+            else (0.1 if environment == "production" else 1.0)
+        ),
+        profiles_sample_rate=0.0,
         # Release tracking
         release=f"c2pro-api@{get_version()}",
         # Data scrubbing
         send_default_pii=False,
+        max_request_body_size="never",
+        include_local_variables=False,
+        max_breadcrumbs=0,
         # Before send hook for filtering
         before_send=_before_send_filter,  # type: ignore[arg-type]
+        before_send_transaction=_sanitize_sentry_event,  # type: ignore[arg-type]
     )
 
 
+def _sanitize_sentry_event(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+    """Transmit a new envelope, never SDK request bodies, span data or exception text."""
+    safe: dict[str, Any] = {"platform": "python"}
+    event_id = event.get("event_id")
+    if isinstance(event_id, str):
+        with suppress(ValueError):
+            safe["event_id"] = UUID(event_id).hex
+    for key in ("timestamp", "start_timestamp"):
+        timestamp = safe_time(event.get(key))
+        if timestamp is not None:
+            safe[key] = timestamp
+    level = event.get("level")
+    if isinstance(level, str) and level in {"debug", "info", "warning", "error", "fatal"}:
+        safe["level"] = level
+    environment = event.get("environment")
+    if isinstance(environment, str) and environment in {"development", "test", "staging", "production"}:
+        safe["environment"] = environment
+    if event.get("type") == "transaction":
+        safe.update(type="transaction", transaction="c2pro.api", spans=[])
+    elif isinstance(event.get("tags"), dict) and event["tags"].get("c2pro.event") == "auth_failure":
+        safe.update(message="C2Pro authentication failure", tags={"c2pro.event": "auth_failure"})
+    else:
+        safe["message"] = "C2Pro operational event (details withheld)"
+    return safe
+
+
 def _before_send_filter(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
-    """
-    Filtra eventos antes de enviarlos a Sentry.
-
-    Útil para:
-    - Eliminar PII
-    - Filtrar errores específicos
-    - Enriquecer contexto
-    """
-    # Remove sensitive headers
-    if "request" in event:
-        request = event["request"]
-        if "headers" in request:
-            headers = request["headers"]
-            # Remove auth headers
-            if "Authorization" in headers:
-                headers["Authorization"] = "[FILTERED]"
-            if "Cookie" in headers:
-                headers["Cookie"] = "[FILTERED]"
-
-    # Don't send rate limit errors (too noisy)
-    if hint.get("exc_info"):
-        exc_type, exc_value, _ = hint["exc_info"]
-        if exc_type and exc_type.__name__ == "RateLimitExceeded":
-            return None
-
-    return event
+    exc_info = hint.get("exc_info")
+    if exc_info and getattr(exc_info[0], "__name__", None) == "RateLimitExceeded":
+        return None
+    return _sanitize_sentry_event(event, hint)
 
 
 def get_version() -> str:

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -182,6 +184,8 @@ async def worker(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         # A stalled worker is frozen: it emits no heartbeat either.
         await asyncio.Event().wait()
 
+    real_heartbeat = ingestion_tasks._document_processing_heartbeat_loop
+    real_parser = ingestion_tasks.file_parser.parse_document_file
     monkeypatch.setattr(ingestion_tasks, "get_raw_session", raw_session)
     monkeypatch.setattr(ingestion_tasks, "init_db", _no_init)
     monkeypatch.setattr(ingestion_tasks, "build_storage_service", lambda: storage)
@@ -204,6 +208,8 @@ async def worker(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         pass
 
     w = _Worker()
+    w.real_heartbeat = real_heartbeat
+    w.real_parser = real_parser
     w.maker = maker
     w.raw_session = raw_session
     w.tenant_session = tenant_session
@@ -221,7 +227,9 @@ async def worker(db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         await engine.dispose()
 
 
-async def _upload(db: AsyncSession, worker: Any, test_user: Any) -> tuple[Any, Any]:
+async def _upload(
+    db: AsyncSession, worker: Any, test_user: Any, *, content: bytes = b"%PDF contract v1",
+) -> tuple[Any, Any]:
     project_id = uuid4()
     await db.execute(
         text(
@@ -241,7 +249,7 @@ async def _upload(db: AsyncSession, worker: Any, test_user: Any) -> tuple[Any, A
         event_repository=SqlAlchemyProjectEventRepository(db),
     ).execute(
         project_id=project_id,
-        file=UploadFile(filename="contract.pdf", file=BytesIO(b"%PDF contract v1")),
+        file=UploadFile(filename="contract.pdf", file=BytesIO(content)),
         document_type=DocumentType.CONTRACT,
         user_id=test_user.id,
         tenant_id=test_user.tenant_id,
@@ -822,3 +830,86 @@ async def test_superseded_heartbeat_loop_stops_and_refreshes_nothing(
         )
     ).scalar_one()
     assert hint_after == hint_before, "a superseded worker must not keep the discovery hint fresh"
+
+
+async def test_real_60_page_ocr_renews_lease_and_commits(
+    db: AsyncSession, test_user: Any, worker: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real OCR + real DB clock, no paid providers or external storage/broker."""
+    import fitz
+
+    from src.config import settings
+    from src.documents.adapters.parsers import pdf_file_parser
+
+    if not pdf_file_parser.OCR_AVAILABLE:
+        if os.getenv("C2PRO_REQUIRE_REAL_OCR") == "1":
+            pytest.fail("Tesseract is required for the OCR lease acceptance gate")
+        pytest.skip("install Tesseract for the real OCR integration case")
+
+    with fitz.open() as scan, fitz.open() as native:
+        for i in range(60):
+            page = native.new_page(width=350, height=180)
+            page.insert_text((25, 45), f"SYNTHETIC DOCUMENT PAGE {i + 1:02}", fontsize=15)
+            page.insert_text((25, 80), "PAYMENT DUE IN THIRTY DAYS", fontsize=15)
+            page.insert_text((25, 110), "NO PRIVATE DATA", fontsize=15)
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
+            scan.new_page(width=350, height=180).insert_image(page.rect, pixmap=pix)
+        content = scan.tobytes(deflate=True)
+    document, revision = await _upload(db, worker, test_user, content=content)
+
+    # Real thread-local NullPool session against the disposable test DB.
+    monkeypatch.setattr(settings, "database_url", _dsn(db))
+    monkeypatch.setattr(pa, "LEASE_TTL_SECONDS", 3)
+    monkeypatch.setattr(ingestion_tasks.file_parser.pdf_parser, "ocr_language", "eng")
+
+    async def heartbeat(**kwargs: Any) -> None:
+        await worker.real_heartbeat(interval_seconds=0.25, **kwargs)
+
+    parsing = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def parse(*args: Any, **kwargs: Any) -> Any:
+        parsing.set()
+        try:
+            return await worker.real_parser(*args, **kwargs)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(ingestion_tasks, "_document_processing_heartbeat_loop", heartbeat)
+    monkeypatch.setattr(ingestion_tasks.file_parser, "parse_document_file", parse)
+    task = asyncio.create_task(ingestion_tasks._process(document.id, revision.revision_id))
+    try:
+        await asyncio.wait_for(parsing.wait(), 10)
+        before = await _op(db, document.id)
+        assert before.phase == "RUNNING"
+        # Deliberately stall the main loop longer than the reduced TTL.
+        # The heartbeat must continue independently of this loop.
+        time.sleep(3.2)
+        after = await _op(db, document.id)
+        assert after.heartbeat_at > before.heartbeat_at
+        assert after.lease_expires_at > after.heartbeat_at
+        observed = {after.heartbeat_at}
+        expiries = [after.lease_expires_at]
+        while not finished.is_set() and not task.done():
+            row = (await db.execute(text("""
+                SELECT heartbeat_at, lease_expires_at, lease_expires_at > (clock_timestamp() AT TIME ZONE 'UTC') AS valid
+                FROM document_processing_operations WHERE document_id = :d
+            """), {"d": document.id})).one()
+            if not finished.is_set():
+                assert row.valid
+                observed.add(row.heartbeat_at)
+                expiries.append(row.lease_expires_at)
+            await asyncio.sleep(0.25)
+        assert (await asyncio.wait_for(task, 60))["status"] == "success"
+        assert len(observed) >= 2
+        # expires_at advanced through real renewals, never regressed.
+        assert expiries == sorted(expiries) and expiries[-1] > expiries[0]
+        effects = await _effects(db, document.id, document.project_id)
+        assert effects["status"] == "parsed_pending_analysis"
+        assert effects["parsed_text"].count("PAYMENT DUE IN THIRTY DAYS") == 60
+        geometry = effects["metadata"]["ocr_word_boxes_by_revision"][str(revision.revision_id)]
+        assert len(geometry["pages"]) == 60
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

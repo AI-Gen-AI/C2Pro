@@ -164,7 +164,7 @@ describe("ChangeDetailPage — trust state of each change", () => {
     const projection = await screen.findByTestId("change-detail-projection");
     expect(projection).toHaveTextContent("Coherencia proyectada (provisional)");
     expect(projection).toHaveTextContent("64");
-    expect(projection).toHaveTextContent("identidad temporal sin verificar");
+    expect(projection).toHaveTextContent("No se ha confirmado que las cláusulas comparadas correspondan entre sí.");
   });
 
   it("explains a legacy-matcher comparison", async () => {
@@ -176,7 +176,7 @@ describe("ChangeDetailPage — trust state of each change", () => {
 
     render(<ChangeDetailPage />);
 
-    expect(await screen.findByTestId("change-detail-qualification")).toHaveTextContent(/comparador anterior/i);
+    expect(await screen.findByTestId("change-detail-qualification")).toHaveTextContent(/comparación con un método anterior/i);
   });
 });
 
@@ -215,7 +215,7 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
       "Se aplicaron todos los efectos autorizados.",
     );
     expect(status.getByTestId("revision-qualification-WBS_GOVERNANCE_REQUIRED")).toHaveTextContent(
-      /no forma parte del WBS oficial/i,
+      /no forma parte del desglose oficial/i,
     );
     expect(status.getByTestId("revision-qualification-RISK_ALERT_RECONCILIATION_REQUIRED")).toBeInTheDocument();
     expect(screen.queryByTestId("change-detail-historical")).not.toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("No se ha confirmado qué versión está vigente");
     expect(status.getByTestId("revision-authority-warning")).toHaveTextContent(
       /no se ha verificado cuál es la versión vigente/i,
     );
@@ -251,7 +251,7 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("No se ha confirmado qué versión está vigente");
     expect(status.queryByText("Versión vigente aprobada")).not.toBeInTheDocument();
   });
 
@@ -267,7 +267,7 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     });
     render(<ChangeDetailPage />);
     const status = within(await screen.findByTestId("revision-status"));
-    expect(status.getByTestId("revision-currency")).toHaveTextContent("Versión vigente sin verificar");
+    expect(status.getByTestId("revision-currency")).toHaveTextContent("No se ha confirmado qué versión está vigente");
     expect(status.getByText(/sigue vigente la versión aprobada anterior/i)).toBeInTheDocument();
   });
 
@@ -326,8 +326,8 @@ describe("ChangeDetailPage — current vs historical, trust and materialization 
     render(<ChangeDetailPage />);
 
     const note = within(await screen.findByTestId("change-detail-recomputed"));
-    expect(note.getByText(/recalculado con el comparador actual/i)).toBeInTheDocument();
-    expect(note.getByText(/hecha con p0c-structural-l1-v1/i)).toBeInTheDocument();
+    expect(note.getByText(/comparación actualizada/i)).toBeInTheDocument();
+    expect(note.getByText(/con el método actual y las mismas evidencias/i)).toBeInTheDocument();
   });
 
   it("reports an unavailable status instead of guessing", async () => {
@@ -382,7 +382,23 @@ describe("ChangeDetailPage — clause differences and alert changes", () => {
     expect(screen.getByTestId("change-page-1")).toHaveTextContent("Página 2");
     expect(screen.getByTestId("change-type-2")).toHaveTextContent("Cláusula modificada");
     expect(screen.getByTestId("change-page-2")).toHaveTextContent("Página 1 → 2");
-    expect(screen.getAllByText("No existe en esta versión", { selector: "pre" })).toHaveLength(2);
+    expect(within(screen.getByTestId("change-0")).getByText("No existía en la versión anterior")).toBeVisible();
+    expect(within(screen.getByTestId("change-1")).getByText("Eliminada en esta versión")).toBeVisible();
+  });
+
+  it("separates a missing text from a clause that was added or deleted", async () => {
+    detail([
+      { change_type: "added", after: {} },
+      { change_type: "removed", before: { full_text: "   " } },
+      { change_type: "modified", before: { full_text: "Texto original" }, after: null },
+      { change_type: "modified", before: null, after: null },
+    ]);
+    render(<ChangeDetailPage />);
+    const texts = async (index: number) => Array.from((await screen.findByTestId(`change-${index}`)).querySelectorAll("pre"), (side) => side.textContent);
+    expect(await texts(0)).toEqual(["No existía en la versión anterior", "Texto no disponible"]);
+    expect(await texts(1)).toEqual(["Texto no disponible", "Eliminada en esta versión"]);
+    expect(await texts(2)).toEqual(["Texto original", "Texto no disponible"]);
+    expect(await texts(3)).toEqual(["Texto no disponible en la versión anterior", "Texto no disponible en esta versión"]);
   });
 
   it("lists how each alert changed once the new version was approved", async () => {

@@ -271,8 +271,10 @@ async def get_alert(
             AlertRead,
             await use_case.execute(alert_id, tenant_id=current_user.tenant_id),
         )
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    except ValueError as exc:
+        if str(exc) == "selective_review_decision_required":
+            raise HTTPException(status_code=409, detail="Individual selective review decision required") from exc
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found") from exc
 
 
 @router.patch(
@@ -317,6 +319,8 @@ async def update_alert(
         )
     except ValueError as exc:
         reason = str(exc)
+        if reason == "selective_review_decision_required":
+            raise HTTPException(status_code=409, detail="Individual selective review decision required")
         if reason == "alert_not_found":
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
         if reason.startswith("cannot_update_"):
@@ -359,5 +363,7 @@ async def delete_alert(
     _require_admin(current_user)
     try:
         await use_case.execute(alert_id, tenant_id=current_user.tenant_id)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
+    except ValueError as exc:
+        if str(exc) == "selective_review_decision_required":
+            raise HTTPException(status_code=409, detail="Individual selective review decision required") from exc
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found") from exc

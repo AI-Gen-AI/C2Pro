@@ -7,7 +7,6 @@ observed in an immutable revision. Anything malformed is dropped, never repaired
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import openpyxl
@@ -185,9 +184,10 @@ def test_the_schedule_deviation_points_at_the_original_activity_row() -> None:
     assert provisional is not None and provisional.evidence["sources"] == [
         {"family": "schedule", "document_id": DOC, "revision_id": REV, "source_locator": "Plan!4"}
     ]
+    assert provisional.rule_id == "DET-CRS-SCHDEAD", f"Expected DET-CRS-SCHDEAD, got {provisional.rule_id}"
     clause_id = provisional.source_clause_id
     alert = _provisional_deviation_alert(
-        SimpleNamespace(evidence=provisional.evidence, source_clause_id=clause_id, delta=provisional.delta),
+        provisional,
         [Clause(id=str(clause_id), text="Plazo. La fecha de finalización será el 30 de junio de 2027.", data={})],
     )
     [ref] = alert.evidence.structured_sources

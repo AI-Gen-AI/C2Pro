@@ -51,18 +51,18 @@ export function EvidenceHeader({
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="space-y-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Evidence Viewer</h1>
-            <p className="text-muted-foreground">Project: {projectName}</p>
+            <h1 className="text-3xl font-bold tracking-tight">Visor de evidencias</h1>
+            <p className="text-muted-foreground">Proyecto: {projectName}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-              {documentCount} document{documentCount === 1 ? "" : "s"}
+              {documentCount} {documentCount === 1 ? "documento" : "documentos"}
             </Badge>
             <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-              {entityCount} entities
+              {entityCount} datos extraídos
             </Badge>
             <Badge variant="outline" className="rounded-full bg-background/90 px-3 py-1 shadow-sm">
-              {alertCount} alerts
+              {alertCount} {alertCount === 1 ? "alerta" : "alertas"}
             </Badge>
           </div>
         </div>
@@ -74,14 +74,14 @@ export function EvidenceHeader({
             className="rounded-xl bg-background/95 shadow-sm"
           >
             <RefreshCw className="mr-2 h-4 w-4" />
-            Refresh
+            Actualizar
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" disabled={readOnlyRevision}
                       className="rounded-xl bg-background/95 shadow-sm">
                 <Download className="mr-2 h-4 w-4" />
-                Export
+                Exportar
                 <ChevronDown className="ml-2 h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -91,23 +91,23 @@ export function EvidenceHeader({
             >
               <div className="mb-2 rounded-xl border border-border/70 bg-muted/35 px-3 py-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Export Evidence
+                  Exportar evidencias
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Download the active evidence view.
+                  Descarga la vista de evidencias activa.
                 </p>
               </div>
               <DropdownMenuItem onClick={onExportJson} className="rounded-xl">
                 <FileJson className="mr-2 h-4 w-4" />
-                Export JSON
+                Exportar JSON
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onExportCsv} className="rounded-xl">
                 <Database className="mr-2 h-4 w-4" />
-                Export CSV
+                Exportar CSV
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onExportPdf} className="rounded-xl">
                 <FileText className="mr-2 h-4 w-4" />
-                Export PDF
+                Exportar PDF
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -118,7 +118,7 @@ export function EvidenceHeader({
             disabled={readOnlyRevision}
             className="rounded-xl bg-background/95 shadow-sm"
           >
-            Evidence Templates
+            Plantillas de revisión
           </Button>
           <Button
             variant={splitView ? "default" : "outline"}
@@ -130,7 +130,7 @@ export function EvidenceHeader({
             )}
           >
             <Columns2 className="mr-2 h-4 w-4" />
-            Split View
+            Vista dividida
           </Button>
         </div>
       </div>
