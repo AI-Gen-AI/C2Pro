@@ -107,6 +107,11 @@ complementa al watchdog por dentro del proceso. No es requisito: el watchdog
 cubre el 5xx y la latencia sin depender de Sentry. No se contrata nada para
 esto.
 
+Aviso: `ops/sentry/auth_alert_rules.yaml` y `ops/alert_routing.yml` son
+declaraciones, no configuración viva. Ningún script ni workflow las aplica, así
+que hoy no hay ninguna regla de Sentry activa por esa vía; crearlas es trabajo
+aparte de esta PR.
+
 ## Cómo se ajusta
 
 - Umbrales y reintentos: `Thresholds` en `ops/watchdog/c2pro_watchdog.py`.
