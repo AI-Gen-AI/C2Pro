@@ -20,6 +20,7 @@ from sqlalchemy import text
 from src.core.ai import document_egress as guard
 from src.core.ai.document_egress_policy import EgressBlocked, EgressPath
 from src.core.processing_authority import bound_authority
+from src.projects.adapters.persistence.project_ai_authorization import ProjectAiAuthorization
 from src.projects.adapters.persistence.project_synthetic_declaration import (
     ProjectSyntheticDeclaration,
     ProjectSyntheticDeclarationBusy,
@@ -30,6 +31,7 @@ from tests.integration.analysis.test_n4_document_egress_pg import (
     _KEY,
     _MODEL,
     _prepare,
+    _register_verified_customer_evidence,
     prepare_document_state,
 )
 
@@ -68,7 +70,7 @@ async def _seed_user(tenant_session, tenant, role):
         await session.execute(
             text(
                 "INSERT INTO public.users (id,tenant_id,email,role) "
-                "VALUES (:user,:tenant,:email,CAST(:role AS user_role))"
+                "VALUES (:user,:tenant,:email,CAST(:role AS userrole))"
             ),
             {"user": user, "tenant": tenant, "email": f"{user}@example.test", "role": role},
         )
@@ -85,6 +87,28 @@ async def _declare(tenant_session, *, tenant, project, actor, kind, reason="proy
             reason=reason,
             operator_identity="ops:g2",
         )
+
+
+async def _grant_customer_consent(tenant_session, *, tenant, project, actor):
+    """A send basis that needs no mark: the customer authorization is registered and granted."""
+    async with tenant_session(tenant) as session:
+        reference = await _register_verified_customer_evidence(
+            session, tenant=tenant, project=project
+        )
+        await session.execute(
+            text(
+                "INSERT INTO public.project_ai_admin_assignments (tenant_id,project_id,user_id) "
+                "VALUES (:tenant,:project,:user)"
+            ),
+            {"tenant": tenant, "project": project, "user": actor},
+        )
+        await ProjectAiAuthorization(session).record(
+            tenant=tenant,
+            project=project,
+            actor=actor,
+            customer_authorization_ref=reference,
+        )
+    return reference
 
 
 async def test_marked_project_dispatches_without_customer_authorization_and_the_mark_is_audited(
@@ -123,7 +147,7 @@ async def test_marked_project_dispatches_without_customer_authorization_and_the_
             assert not calls
 
             # 2. Un miembro del proyecto no puede eximirse a sí mismo.
-            member = await _seed_user(tenant_session, authority.tenant_id, "member")
+            member = await _seed_user(tenant_session, authority.tenant_id, "viewer")
             with pytest.raises(ProjectSyntheticDeclarationDenied):
                 await _declare(
                     tenant_session,
@@ -210,7 +234,7 @@ async def test_the_declaration_table_is_append_only(monkeypatch):
     authority, project, engine = await _prepare()
     try:
         _, tenant_session = await prepare_document_state(monkeypatch, authority, project, engine)
-        admin = await _seed_user(tenant_session, authority.tenant_id, "owner")
+        admin = await _seed_user(tenant_session, authority.tenant_id, "admin")
         await _declare(
             tenant_session,
             tenant=authority.tenant_id,
@@ -218,33 +242,40 @@ async def test_the_declaration_table_is_append_only(monkeypatch):
             actor=admin,
             kind=SyntheticDeclarationKind.DECLARE,
         )
-        async with tenant_session(authority.tenant_id) as session:
-            for statement in (
-                "UPDATE public.project_synthetic_data_declarations SET kind='withdraw' "
-                "WHERE tenant_id=:tenant AND project_id=:project",
-                "DELETE FROM public.project_synthetic_data_declarations "
-                "WHERE tenant_id=:tenant AND project_id=:project",
-            ):
-                with pytest.raises(Exception) as refused:
+        for statement in (
+            "UPDATE public.project_synthetic_data_declarations SET kind='withdraw' "
+            "WHERE tenant_id=:tenant AND project_id=:project",
+            "DELETE FROM public.project_synthetic_data_declarations "
+            "WHERE tenant_id=:tenant AND project_id=:project",
+        ):
+            # Cada verbo en su propia transacción: el trigger la aborta al rechazarlo.
+            with pytest.raises(Exception) as refused:
+                async with tenant_session(authority.tenant_id) as session:
                     await session.execute(
                         text(statement),
                         {"tenant": authority.tenant_id, "project": project},
                     )
-                assert "PROJECT_SYNTHETIC_DECLARATION_APPEND_ONLY" in str(refused.value)
-                # El trigger aborta la transacción: se reinicia antes del siguiente verbo.
-                await session.rollback()
+            assert "PROJECT_SYNTHETIC_DECLARATION_APPEND_ONLY" in str(refused.value)
     finally:
         await engine.dispose()
 
 
 async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project(monkeypatch):
-    """La declaración toma el mismo bloqueo que la puerta: no puede colarse en mitad de un envío."""
+    """La declaración toma el mismo bloqueo que la puerta: no puede colarse en mitad de un envío.
+
+    El envío se autoriza por la vía normal (autorización de cliente registrada y concedida), así que
+    el contexto llega al intento de declaración y lo que se demuestra es el interlock, no un bloqueo
+    previo por falta de permiso.
+    """
     authority, project, engine = await _prepare()
     try:
         state, tenant_session = await prepare_document_state(monkeypatch, authority, project, engine)
         monkeypatch.delenv(guard.CORPUS, raising=False)
         monkeypatch.setenv(guard.ATTESTATIONS, _attestation())
         admin = await _seed_user(tenant_session, authority.tenant_id, "admin")
+        await _grant_customer_consent(
+            tenant_session, tenant=authority.tenant_id, project=project, actor=admin
+        )
 
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(
@@ -257,6 +288,8 @@ async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project
                     async with guard.document_wire_guard(
                         endpoint=_ENDPOINT, model=_MODEL, credential=_KEY, store=False
                     ):
+                        # Marcar el proyecto mientras el envío tiene el proyecto bloqueado en
+                        # compartido: el trigger pide bloqueo exclusivo NOWAIT y no puede esperar.
                         with pytest.raises(ProjectSyntheticDeclarationBusy):
                             await _declare(
                                 tenant_session,
@@ -268,5 +301,21 @@ async def test_a_declaration_waits_for_an_in_flight_dispatch_of_the_same_project
                         assert (
                             await client.post(_ENDPOINT, json={"input": state["anonymized_text"]})
                         ).is_success
+        # Fuera del envío, la misma declaración entra: lo que la frenaba era el interlock.
+        await _declare(
+            tenant_session,
+            tenant=authority.tenant_id,
+            project=project,
+            actor=admin,
+            kind=SyntheticDeclarationKind.DECLARE,
+        )
+        async with tenant_session(authority.tenant_id) as session:
+            assert await session.scalar(
+                text(
+                    "SELECT count(*) FROM public.project_synthetic_data_declarations "
+                    "WHERE tenant_id=:tenant AND project_id=:project"
+                ),
+                {"tenant": authority.tenant_id, "project": project},
+            ) == 1
     finally:
         await engine.dispose()

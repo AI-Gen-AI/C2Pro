@@ -60,7 +60,7 @@ CREATE FUNCTION public.enforce_project_synthetic_declaration_authority() RETURNS
           -- must not be able to exempt their own project from the customer authorization.
           PERFORM 1 FROM public.users u
             WHERE u.tenant_id = NEW.tenant_id AND u.id = NEW.actor_id
-              AND u.is_active AND u.role::text IN ('admin','owner')
+              AND u.is_active AND u.role::text = 'admin'
             FOR SHARE OF u NOWAIT;
           IF NOT FOUND THEN
             RAISE EXCEPTION USING ERRCODE = 'insufficient_privilege',

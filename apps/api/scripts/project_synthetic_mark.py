@@ -126,7 +126,7 @@ async def _actor_is_tenant_admin(session: Any, plan: Plan) -> bool:
             """
             SELECT 1 FROM public.users
             WHERE tenant_id = :tenant AND id = :actor
-              AND is_active AND role::text IN ('admin','owner')
+              AND is_active AND role::text = 'admin'
             """
         ),
         {"tenant": plan.tenant_id, "actor": plan.actor_id},
