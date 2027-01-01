@@ -71,7 +71,7 @@ class _FakeRedis:
 def _install_client(monkeypatch, client: _FakeRedis) -> list[_FakeRedis]:
     built: list[_FakeRedis] = []
 
-    def factory() -> _FakeRedis:
+    def factory(url: str) -> _FakeRedis:
         built.append(client)
         return client
 
@@ -97,7 +97,7 @@ def test_two_consecutive_beats_use_and_close_a_client_each(monkeypatch) -> None:
     clients = [_FakeRedis(), _FakeRedis()]
     built: list[_FakeRedis] = []
 
-    def factory() -> _FakeRedis:
+    def factory(url: str) -> _FakeRedis:
         client = clients[len(built)]
         built.append(client)
         return client
