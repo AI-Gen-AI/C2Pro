@@ -25,8 +25,8 @@ const DESKTOP = { width: 1440, height: 900 };
 const MOBILE = { width: 390, height: 844 };
 
 const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
-const projectName = `Capturas piloto ${runTag}`;
-const projectCode = `CP${runTag}`;
+const projectName = (kind: string): string => `Capturas piloto ${kind} ${runTag}`;
+const projectCode = (kind: string): string => `CP${kind.slice(0, 2).toUpperCase()}${runTag}`;
 
 // La IA real tarda: se da margen de sobra a cada documento.
 const DOCUMENT_BUDGET_MS = 900_000;
