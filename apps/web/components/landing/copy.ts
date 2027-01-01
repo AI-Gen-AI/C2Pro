@@ -63,6 +63,10 @@ export type LandingCopy = {
     workspace: string;
     microTag: string;
     localeSwitch: NavItem;
+    primaryNavLabel: string;
+    mobileNavLabel: string;
+    menuLabel: string;
+    closeMenuLabel: string;
   };
   hero: {
     badge: string;
@@ -176,6 +180,10 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       workspace: "Ir al workspace",
       microTag: "un producto AI-Gen",
       localeSwitch: { label: "EN", href: "/en" },
+      primaryNavLabel: "Principal",
+      mobileNavLabel: "Principal móvil",
+      menuLabel: "Menú",
+      closeMenuLabel: "Cerrar menú",
     },
     hero: {
       badge: "Programa piloto · en validación",
@@ -385,6 +393,10 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
       workspace: "Go to workspace",
       microTag: "an AI-Gen product",
       localeSwitch: { label: "ES", href: "/" },
+      primaryNavLabel: "Main",
+      mobileNavLabel: "Main mobile",
+      menuLabel: "Menu",
+      closeMenuLabel: "Close menu",
     },
     hero: {
       badge: "Pilot program · in validation",
