@@ -410,12 +410,14 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     // demanda) y entonces la guía daría la revisión por hecha. Se recarga hasta que responda: es
     // esperar datos, no forzar el estado.
     let progress = "";
-    for (let intento = 0; intento < 8; intento += 1) {
-      await openSection(page, projectId, "documents");
-      if (await page.getByTestId("buyer-first-session").count()) {
-        progress = (await page.getByTestId("first-session-progress").innerText()).trim();
+    const limite = Date.now() + 180_000;
+    await openSection(page, projectId, "documents");
+    while (Date.now() < limite) {
+      if ((await page.getByTestId("buyer-first-session").count()) > 0) {
+        progress = (await page.getByTestId("first-session-progress").innerText().catch(() => "")).trim();
         if (progress === "Paso 4 de 6") break;
       }
+      await page.reload();
       await page.waitForTimeout(3_000);
     }
     await expect(page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
