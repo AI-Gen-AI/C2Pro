@@ -5,24 +5,33 @@ API that does not answer. Nothing answered for beat: if the scheduler service
 stopped, no periodic task ran and the system looked quiet instead of broken
 (deadline re-evaluation, snapshot retention, the HITL reconcilers).
 
-Beat now stamps a key in the shared cache every minute and
-``GET /health/scheduler`` reads its age. The task initialises the cache when the
-process has not done it yet, which is the normal case in a Celery worker: only
-the API runs the lifespan that calls ``init_cache()``, so without this the beat
-was stamped nowhere and the probe reported a stopped scheduler while beat was
-running. A no-op when the cache cannot be reached: the probe then reports
-``not_configured`` instead of inventing a failure.
+Beat stamps a key in the shared cache every minute and ``GET /health/scheduler``
+reads its age.
+
+Two things this module deliberately does not do, both learned the hard way:
+
+* It does not use the shared cache singleton. ``run_async_db_task`` runs every
+  task in its own ``asyncio.run`` and closes the loop afterwards, so a client
+  created in one beat is bound to a dead loop by the next one. Each call builds
+  its own client and closes it inside the same loop.
+* It does not accept an in-memory fallback. ``CacheService`` keeps a local copy
+  when Redis fails, so a write can succeed without anything reaching the shared
+  cache; a stamp only this worker can see is not a heartbeat, and reporting one
+  would hide exactly the outage the probe exists to catch. The write is read
+  back, and anything short of Redis confirming the same bytes returns ``False``.
 """
 
 from __future__ import annotations
 
+import json
 import socket
 from datetime import UTC, datetime
 from typing import Any
 
+import redis.asyncio as redis
 import structlog
 
-from src.core.cache import get_cache_service, init_cache
+from src.config import settings
 from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
 
@@ -41,20 +50,49 @@ def build_heartbeat(*, moment: datetime | None = None, host: str | None = None) 
     return {"at": stamp.isoformat(), "host": host or socket.gethostname()}
 
 
-async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
-    """Store the heartbeat. Returns False when no cache can be reached."""
+def _redis_client() -> redis.Redis:
+    """A client owned by this task's event loop. Never the shared singleton."""
 
-    cache = get_cache_service()
-    if cache is None:
-        # A Celery worker never runs the API lifespan, so the singleton is unset
-        # there and the beat used to be dropped silently.
+    return redis.from_url(
+        settings.redis_url,
+        decode_responses=False,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+    )
+
+
+def _serialise(payload: dict[str, str]) -> bytes:
+    """Same encoding as ``CacheService.set_json``, so the probe can read it."""
+
+    return json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+async def write_heartbeat(payload: dict[str, str] | None = None) -> bool:
+    """Store the heartbeat in the shared cache. True only when Redis confirms it."""
+
+    if not getattr(settings, "redis_url", None):
+        logger.warning("scheduler_heartbeat_cache_unconfigured")
+        return False
+
+    value = _serialise(payload or build_heartbeat())
+    try:
+        client = _redis_client()
+    except Exception as exc:  # noqa: BLE001 - the probe must stay honest, never crash beat
+        logger.warning("scheduler_heartbeat_cache_unavailable", error=str(exc))
+        return False
+    try:
+        await client.set(HEARTBEAT_CACHE_KEY, value, ex=HEARTBEAT_TTL_SECONDS)
+        stored = await client.get(HEARTBEAT_CACHE_KEY)
+        return stored == value
+    except Exception as exc:  # noqa: BLE001 - the probe must stay honest, never crash beat
+        logger.warning("scheduler_heartbeat_cache_unavailable", error=str(exc))
+        return False
+    finally:
         try:
-            cache = await init_cache()
-        except Exception as exc:  # noqa: BLE001 - the probe must stay honest, never crash beat
-            logger.warning("scheduler_heartbeat_cache_unavailable", error=str(exc))
-            return False
-    await cache.set_json(HEARTBEAT_CACHE_KEY, payload or build_heartbeat(), HEARTBEAT_TTL_SECONDS)
-    return True
+            await client.close()
+            await client.connection_pool.disconnect()
+        except Exception:  # noqa: BLE001 - a failed close must not fail the beat
+            logger.warning("scheduler_heartbeat_cache_close_failed")
 
 
 @celery_app.task(name="ops.heartbeat")

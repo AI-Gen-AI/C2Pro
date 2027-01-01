@@ -6,6 +6,7 @@ to notice that the scheduler service stopped without a task ever running.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,61 +37,104 @@ def test_build_heartbeat_carries_timestamp_and_host() -> None:
     assert payload == {"at": moment.isoformat(), "host": "scheduler-1"}
 
 
+class _FakePool:
+    def __init__(self) -> None:
+        self.disconnected = False
+
+    async def disconnect(self) -> None:
+        self.disconnected = True
+
+
+class _FakeRedis:
+    """Stands in for the loop-bound client the task builds for itself."""
+
+    def __init__(self, *, fail_set: bool = False, drop_write: bool = False) -> None:
+        self.store: dict[str, bytes] = {}
+        self.fail_set = fail_set
+        self.drop_write = drop_write
+        self.closed = False
+        self.connection_pool = _FakePool()
+
+    async def set(self, key: str, value: bytes, ex: int | None = None) -> None:
+        if self.fail_set:
+            raise ConnectionError("redis unreachable")
+        if not self.drop_write:
+            self.store[key] = value
+
+    async def get(self, key: str) -> bytes | None:
+        return self.store.get(key)
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _install_client(monkeypatch, client: _FakeRedis) -> list[_FakeRedis]:
+    built: list[_FakeRedis] = []
+
+    def factory() -> _FakeRedis:
+        built.append(client)
+        return client
+
+    monkeypatch.setattr(ops_heartbeat, "_redis_client", factory)
+    return built
+
+
 @pytest.mark.asyncio
-async def test_write_heartbeat_stores_the_payload_with_a_ttl(monkeypatch) -> None:
-    cache = _FakeCache()
-    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: cache)
+async def test_write_heartbeat_stores_and_confirms_the_payload(monkeypatch) -> None:
+    client = _FakeRedis()
+    _install_client(monkeypatch, client)
     payload = {"at": "2027-01-01T09:00:00+00:00", "host": "scheduler-1"}
 
     assert await ops_heartbeat.write_heartbeat(payload) is True
-    assert cache.written == [
-        (ops_heartbeat.HEARTBEAT_CACHE_KEY, payload, ops_heartbeat.HEARTBEAT_TTL_SECONDS)
-    ]
+    assert client.store[ops_heartbeat.HEARTBEAT_CACHE_KEY] == ops_heartbeat._serialise(payload)
+    assert client.closed is True
+    assert client.connection_pool.disconnected is True
+
+
+def test_two_consecutive_beats_use_and_close_a_client_each(monkeypatch) -> None:
+    """The real boundary: every task runs in its own asyncio.run loop."""
+
+    clients = [_FakeRedis(), _FakeRedis()]
+    built: list[_FakeRedis] = []
+
+    def factory() -> _FakeRedis:
+        client = clients[len(built)]
+        built.append(client)
+        return client
+
+    monkeypatch.setattr(ops_heartbeat, "_redis_client", factory)
+
+    assert asyncio.run(ops_heartbeat.write_heartbeat()) is True
+    assert asyncio.run(ops_heartbeat.write_heartbeat()) is True
+    assert built == clients
+    assert all(client.closed for client in clients)
 
 
 @pytest.mark.asyncio
-async def test_write_heartbeat_initialises_the_cache_in_a_worker(monkeypatch) -> None:
-    cache = _FakeCache()
-    initialised: list[bool] = []
+async def test_write_heartbeat_reports_false_when_redis_rejects_the_write(monkeypatch) -> None:
+    client = _FakeRedis(fail_set=True)
+    _install_client(monkeypatch, client)
 
-    async def fake_init_cache() -> _FakeCache:
-        initialised.append(True)
-        return cache
-
-    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
-    monkeypatch.setattr(ops_heartbeat, "init_cache", fake_init_cache)
-    payload = {"at": "2027-01-01T09:00:00+00:00", "host": "scheduler-1"}
-
-    assert await ops_heartbeat.write_heartbeat(payload) is True
-    assert initialised == [True]
-    assert cache.written == [
-        (ops_heartbeat.HEARTBEAT_CACHE_KEY, payload, ops_heartbeat.HEARTBEAT_TTL_SECONDS)
-    ]
+    assert await ops_heartbeat.write_heartbeat() is False
+    assert client.closed is True
 
 
 @pytest.mark.asyncio
-async def test_write_heartbeat_keeps_an_existing_cache(monkeypatch) -> None:
-    cache = _FakeCache()
-    initialised: list[bool] = []
+async def test_write_heartbeat_reports_false_when_the_write_never_reaches_redis(monkeypatch) -> None:
+    """No in-memory fallback: a stamp nobody else can read is not a heartbeat."""
 
-    async def fake_init_cache() -> _FakeCache:
-        initialised.append(True)
-        return cache
+    client = _FakeRedis(drop_write=True)
+    _install_client(monkeypatch, client)
 
-    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: cache)
-    monkeypatch.setattr(ops_heartbeat, "init_cache", fake_init_cache)
-
-    assert await ops_heartbeat.write_heartbeat() is True
-    assert initialised == []
+    assert await ops_heartbeat.write_heartbeat() is False
 
 
 @pytest.mark.asyncio
-async def test_write_heartbeat_reports_false_when_the_cache_cannot_be_reached(monkeypatch) -> None:
-    async def failing_init_cache() -> _FakeCache:
-        raise OSError("redis unreachable")
+async def test_write_heartbeat_reports_false_without_a_redis_url(monkeypatch) -> None:
+    class _NoRedis:
+        redis_url = None
 
-    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
-    monkeypatch.setattr(ops_heartbeat, "init_cache", failing_init_cache)
+    monkeypatch.setattr(ops_heartbeat, "settings", _NoRedis())
 
     assert await ops_heartbeat.write_heartbeat() is False
 
