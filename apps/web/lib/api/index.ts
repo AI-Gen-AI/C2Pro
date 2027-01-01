@@ -245,151 +245,17 @@ async function resolveUploadBaseUrl(): Promise<string> {
   return env.API_BASE_URL;
 }
 
-/** Cuántas veces se pregunta al servidor si la subida llegó antes de darla por fallida. */
-const UPLOAD_RECONCILE_ATTEMPTS = 4;
-/** Espera entre consultas: el servidor puede tardar unos segundos en guardar el documento. */
-const UPLOAD_RECONCILE_DELAY_MS = 1_200;
-
 /**
- * Tope de cuerpo del proxy del mismo origen (funciones serverless de Vercel, ~4,5 MB). Por encima
- * de esto la subida tiene que ir directa al backend, y entonces depende de que su CORS permita el
- * origen del frontend.
- */
-export const PROXY_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
-
-/** Lo que se le dice a la persona cuando la subida no se pudo confirmar. Nunca en inglés. */
-export const UPLOAD_UNCONFIRMED_MESSAGE =
-  "No se pudo completar la subida: el servidor no respondió y el archivo no aparece en el registro del proyecto. Inténtalo de nuevo.";
-
-/**
- * Lo que se le dice cuando NO se puede comprobar el registro: sin comprobación fiable no se puede
- * afirmar ni que la subida llegó ni que falló, y reintentar a ciegas duplicaría el documento.
+ * Lo que se le dice a la persona cuando la subida se quedó sin respuesta.
+ *
+ * No se reintenta y no se da por aceptada: sin respuesta no se sabe si el servidor guardó el
+ * archivo, reintentar puede crear un documento duplicado y dar por buena la subida podría atribuirse
+ * el documento de otra operación con el mismo nombre. Se pide revisar la lista, que se refresca.
  */
 export const UPLOAD_UNKNOWN_STATE_MESSAGE =
-  "No sabemos si la subida llegó: el servidor no respondió y no hemos podido comprobar el registro del proyecto. Revisa la lista de documentos antes de volver a subir el archivo.";
-
-/** El registro se lee por páginas: la lista del backend no tiene orden ni filtro por nombre. */
-const UPLOAD_REGISTER_PAGE_SIZE = 100;
-const UPLOAD_REGISTER_MAX_PAGES = 10;
-
-type UploadedDocumentSummary = {
-  id: string;
-  filename: string;
-  document_type?: string | null;
-  file_size_bytes?: number | null;
-};
-
-function waitForReconciliation(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Los documentos del proyecto, leídos con la misma identidad y el mismo camino que la subida.
- * `null` cuando no se pudo leer: entonces no se reconcilia nada, porque sin la lista no se puede
- * distinguir un documento recién guardado de uno que ya estaba.
- */
-async function listProjectDocumentsForUpload(
-  baseUrl: string,
-  projectId: string,
-  headers: Record<string, string>,
-): Promise<UploadedDocumentSummary[] | null> {
-  const documents: UploadedDocumentSummary[] = [];
-  try {
-    for (let page = 0; page < UPLOAD_REGISTER_MAX_PAGES; page += 1) {
-      const query = `skip=${page * UPLOAD_REGISTER_PAGE_SIZE}&limit=${UPLOAD_REGISTER_PAGE_SIZE}`;
-      const response = await fetch(`${baseUrl}/projects/${projectId}/documents?${query}`, {
-        headers,
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        return null;
-      }
-      const payload = (await response.json()) as {
-        items?: UploadedDocumentSummary[];
-        total_count?: number;
-      };
-      const items = payload.items ?? [];
-      documents.push(...items);
-      const total = typeof payload.total_count === "number" ? payload.total_count : null;
-      const reachedEnd = items.length < UPLOAD_REGISTER_PAGE_SIZE;
-      if (reachedEnd || (total !== null && documents.length >= total)) {
-        break;
-      }
-    }
-    return documents;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * El navegador perdió la respuesta de la subida (un `fetch` que se rechaza sin código HTTP,
- * «Failed to fetch»). El servidor pudo aceptarla y guardar el archivo igualmente, así que no se
- * puede afirmar que falló: se pregunta al servidor por el documento que esa subida habría creado.
- * Devuelve el documento sólo si es nuevo respecto de la foto tomada antes de subir, con el mismo
- * nombre y el mismo tamaño; si no aparece, `null` y quien llama informa del fallo.
- */
-async function reconcileUploadWithoutResponse(options: {
-  registerBaseUrl: string;
-  projectId: string;
-  headers: Record<string, string>;
-  fileName: string;
-  fileSize: number;
-  documentType: DocumentType;
-  knownDocumentIds: Set<string>;
-}): Promise<ReconcileOutcome> {
-  const { registerBaseUrl, projectId, headers, fileName, fileSize, documentType, knownDocumentIds } =
-    options;
-
-  for (let attempt = 0; attempt < UPLOAD_RECONCILE_ATTEMPTS; attempt += 1) {
-    await waitForReconciliation(UPLOAD_RECONCILE_DELAY_MS);
-    const documents = await listProjectDocumentsForUpload(registerBaseUrl, projectId, headers);
-    if (!documents) {
-      continue;
-    }
-    const match = documents.find(
-      (document) =>
-        !knownDocumentIds.has(document.id) &&
-        document.filename === fileName &&
-        (document.document_type == null || document.document_type === documentType) &&
-        (typeof document.file_size_bytes !== "number" || document.file_size_bytes === fileSize),
-    );
-    if (match) {
-      return { kind: "found", document: { id: match.id, task_id: null } };
-    }
-  }
-
-  // Se pudo leer el registro y el documento no está: la subida no llegó.
-  const register = await listProjectDocumentsForUpload(registerBaseUrl, projectId, headers);
-  return register ? { kind: "absent" } : { kind: "unknown" };
-}
+  "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.";
 
 type UploadedDocument = { id: string; task_id: string | null };
-
-type ReconcileOutcome =
-  | { kind: "found"; document: UploadedDocument }
-  | { kind: "absent" }
-  | { kind: "unknown" };
-
-type UploadStep =
-  | { kind: "accepted"; document: UploadedDocument }
-  | { kind: "response"; response: Response };
-
-type UploadContext = {
-  projectId: string;
-  file: File;
-  documentType: DocumentType;
-  headers: Record<string, string>;
-  formData: FormData;
-  uploadBaseUrl: string;
-  uploadUrl: string;
-  knownDocuments: UploadedDocumentSummary[] | null;
-};
-
-/** El proxy del mismo origen, sólo si la aplicación lo usa (base relativa). */
-function sameOriginUploadBaseUrl(): string | null {
-  return /^https?:\/\//i.test(env.API_BASE_URL) ? null : env.API_BASE_URL;
-}
 
 function postUpload(
   url: string,
@@ -397,94 +263,6 @@ function postUpload(
   body: FormData,
 ): Promise<Response> {
   return fetch(url, { method: "POST", headers, body });
-}
-
-/**
- * La petición se quedó sin respuesta (red o CORS). Orden: primero se pregunta al servidor si el
- * documento existe (pudo guardarlo igualmente); si no existe y el archivo cabe, se reintenta por
- * el proxy del mismo origen, que no depende del CORS del backend. Nunca se reintenta antes de
- * comprobar: eso crearía un duplicado.
- */
-async function recoverUploadWithoutResponse(
-  context: UploadContext,
-  canRetryThroughProxy: boolean,
-  recoveryHeaders: Record<string, string>,
-): Promise<UploadStep> {
-  // El registro se lee por el camino que no depende del CORS del backend (el proxy del mismo
-  // origen); si no hay proxy, por el mismo camino que la subida.
-  const registerBaseUrl = sameOriginUploadBaseUrl() ?? context.uploadBaseUrl;
-
-  if (context.knownDocuments === null) {
-    // Sin foto previa no hay forma de distinguir el documento de esta subida de uno anterior.
-    throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE);
-  }
-
-  const outcome = await reconcileUploadWithoutResponse({
-    registerBaseUrl,
-    projectId: context.projectId,
-    headers: recoveryHeaders,
-    fileName: context.file.name,
-    fileSize: context.file.size,
-    documentType: context.documentType,
-    knownDocumentIds: new Set(context.knownDocuments.map((document) => document.id)),
-  });
-
-  if (outcome.kind === "found") {
-    return { kind: "accepted", document: outcome.document };
-  }
-  if (outcome.kind === "unknown") {
-    // No se pudo comprobar: reintentar a ciegas duplicaría el documento ya guardado.
-    throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE);
-  }
-
-  const proxyBaseUrl = sameOriginUploadBaseUrl();
-  if (!canRetryThroughProxy || proxyBaseUrl === null) {
-    throw new Error(UPLOAD_UNCONFIRMED_MESSAGE);
-  }
-  try {
-    const response = await postUpload(
-      `${proxyBaseUrl}/projects/${context.projectId}/documents`,
-      recoveryHeaders,
-      context.formData,
-    );
-    return { kind: "response", response };
-  } catch (error) {
-    throw new Error(UPLOAD_UNCONFIRMED_MESSAGE, { cause: error });
-  }
-}
-
-/** Un 401 de un token caducado: se refresca una vez y se repite con las mismas cabeceras. */
-async function replayUploadAfterRefresh(
-  context: UploadContext,
-  requestKey: string,
-  canRetryThroughProxy: boolean,
-): Promise<UploadStep> {
-  const outcome = await refreshAuthToken(requestKey);
-  if (outcome.kind === "stale") {
-    // The user/org changed since this upload was sent: never replay it under another identity.
-    throw new AuthContextChangedError();
-  }
-  if (outcome.kind !== "ok") {
-    return {
-      kind: "response",
-      response: await postUpload(context.uploadUrl, context.headers, context.formData),
-    };
-  }
-
-  // El token nuevo es el que vale: la recuperación no puede ir con el caducado de context.headers.
-  const refreshedHeaders = { ...context.headers, Authorization: `Bearer ${outcome.token}` };
-  try {
-    const response = await postUpload(context.uploadUrl, refreshedHeaders, context.formData);
-    if (response.status === 401 && requestKey !== getAuthContextKey()) {
-      throw new AuthContextChangedError();
-    }
-    return { kind: "response", response };
-  } catch (error) {
-    if (error instanceof AuthContextChangedError) {
-      throw error;
-    }
-    return recoverUploadWithoutResponse(context, canRetryThroughProxy, refreshedHeaders);
-  }
 }
 
 async function throwUploadFailure(
@@ -548,49 +326,41 @@ export async function uploadDocument(
   }
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
-  const proxyBaseUrl = sameOriginUploadBaseUrl();
-  const context: UploadContext = {
-    projectId,
-    file,
-    documentType,
-    headers,
-    formData,
-    uploadBaseUrl,
-    uploadUrl: `${uploadBaseUrl}/projects/${projectId}/documents`,
-    // Foto del registro ANTES de subir, por el camino que no depende del CORS del backend (el
-    // proxy del mismo origen): si el navegador pierde la respuesta, el documento que haya creado
-    // esta subida se reconoce por no estar en esta lista.
-    knownDocuments: await listProjectDocumentsForUpload(
-      proxyBaseUrl ?? uploadBaseUrl,
-      projectId,
-      headers,
-    ),
-  };
-  const canRetryThroughProxy =
-    proxyBaseUrl !== null &&
-    uploadBaseUrl !== proxyBaseUrl &&
-    file.size <= PROXY_UPLOAD_MAX_BYTES;
+  const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
 
   let response: Response;
   try {
-    response = await postUpload(context.uploadUrl, headers, formData);
-  } catch {
-    // Sin código HTTP: la petición no obtuvo respuesta. El servidor pudo aceptarla igualmente.
-    const recovered = await recoverUploadWithoutResponse(context, canRetryThroughProxy, headers);
-    if (recovered.kind === "accepted") {
-      return recovered.document;
-    }
-    response = recovered.response;
+    response = await postUpload(uploadUrl, headers, formData);
+  } catch (error) {
+    // Sin código HTTP no se sabe qué pasó en el servidor. No se reintenta (duplicaría el
+    // documento si la primera sí se guardó) ni se da por aceptada (podría ser el documento de
+    // otra subida con el mismo nombre).
+    throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause: error });
   }
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
   if (response.status === 401 && !hasExplicitCredentials) {
-    const step = await replayUploadAfterRefresh(context, requestKey, canRetryThroughProxy);
-    if (step.kind === "accepted") {
-      return step.document;
+    const outcome = await refreshAuthToken(requestKey);
+    if (outcome.kind === "stale") {
+      // The user/org changed since this upload was sent: never replay it under another identity.
+      throw new AuthContextChangedError();
     }
-    response = step.response;
+    if (outcome.kind === "ok") {
+      // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
+      try {
+        response = await postUpload(
+          uploadUrl,
+          { ...headers, Authorization: `Bearer ${outcome.token}` },
+          formData,
+        );
+      } catch (error) {
+        throw new Error(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause: error });
+      }
+      if (response.status === 401 && requestKey !== getAuthContextKey()) {
+        throw new AuthContextChangedError();
+      }
+    }
   }
 
   if (!response.ok) {
