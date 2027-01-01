@@ -371,6 +371,52 @@ describe("Plan de compras", () => {
     expect(list.getByRole("article", { name: /^COM-01/ })).toBeVisible();
   });
 
+  it("marks an estimated limit in the WBS coverage and never calls it overdue", async () => {
+    const estimated = { ...saved, id: "estimated", reference: "COM-20" };
+    mock.load.mockResolvedValue({
+      ...project,
+      packages: [estimated],
+      deadlines: [
+        {
+          package_id: "estimated",
+          buy_by: "2026-12-24",
+          is_estimate: true,
+          days_remaining: -2,
+          band: "late",
+          purchased: false,
+          missing_reason: null,
+        },
+      ],
+      coverage: [
+        {
+          node_id: "approved-node",
+          code: "1.2",
+          name: "Montaje",
+          depth: 1,
+          state: "pending",
+          package_ids: ["estimated"],
+          outstanding_package_ids: ["estimated"],
+          first_open_package_id: "estimated",
+        },
+      ],
+    });
+    const user = start();
+    await screen.findByRole("list", { name: "Paquetes de compra" });
+    await user.click(
+      screen.getByRole("button", { name: "Ver cobertura por WBS" }),
+    );
+    const panel = within(
+      screen.getByRole("region", { name: "Cobertura por WBS" }),
+    );
+    await user.click(panel.getByText("1.2 · Montaje"));
+
+    const limit = panel.getByText(/Próximo límite:/).closest("p");
+    expect(limit).toHaveTextContent("Estimado");
+    expect(limit).not.toHaveTextContent("Vencido");
+    // La misma marca en la lista de paquetes pendientes de la rama.
+    expect(panel.getAllByText("Estimado").length).toBeGreaterThanOrEqual(2);
+  });
+
   it("does not offer creation from a WBS draft", async () => {
     mock.wbs.mockReturnValue({ authority: { approved: false }, items: nodes });
     start();

@@ -152,6 +152,7 @@ function CoverageRow({
     ? packages.get(first.package_id)?.reference
     : undefined;
   const overdue = (first?.days_remaining ?? 0) < 0;
+  const estimated = isEstimatedLimit(first);
   return (
     <details
       className="min-w-0 px-3 py-2 text-sm"
@@ -173,12 +174,19 @@ function CoverageRow({
         {first?.buy_by && reference ? (
           <p
             className={
-              overdue ? "font-semibold text-red-800" : "text-muted-foreground"
+              overdue && !estimated
+                ? "font-semibold text-red-800"
+                : "text-muted-foreground"
             }
           >
-            {overdue ? "Vencido" : "Próximo límite"}:{" "}
-            <TimeStamp date={first.buy_by} /> ({reference}) ·{" "}
-            {remaining(first.days_remaining)}
+            {overdue && !estimated ? "Vencido" : "Próximo límite"}:{" "}
+            <TimeStamp date={first.buy_by} /> ({reference})
+            {estimated ? (
+              <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                Estimado
+              </span>
+            ) : null}{" "}
+            · {remaining(first.days_remaining)}
           </p>
         ) : node.outstanding_package_ids.length > 0 ? (
           <p className="text-muted-foreground">
@@ -196,6 +204,11 @@ function CoverageRow({
                   {date ? (
                     <>
                       <TimeStamp date={date} />
+                      {isEstimatedLimit(deadlines.get(id)) ? (
+                        <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                          Estimado
+                        </span>
+                      ) : null}
                       {remaining(deadlines.get(id)?.days_remaining)
                         ? ` (${remaining(deadlines.get(id)?.days_remaining)})`
                         : null}
