@@ -127,7 +127,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit to deploy (default: the head of the ref the dispatch runs on)"
+        description: "Commit sha to deploy, full or abbreviated (default: the head of the ref the dispatch runs on)"
         required: false
         type: string
 
@@ -177,6 +177,13 @@ jobs:
         run: |
           set -euo pipefail
           raw="${REQUESTED_SHA:-$GITHUB_SHA}"
+          # $raw is written to $GITHUB_OUTPUT below, so it has to be a commit id
+          # and nothing else: a newline or an '=' in the input would append extra
+          # outputs and steer the deploy. Full or abbreviated sha only.
+          if [[ ! "$raw" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::The sha input is not a commit id (${#raw} characters). Give a full or abbreviated commit sha, not a branch or tag name."
+            exit 1
+          fi
           if [ "${ENABLED:-}" != "true" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "raw=$raw" >> "$GITHUB_OUTPUT"
@@ -320,14 +327,18 @@ jobs:
 
       - name: Require the commit to be on integration/journey-v1
         if: steps.switch.outputs.deploy == 'true'
+        env:
+          TARGET_SHA: ${{ steps.normalize.outputs.sha }}
         run: |
           set -euo pipefail
+          # The commit that gets deployed is the normalized one, not HEAD: a short
+          # sha in the input is checked out as-is, so HEAD is not the target.
           git fetch --quiet origin "$PILOT_BRANCH"
-          if ! git merge-base --is-ancestor HEAD "origin/$PILOT_BRANCH"; then
-            echo "::error::$(git rev-parse HEAD) is not on $PILOT_BRANCH; the pilot only deploys integrated commits."
+          if ! git merge-base --is-ancestor "$TARGET_SHA" "origin/$PILOT_BRANCH"; then
+            echo "::error::$TARGET_SHA is not on $PILOT_BRANCH; the pilot only deploys integrated commits."
             exit 1
           fi
-          echo "$(git rev-parse HEAD) is on $PILOT_BRANCH."
+          echo "$TARGET_SHA is on $PILOT_BRANCH."
 
       - name: Wait for green CI on this exact commit
         if: steps.switch.outputs.deploy == 'true'
