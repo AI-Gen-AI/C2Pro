@@ -6,13 +6,14 @@ Physical pages must be bound to the exact N2 projection before generation.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 from hashlib import sha256
@@ -70,6 +71,18 @@ if TYPE_CHECKING:
     from src.analysis.application.n4_incremental_runner import N4RunOutcome
 
 _log = logging.getLogger(__name__)
+
+
+@contextlib.contextmanager
+def _timed_step(step: str, **fields: object) -> Iterator[None]:
+    """Structured duration log for pre-provider steps (diagnoses silent gaps)."""
+    t0 = time.monotonic()
+    try:
+        yield
+    finally:
+        _log.info("n4_global_review_step", extra={
+            "step": step, "duration_ms": int((time.monotonic() - t0) * 1000), **fields,
+        })
 _SEVERITY = {"CRITICA": "CRITICAL", "ALTA": "HIGH", "MEDIA": "MEDIUM", "BAJA": "LOW"}
 _SLUG = re.compile(r"[a-z0-9_]+")
 
@@ -240,10 +253,11 @@ class TimedReviewProvider:
         self, *, system_prompt: str, user_prompt: str,
         output_schema: type[BaseModel], model: str, max_output_tokens: int,
     ) -> int:
-        counted = await asyncio.wait_for(self.provider.count_tokens(
-            system_prompt=system_prompt, user_prompt=user_prompt,
-            output_schema=output_schema, model=model, max_output_tokens=max_output_tokens,
-        ), timeout=self.timeout_s)
+        with _timed_step("token_count", model=model, prompt_chars=len(system_prompt) + len(user_prompt)):
+            counted = await asyncio.wait_for(self.provider.count_tokens(
+                system_prompt=system_prompt, user_prompt=user_prompt,
+                output_schema=output_schema, model=model, max_output_tokens=max_output_tokens,
+            ), timeout=self.timeout_s)
         if counted > self.max_input_tokens or counted + max_output_tokens > self.route.context_tokens:
             raise ReviewInputLimitExceeded("global review exceeds configured input/context limit")
         return counted
@@ -619,14 +633,16 @@ async def run_global_review(
     from src.analysis.application.n4_incremental_runner import N4RunOutcome
 
     started = time.monotonic()
-    if provider.route != settings.route or "".join(pages.text) != source:
-        raise GlobalReviewBlocked("global route or physical pages differ from pinned input")
-    if ledger.per_call_cap_usd != call_cap or ledger.source_sha != sha256(source.encode()).hexdigest():
-        raise GlobalReviewBlocked("global ledger cap or source differs from pinned input")
-    original.validate_projection(source, pages)
-    version = prompt_version(playbook)
-    system = build_system_prompt(playbook)
-    user = build_user_prompt(document_label="Documento contractual", pages=list(pages.text))
+    with _timed_step("source_page_validation", source_chars=len(source), pages=len(pages.text)):
+        if provider.route != settings.route or "".join(pages.text) != source:
+            raise GlobalReviewBlocked("global route or physical pages differ from pinned input")
+        if ledger.per_call_cap_usd != call_cap or ledger.source_sha != sha256(source.encode()).hexdigest():
+            raise GlobalReviewBlocked("global ledger cap or source differs from pinned input")
+        original.validate_projection(source, pages)
+    with _timed_step("prompt_build"):
+        version = prompt_version(playbook)
+        system = build_system_prompt(playbook)
+        user = build_user_prompt(document_label="Documento contractual", pages=list(pages.text))
     config = sha256(json.dumps({
         "engine": "review_global_v1", "prompt_version": version,
         "verification_contract": "wp4.1",
@@ -647,10 +663,11 @@ async def run_global_review(
         "initial_output_tokens": settings.initial_output_tokens, "timeout_s": settings.timeout_s,
         "run_cap": str(run_cap), "call_cap": str(call_cap),
     }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    run_id = await ledger.create_global_run(
-        model_safe_text=source, project_id=project_id, config_sha256=config,
-        budget_cap_usd=run_cap,
-    )
+    with _timed_step("ledger_create_run"):
+        run_id = await ledger.create_global_run(
+            model_safe_text=source, project_id=project_id, config_sha256=config,
+            budget_cap_usd=run_cap,
+        )
     task = ReviewTask(run_id, ledger.authority.document_id, "n4-global-coverage", settings.route.model, version)
     service = ReviewService(
         TimedReviewProvider(provider, settings.timeout_s, settings.max_input_tokens), ledger,

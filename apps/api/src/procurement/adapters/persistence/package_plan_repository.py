@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.procurement.domain.package_cost_summary import to_cents
+
 _CURRENT_WBS = """
 WITH current_wbs AS (
                 SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
@@ -21,10 +23,21 @@ _PACKAGE_ROWS = """
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
-                   p.route_order_evidence_origin, p.route_order_evidence_ref, p.critical,
-                   (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
-                    WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
-                       AS lead_days,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   -- El plazo no se suma aquí: se calcula con el orden guardado de las etapas.
+                   (SELECT jsonb_agg(jsonb_build_object(
+                        'stage', s.stage, 'calendar_days', s.calendar_days,
+                        'evidence_origin', s.evidence_origin, 'evidence_ref', s.evidence_ref,
+                        'predecessors', s.predecessors) ORDER BY s.stage)
+                      FROM procurement_package_route_steps s
+                     WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
+                       AS route_steps,
+                   -- Ciclo de compra de D4: override del paquete y, si no, el del proyecto.
+                   COALESCE(p.purchase_cycle_days,
+                            (SELECT pr.purchase_cycle_days FROM public.projects pr
+                              WHERE pr.tenant_id=p.tenant_id AND pr.id=p.project_id), 15)
+                       AS purchase_cycle_days,
+                    p.critical,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p
@@ -97,6 +110,12 @@ def _decimal(value: Any) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
+def _cents(value: Any) -> Decimal:
+    """Un importe de la base en céntimos: numeric(24,6) guarda seis y aquí salen dos."""
+
+    return to_cents(Decimal(str(value)))
+
+
 def _cost_map(rows: Iterable[Mapping[Any, Any]]) -> dict[UUID, dict[str, Any]]:
     """The package -> {amount, currency, rows} map, from the SQL rows or from the plan jsonb."""
 
@@ -116,6 +135,14 @@ def _cost_map(rows: Iterable[Mapping[Any, Any]]) -> dict[UUID, dict[str, Any]]:
     return costs
 
 
+_CONTRACTED_PARTS = text("""
+SELECT item_code, description, amount, currency
+FROM budget_forecast_lines
+WHERE tenant_id = :tenant AND project_id = :project AND role = 'contracted'
+ORDER BY item_code
+""")
+
+
 class PackagePlanRepository:
     def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
         self.db = db
@@ -130,6 +157,21 @@ class PackagePlanRepository:
         # One statement so package, components, history and baseline are from the same snapshot.
         result = await self.db.execute(_READ_PACKAGES, {**self.scope, "package": package_id, "as_of": None})
         return [dict(row) for row in result.mappings()]
+
+    async def read_contracted_parts(self) -> list[dict[str, Any]]:
+        """Partidas contratadas del proyecto: la lista de la que cuelga cada línea de coste."""
+
+        result = await self.db.execute(_CONTRACTED_PARTS, self.scope)
+        return [
+            {
+                "item_code": row["item_code"],
+                "description": row["description"],
+                # Dos decimales, como el resto de importes del plan: la base guarda seis.
+                "amount": _cents(row["amount"]),
+                "currency": row["currency"],
+            }
+            for row in result.mappings()
+        ]
 
     async def read_plan_snapshot(self, *, as_of: date) -> dict[str, Any]:
         """Packages, approved WBS and amounts, read by one statement.
@@ -257,6 +299,80 @@ class PackagePlanRepository:
             )
         """), {**self.scope, "code": item_code})
         return "already_linked" if known else "unknown_line"
+
+    async def read_package_contracted_parts(self, package_id: UUID) -> list[dict[str, Any]]:
+        """Partidas contratadas de este paquete, con lo que hace falta para elegirlas."""
+
+        result = await self.db.execute(text("""
+            SELECT l.item_code, f.description, f.amount, f.currency
+            FROM procurement_package_budget_lines l
+            JOIN budget_forecast_lines f
+              ON f.tenant_id = l.tenant_id AND f.project_id = l.project_id
+             AND f.role = 'contracted' AND f.item_code = l.item_code
+            WHERE l.tenant_id = :tenant AND l.project_id = :project AND l.package_id = :package
+              AND l.role = 'contracted'
+            ORDER BY l.item_code
+        """), {**self.scope, "package": package_id})
+        return [
+            {
+                "item_code": row["item_code"],
+                "description": row["description"],
+                "amount": _cents(row["amount"]),
+                "currency": row["currency"],
+            }
+            for row in result.mappings()
+        ]
+
+    async def link_contracted_part(self, package_id: UUID, *, item_code: str, actor_id: UUID) -> str:
+        """Cuelga una partida contratada del proyecto de este paquete.
+
+        Returns "linked", "already_linked" or "unknown_part" (el proyecto no tiene esa partida
+        contratada, así que el paquete no puede colgar de ella).
+        """
+
+        if not await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM budget_forecast_lines
+                WHERE tenant_id = :tenant AND project_id = :project
+                  AND role = 'contracted' AND item_code = :code
+            )
+        """), {**self.scope, "code": item_code}):
+            return "unknown_part"
+        linked = await self.db.scalar(text("""
+            INSERT INTO procurement_package_budget_lines
+                (id, tenant_id, project_id, package_id, role, item_code, created_by)
+            VALUES (:id, :tenant, :project, :package, 'contracted', :code, :actor)
+            ON CONFLICT (tenant_id, project_id, package_id, role, item_code) DO NOTHING
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code, "actor": actor_id, "id": uuid4()})
+        return "linked" if linked is not None else "already_linked"
+
+    async def unlink_contracted_part(self, package_id: UUID, item_code: str) -> str:
+        """Quita la partida del paquete si no le cuelga ninguna línea de coste.
+
+        Returns "removed", "not_linked" or "has_cost_lines": una línea de coste sin su partida
+        se quedaría colgando de nada, así que primero se desenlazan sus líneas.
+        """
+
+        if await self.db.scalar(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM procurement_package_budget_lines child
+                JOIN procurement_package_budget_lines parent
+                  ON parent.tenant_id = child.tenant_id AND parent.project_id = child.project_id
+                 AND parent.package_id = child.package_id AND parent.id = child.parent_budget_line_id
+                WHERE child.tenant_id = :tenant AND child.project_id = :project
+                  AND child.package_id = :package AND child.role = 'cost_baseline'
+                  AND parent.role = 'contracted' AND parent.item_code = :code
+            )
+        """), {**self.scope, "package": package_id, "code": item_code}):
+            return "has_cost_lines"
+        removed = await self.db.scalar(text("""
+            DELETE FROM procurement_package_budget_lines
+            WHERE tenant_id = :tenant AND project_id = :project AND package_id = :package
+              AND role = 'contracted' AND item_code = :code
+            RETURNING id
+        """), {**self.scope, "package": package_id, "code": item_code})
+        return "removed" if removed is not None else "not_linked"
 
     async def unlink_cost_line(self, package_id: UUID, item_code: str) -> bool:
         removed = await self.db.scalar(text("""

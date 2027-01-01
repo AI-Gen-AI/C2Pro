@@ -84,9 +84,10 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
                     text("SELECT set_config('app.current_tenant', :tenant, true)"),
                     {"tenant": str(owner.tenant)},
                 )
-                # PKG-TIGHT: 40 días de plazo aprobado y fecha en obra confirmada -> límite en 5 días.
-                # PKG-LATE: la misma evidencia con la fecha en obra ya pasada.
-                for reference, on_site in (("PKG-TIGHT", today + timedelta(days=45)),
+                # PKG-TIGHT: 40 días de cadena más los 15 del ciclo de compra del proyecto (el
+                # valor por defecto de la migración 20261230_0004), con fecha en obra confirmada:
+                # el límite queda en 5 días. PKG-LATE: la misma evidencia con la obra ya pasada.
+                for reference, on_site in (("PKG-TIGHT", today + timedelta(days=60)),
                                            ("PKG-LATE", today - timedelta(days=5))):
                     package = created[reference]
                     await db.execute(text("""

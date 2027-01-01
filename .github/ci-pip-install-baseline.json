@@ -299,6 +299,20 @@
     {
       "behavior": {
         "env": {},
+        "run": "python -m pip install --quiet --disable-pip-version-check --only-binary=:all: \"pytest==9.1.1\"\npython -m pytest ops/watchdog/tests -q\n",
+        "shell": null,
+        "working_directory": null
+      },
+      "context": ".github/workflows/ops-alerts.yml::jobs.watchdog::name:Tests del watchdog",
+      "file": ".github/workflows/ops-alerts.yml",
+      "owner": "@AI-Gen-AI",
+      "reason": "The pilot watchdog runs its own tests before it probes anything, so a broken alert rule can never page on the pilot itself. pytest is pinned to the same version the development-control workflow uses and installed as a binary-only wheel; no other dependency is added and the job installs nothing else.",
+      "remediation_issue": "#1578",
+      "sha256": "6cf1b33b1a1be3a3b53d3e48f8befae03fcfa14ee7e804ab5f3d109e53b57ec6"
+    },
+    {
+      "behavior": {
+        "env": {},
         "run": "python -m pip install --upgrade pip\npip install -r requirements.txt\npip install python-magic\n",
         "shell": null,
         "working_directory": "apps/api"

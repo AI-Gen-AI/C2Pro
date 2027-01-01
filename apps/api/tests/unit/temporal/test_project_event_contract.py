@@ -95,3 +95,27 @@ def test_project_event_accepts_evidence_refs() -> None:
     )
 
     assert event.evidence_refs[0].tier is EvidenceTier.VERIFIED
+
+
+def test_selective_review_auto_accept_event_is_registered() -> None:
+    """The type ``selective_review`` writes through the ORM must survive validation.
+
+    ``selective_review`` appends ``selective_review.findings_auto_accepted``
+    directly as a ``ProjectEventORM`` (no pydantic round trip), but every later
+    ingestion of that project loads the project's events and validates them as
+    ``ProjectEvent``. While the type was unregistered, the first document
+    ingested after an auto-accept failed with
+    ``Unknown ProjectEvent event_type`` and stayed in ``error``.
+    """
+
+    assert (
+        validate_event_type("selective_review.findings_auto_accepted")
+        == "selective_review.findings_auto_accepted"
+    )
+
+
+def test_unregistered_selective_review_event_type_still_fails() -> None:
+    """Registering one type must not open the namespace."""
+
+    with pytest.raises(ValueError, match="Unknown ProjectEvent event_type"):
+        validate_event_type("selective_review.findings_auto_rejected")

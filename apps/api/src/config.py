@@ -337,6 +337,11 @@ class Settings(BaseSettings):
     sentry_environment: str | None = None
     sentry_traces_sample_rate: float = Field(default=0.1, ge=0, le=1)
 
+    # Operational alerts: shared secret the pilot watchdog presents to read
+    # GET /health/telemetry. Unset means the endpoint answers 404 and no
+    # traffic aggregate is exposed.
+    ops_telemetry_token: str | None = Field(default=None, validation_alias="OPS_TELEMETRY_TOKEN")
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     log_json: bool = Field(default=True, description="Log en formato JSON")
