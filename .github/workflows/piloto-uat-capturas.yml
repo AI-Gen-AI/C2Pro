@@ -46,17 +46,16 @@ jobs:
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Reintento del análisis del contrato
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-reintento --workers=1 --reporter=list
+
       - name: Capturas del estado de revisión
         id: capturas
         working-directory: apps/web
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/piloto-capturas-results.json
         run: ./node_modules/.bin/playwright test --project=piloto-capturas-revision --workers=1 --reporter=list,json
-
-      - name: Reintento del análisis del contrato
-        if: always()
-        working-directory: apps/web
-        run: ./node_modules/.bin/playwright test --project=piloto-reintento --workers=1 --reporter=list
 
       - name: Artifacts
         if: always()
