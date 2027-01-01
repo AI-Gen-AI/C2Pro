@@ -64,22 +64,32 @@ async def seed(project_id: str, document_id: str) -> int:
         revision_id = str(revision["revision_id"])
         tenant_id = str(revision["tenant_id"])
         inserted = 0
-        for finding in FINDINGS:
-            metadata = {
-                # Claves que el contrato B1 exige para que el aviso cuente como hallazgo del
-                # informe: sin `finding_type` o `epc_control_id` el aviso se descarta y la guía
-                # no ve ninguna decisión pendiente (apps/web/lib/pilot-review/alert-contract.ts).
-                "finding_type": "INCOHERENCIA",
-                "epc_control_id": finding["control"],
-                "severity_proposed": "critical",
-                "document_revision_id": revision_id,
-                "seeded_for_captures": True,
-                "seeded_reason": (
-                    "El adaptador sintético N4 no produce hallazgos pendientes tras aprobar el "
-                    "contrato y la coherencia no levanta avisos; el estado 02 de la guía necesita "
-                    "decisiones pendientes."
-                ),
-            }
+        # Plantilla: un aviso REAL del informe B1 de este proyecto. Copiar su forma garantiza que
+        # el mapeo del producto (alert_type, category, alert_metadata…) lo reconozca como hallazgo;
+        # inventar columnas a mano fue lo que hizo que la guía no los contara.
+        template = await conn.fetchrow(
+            """
+            SELECT *
+            FROM alerts
+            WHERE project_id = $1::uuid AND alert_metadata ? 'finding_type'
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            project_id,
+        )
+        if template is None:
+            raise SystemExit(
+                "no hay ningún aviso B1 del que copiar la forma: sube y analiza los documentos primero"
+            )
+        for index, finding in enumerate(FINDINGS, start=1):
+            metadata = dict(template["alert_metadata"])
+            metadata["seeded_for_captures"] = True
+            metadata["seeded_reason"] = (
+                "El adaptador sintético N4 no deja hallazgos pendientes tras aprobar el contrato y "
+                "la coherencia no siempre levanta avisos; el estado 02 de la guía necesita "
+                "decisiones pendientes. Copia de un aviso real del propio proyecto."
+            )
+            metadata["document_revision_id"] = revision_id
             await conn.execute(
                 """
                 INSERT INTO alerts (
@@ -88,16 +98,20 @@ async def seed(project_id: str, document_id: str) -> int:
                     status, approval_status, created_at, updated_at
                 )
                 VALUES (
-                    gen_random_uuid(), $1::uuid, $2::uuid, 'critical'::alertseverity, 'risk'::alerttype,
-                    'coherencia', $3::text, $4::text, $4::text, $5::text, '{}'::jsonb, $6::jsonb,
+                    gen_random_uuid(), $1::uuid, $2::uuid, $3::alertseverity, $4::alerttype,
+                    $5, $6::text, $7::text, $7::text, $8::text, $9::jsonb, $10::jsonb,
                     'open'::alertstatus, 'PENDING'::approvalstatus, NOW(), NOW()
                 )
                 """,
-                tenant_id,
+                str(template["tenant_id"]),
                 project_id,
-                finding["rule_id"],
+                str(template["severity"]),
+                str(template["alert_type"]),
+                template["category"],
+                f"CAPTURA-SEMBRADO-{index}",
                 finding["title"],
                 finding["description"],
+                json.dumps(template["affected_entities"]),
                 json.dumps(metadata),
             )
             inserted += 1
