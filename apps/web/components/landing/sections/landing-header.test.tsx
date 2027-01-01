@@ -52,4 +52,18 @@ describe("LandingHeader", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("dialog", { name: "Menu" })).not.toBeInTheDocument();
   });
+
+  it("el panel móvil cuelga fuera del header para poder ocupar la pantalla entera", async () => {
+    const user = userEvent.setup();
+    render(<LandingHeader copy={landingCopy.es.header} locale="es" />);
+
+    await user.click(screen.getByRole("button", { name: "Menú" }));
+    const dialog = screen.getByRole("dialog", { name: "Menú" });
+
+    // `backdrop-blur` en el header lo convierte en el bloque contenedor de sus descendientes
+    // `fixed`: dentro del header el panel medía 49 px a 390x844. Fuera, `top-20 bottom-0` se mide
+    // contra la ventana y el panel ocupa el alto que le queda a la pantalla.
+    expect(dialog.closest("header")).toBeNull();
+    expect(dialog).toHaveClass("fixed", "top-20", "bottom-0", "md:hidden");
+  });
 });

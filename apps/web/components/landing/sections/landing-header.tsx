@@ -42,65 +42,73 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-brand-line-soft bg-brand-alabaster/95 backdrop-blur">
-      <div className="mx-auto flex h-20 max-w-[1200px] items-center justify-between px-6">
-        <Link
-          className="font-brand-display text-2xl font-medium tracking-normal text-brand-ink"
-          href={locale === "es" ? "/" : "/en"}
-        >
-          C2Pro
-        </Link>
-        <a
-          className="hidden font-mono text-[0.7rem] uppercase tracking-[0.16em] text-brand-muted hover:text-brand-accent-ink md:inline"
-          href="https://www.ai-gen.ai"
-          rel="noopener"
-        >
-          · {copy.microTag}
-        </a>
-        <nav aria-label={a11y.nav} className="hidden items-center gap-7 md:flex">
-          {copy.nav.map((item) => (
-            <a
-              className="text-sm text-brand-slate hover:text-brand-accent-ink"
-              href={item.href}
-              key={item.href}
-            >
-              {item.label}
-            </a>
-          ))}
+    <>
+      <header className="sticky top-0 z-50 border-b border-brand-line-soft bg-brand-alabaster/95 backdrop-blur">
+        <div className="mx-auto flex h-20 max-w-[1200px] items-center justify-between px-6">
           <Link
-            className="font-mono text-xs uppercase tracking-[0.16em] text-brand-muted hover:text-brand-accent-ink"
-            href={copy.localeSwitch.href}
+            className="font-brand-display text-2xl font-medium tracking-normal text-brand-ink"
+            href={locale === "es" ? "/" : "/en"}
           >
-            {copy.localeSwitch.label}
+            C2Pro
           </Link>
-        </nav>
-        <div className="hidden md:block">
-          <LandingAuthButtons labels={labels} />
+          <a
+            className="hidden font-mono text-[0.7rem] uppercase tracking-[0.16em] text-brand-muted hover:text-brand-accent-ink md:inline"
+            href="https://www.ai-gen.ai"
+            rel="noopener"
+          >
+            · {copy.microTag}
+          </a>
+          <nav aria-label={a11y.nav} className="hidden items-center gap-7 md:flex">
+            {copy.nav.map((item) => (
+              <a
+                className="text-sm text-brand-slate hover:text-brand-accent-ink"
+                href={item.href}
+                key={item.href}
+              >
+                {item.label}
+              </a>
+            ))}
+            <Link
+              className="font-mono text-xs uppercase tracking-[0.16em] text-brand-muted hover:text-brand-accent-ink"
+              href={copy.localeSwitch.href}
+            >
+              {copy.localeSwitch.label}
+            </Link>
+          </nav>
+          <div className="hidden md:block">
+            <LandingAuthButtons labels={labels} />
+          </div>
+          <button
+            aria-expanded={open}
+            aria-label={a11y.menu}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[14px] border border-brand-line text-brand-ink md:hidden"
+            onClick={() => setOpen((value) => !value)}
+            type="button"
+          >
+            <span className="sr-only">{a11y.menu}</span>
+            <span className="relative block h-4 w-5">
+              <span
+                className={cn(
+                  "absolute left-0 top-1 block h-0.5 w-5 bg-current transition-transform",
+                  open && "translate-y-[3px] rotate-45",
+                )}
+              />
+              <span
+                className={cn(
+                  "absolute bottom-1 left-0 block h-0.5 w-5 bg-current transition-transform",
+                  open && "-translate-y-[3px] -rotate-45",
+                )}
+              />
+            </span>
+          </button>
         </div>
-        <button
-          aria-expanded={open}
-          aria-label={a11y.menu}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-[14px] border border-brand-line text-brand-ink md:hidden"
-          onClick={() => setOpen((value) => !value)}
-          type="button"
-        >
-          <span className="sr-only">{a11y.menu}</span>
-          <span className="relative block h-4 w-5">
-            <span
-              className={cn(
-                "absolute left-0 top-1 block h-0.5 w-5 bg-current transition-transform",
-                open && "translate-y-[3px] rotate-45",
-              )}
-            />
-            <span
-              className={cn(
-                "absolute bottom-1 left-0 block h-0.5 w-5 bg-current transition-transform",
-                open && "-translate-y-[3px] -rotate-45",
-              )}
-            />
-          </span>
-        </button>
-      </div>
+      </header>
+      {/*
+        El panel vive fuera del header a propósito: `backdrop-blur` en el header lo convierte en el
+        bloque contenedor de sus descendientes `fixed`, y el panel se quedaba con la altura del
+        header (49 px medidos a 390x844) en vez de ocupar la pantalla. Como hermano del header,
+        `top-20 bottom-0` se mide contra la ventana.
+      */}
       {open ? (
         <div
           aria-label={a11y.menu}
@@ -125,6 +133,6 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
           </div>
         </div>
       ) : null}
-    </header>
+    </>
   );
 }
