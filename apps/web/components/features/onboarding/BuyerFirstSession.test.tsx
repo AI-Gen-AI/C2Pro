@@ -89,13 +89,13 @@ describe("guía de la primera sesión", () => {
     expect(screen.queryByTestId("buyer-first-session")).toBeNull();
   });
 
-  it("con los tres documentos leídos empuja a la revisión", () => {
+  it("con los tres documentos leídos y hallazgos por decidir empuja a la revisión", () => {
     mock.documents.mockReturnValue(documentsResult(readyDocuments));
     mock.selective.mockReturnValue({
       selective: true,
       isLoading: false,
       byDocument: new Map(),
-      pendingDecisions: 0,
+      pendingDecisions: 2,
     });
 
     render(<BuyerFirstSession projectId="p1" />);

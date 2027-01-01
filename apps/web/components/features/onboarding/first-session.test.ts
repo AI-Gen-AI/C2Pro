@@ -8,7 +8,9 @@ import type { DocumentInfo } from "@/types/document";
 
 type Doc = Pick<DocumentInfo, "type" | "status" | "lifecycleStatus">;
 
-const contractReady: Doc = { type: "contract", status: "analyzed", lifecycleStatus: "analyzed" };
+// El backend devuelve `analyzed` como estado de lectura; el tipo del cliente todavía no lo lista.
+const analyzedStatus = "analyzed" as unknown as DocumentInfo["status"];
+const contractReady: Doc = { type: "contract", status: analyzedStatus, lifecycleStatus: "analyzed" };
 const scheduleReady: Doc = { type: "schedule", status: "parsed", lifecycleStatus: "parsed" };
 const budgetReady: Doc = { type: "budget", status: "parsed", lifecycleStatus: "parsed" };
 const contractAwaiting: Doc = { type: "contract", status: "processing", lifecycleStatus: "review_required" };
@@ -32,7 +34,7 @@ describe("primera sesión del comprador", () => {
     expect(session.steps.slice(1).every((candidate) => candidate.state === "later")).toBe(true);
   });
 
-  it("con los tres documentos leídos el siguiente paso es la revisión", () => {
+  it("con los tres documentos leídos la revisión queda hecha si no hay nada que decidir", () => {
     const session = deriveFirstSession({
       projectId: "p1",
       documents: [contractReady, scheduleReady, budgetReady],
@@ -42,8 +44,10 @@ describe("primera sesión del comprador", () => {
     expect(step(session, "contract").state).toBe("done");
     expect(step(session, "schedule").state).toBe("done");
     expect(step(session, "budget").state).toBe("done");
-    expect(session.currentKey).toBe("review");
-    expect(session.doneCount).toBe(3);
+    // Sin hallazgos pendientes no hay nada que aprobar: la guía no manda a nadie a una cola vacía.
+    expect(step(session, "review").state).toBe("done");
+    expect(session.currentKey).toBe("wbs");
+    expect(session.doneCount).toBe(4);
   });
 
   it("un contrato esperando aprobación deja la revisión pendiente", () => {
@@ -52,7 +56,7 @@ describe("primera sesión del comprador", () => {
       documents: [contractAwaiting, scheduleReady, budgetReady],
     });
 
-    expect(step(session, "contract").state).toBe("later");
+    expect(step(session, "contract").state).toBe("now");
     expect(step(session, "review").state).toBe("later");
     expect(session.currentKey).toBe("contract");
   });
