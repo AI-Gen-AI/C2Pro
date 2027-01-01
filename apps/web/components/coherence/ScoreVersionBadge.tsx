@@ -62,7 +62,7 @@ export function ScoreVersionBadge({ scoreVersion }: ScoreVersionBadgeProps) {
             {copy.label}
           </button>
         </TooltipTrigger>
-        <TooltipContent forceMount className="max-w-[300px] p-3 text-xs leading-relaxed">
+        <TooltipContent className="max-w-[300px] p-3 text-xs leading-relaxed">
           <p>{copy.tooltip}</p>
         </TooltipContent>
       </Tooltip>
