@@ -274,8 +274,9 @@ def test_the_supabase_mirror_repeats_the_migration_exactly() -> None:
     from pathlib import Path
 
     migration = _rollover_migration()
+    # apps/api/tests/core -> repo root is four levels up.
     mirror = (
-        Path(__file__).resolve().parents[3] / "supabase" / "migrations" / migration.SUPABASE_MIRROR
+        Path(__file__).resolve().parents[4] / "supabase" / "migrations" / migration.SUPABASE_MIRROR
     )
 
     assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()
