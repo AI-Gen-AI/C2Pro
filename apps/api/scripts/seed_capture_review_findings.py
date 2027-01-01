@@ -21,6 +21,13 @@ import sys
 
 import asyncpg
 
+
+def _as_dict(value: object) -> dict:
+    """asyncpg devuelve las columnas jsonb como texto: hay que parsearlas."""
+    if isinstance(value, str):
+        return json.loads(value)
+    return dict(value or {})
+
 FINDINGS = [
     {
         "rule_id": "CAPTURA-SEMBRADO-PLAZO",
@@ -94,7 +101,7 @@ async def seed(project_id: str, document_id: str) -> int:
                 "no hay ningún aviso B1 del que copiar la forma: sube y analiza los documentos primero"
             )
         for index, finding in enumerate(FINDINGS, start=1):
-            metadata = dict(template["alert_metadata"])
+            metadata = _as_dict(template["alert_metadata"])
             metadata["seeded_for_captures"] = True
             metadata["seeded_reason"] = (
                 "El adaptador sintético N4 no deja hallazgos pendientes tras aprobar el contrato y "
@@ -123,7 +130,7 @@ async def seed(project_id: str, document_id: str) -> int:
                 f"CAPTURA-SEMBRADO-{index}",
                 finding["title"],
                 finding["description"],
-                json.dumps(template["affected_entities"]),
+                json.dumps(_as_dict(template["affected_entities"])),
                 json.dumps(metadata),
             )
             inserted += 1

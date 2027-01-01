@@ -208,9 +208,22 @@ async function approveWbs(page: Page, projectId: string): Promise<void> {
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByTestId("governed-wbs-decision-panel")).toBeVisible({ timeout: 90_000 });
   await page.getByRole("button", { name: "Approve submitted change set" }).click();
-  await expect(page.getByTestId("wbs-authority-label")).toContainText(/aprobad|approved/i, {
-    timeout: 90_000,
-  });
+  // El rótulo de autoridad se pinta en inglés («Approved WBS Baseline #1») y por eso no sirve como
+  // prueba de que la WBS quedó aprobada: se comprueba la autoridad de verdad, por API.
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (id) => {
+          const token = await window.Clerk?.session?.getToken();
+          const response = await fetch(`/api/v1/projects/${id}/wbs`, {
+            headers: { Authorization: `Bearer ${token ?? ""}` },
+          });
+          const body = (await response.json()) as { authority?: { approved?: boolean } };
+          return Boolean(body?.authority?.approved);
+        }, projectId),
+      { timeout: 120_000, message: "la WBS debe quedar aprobada de verdad, no solo en el rótulo" },
+    )
+    .toBe(true);
 }
 
 async function registerPackage(page: Page, projectId: string): Promise<void> {
@@ -312,6 +325,12 @@ test.describe("JAN-FS-EVIDENCIA: las seis capturas de la primera sesión", () =>
     await expect(dialog, "el enlace del paso tiene que abrir el diálogo de subida").toBeVisible({
       timeout: 30_000,
     });
+    // El diálogo se abre con animación: sin esta espera la captura sale a medio pintar y sin el
+    // tipo «Contrato» a la vista, que es justo lo que la pantalla tiene que demostrar.
+    await page.waitForTimeout(1_500);
+    const typeField = dialog.getByLabel(/tipo/i).first();
+    if (await typeField.count()) await typeField.scrollIntoViewIfNeeded().catch(() => {});
+    await page.waitForTimeout(500);
     await shoot(page, "04-escritorio-dialogo-contrato");
     await page.keyboard.press("Escape");
 
