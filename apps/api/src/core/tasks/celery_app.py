@@ -58,6 +58,7 @@ celery_app = Celery(
         "src.core.tasks.project_graph_tasks",
         "src.core.tasks.approved_evaluation",
         "src.core.tasks.materialization_tasks",
+        "src.core.tasks.ops_heartbeat",
         "src.core.tasks.temporal_tasks",
         "src.core.tasks.snapshot_tasks",
         "src.core.tasks.snapshot_retention",
@@ -118,6 +119,12 @@ celery_app.conf.update(
         # the retry with it. This sweep is what makes crash recovery actually
         # happen; it is bounded per run and skips operations whose lease is
         # still being renewed.
+        # One stamp a minute in the shared cache: /health/scheduler reads its age
+        # and the pilot watchdog alerts when the scheduler service stops.
+        "ops-heartbeat": {
+            "task": "ops.heartbeat",
+            "schedule": 60.0,
+        },
         "hitl-resume-reconcile": {
             "task": "hitl_resume.reconcile",
             "schedule": 60.0,

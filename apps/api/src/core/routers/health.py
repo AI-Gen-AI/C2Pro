@@ -10,18 +10,23 @@ are typically called by load balancers without authentication.
 
 import asyncio
 import os
+import secrets
 from collections.abc import Mapping
-from typing import Any
+from datetime import UTC, datetime
+from typing import Annotated, Any
 
 import structlog
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, status
 from redis.exceptions import RedisError
 from sqlalchemy import text
 
+from src.config import settings
 from src.core.cache import get_cache_service
 from src.core.database import get_raw_session
+from src.core.observability.request_telemetry import get_http_telemetry
 from src.core.resilience import CircuitBreakerRegistry
 from src.core.tasks.celery_app import celery_app
+from src.core.tasks.ops_heartbeat import HEARTBEAT_CACHE_KEY
 from src.core.tasks.queues import (
     QUEUE_ANALYSIS,
     QUEUE_INGESTION,
@@ -90,10 +95,11 @@ _REQUIRED_QUEUES = (QUEUE_INGESTION, QUEUE_ANALYSIS, QUEUE_MAINTENANCE)
 # LIVENESS PROBE
 # ===========================================
 
+
 @router.get(
     "/live",
     summary="Liveness Probe",
-    description="Checks if the application process is running. This should not have external dependencies."
+    description="Checks if the application process is running. This should not have external dependencies.",
 )
 async def liveness_check() -> dict[str, str]:
     """
@@ -110,11 +116,12 @@ async def liveness_check() -> dict[str, str]:
 # READINESS PROBE
 # ===========================================
 
+
 @router.get(
     "/ready",
     summary="Readiness Probe",
     tags=["Public"],
-    description="Checks if the application is ready to accept traffic by verifying connections to dependencies."
+    description="Checks if the application is ready to accept traffic by verifying connections to dependencies.",
 )
 async def readiness_check() -> dict[str, Any]:
     """
@@ -133,10 +140,7 @@ async def readiness_check() -> dict[str, Any]:
     # Check Database (using raw session - no tenant context needed for health)
     try:
         async with get_raw_session() as db:
-            await asyncio.wait_for(
-                db.execute(text("SELECT 1")),
-                timeout=HEALTH_CHECK_TIMEOUT
-            )
+            await asyncio.wait_for(db.execute(text("SELECT 1")), timeout=HEALTH_CHECK_TIMEOUT)
             db_status = "up"
     except TimeoutError:
         logger.error("health_check_db_timeout")
@@ -148,10 +152,7 @@ async def readiness_check() -> dict[str, Any]:
     if cache and cache.enabled:
         try:
             # The service's ping method has its own internal timeout
-            is_redis_ok = await asyncio.wait_for(
-                cache.ping(),
-                timeout=HEALTH_CHECK_TIMEOUT
-            )
+            is_redis_ok = await asyncio.wait_for(cache.ping(), timeout=HEALTH_CHECK_TIMEOUT)
             if is_redis_ok:
                 redis_status = "up"
         except TimeoutError:
@@ -174,10 +175,11 @@ async def readiness_check() -> dict[str, Any]:
     )
 
     # Evaluate results
-    is_healthy = (
-        db_status == "up"
-        and redis_status in ["up", "in_memory_fallback", "not_configured"]
-    )
+    is_healthy = db_status == "up" and redis_status in [
+        "up",
+        "in_memory_fallback",
+        "not_configured",
+    ]
 
     # Determine overall status
     if is_healthy and critical_circuits_ok:
@@ -222,10 +224,11 @@ def _get_circuit_breaker_summary() -> dict[str, dict[str, Any]]:
 # CIRCUIT BREAKER STATUS
 # ===========================================
 
+
 @router.get(
     "/circuit-breakers",
     summary="Circuit Breaker Status",
-    description="Detailed status of all circuit breakers for external services."
+    description="Detailed status of all circuit breakers for external services.",
 )
 async def circuit_breaker_status() -> dict[str, Any]:
     """
@@ -251,10 +254,11 @@ async def circuit_breaker_status() -> dict[str, Any]:
 # GENERIC HEALTH ALIAS
 # ===========================================
 
+
 @router.get(
     "",
     summary="Generic Health Check",
-    description="Simple uptime check. Returns {status: ok} for basic monitoring."
+    description="Simple uptime check. Returns {status: ok} for basic monitoring.",
 )
 async def generic_health_check() -> dict[str, str]:
     # El commit viaja aquí porque /health es ruta pública: permite acreditar qué build
@@ -275,9 +279,7 @@ async def worker_health_check() -> dict[str, Any]:
         queue_result = inspect.active_queues() or {}
 
         workers_online = sorted(ping_result.keys())
-        consumed_names = {
-            queue.get("name") for queues in queue_result.values() for queue in queues
-        }
+        consumed_names = {queue.get("name") for queues in queue_result.values() for queue in queues}
         workers_consuming_queue = sorted(
             worker_name
             for worker_name, queues in queue_result.items()
@@ -326,3 +328,140 @@ async def worker_health_check() -> dict[str, Any]:
         )
 
     return result
+
+
+# ===========================================
+# OPERATIONAL TELEMETRY (pilot alerts)
+# ===========================================
+#
+# These two endpoints exist for the pilot watchdog (ops/watchdog) and for a
+# human on call. They are kept out of the published OpenAPI contract on
+# purpose: they are operator surfaces, not part of what the web app consumes.
+
+OPS_TOKEN_HEADER = "X-Ops-Token"
+# Beat stamps the heartbeat every minute; five minutes of silence means the
+# scheduler service stopped, which no other probe can see.
+SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS = 300
+
+
+def _ops_token_matches(provided: str | None, expected: str) -> bool:
+    """Constant-time comparison of the presented ops token."""
+
+    candidate = (provided or "").strip()
+    if not candidate:
+        return False
+    return secrets.compare_digest(candidate, expected)
+
+
+@router.get(
+    "/telemetry",
+    include_in_schema=False,
+    summary="Rolling HTTP telemetry for operational alerts",
+)
+async def http_telemetry(
+    x_ops_token: Annotated[str | None, Header(alias=OPS_TOKEN_HEADER)] = None,
+) -> dict[str, Any]:
+    """What this process served in the last window: volume, 5xx and latency.
+
+    Aggregates only: no request body, no query string, no user or tenant. It is
+    the source the watchdog reads to alert on an error rate or a slow API, which
+    the liveness and readiness probes cannot see (they answer for one request,
+    not for the traffic).
+
+    Unset ``OPS_TELEMETRY_TOKEN`` hides the endpoint (404) so an unconfigured
+    deployment never exposes its traffic shape.
+    """
+
+    expected = (settings.ops_telemetry_token or "").strip()
+    if not expected:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not_found")
+    if not _ops_token_matches(x_ops_token, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid_ops_token",
+        )
+    snapshot = get_http_telemetry().snapshot()
+    return {"status": "ok", "commit": deployed_commit(), **snapshot.as_dict()}
+
+
+@router.get(
+    "/scheduler",
+    include_in_schema=False,
+    summary="Celery beat (scheduler) heartbeat",
+)
+async def scheduler_health_check() -> dict[str, Any]:
+    """Report whether the scheduler is still ticking.
+
+    ``/health/worker`` answers for the workers; nothing answered for beat, so a
+    scheduler service that stopped looked exactly like a quiet system: no task
+    ran and nobody noticed. Beat stamps ``ops:scheduler:heartbeat`` every minute
+    and this probe reads its age.
+    """
+
+    cache = get_cache_service()
+    if cache is None:
+        return {
+            "status": "not_configured",
+            "reason": "cache_not_configured",
+            "heartbeat_age_seconds": None,
+            "max_age_seconds": SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS,
+            "last_heartbeat_at": None,
+        }
+
+    try:
+        heartbeat = await cache.get_json(HEARTBEAT_CACHE_KEY)
+    except Exception as exc:
+        # The probe must answer with a state, not raise a raw cache error.
+        logger.error("health_check_scheduler_failed", error=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "status": "unhealthy",
+                "reason": "cache_error",
+                "error": str(exc)[:200],
+                "max_age_seconds": SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS,
+            },
+        ) from exc
+
+    last_at, age_seconds = _heartbeat_age(heartbeat)
+    if last_at is None:
+        state, reason = "missing", "no_scheduler_heartbeat"
+    elif age_seconds is None:
+        # A stamp we cannot read is not evidence of a live scheduler.
+        state, reason = "unverifiable", "scheduler_heartbeat_unreadable"
+    elif age_seconds > SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS:
+        state, reason = "stale", "scheduler_heartbeat_stale"
+    else:
+        state, reason = "healthy", None
+
+    result: dict[str, Any] = {
+        "status": state,
+        "reason": reason,
+        "heartbeat_age_seconds": age_seconds,
+        "max_age_seconds": SCHEDULER_HEARTBEAT_MAX_AGE_SECONDS,
+        "last_heartbeat_at": last_at,
+    }
+    if state != "healthy":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=result,
+        )
+    return result
+
+
+def _heartbeat_age(heartbeat: Any) -> tuple[str | None, float | None]:
+    """Read ``{"at": iso-timestamp}`` and return it with its age in seconds."""
+
+    if not isinstance(heartbeat, Mapping):
+        return None, None
+    raw = heartbeat.get("at")
+    if not isinstance(raw, str) or not raw:
+        return None, None
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return raw, None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    age = (datetime.now(UTC) - moment).total_seconds()
+    return moment.isoformat(), round(max(age, 0.0), 1)
