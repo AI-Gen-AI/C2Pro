@@ -104,9 +104,12 @@ async function readAlertsSummary(page: Page, projectId: string) {
     if (!response) return { error: "sin respuesta" };
     const body: any = await response.json().catch(() => null);
     const reviews = Array.isArray(body?.selective_reviews) ? body.selective_reviews : [];
+    const items = Array.isArray(body?.items) ? body.items : null;
     return {
       status: response.status,
-      alertas: Array.isArray(body?.items) ? body.items.length : null,
+      alertas: items ? items.length : null,
+      clavesAlerta: items && items[0] ? Object.keys(items[0]) : null,
+      muestra: items ? items.slice(0, 3) : null,
       revisionesSelectivas: reviews.length,
       hallazgosPorRevision: reviews.map((review: any) => ({
         documento: review?.document_id ?? null,
@@ -420,6 +423,14 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
       await page.reload();
       await page.waitForTimeout(3_000);
     }
+    const pasosGuia = await page
+      .locator('[data-testid^="first-session-step-"]')
+      .evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("data-testid")}:${node.getAttribute("data-state")}`))
+      .catch(() => [] as string[]);
+    const textoPasos = await page.getByTestId("first-session-steps").innerText().catch(() => "");
+    console.log(
+      `PILOTO_GUIA_PASOS ${JSON.stringify({ progress, estados: pasosGuia, texto: textoPasos.replace(/\n/g, " | ") })}`,
+    );
     await expect(page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
     testInfo.annotations.push({
       type: "estado-2",
