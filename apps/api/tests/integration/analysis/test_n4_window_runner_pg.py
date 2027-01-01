@@ -110,12 +110,12 @@ async def _prepare():
     return authority, project, engine
 
 
-def _runner(engine, provider, *, enabled=True):
+def _runner(engine, provider, *, enabled=True, reservation=Decimal("0.040000")):
     return N4IncrementalRunner(
         session_factory=async_sessionmaker(engine, expire_on_commit=False),
         provider=provider, enabled=enabled,
         run_cap_usd=Decimal("1.000000"),
-        per_window_reservation_usd=Decimal("0.040000"),
+        per_window_reservation_usd=reservation,
         period_key=_db_period(), max_context_chars=600, overlap_chars=50,
     )
 
