@@ -125,6 +125,14 @@ celery_app.conf.update(
             "task": "ops.heartbeat",
             "schedule": 60.0,
         },
+        # The accounting month changes and every N4 analysis stops with
+        # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
+        # Carry the configured caps over; never invent one. Daily, so a missed
+        # beat or a deploy on the 1st still provisions before the first run.
+        "n4-budget-rollover-daily": {
+            "task": "ops.provision_n4_budget_period",
+            "schedule": 86400.0,
+        },
         "hitl-resume-reconcile": {
             "task": "hitl_resume.reconcile",
             "schedule": 60.0,
