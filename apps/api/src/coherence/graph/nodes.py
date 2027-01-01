@@ -322,6 +322,10 @@ async def _load_context_embeddings(
                             "prepare_context: canonical source vector index result %s",
                             index_result,
                         )
+                    if tenant_uuid is None:
+                        # Same rule as the indexing path above: a tenant-scoped
+                        # repository is never built without a tenant.
+                        raise PermissionError("Vector search requires tenant context")
                     repo = PgvectorEmbeddingRepository(
                         session=session, tenant_id=tenant_uuid
                     )
@@ -895,6 +899,9 @@ async def _load_rag_similarity_pairs(state: CoherenceGraphState) -> list[CrossCl
         return []
 
     tenant_uuid = UUID(state.config.tenant_id) if state.config.tenant_id else None
+    if tenant_uuid is None:
+        logger.warning("rag_similarity_check: no tenant context, skipping")
+        return []
     async with _session_factory() as session:
         repo = PgvectorEmbeddingRepository(session, tenant_id=tenant_uuid)
         embedding_matches = await repo.find_cross_document_pairs(
