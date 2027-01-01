@@ -115,6 +115,21 @@ async def test_a_package_links_and_unlinks_its_contracted_parts_through_the_api(
             # Una línea de coste cuelga de la partida; mientras cuelgue, la partida no se quita.
             line = await http.post(costs_url, json={"item_code": "3.2.1", "parent_item_code": CONTRACTED})
             assert line.status_code == 201, line.text
+
+            # El margen se acredita también por la API: con la partida enlazada por su ruta y el
+            # importe del paquete fijado por la suya, el contratado sale de la partida y no de un
+            # INSERT a mano de la prueba.
+            amount_url = f"{path}/packages/{package}/amount"
+            priced = await http.put(amount_url, json={"amount": "1000.00", "currency": "EUR"})
+            assert priced.status_code == 200, priced.text
+            assert priced.json()["contracted"] == "1000.00"
+            assert priced.json()["purchased"] == "1000.00"
+            assert priced.json()["margin_vs_contracted"] == "0.00"
+            cheaper = await http.put(amount_url, json={"amount": "950.00", "currency": "EUR"})
+            assert cheaper.status_code == 200, cheaper.text
+            assert cheaper.json()["contracted"] == "1000.00"
+            assert cheaper.json()["margin_vs_contracted"] == "50.00"
+
             blocked = await http.delete(f"{parts_url}/{CONTRACTED}")
             assert blocked.status_code == 409, blocked.text
             assert (await http.get(parts_url)).json()["parts"][0]["item_code"] == CONTRACTED

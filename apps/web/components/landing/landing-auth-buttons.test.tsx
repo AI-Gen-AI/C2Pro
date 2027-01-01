@@ -2,26 +2,13 @@
  * Test Suite ID: TASK-FRT-198
  * Backlog Task: TASK-FRT-198
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@/src/tests/test-utils";
-
-let signedIn = false;
-
-vi.mock("@clerk/nextjs", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: signedIn,
-  }),
-}));
 
 import { LandingAuthButtons } from "./landing-auth-buttons";
 
 describe("LandingAuthButtons", () => {
-  beforeEach(() => {
-    signedIn = false;
-  });
-
-  it("shows the sign-in action for signed-out visitors", () => {
+  it("shows the sign-in action without asking Clerk", () => {
     render(<LandingAuthButtons />);
 
     expect(
@@ -35,20 +22,16 @@ describe("LandingAuthButtons", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows the workspace action for signed-in users", () => {
-    signedIn = true;
-
+  it("keeps the workspace out of the landing: /login decides with the session", () => {
     render(<LandingAuthButtons />);
 
     expect(
-      screen.getByRole("link", { name: "Ir al workspace" }),
-    ).toHaveAttribute("href", "/dashboard");
-    expect(
-      screen.queryByRole("link", { name: "Iniciar sesión" }),
+      screen.queryByRole("link", { name: "Ir al workspace" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "Unirse al piloto" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Iniciar sesión" })).toHaveAttribute(
+      "href",
+      "/login",
+    );
   });
 
   it("uses provided labels for locale-specific copy", () => {

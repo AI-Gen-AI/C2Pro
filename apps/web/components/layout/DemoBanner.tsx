@@ -6,7 +6,7 @@ interface DemoBannerProps {
 }
 
 export function DemoBanner({
-  projectName = "Petrochemical Plant EPC",
+  projectName = "Planta petroquímica EPC",
   onDismiss,
 }: DemoBannerProps) {
   return (
@@ -16,15 +16,15 @@ export function DemoBanner({
       aria-label="Aviso del modo de demostración"
     >
       <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-warning">
-        Demo Workspace
+        Espacio de demostración
       </span>
       <span className="inline-block h-1.5 w-1.5 rounded-full bg-warning" />
       <span className="text-[11px] font-medium text-warning">
-        Sample data only. You are viewing the {projectName} demo project, not a
-        live customer workspace.
+        Solo datos de ejemplo. Estás viendo el proyecto de demostración{" "}
+        {projectName}, no el espacio de trabajo de un cliente.
       </span>
       <span className="hidden rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-warning md:inline-flex">
-        No Live Uploads
+        Sin subidas reales
       </span>
       {onDismiss ? (
         <button
@@ -33,7 +33,7 @@ export function DemoBanner({
           onClick={onDismiss}
           aria-label="Cerrar el aviso de demostración"
         >
-          Dismiss
+          Cerrar
         </button>
       ) : null}
     </div>

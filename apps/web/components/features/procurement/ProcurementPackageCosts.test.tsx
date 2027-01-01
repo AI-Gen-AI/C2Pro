@@ -155,6 +155,32 @@ describe("edición de los importes del paquete", () => {
     expect(onLinkCostLine).toHaveBeenCalledWith("3.2.2", "3.2");
   });
 
+  it("no deja enlazar la línea a una partida que no cuelga del paquete", async () => {
+    const onLinkCostLine = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={PARTS}
+        packageContractedParts={["3.3"]}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={onLinkCostLine}
+        onUnlinkCostLine={vi.fn()}
+        onLinkContractedPart={vi.fn()}
+        onUnlinkContractedPart={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Código de la línea de coste"), "3.2.2");
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+
+    expect(screen.getByRole("button", { name: "Enlazar línea" })).toBeDisabled();
+    expect(
+      screen.getByText(/esa partida no está enlazada a este paquete/i),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Enlazar línea" }));
+    expect(onLinkCostLine).not.toHaveBeenCalled();
+  });
+
   it("el selector enseña el código, el nombre y el importe de cada partida contratada", () => {
     render(
       <PackageCostsEditor

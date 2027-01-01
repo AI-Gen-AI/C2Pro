@@ -1362,4 +1362,39 @@ describe("ProjectDocumentsPage", () => {
     expect(screen.getByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i })).toBeInTheDocument();
     expect(refetch).not.toHaveBeenCalled();
   });
+
+  it("dice que no pudo leer la lista, no que no pudo subir, cuando la nueva versión se sube y el refresco falla", async () => {
+    const refetch = vi.fn().mockRejectedValueOnce(new Error("network down"));
+    apiClientPatchMock.mockResolvedValueOnce({ status: 200, data: { id: "doc_real_001", version: 2 } });
+    useProjectDocumentsMock.mockReturnValue({
+      documents: [analyzedContract],
+      loading: false,
+      error: null,
+      refetch,
+    });
+
+    render(<ProjectDocumentsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /subir una nueva versión de contract\.pdf/i }));
+    const dialog = await screen.findByRole("dialog", { name: /subir una nueva versión de contract\.pdf/i });
+    const file = new File(["%PDF revision B"], "contract-b.pdf", { type: "application/pdf" });
+    fireEvent.change(within(dialog).getByLabelText(/archivo de la nueva versión/i), { target: { files: [file] } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^subir nueva versión$/i }));
+
+    // El PATCH va al documento que ya existe y con el fichero elegido: la subida sí funcionó.
+    await waitFor(() => expect(apiClientPatchMock).toHaveBeenCalledTimes(1));
+    const [url, body] = apiClientPatchMock.mock.calls[0] as [string, FormData];
+    expect(url).toBe("/documents/doc_real_001/file");
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get("file")).toBe(file);
+
+    // Lo que falla es el GET de la lista. El aviso lo dice, y nunca afirma que la subida falló:
+    // eso invitaría a repetirla y duplicaría la revisión.
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(showToastMock).toHaveBeenCalledWith(
+        "La nueva versión se subió, pero no se pudo actualizar la lista. Recarga la página.",
+      ),
+    );
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.stringContaining("No se pudo subir la nueva versión"));
+  });
 });
