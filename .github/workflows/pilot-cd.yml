@@ -1,16 +1,29 @@
 # Pilot continuous deployment (C2Pro M-3).
 #
 # WHAT IT DOES
-#   When CI on integration/journey-v1 is green for a commit, deploy API, worker
+#   When someone dispatches this workflow for a commit on
+#   integration/journey-v1, wait for that commit's CI, then deploy API, worker
 #   and scheduler to the Railway pilot and the web app to Vercel from that SAME
-#   commit, then run an automatic smoke test (health, test login, read the plan
+#   commit, and run an automatic smoke test (health, test login, read the plan
 #   of the synthetic project). A failed step stops the chain: nothing after it
 #   runs, and the run is annotated with what failed.
 #
 #   It waits for CI itself (polls the "CI Status" check run of the exact commit)
 #   instead of listening to a workflow_run event: workflow_run only fires from a
-#   workflow that exists on the default branch, and this one lives on
+#   workflow that exists on the default branch, and the deployable copy lives on
 #   integration/journey-v1.
+#
+# MANUAL ONLY
+#   A push to integration/journey-v1 does not deploy. The pilot moves when
+#   someone dispatches this workflow: Actions -> Pilot CD -> Run workflow, with
+#   ref integration/journey-v1 and the sha input empty (= that ref's head). This
+#   is a decision of 2026-01-01: no automatic pilot deploys.
+#
+#   GitHub only accepts workflow_dispatch for a workflow file that exists on the
+#   default branch, so this same file also lives on main. A dispatch runs the
+#   copy of the ref it is given: with ref integration/journey-v1 it runs that
+#   branch's copy. Dispatching with ref main deploys nothing: the target commit
+#   is not an ancestor of integration/journey-v1 and the gate stops there.
 #
 # VERCEL: WHY A TOKEN DEPLOY AND NOT THE GIT TRIGGER
 #   The pilot's Vercel project does not deploy integration/journey-v1 from Git
@@ -85,17 +98,17 @@
 name: Pilot CD
 
 on:
-  push:
-    branches: ["integration/journey-v1"]
+  # Manual only: a push to integration/journey-v1 never deploys. See MANUAL ONLY
+  # at the top of this file.
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit to deploy (default: current integration/journey-v1 tip)"
+        description: "Commit to deploy (default: the head of the ref the dispatch runs on)"
         required: false
         type: string
 
-# One pilot deploy at a time. A running deploy is never cancelled by the next
-# push; the newer run waits its turn.
+# One pilot deploy at a time. A running deploy is never cancelled by a new
+# dispatch; the newer run waits its turn.
 concurrency:
   group: pilot-cd
   cancel-in-progress: false
@@ -594,3 +607,4 @@ jobs:
             jq -cn --arg text "$message" '{text: $text}' \
               | curl -sS -X POST -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK" > /dev/null
           fi
+
