@@ -66,6 +66,8 @@ El resultado útil de esa comparación son los esquemas que difieren: acotan en 
 
 Es una cota por contrato, no una lectura del SHA. Para acreditar el SHA exacto hace falta, o la plataforma, o que el servicio lo publique.
 
+**Un SHA publicado por el servicio es una declaración del host, no una prueba independiente del artefacto.** Si el servicio expone el commit con el que dice haber arrancado (por ejemplo, un campo en `/health` leído de una variable de la plataforma), eso dice qué commit cree el host que está sirviendo; vale lo que valga el host. Acreditar que el código en marcha es ese commit exige algo fuera del proceso: comparar el contrato servido con el del repositorio, o leer el despliegue en la plataforma.
+
 Con acceso a la plataforma:
 
 1. Railway → proyecto del piloto → cada servicio → Deployments: muestra el commit de cada deployment.
