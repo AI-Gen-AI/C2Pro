@@ -36,10 +36,34 @@ def _requires_human_approval(final_state: Mapping[str, Any]) -> bool:
 
 
 async def _persist_artifact(final_state: Mapping[str, Any]) -> None:
+    # A graph that terminated before the canonical completion boundary has
+    # produced no approvable artifact, regardless of a False HITL flag.
+    if final_state.get("workflow_terminated") is True:
+        return
+    from src.analysis.domain.selective_review import applies
+
+    if applies(final_state) or final_state.get("selective_review_completed") is True:
+        # N4's dedicated ADR-034 completion already persisted the exact
+        # proposal/alerts. Never fall through to automatic TRUSTED promotion.
+        if final_state.get("selective_review_completed") is not True:
+            from src.analysis.domain.trust import StaleCandidateError
+
+            raise StaleCandidateError("SELECTIVE_PROVISIONAL_COMPLETION_REQUIRED")
+        return
     project_id = UUID(str(final_state["project_id"]))
     tenant_id = require_tenant_id(str(final_state["tenant_id"]))
     artifact = build_document_artifact(final_state)
     gated = _requires_human_approval(final_state)
+    # N15 evaluates after HITL. An invalid/degraded final N15 may NEVER be
+    # silently saved as TRUSTED via the non-gated completion hook.
+    if (
+        not gated
+        and final_state.get("doc_type") == "technical_spec"
+        and final_state.get("citation_validation_passed") is not True
+    ):
+        from src.analysis.domain.trust import StaleCandidateError
+
+        raise StaleCandidateError("TECHNICAL_WBS_FINAL_CITATION_VALIDATION_REQUIRED")
     trust_state = TrustState.PROPOSED if gated else TrustState.TRUSTED
     thread_id = final_state.get("thread_id")
     await init_db()
@@ -71,6 +95,16 @@ async def _persist_artifact(final_state: Mapping[str, Any]) -> None:
 
 async def persist_artifact_and_enqueue_project_graph(final_state: Mapping[str, Any]) -> None:
     """Persist the Tier-1 artifact and enqueue Tier-2 without breaking Tier-1."""
+
+    # Termination is NOT the same as successful completion. In particular,
+    # N3 classification errors, unreadable sources and rejected HITL reviews
+    # may set human_approval_required=False; that MUST NOT make them TRUSTED.
+    if final_state.get("workflow_terminated") is True:
+        logger.info(
+            "document_artifact_completion_skipped_terminated",
+            extra={"reason": str(final_state.get("termination_reason") or "terminated")[:100]},
+        )
+        return
 
     try:
         if not final_state.get("project_id") or not final_state.get("tenant_id"):

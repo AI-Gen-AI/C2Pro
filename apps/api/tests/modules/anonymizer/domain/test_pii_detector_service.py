@@ -155,3 +155,41 @@ class TestPiiDetectorService:
         result = await pii_detector.detect(text)
         assert result.counts[PiiType.EMAIL] == 1
         assert result.counts[PiiType.DNI] == 1
+
+
+@pytest.mark.asyncio
+class TestPhoneRegexIsoTimestampRegression:
+    """Refers to Suite ID: TS-UC-SEC-ANO-001.
+
+    ISO-8601 dates/datetimes (e.g. the evidence-viewer watermark timestamp)
+    must never be classified as phone numbers, while real phones still are.
+    """
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "2026-12-03",
+            "2026-12-03T23:29:46.450Z",
+            "2026-12-03T23:29:46Z",
+            "2026-12-03T23:29:46.450+01:00",
+            "2026-12-03T23:29:46-0500",
+            "USR-00RPSQLL | production | 2026-12-03T23:29:46.450Z",
+            "Signed on 2026-12-03 and delivered 2027-01-15T08:00:00Z.",
+        ],
+    )
+    async def test_iso_dates_are_not_phone_numbers(
+        self, pii_detector: PiiDetectorService, text: str
+    ) -> None:
+        result = await pii_detector.detect(text)
+        assert [i for i in result.items if i.pii_type is PiiType.PHONE] == []
+
+    @pytest.mark.parametrize(
+        "phone", ["612345678", "+34612345678", "34612345678", "912345678"]
+    )
+    async def test_real_spanish_phones_still_detected(
+        self, pii_detector: PiiDetectorService, phone: str
+    ) -> None:
+        text = f"Contact: {phone}, timestamp 2026-12-03T23:29:46.450Z."
+        result = await pii_detector.detect(text)
+        phones = [i for i in result.items if i.pii_type is PiiType.PHONE]
+        assert [p.text for p in phones] == [phone]

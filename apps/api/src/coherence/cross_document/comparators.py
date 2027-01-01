@@ -9,10 +9,13 @@ comparators intentionally do NOT hard-code severity.
 
 Refers to Suite ID: TS-UD-COH-XDOC-COMPARATORS-001.
 """
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from src.coherence.cross_document.findings import (
     CrossDocFinding,
@@ -41,7 +44,9 @@ RULE_WBS_VS_BUDGET = "DET-CRS-WBSBUD"  # WBS package sum ↔ budget total
 RULE_BOM_VS_BUDGET = "DET-CRS-BOMBUD"  # BOM line sum ↔ budget total
 RULE_BUDGET_EXCEEDS_CONTRACT = "DET-CRS-NEGMARGIN"  # budget total ABOVE contract = negative margin
 RULE_RISK_EXCEEDS_CONTINGENCY = "DET-CRS-RISKCONT"  # identified risk exposure > contingency fund
-RULE_SCHEDULE_OVERRUNS_DEADLINE = "DET-CRS-SCHDEAD"  # schedule end AFTER the contractual deadline (TIME)
+RULE_SCHEDULE_OVERRUNS_DEADLINE = (
+    "DET-CRS-SCHDEAD"  # schedule end AFTER the contractual deadline (TIME)
+)
 
 # A budget more than this fraction above the contract is a real overrun, not rounding.
 # Directional and margin-threshold-independent: a budget BELOW contract is a normal
@@ -79,6 +84,23 @@ def _currency_not_assessed(
     )
 
 
+def _budget_sources_evidence(inputs: ProjectCrossDocInputs) -> dict[str, Any]:
+    """The original row the budget figure was read from, when the parser observed it -- never inferred."""
+    source = inputs.budget_total_source
+    if not source:
+        return {}
+    evidence: dict[str, Any] = {"sources": [dict(source)]}
+    if inputs.contract_total_source is not None:
+        evidence["contract_source"] = dict(inputs.contract_total_source)
+    return evidence
+
+
+def _single_currency(inputs: ProjectCrossDocInputs) -> dict[str, Any]:
+    """The one stated denomination shared by both money sides; nothing when it is unstated or mixed."""
+    stated = inputs.contract_currencies | inputs.budget_currencies
+    return {"currency": next(iter(stated))} if len(stated) == 1 else {}
+
+
 def compare_values(
     left_key: str,
     left_value: float | None,
@@ -88,6 +110,7 @@ def compare_values(
     rule_id: str,
     category: CoherenceCategory,
     tolerance: float = DEFAULT_TOLERANCE,
+    evidence: Mapping[str, Any] | None = None,
 ) -> CrossDocFinding | None:
     """Compare two values; emit a finding only if the relative discrepancy is material.
 
@@ -118,6 +141,7 @@ def compare_values(
             f"{left_key} ({left_value:,.0f}) {direction} {right_key} "
             f"({right_value:,.0f}) by {ratio:.1%}"
         ),
+        evidence=dict(evidence or {}),
     )
 
 
@@ -143,6 +167,7 @@ def contract_vs_budget_total(
         rule_id=RULE_CONTRACT_VS_BUDGET,
         category="BUDGET",
         tolerance=tolerance,
+        evidence={**_budget_sources_evidence(inputs), **_single_currency(inputs)},
     )
 
 
@@ -215,6 +240,7 @@ def budget_exceeds_contract(
             f"budget_total ({budget:,.0f}) exceeds contract_total ({contract:,.0f}) "
             f"by {overrun:.1%} — negative margin"
         ),
+        evidence={**_budget_sources_evidence(inputs), **_single_currency(inputs)},
     )
 
 
@@ -340,6 +366,15 @@ def schedule_overruns_deadline(
                     "source_locator": schedule.locator,
                     "basis": schedule.basis,
                 },
+                # S4: the exact original activity row the finish date was read from.
+                "sources": [
+                    {
+                        "family": "schedule",
+                        "document_id": schedule.document_id,
+                        "revision_id": schedule.revision_id,
+                        "source_locator": schedule.locator,
+                    }
+                ],
             },
         )
         if overrun is None or schedule.basis == BASIS_APPROVED_BASELINE:

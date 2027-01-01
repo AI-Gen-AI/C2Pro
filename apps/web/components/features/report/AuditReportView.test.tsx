@@ -95,18 +95,18 @@ describe("AuditReportView", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: /audit report/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /informe de auditoría/i })).toBeInTheDocument();
     expect(screen.getByText("Hospital North")).toBeInTheDocument();
     expect(screen.getByText("Pending evidence")).toBeInTheDocument();
     expect(screen.getByText("coherence-v2")).toBeInTheDocument();
     expect(screen.getByText("Budget mismatch requires review.")).toBeInTheDocument();
     expect(screen.getByText("Budget.xlsx")).toBeInTheDocument();
-    expect(screen.getByText(/HITL decisions require a project-scoped queue/i)).toBeInTheDocument();
+    expect(screen.getByText(/las decisiones de revisión requieren una cola propia del proyecto/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /export report/i }));
+    await user.click(screen.getByRole("button", { name: /exportar informe/i }));
     expect(onPrint).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: /download json/i }));
+    await user.click(screen.getByRole("button", { name: /descargar json/i }));
     expect(onDownloadJson).toHaveBeenCalledTimes(1);
   });
 
@@ -142,7 +142,7 @@ describe("AuditReportView", () => {
 
     expect(screen.queryByText("Budget mismatch requires review.")).not.toBeInTheDocument();
     expect(screen.queryByText("Rejected legal finding.")).not.toBeInTheDocument();
-    expect(screen.getByText(/No findings selected for this report/i)).toBeInTheDocument();
+    expect(screen.getByText(/no hay hallazgos seleccionados para este informe/i)).toBeInTheDocument();
   });
 
   it("distinguishes an empty project-scoped decision queue from an unavailable source", () => {
@@ -161,7 +161,7 @@ describe("AuditReportView", () => {
       />,
     );
 
-    expect(screen.getByText(/No completed HITL decisions are available for this project/i)).toBeInTheDocument();
-    expect(screen.queryByText(/HITL decisions require a project-scoped queue/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/no hay decisiones de revisión completadas en este proyecto/i)).toBeInTheDocument();
+    expect(screen.queryByText(/las decisiones de revisión requieren una cola propia del proyecto/i)).not.toBeInTheDocument();
   });
 });

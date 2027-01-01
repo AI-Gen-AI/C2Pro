@@ -7,14 +7,30 @@ This adapter provides functionality to extract text and its positional offsets f
 using PyMuPDF (Fitz), with OCR fallback for scanned documents using Tesseract.
 """
 
+import asyncio
 import io
+import os
+import threading
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import fitz  # PyMuPDF
 import structlog
 
+from src.documents.adapters.parsers.table_extractor import (
+    PyMuPDFTableExtractor,
+    TableExtractor,
+    configured_table_budgets,
+    extract_page_tables,
+    summarize_table_timeouts,
+)
+from src.documents.domain.ocr_geometry import words_from_tesseract
+
 logger = structlog.get_logger()
+
+# PyMuPDF documents are not shared across threads; serialize PDF parsing in-process.
+_PDF_PARSE_LOCK = threading.Lock()
 
 # OCR imports - optional, will be None if not available. `pytesseract` and
 # `Image` stay public module attributes: tests patch pdf_file_parser.Image.
@@ -98,6 +114,47 @@ class PDFParsingError(Exception):
     pass
 
 
+class PDFExtractionBlocks(list[dict[str, Any]]):
+    """A list with transient per-page OCR diagnostics for the inventory.
+
+    The composite adapter serializes ordinary list elements as extracted
+    content; this diagnostic-only sidecar is emitted separately as metadata.
+    No OCR exception text or source content enters the sidecar.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ocr_diagnostics: list[dict[str, Any]] = []
+        # Source-observed page statuses include pages with NO usable text.
+        # Kept as sidecar: no raw provider errors or contractual prose.
+        self.page_diagnostics: list[dict[str, Any]] = []
+
+
+def _text_from_tsv(data: dict[str, Any]) -> str:
+    """Reconstruct Tesseract reading order, retaining line/paragraph breaks.
+
+    Word offsets are computed from this exact string, never from a second
+    OCR invocation. Empty hierarchy rows do not contribute text.
+    """
+    parts: list[str] = []
+    previous: tuple[int, ...] | None = None
+    for i, raw in enumerate(data["text"]):
+        word = str(raw).strip()
+        if not word:
+            continue
+        group = tuple(int(data[k][i]) for k in ("block_num", "par_num", "line_num"))
+        if previous is not None:
+            if group[:2] != previous[:2]:
+                parts.append("\n\n")
+            elif group != previous:
+                parts.append("\n")
+            else:
+                parts.append(" ")
+        parts.append(word)
+        previous = group
+    return "".join(parts)
+
+
 class PDFFileParser:
     """
     Adapter class for parsing PDF files.
@@ -105,16 +162,30 @@ class PDFFileParser:
     Includes OCR fallback for scanned/image-based PDFs.
     """
 
-    def __init__(self, ocr_language: str = "spa+eng"):
+    def __init__(self, ocr_language: str = "spa+eng", *,
+                 table_extractor: TableExtractor | None = None,
+                 ocr_timeout_seconds: float = 120):
         """
         Initialize PDF parser.
 
         Args:
             ocr_language: Tesseract language code(s) for OCR. Default is Spanish + English.
         """
+        if not 0 < ocr_timeout_seconds < float("inf"):
+            raise ValueError("OCR timeout must be finite and positive")
+        self.ocr_timeout_seconds = ocr_timeout_seconds
         self.ocr_language = ocr_language
+        self.table_extractor = table_extractor
 
     async def extract_text_and_offsets(self, pdf_path: Path) -> list[dict[str, Any]]:
+        # Open, render and close the PyMuPDF document in the same worker thread.
+        return await asyncio.to_thread(self._extract_serialized, pdf_path)
+
+    def _extract_serialized(self, pdf_path: Path) -> list[dict[str, Any]]:
+        with _PDF_PARSE_LOCK:
+            return self._extract_text_and_offsets_sync(pdf_path)
+
+    def _extract_text_and_offsets_sync(self, pdf_path: Path) -> list[dict[str, Any]]:
         """
         Extracts text blocks and their bounding box offsets from a PDF document.
         Falls back to OCR for pages with no extractable text.
@@ -135,9 +206,13 @@ class PDFFileParser:
         if not pdf_path.suffix.lower() == ".pdf":
             raise PDFParsingError(f"File is not a PDF: {pdf_path}")
 
-        text_blocks = []
+        text_blocks = PDFExtractionBlocks()
         ocr_pages = 0
+        tables_enabled = os.getenv("C2PRO_N4_ENGINE") == "review_global_v1"
+        extractor = (self.table_extractor or PyMuPDFTableExtractor()) if tables_enabled else None
+        page_table_budget, table_seconds_remaining = configured_table_budgets() if tables_enabled else (0.0, 0.0)
 
+        document = None
         try:
             document = fitz.open(pdf_path)
             total_pages = document.page_count
@@ -146,29 +221,112 @@ class PDFFileParser:
                 page = document.load_page(page_num)
                 page_text_blocks = self._extract_page_text_blocks(page, page_num)
 
-                # OCR fallback fires when the page has NO extractable text, OR when
-                # the extracted text layer is present but corrupt (scanned PDF with a
-                # broken embedded text layer). In the corrupt case OCR replaces the
-                # garbage blocks so downstream steps see real text.
+                # Empty and corrupt native layers require OCR; additionally
+                # inspect sparse native pages that contain images. Only sparse
+                # OCR is additive: preserve original spans/offset provenance.
                 page_text = " ".join(block["text"] for block in page_text_blocks)
-                if OCR_AVAILABLE and (
-                    not page_text_blocks or _is_low_quality_text_layer(page_text)
-                ):
-                    ocr_text = self._ocr_page(page, page_num)
-                    if ocr_text:
-                        page_text_blocks = [
-                            {
+                native_chars = len(page_text.strip())
+                try:
+                    has_images = bool(page.get_images(full=True))
+                except Exception:
+                    # Unknown page-image inventory cannot justify sparse OCR.
+                    has_images = False
+                if not page_text_blocks:
+                    reason = "no_native_text"
+                elif _is_low_quality_text_layer(page_text):
+                    reason = "suspect_native_text"
+                elif native_chars < 200 and has_images:
+                    reason = "sparse_native_text"
+                else:
+                    reason = None
+                status = "NATIVE_TEXT"
+                ocr_chars = 0
+                if reason is not None:
+                    observation: dict[str, Any] = {
+                        "page": page_num + 1, "reason": reason
+                    }
+                    if OCR_AVAILABLE:
+                        ocr_text = self._ocr_page(
+                            page, page_num, diagnostic=observation,
+                        )
+                        word_boxes = observation.pop("_word_boxes", [])
+                        if ocr_text:
+                            ocr_chars = len(ocr_text)
+                            # Full-page bitmap is a render extent, NOT a
+                            # word/line-level OCR bbox. Never label it as
+                            # precise source geometry.
+                            ocr_block = {
                                 "text": ocr_text,
                                 "bbox": (0, 0, page.rect.width, page.rect.height),
                                 "page": page_num + 1,
                                 "ocr": True,
+                                **({"ocr_word_boxes": word_boxes} if word_boxes else {}),
                             }
-                        ]
-                        ocr_pages += 1
+                            if reason == "sparse_native_text":
+                                if ocr_text.casefold() in page_text.casefold():
+                                    status = "OCR_DUPLICATE_IGNORED"
+                                else:
+                                    page_text_blocks = [*page_text_blocks, ocr_block]
+                                    status = "OCR_AUGMENTED"
+                            elif reason == "suspect_native_text":
+                                # The corrupt glyph layer cannot serve as
+                                # evidence. Keep the reason in diagnostics.
+                                page_text_blocks = [ocr_block]
+                                status = "OCR_REPLACED_SUSPECT"
+                            else:
+                                page_text_blocks = [ocr_block]
+                                status = "OCR_ONLY"
+                            ocr_pages += 1
+                            observation["outcome"] = "succeeded"
+                        else:
+                            observation.setdefault("outcome", "unclassified_no_text")
+                    else:
+                        observation["outcome"] = "unavailable"
+                    if not ocr_chars:
+                        outcome = observation["outcome"]
+                        if reason == "sparse_native_text":
+                            status = {
+                                "failed": "SPARSE_OCR_FAILED",
+                                "empty_result": "SPARSE_OCR_EMPTY",
+                            }.get(outcome, "SPARSE_TEXT_UNVERIFIED")
+                        elif reason == "suspect_native_text":
+                            status = "SUSPECT_NATIVE_TEXT_UNVERIFIED"
+                        else:
+                            status = {
+                                "failed": "OCR_FAILED",
+                                "empty_result": "OCR_EMPTY_RESULT",
+                                "unavailable": "OCR_UNAVAILABLE",
+                            }.get(outcome, "OCR_UNCLASSIFIED")
+                    text_blocks.ocr_diagnostics.append(observation)
+                table_diagnostic = None
+                if extractor is not None:
+                    if status == "NATIVE_TEXT":
+                        table_started = perf_counter()
+                        page_text_blocks, table_diagnostic = extract_page_tables(
+                            page, page_text_blocks, extractor,
+                            document_deadline=table_started + table_seconds_remaining,
+                            page_budget_seconds=page_table_budget,
+                        )
+                        table_seconds_remaining = max(
+                            0.0, table_seconds_remaining - (perf_counter() - table_started),
+                        )
+                    else:
+                        table_diagnostic = {"status": "SKIPPED_NON_NATIVE", "detected_tables": None,
+                                            "extracted_tables": 0, "elapsed_ms": None}
+                text_blocks.page_diagnostics.append({
+                    "page": page_num + 1,
+                    "status": status,
+                    "reason": reason or "none",
+                    "has_images": has_images,
+                    "native_chars": native_chars,
+                    "ocr_chars": ocr_chars,
+                    **({"tables": table_diagnostic} if table_diagnostic is not None else {}),
+                })
 
                 text_blocks.extend(page_text_blocks)
 
-            document.close()
+            if tables_enabled:
+                logger.info("pdf_table_timeouts", **summarize_table_timeouts(text_blocks.page_diagnostics))
 
             if ocr_pages > 0:
                 logger.info(
@@ -179,7 +337,10 @@ class PDFFileParser:
                 )
 
         except Exception as e:
-            raise PDFParsingError(f"Failed to parse PDF {pdf_path}: {e}")
+            raise PDFParsingError(f"Failed to parse PDF {pdf_path}: {e}") from e
+        finally:
+            if document is not None:
+                document.close()
 
         return text_blocks
 
@@ -207,11 +368,14 @@ class PDFFileParser:
 
         return blocks
 
-    def _ocr_page(self, page: fitz.Page, page_num: int) -> str | None:
-        """Apply OCR to a PDF page to extract text from images."""
-        if not OCR_AVAILABLE:
-            return None
-        if pytesseract is None:
+    def _ocr_page(
+        self, page: fitz.Page, page_num: int,
+        *, diagnostic: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Apply OCR, exposing only an outcome code to the caller."""
+        if not OCR_AVAILABLE or pytesseract is None or Image is None:
+            if diagnostic is not None:
+                diagnostic["outcome"] = "unavailable"
             return None
 
         try:
@@ -223,16 +387,26 @@ class PDFFileParser:
             img_data = pix.tobytes("png")
             image = Image.open(io.BytesIO(img_data))
 
-            # Run OCR
-            ocr_text: str = pytesseract.image_to_string(image, lang=self.ocr_language)
-
-            # Clean up
-            ocr_text = ocr_text.strip()
+            # One subprocess per page; text and boxes share the same source.
+            data = pytesseract.image_to_data(
+                image, lang=self.ocr_language, output_type=pytesseract.Output.DICT,
+                timeout=self.ocr_timeout_seconds,
+            )
+            ocr_text = _text_from_tsv(data)
             if ocr_text:
+                if diagnostic is not None:
+                    diagnostic["outcome"] = "succeeded"
+                    words = words_from_tesseract(ocr_text, data, image.width, image.height)
+                    if words:
+                        diagnostic["_word_boxes"] = words
                 logger.debug("ocr_page_success", page=page_num + 1, chars=len(ocr_text))
                 return ocr_text
+            if diagnostic is not None:
+                diagnostic["outcome"] = "empty_result"
 
         except Exception as e:
+            if diagnostic is not None:
+                diagnostic["outcome"] = "failed"
             logger.warning("ocr_page_failed", page=page_num + 1, error=str(e))
 
         return None

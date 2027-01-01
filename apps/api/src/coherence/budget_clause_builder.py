@@ -13,7 +13,7 @@ from src.coherence.domain.budget_line_availability import STRUCTURED_BUDGET_SOUR
 from src.coherence.models import Clause
 from src.documents.domain.revision_declarations import STATED_TOTAL_BY_REVISION_KEY
 from src.temporal.adapters.persistence.current_revision_sql import (
-    clause_in_current_scope,
+    canonical_clause_in_current_scope,
     current_revision_lateral,
 )
 
@@ -38,10 +38,78 @@ _CONTRACT_TOTAL_SQL = text(f"""
       AND p.tenant_id = CAST(:tenant_id AS uuid)
       AND d.document_type::text = 'contract'
       AND c.extracted_entities ? 'total_amount'
-      AND {clause_in_current_scope("c", "cur")}
+      AND {canonical_clause_in_current_scope("c", "cur")}
     ORDER BY amt DESC
     LIMIT 1
 """)
+
+
+# Resolve the original contract side of the SAME selected amount. Do not use
+# an arbitrary UUID when two distinct canonical contracts share that value.
+# In that situation keep the numerical discrepancy but disable deduplication.
+_CONTRACT_TOTAL_SOURCE_SQL = text(f"""
+    SELECT c.document_id::text AS document_id,
+           cur.revision_id::text AS revision_id,
+           r.blob_hash AS blob_sha256, c.id::text AS source_locator
+    FROM clauses c
+    JOIN documents d ON c.document_id = d.id
+    JOIN projects p ON d.project_id = p.id
+    CROSS JOIN LATERAL {current_revision_lateral("c.document_id", "c.tenant_id")} AS cur
+    JOIN document_revisions r
+      ON r.revision_id=cur.revision_id AND r.document_id=c.document_id
+     AND r.tenant_id=c.tenant_id AND r.project_id=d.project_id
+    WHERE d.project_id = CAST(:project_id AS uuid)
+      AND p.tenant_id = CAST(:tenant_id AS uuid)
+      AND d.document_type::text = 'contract'
+      AND c.extracted_entities ? 'total_amount'
+      AND (c.extracted_entities->>'total_amount')::numeric = CAST(:amount AS numeric)
+      AND {canonical_clause_in_current_scope("c", "cur")}
+      AND r.valid_to IS NULL
+    ORDER BY c.document_id, cur.revision_id, c.id
+    LIMIT 65
+""")
+
+
+async def load_contract_total_source(
+    db: AsyncSession,
+    project_id: UUID,
+    tenant_id: UUID,
+    contract_total: float,
+) -> dict[str, str] | None:
+    """One authentic contract document+revision+SHA, never inferred from price.
+
+    65+ matching clauses or multiple distinct contract documents/revisions
+    are ambiguous. No dedup is authorized in these cases.
+    """
+    rows = (
+        (
+            await db.execute(
+                _CONTRACT_TOTAL_SOURCE_SQL,
+                {
+                    "project_id": str(project_id),
+                    "tenant_id": str(tenant_id),
+                    "amount": contract_total,
+                },
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if not rows or len(rows) >= 65:
+        return None
+    identities = {(row["document_id"], row["revision_id"], row["blob_sha256"]) for row in rows}
+    if len(identities) != 1:
+        return None
+    document_id, revision_id, sha = next(iter(identities))
+    if not (document_id and revision_id and isinstance(sha, str) and len(sha) == 64):
+        return None
+    return {
+        "family": "contract",
+        "document_id": str(document_id),
+        "revision_id": str(revision_id),
+        "blob_sha256": sha,
+        "source_locator": str(rows[0]["source_locator"]),
+    }
 
 
 async def load_contract_total(db: AsyncSession, project_id: UUID, tenant_id: UUID) -> float | None:
@@ -60,7 +128,11 @@ async def load_contract_total(db: AsyncSession, project_id: UUID, tenant_id: UUI
 # not count (B1 canonical-alert spec §3: PROPOSED evidence never moves canonical alerts or score).
 _BUDGET_DECLARATION_SQL = text(f"""
     SELECT (e.entry->>'total')::numeric AS amt,
-           e.entry->'currencies' AS currencies
+           e.entry->'currencies' AS currencies,
+           d.id AS document_id,
+           cur.revision_id AS revision_id,
+           e.entry->>'blob_hash' AS blob_hash,
+           e.entry->>'source_locator' AS source_locator
     FROM documents d
     CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
     CROSS JOIN LATERAL (
@@ -69,15 +141,9 @@ _BUDGET_DECLARATION_SQL = text(f"""
     WHERE d.project_id = CAST(:project_id AS uuid)
       AND d.tenant_id = CAST(:tenant_id AS uuid)
       AND d.document_type::text = 'budget'
-      AND cur.resolved
-      -- A revision resolved only by the single-revision fallback must not be one a human has yet
-      -- to accept: a pending (PROPOSED) artifact for it is not canonical input.
-      AND (cur.trusted OR NOT EXISTS (
-            SELECT 1 FROM public.document_artifacts pa
-            WHERE pa.document_id = d.id AND pa.tenant_id = d.tenant_id
-              AND (pa.document_revision_id = cur.revision_id
-                   OR (pa.document_revision_id IS NULL AND cur.single_revision))
-              AND pa.trust_state = 'proposed'))
+      -- ``canonical``: trusted, or resolved with no pending proposal (one definition for the
+      -- contract and the budget side, #1133).
+      AND cur.canonical
       AND e.entry->>'revision_id' = cur.revision_id::text
       AND jsonb_typeof(e.entry->'total') = 'number'
     ORDER BY d.updated_at DESC NULLS LAST, d.created_at DESC NULLS LAST
@@ -98,7 +164,7 @@ _CONTRACT_CURRENCIES_SQL = text(f"""
       AND c.extracted_entities ? 'total_amount'
       AND c.extracted_entities->>'currency_source' = 'explicit'
       AND length(btrim(coalesce(c.extracted_entities->>'currency', ''))) > 0
-      AND {clause_in_current_scope("c", "cur")}
+      AND {canonical_clause_in_current_scope("c", "cur")}
 """)
 
 
@@ -144,9 +210,25 @@ async def build_budget_clauses(
         # total-level rule pass) must not make BUDGET read as assessed / clean.
         "assessment_unavailable": {"BUDGET": STRUCTURED_BUDGET_SOURCE_UNAVAILABLE},
     }
+    # S4: where the declared total sits in the trusted-current revision's ORIGINAL bytes. Present only when the parser
+    # observed the row; a figure without a locator keeps no pointer (nothing is guessed).
+    declared_locator = declaration[5] if declaration is not None and len(declaration) > 5 else None
+    if declaration is not None and declared_locator:
+        data["stated_total_source"] = {
+            "family": "budget",
+            "document_id": str(declaration[2]),
+            "revision_id": str(declaration[3]),
+            "blob_sha256": declaration[4],
+            "source_locator": str(declared_locator),
+        }
     contract_total = await load_contract_total(db, project_id, tenant_id)
     if contract_total is not None:
         data["contract_total"] = contract_total
+        authenticated_source = await load_contract_total_source(
+            db, project_id, tenant_id, contract_total
+        )
+        if authenticated_source is not None:
+            data["contract_total_source"] = authenticated_source
         # Each side keeps its own denomination: one shared "currency" key on this
         # single clause could never reveal a EUR contract vs a USD budget.
         budget_currencies = _currency_list(declaration[1] if declaration is not None else None)

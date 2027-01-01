@@ -150,6 +150,22 @@ class TestRouterRegistrationGating:
         assert any(p.startswith("/health") for p in paths), "Health route must always be registered"
         assert any("/auth" in p for p in paths), "Auth routes must always be registered"
 
+    def test_budget_contract_is_registered_when_rfq_generation_is_disabled(self):
+        """Budget CRUD is independent of the optional RFQ workflow."""
+        with patch.object(settings, "feature_coherence_analysis", False), \
+             patch.object(settings, "feature_stakeholder_extraction", False), \
+             patch.object(settings, "feature_raci_generation", False), \
+             patch.object(settings, "feature_rfq_generation", False), \
+             patch.object(settings, "feature_expediting_vision", False):
+            from src.main import create_application
+            app = create_application()
+
+        paths = self._get_route_paths(app)
+        assert "/api/v1/projects/{project_id}/budget" in paths
+        assert "/api/v1/projects/{project_id}/budget/items" in paths
+        assert "/api/v1/budget/items/{item_id}" in paths
+        assert "/api/v1/procurement/wbs" not in paths
+
     def test_stakeholder_routers_skipped_when_disabled(self):
         """Stakeholder routers skipped when feature_stakeholder_extraction=False."""
         with patch.object(settings, "feature_coherence_analysis", True), \

@@ -345,3 +345,63 @@ async def test_untyped_critique_observation_cannot_be_written_as_bound_risk():
             draft=critique,
         )
     assert session.calls == []
+
+
+@pytest.mark.asyncio
+async def test_human_classification_is_appended_separately_from_evidence():
+    import json
+
+    from src.modules.hitl.domain.finding_decision import FindingClassification
+
+    draft = _draft().model_copy(update={
+        "classification": FindingClassification(severity="HIGH", dimension="TIME"),
+        "reason": "Reviewer reassessed impact",
+    })
+    event_id = uuid4()
+    locked = _locked(draft)
+    locked["review_metadata"]["evidence_refs"] = [{"quote": "14 days", "page": 2}]
+    session = _Session(
+        locked, {"payload": _PAYLOAD}, None, {"ledger_revision": 0},
+        {"event_id": event_id, "ledger_revision": 1}, {"id": draft.candidate.review_row_id},
+    )
+    receipt = await FindingDecisionLedgerWriter(session).record(
+        tenant_id=draft.candidate.tenant_id, authenticated_reviewer_id=draft.reviewer_id,
+        source_item_id=_SOURCE_ID, ordinal=0, idempotency_key="classified-decision-123", draft=draft,
+    )
+    assert receipt.event_id == event_id and not receipt.replayed
+    sql, bindings = session.calls[-1]
+    assert "UPDATE public.review_items" in sql and "evidence_refs" not in sql
+    assert str(bindings["event_id"]) == str(event_id)
+    assert json.loads(bindings["classification"]) == {"severity": "HIGH", "dimension": "TIME"}
+    assert "UPDATE public.document_artifacts" not in " ".join(q for q, _ in session.calls)
+    assert locked["review_metadata"]["evidence_refs"] == [{"quote": "14 days", "page": 2}]
+    assert artifact_digest(_PAYLOAD) == draft.candidate.artifact_hash
+
+
+@pytest.mark.asyncio
+async def test_classification_is_part_of_idempotent_replay():
+    from src.modules.hitl.adapters.persistence.finding_decision_writer import _binding
+    from src.modules.hitl.domain.finding_decision import FindingClassification
+
+    draft = _draft().model_copy(update={
+        "classification": FindingClassification(severity="HIGH"), "reason": "Reassessment",
+    })
+    event_id = uuid4()
+    existing = {**_binding(draft), "event_id": event_id, "ledger_revision": 1,
+                "source_item_id": _SOURCE_ID, "source_ordinal": 0}
+    locked = _locked(draft)
+    locked["review_metadata"]["finding_decision_classification"] = {
+        str(event_id): {"severity": "HIGH", "dimension": None},
+    }
+    args = {"tenant_id": draft.candidate.tenant_id, "authenticated_reviewer_id": draft.reviewer_id,
+                "source_item_id": _SOURCE_ID, "ordinal": 0, "idempotency_key": "classified-decision-123"}
+    session = _Session(locked, {"payload": _PAYLOAD}, existing)
+    receipt = await FindingDecisionLedgerWriter(session).record(draft=draft, **args)
+    assert receipt.replayed and len(session.calls) == 3
+    for changed in (None, FindingClassification(severity="LOW")):
+        session = _Session(locked, {"payload": _PAYLOAD}, existing)
+        with pytest.raises(FindingDecisionIdempotencyConflict):
+            await FindingDecisionLedgerWriter(session).record(
+                draft=draft.model_copy(update={"classification": changed}), **args,
+            )
+        assert len(session.calls) == 3

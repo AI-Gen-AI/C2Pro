@@ -12,6 +12,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.alerts.application.dtos import (
@@ -29,6 +30,7 @@ from src.alerts.application.dtos import (
     ReviewAlertRequest,
 )
 from src.alerts.application.mappers import AlertMapper
+from src.alerts.application.ocr_quote_projection import attach_ocr_quote_boxes
 from src.alerts.application.ports.alert_repository import IAlertRepository
 from src.alerts.application.ports.tenant_repository import ITenantRepository
 from src.alerts.application.use_cases.attach_alert_evidence_use_case import (
@@ -64,10 +66,16 @@ from src.alerts.application.use_cases.review_alert_use_case import (
 from src.alerts.application.use_cases.update_alert_workspace_settings_use_case import (
     UpdateAlertWorkspaceSettingsUseCase,
 )
+from src.alerts.domain.contract_deadline import DeadlineStatusRequired
 from src.alerts.domain.models import Alert
+from src.analysis.domain.trust import StaleCandidateError
 from src.coherence.application.disposition_review import CoherenceReviewRescoreUnavailable
+from src.coherence.structured_source_binding import revalidate_listed_alert_source_bindings
 from src.core.database import get_session
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
+from src.modules.hitl.application.finding_review_authorization import FindingReviewerNotAuthorized
+from src.modules.hitl.application.project_review_authorization import ProjectAuthorizationDenied
+from src.projects.adapters.persistence.models import ProjectORM
 
 router = APIRouter(prefix="/alerts", tags=["alerts"], dependencies=[Depends(security_scheme)])
 project_alerts_router = APIRouter(
@@ -77,10 +85,28 @@ project_alerts_router = APIRouter(
 )
 
 
+async def require_project_in_tenant(
+    project_id: UUID,
+    tenant_id: CurrentTenantId,
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    """404 for a project that is not the caller's tenant's, even when it holds no alerts.
+
+    An empty 200 for a foreign project cannot be told apart from an own project without alerts. An own project
+    without alerts keeps answering 200 with an empty list.
+    """
+    owned = await session.scalar(
+        select(ProjectORM.id).where(ProjectORM.id == project_id, ProjectORM.tenant_id == tenant_id)
+    )
+    if owned is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+
 def get_alert_repository(
     session: AsyncSession = Depends(get_session),
 ) -> IAlertRepository:
     from src.alerts.adapters.persistence.alert_repository import SqlAlchemyAlertRepository
+
     return SqlAlchemyAlertRepository(session=session)
 
 
@@ -88,6 +114,7 @@ def get_tenant_repository(
     session: AsyncSession = Depends(get_session),
 ) -> ITenantRepository:
     from src.alerts.adapters.persistence.tenant_repository import SqlAlchemyTenantRepository
+
     return SqlAlchemyTenantRepository(session=session)
 
 
@@ -132,8 +159,20 @@ def get_review_alert_use_case(
             decision=decision,
         )
 
+    async def selective_review(alert_id: UUID, tenant_id: UUID, user_id: UUID, decision: str, comment: str) -> AlertResponse | None:
+        from src.analysis.domain.selective_review import enabled
+
+        if not enabled():
+            return None
+        from src.analysis.application.selective_review_adapters import review_alert_if_selective
+
+        return await review_alert_if_selective(
+            session, alert_id=alert_id, tenant=tenant_id, user_id=user_id, decision=decision, comment=comment,
+        )
+
     return ReviewAlertUseCase(
         repository=repository,
+        selective_review_handler=selective_review,
         pre_review_handler=pre_review,
         post_review_handler=post_review,
     )
@@ -243,14 +282,34 @@ async def list_project_alerts(
     status_filter: str | None = None,
     category: str | None = None,
     severity: str | None = None,
+    _project: None = Depends(require_project_in_tenant),
+    session: AsyncSession = Depends(get_session),
 ) -> AlertListResponse:
-    return await list_use_case.execute_for_project(
+    response = await list_use_case.execute_for_project(
         project_id=project_id,
         tenant_id=tenant_id,
         status=status_filter,
         category=category,
         severity=severity,
     )
+    await revalidate_listed_alert_source_bindings(
+        session,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        alerts=response.items,
+    )
+    await attach_ocr_quote_boxes(session, tenant_id=tenant_id, project_id=project_id, alerts=response.items)
+    from src.analysis.domain.selective_review import enabled
+
+    if enabled():
+        from src.analysis.application.selective_review_adapters import (
+            list_selective_review_summaries,
+        )
+
+        response.selective_reviews = await list_selective_review_summaries(
+            session, tenant=tenant_id, project=project_id,
+        )
+    return response
 
 
 @project_alerts_router.get(
@@ -265,6 +324,8 @@ async def list_project_alerts_compatibility(
     status_filter: str | None = None,
     category: str | None = None,
     severity: str | None = None,
+    _project: None = Depends(require_project_in_tenant),
+    session: AsyncSession = Depends(get_session),
 ) -> AlertListResponse:
     return await list_project_alerts(
         project_id=project_id,
@@ -273,6 +334,7 @@ async def list_project_alerts_compatibility(
         status_filter=status_filter,
         category=category,
         severity=severity,
+        session=session,
     )
 
 
@@ -289,8 +351,9 @@ async def list_tenant_alerts(
     status_filter: str | None = None,
     category: str | None = None,
     severity: str | None = None,
+    session: AsyncSession = Depends(get_session),
 ) -> AlertListResponse:
-    return await list_use_case.execute_for_tenant(
+    result = await list_use_case.execute_for_tenant(
         tenant_id=tenant_id,
         project_id=project_id,
         document_id=document_id,
@@ -298,6 +361,18 @@ async def list_tenant_alerts(
         category=category,
         severity=severity,
     )
+    # Tenant-level dashboards must not keep a historical source flagged as
+    # CURRENT after a new document revision supersedes it.
+    for own_project in {alert.project_id for alert in result.items}:
+        await revalidate_listed_alert_source_bindings(
+            session, tenant_id=tenant_id, project_id=own_project,
+            alerts=[a for a in result.items if a.project_id == own_project],
+        )
+        await attach_ocr_quote_boxes(
+            session, tenant_id=tenant_id, project_id=own_project,
+            alerts=[a for a in result.items if a.project_id == own_project],
+        )
+    return result
 
 
 @router.post(
@@ -322,8 +397,12 @@ async def review_alert(
         )
     except ReviewAlertNotFoundError:
         raise HTTPException(status_code=404, detail="Alert not found")
-    except CoherenceReviewRescoreUnavailable as exc:
+    except (CoherenceReviewRescoreUnavailable, DeadlineStatusRequired) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except StaleCandidateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except (FindingReviewerNotAuthorized, ProjectAuthorizationDenied) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
 
 
 @router.post(
@@ -345,6 +424,8 @@ async def bulk_review_alerts(
             decision=request.decision,
             comment=request.comment,
         )
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except BulkReviewPolicyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -371,6 +452,8 @@ async def resolve_alert(
             resolution=request.resolution,
             root_cause=request.root_cause,
         )
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ResolveAlertNotFoundError:
         raise HTTPException(status_code=404, detail="Alert not found")
 
@@ -455,7 +538,14 @@ async def delete_alert(
     tenant_id: CurrentTenantId,
     repository: IAlertRepository = Depends(get_alert_repository),
 ) -> None:
-    deleted = await repository.delete(alert_id, tenant_id)
+    try:
+        deleted = await repository.delete(alert_id, tenant_id)
+    except DeadlineStatusRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        if str(exc) == "selective_review_decision_required":
+            raise HTTPException(status_code=409, detail="Individual selective review decision required") from exc
+        raise
     if not deleted:
         raise HTTPException(status_code=404, detail="Alert not found")
     await repository.commit()

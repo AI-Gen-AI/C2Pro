@@ -5,12 +5,14 @@ Extracts contractual and project risks from narrative sections.
 
 Test Suite ID: TS-QA-SWAGGER-ANALYSIS-001
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import os
 import re
+import unicodedata
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -21,11 +23,13 @@ from src.analysis.adapters.ai.agents.risk_extractor import (
     RiskImpact,
     RiskProbability,
 )
+from src.analysis.domain.ai_source_text import llm_document_text
 from src.analysis.domain.critique_evaluation import CritiqueEvaluationService
 from src.analysis.domain.risk_categories import RiskCategory, normalize_category
 from src.core.ai.anthropic_wrapper import AIResponse
 from src.core.ai.model_router import AITaskType
 from src.core.ai.tools import BaseTool, RetryPolicy, ToolResult, register_tool
+from src.core.ai.tools.metadata import ToolStatus
 
 if TYPE_CHECKING:
     from src.analysis.adapters.graph.schema import ProjectState
@@ -34,15 +38,9 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Filter configuration — multilingual (ES + EN) and env-tunable.
-#
-# Background: the filter is applied to the full document text before the LLM
-# call. It (1) drops obviously irrelevant paragraphs (price tables, BOMs) and
-# (2) selects substantive risk-bearing paragraphs. Until this change the
-# keyword lists were Spanish-only, which silently fell through on English
-# contracts ("filter matched nothing → use all paragraphs") and then
-# truncated to 15000 chars — losing ~37% of even modestly-sized contracts.
-# Diagnosis: scripts/diagnose_chunks.py on the live EPC contract.
+# Historic multilingual keyword lists remain for backward compatibility with
+# older test fixtures. They are NOT used by the N4 model-facing input path.
+# Contractual relevance must be determined by the model, not a lexical gate.
 # ---------------------------------------------------------------------------
 
 _INCLUDE_KEYWORDS_ES: tuple[str, ...] = (
@@ -51,9 +49,23 @@ _INCLUDE_KEYWORDS_ES: tuple[str, ...] = (
     "memoria tecnica",
     "memoria del proyecto",
     "alcance",
+    "objeto",
+    "precio del contrato",
+    "precio contractual",
+    "presupuesto contractual",
+    "plazo",
+    "fecha de finalizacion",
+    "fecha de entrega",
+    "importe contractual",
     "penal",
     "multa",
     "garantia",
+    # EPC completion does not end at delivery: defect remedies and instructed
+    # scope changes are operative obligations, not irrelevant price tables.
+    "defecto",
+    "subsan",
+    "variacion",
+    "orden de cambio",
     "responsabilidad",
     "retraso",
     "cronograma",
@@ -75,14 +87,26 @@ _INCLUDE_KEYWORDS_EN: tuple[str, ...] = (
     "particular conditions",
     "general conditions",
     "scope",
+    "subject matter",
+    "contract price",
+    "contract sum",
+    "time for completion",
+    "completion date",
+    "contract period",
+    "payment terms",
     "penalty",
     "liquidated damages",
     "fine",
     "warranty",
     "warranties",
+    "defect",
+    "rectif",
+    "variation",
+    "change order",
+    "written confirmation",
     "liability",
     "liabilities",
-    "indemnif",          # indemnify, indemnification, indemnity
+    "indemnif",  # indemnify, indemnification, indemnity
     "responsibility",
     "obligation",
     "default",
@@ -132,6 +156,46 @@ _EXCLUDE_KEYWORDS_EN: tuple[str, ...] = (
 _INCLUDE_KEYWORDS: tuple[str, ...] = _INCLUDE_KEYWORDS_ES + _INCLUDE_KEYWORDS_EN
 _EXCLUDE_KEYWORDS: tuple[str, ...] = _EXCLUDE_KEYWORDS_ES + _EXCLUDE_KEYWORDS_EN
 
+# The broad "presupuesto" exclusion must not erase operative commercial terms
+# just because a narrative EPC clause calls the contract price its budget.
+# A tabular price list with the same phrase still belongs outside N4 context.
+_CONTRACTUAL_BUDGET_NARRATIVE = re.compile(
+    r"\b(?:presupuesto contractual|presupuesto total del contrato|"
+    r"precio del contrato|contract price|contract sum)\b",
+    re.IGNORECASE,
+)
+_TABULAR_PRICE_CONTEXT = re.compile(
+    r"\b(?:tabla de precios|tabla de presupuesto|cuadro de presupuesto|"
+    r"precio unitario|subtotal|medicion y pago|price schedule|"
+    r"unit price|bill of materials|bom)\b",
+    re.IGNORECASE,
+)
+
+
+def _keyword_match_text(original: str) -> str:
+    """Accent-insensitive keyword checks; never rewrite the contract input."""
+    return "".join(
+        character
+        for character in unicodedata.normalize("NFKD", original.casefold())
+        if not unicodedata.combining(character)
+    )
+
+
+# An explicit penalty/contract-default obligation remains relevant even if it
+# names the budget or price schedule as the source of the deduction. The
+# exclusion list is meant for tables, not substantive contractual clauses.
+# Require an operative verb as well, so a table line labelled "Penalty" alone
+# does not put price tables back into the N4 prompt.
+_PENALTY_OR_DEFAULT_CLAUSE = re.compile(
+    r"\b(?:penaliz\w*|multas?|liquidated damages|penalt\w*|incumplim\w*|breach)\b",
+    re.IGNORECASE,
+)
+_OPERATIVE_OBLIGATION = re.compile(
+    r"\b(?:shall|must|pagará|pagarán|pagara|pagaran|deberá|deberán|debera|deberan|"
+    r"deduct\w*|descont\w*|responderá|respondera|aplicará|aplicaran|aplicarán)\b",
+    re.IGNORECASE,
+)
+
 
 def _resolve_max_chars() -> int:
     """Read RISK_EXTRACTION_MAX_CHARS env var, with safe defaults.
@@ -159,9 +223,14 @@ class RiskExtractionInput(BaseModel):
     """Input for risk extraction."""
 
     document_text: str = Field(..., description="Contract text to analyze")
-    max_risks: int = Field(20, ge=1, le=50, description="Maximum risks to extract")
+    max_risks: int = Field(
+        20, ge=1, le=50, description="Deprecated legacy hint; never truncates parsed risks"
+    )
     filter_relevant: bool = Field(
-        True, description="Apply relevance filtering to document"
+        False, description="Deprecated; full N2 source is always retained"
+    )
+    strict_completeness: bool = Field(
+        False, description="Reject model candidates that cannot be normalized"
     )
 
 
@@ -174,7 +243,7 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
     - Identifies legal, financial, schedule, technical, HSE, and quality risks
     - Assigns probability and impact scores
     - Flags immediate alerts for critical risks
-    - Filters out irrelevant sections (pricing tables, BOMs)
+    - Preserves all source sections, including price tables and annexes
 
     Input: Document text
     Output: list of adapter-local candidates with category, probability, impact, mitigation.
@@ -184,6 +253,7 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
     version = "1.0"
     description = "Extracts and scores risks from contract documents"
     task_type = AITaskType.COMPLEX_EXTRACTION
+    full_source_analysis = True
     prompt_template_name = None  # Using inline prompt for now
     retry_policy = RetryPolicy(
         max_retries=0,
@@ -191,6 +261,64 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
         exponential_backoff=True,
         initial_delay_ms=1000,
     )
+
+    async def execute(
+        self,
+        input_data: RiskExtractionInput,
+        tenant_id: UUID | None = None,
+        low_budget_mode: bool = False,
+        **kwargs: Any,
+    ) -> ToolResult[list[RiskExtractionCandidate]]:
+        """Account for N4 partial billable failures exactly once per tool attempt.
+
+        Reuse the existing tenant-scoped cost controller. A persistence failure
+        remains a FAILED extraction and is explicitly logged; it never makes
+        a partial JSON or risks TRUSTED.
+        """
+        result = await super().execute(
+            input_data,
+            tenant_id=tenant_id,
+            low_budget_mode=low_budget_mode,
+            **kwargs,
+        )
+        if (
+            result.status is ToolStatus.FAILED
+            and result.error_type == "LLMPartialGenerationError"
+            and result.cost_usd > 0
+        ):
+            if tenant_id is None:
+                logger.error(
+                    "n4_partial_billable_usage_unattributed",
+                    extra={"execution_id": result.execution_id, "cost_usd": result.cost_usd},
+                )
+            else:
+                try:
+                    from src.core.ai.cost_controller import CostControllerService
+                    from src.core.database import get_session_with_tenant
+
+                    async with get_session_with_tenant(tenant_id) as session:
+                        await CostControllerService(session).track_usage(
+                            tenant_id,
+                            result.cost_usd,
+                        )
+                    logger.info(
+                        "n4_partial_billable_usage_recorded",
+                        extra={
+                            "execution_id": result.execution_id,
+                            "tenant_id": str(tenant_id),
+                            "cost_usd": result.cost_usd,
+                        },
+                    )
+                except Exception:
+                    logger.exception(
+                        "n4_partial_billable_usage_persistence_failed",
+                        extra={
+                            "execution_id": result.execution_id,
+                            "tenant_id": str(tenant_id),
+                            "cost_usd": result.cost_usd,
+                        },
+                    )
+        return result
 
     async def _execute_impl(
         self,
@@ -200,10 +328,8 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
     ) -> list[RiskExtractionCandidate]:
         """Parse AI response and apply domain logic.
 
-        Note: relevance filtering is applied in ``extract_input_from_state``
-        BEFORE the LLM call, not here. Historically the filter ran in this
-        method on a local copy that was immediately discarded, so the LLM
-        always saw the unfiltered text. That was a latent no-op.
+        Full-source graph calls require every generated risk candidate to be
+        normalized or the entire attempt to be marked incomplete.
         """
         _ = tenant_id
 
@@ -211,11 +337,27 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
         try:
             payload = json.loads(ai_response.content)
         except json.JSONDecodeError:
-            # Fallback: try to extract JSON from text
+            # A continued response must form one complete JSON document.
+            # Lenient salvage could silently throw away appended risks.
+            if getattr(ai_response, "continuations", 0):
+                raise ValueError("N4 continued response is not one complete JSON document")
             payload = self._extract_json_from_text(ai_response.content)
 
-        # Extract risk items
+        # Extract risk items. A non-dict model item cannot disappear when
+        # converting the JSON array to typed candidates.
+        if input_data.strict_completeness and (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("risks"), list)
+        ):
+            raise ValueError("N4 strict completeness requires an explicit risks array")
         items = self._extract_items(payload)
+        if input_data.strict_completeness and isinstance(payload, dict):
+            raw = payload.get("risks")
+            if isinstance(raw, list) and len(raw) != len(items):
+                raise ValueError(
+                    f"N4 incomplete payload: {len(raw)} model items, "
+                    f"{len(items)} structured candidates"
+                )
 
         # Coerce adapter-local candidates before N4 normalizes the graph contract.
         risks: list[RiskExtractionCandidate] = []
@@ -231,15 +373,19 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
             "risk_extraction_parse_diagnostics",
             extra={
                 "raw_output_chars": len(ai_response.content or ""),
-                "raw_output_sample": (ai_response.content or "")[:600],
                 "payload_type": type(payload).__name__,
-                "payload_keys": list(payload.keys())[:20]
-                if isinstance(payload, dict)
-                else None,
+                "payload_keys": list(payload.keys())[:20] if isinstance(payload, dict) else None,
                 "candidate_item_count": len(items),
                 "parsed_risk_count": len(risks),
             },
         )
+
+        # The model may emit more objects than the normalizer can accept.
+        # A complete-contract extraction must not drop any silently.
+        if input_data.strict_completeness and len(risks) != len(items):
+            raise ValueError(
+                f"N4 incomplete normalization: {len(items)} candidates, {len(risks)} normalized"
+            )
 
         if not risks:
             return []
@@ -247,34 +393,27 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
         # Sort by risk score
         risks.sort(key=lambda r: r.risk_score, reverse=True)
 
-        # Apply max_risks limit
-        if len(risks) > input_data.max_risks:
-            risks = risks[: input_data.max_risks]
-
+        # Never discard supported risks just to satisfy a presentation limit.
+        # The UI may paginate the complete result after persistence.
         return risks
 
     def extract_input_from_state(self, state: ProjectState) -> RiskExtractionInput:
         """Extract input from LangGraph state.
 
-        Applies relevance filtering HERE (pre-LLM) so the prompt actually
-        respects the multilingual include/exclude keywords and the
-        ``RISK_EXTRACTION_MAX_CHARS`` cap. The augmentation suffixes
-        (critique_notes, human_feedback) are appended after filtering so
-        they are never stripped — they are always relevant signal.
+        Sends the whole N2-safe source without lexical filtering or character
+        cuts. Feedback and critique remain explicit appendices, not filters.
         """
-        doc_text = state["document_text"]
-        original_chars = len(doc_text)
-
-        filtered = self._filter_relevant_text(doc_text)
+        # N2 is the privacy boundary. Preserve its complete model-safe projection;
+        # lexical filters and character caps must never hide contractual clauses.
+        doc_text = llm_document_text(state)
         logger.info(
             "risk_extraction_input_prepared",
             extra={
-                "original_chars": original_chars,
-                "filtered_chars": len(filtered),
-                "delta": original_chars - len(filtered),
+                "original_chars": len(doc_text),
+                "filtered_chars": len(doc_text),
+                "delta": 0,
             },
         )
-        doc_text = filtered
 
         # Augmentation suffixes — keep them OUTSIDE the filter so they
         # always reach the LLM.
@@ -286,8 +425,9 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
 
         return RiskExtractionInput(
             document_text=doc_text,
-            max_risks=20,
-            filter_relevant=True,
+            max_risks=20,  # Deprecated legacy hint: not enforced on extraction
+            filter_relevant=False,
+            strict_completeness=True,
         )
 
     def inject_output_into_state(
@@ -300,10 +440,22 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
         state["extracted_risks"] = [self._risk_item_to_dict(risk) for risk in risks]
 
         if not result.success:
+            # Preserve the exception CLASS (never provider error text) for N4's
+            # ADR-013 evidence event. The node must not turn a failed ToolResult
+            # into an unexplained, source-free empty extraction.
+            state["risk_extraction_error_type"] = result.error_type or "ToolFailure"
+            state["risk_extraction_outcome"] = "FAILED"
             state["critique_notes"] = result.error or "Risk extraction failed"
             state["confidence_score"] = 0.0
             return state
 
+        state["risk_extraction_error_type"] = None
+        # A valid JSON envelope with zero items is not a provider failure.
+        # Equally, it does NOT prove the entire document has no risks:
+        # no independent completeness/semantic-recall check is available yet.
+        state["risk_extraction_outcome"] = (
+            "FINDINGS_PROPOSED" if risks else "NO_FINDINGS_UNASSESSED"
+        )
         # Report only assessed per-risk confidence. The tool-wide confidence
         # metadata and absent fields are not measurements of individual risks.
         # Existing RiskExtractionCandidate has no per-item confidence, so
@@ -327,16 +479,32 @@ class RiskExtractionTool(BaseTool[RiskExtractionInput, list[RiskExtractionCandid
         parseable.
         """
         system_prompt = """
-You are a senior project risk analyst for infrastructure contracts (EPC, IPC, EPCM, civil works).
+You are a senior analyst of project and contractual risks across industries,
+project models and document types: construction, EPC/ETO, manufacturing, software,
+services, technology, infrastructure and unfamiliar sectors.
 
-Extract risks from the narrative clauses of the contract. Identify:
+Infer the actual project context from the supplied source. Do not assume any
+industry, legal regime, contractual template or fixed catalog of expected risks.
+Analyze all substantive sections, annexes and relationships within the provided
+source. Consider the actual project, parties, obligations, conditions, exceptions,
+dependencies, potential inconsistencies and consequences.
 
-- LEGAL risks: obligations, penalties, termination, indemnification, dispute resolution, governing law, force majeure, liability cap, warranty
-- BUDGET risks: bank guarantees, liquidated damages, payment terms, advance/retention, price escalation, currency
-- SCHEDULE risks: critical deadlines, milestones, dependencies, delay events, effective date conditions
-- TECHNICAL risks: specifications, performance tests, geotechnics, interface, commissioning
-- QUALITY risks: inspections, standards, factory/site acceptance tests, defects liability, safety, environmental, permits
-- SCOPE risks: scope of work, exclusions, responsibilities, interfaces, change management
+Identify DISTINCT material risks supported by this source, including novel risks
+not named in these instructions. A familiar phrase or section heading alone does
+NOT prove a risk. Likewise, a risk outside a predetermined category or sector
+must NOT be ignored because it was absent from an example or gold evaluation set.
+
+For compatibility, classify each supported finding using the closest of the
+existing output categories: LEGAL, SCHEDULE, QUALITY, SCOPE, TECHNICAL or BUDGET.
+These codes are METADATA, NOT discovery rules or an exhaustive ontology of risks.
+No named clause type (such as force majeure, penalties, payments or termination)
+has an intrinsically fixed category; choose contextually, preserving multiple
+material consequences in the description. Never invent, split or omit risks
+merely to fill the category list.
+
+Review exceptions, conditions, carve-outs and cross-references alongside the
+operative obligation; do not ignore which party bears the exposure. If a
+referenced source is unavailable, state the limitation rather than inventing it.
 
 For each risk, return a JSON object with EXACTLY these keys:
 
@@ -348,9 +516,9 @@ For each risk, return a JSON object with EXACTLY these keys:
   "probability": "LOW|MEDIUM|HIGH",
   "impact": "LOW|MEDIUM|HIGH|CRITICAL",
   "mitigation_suggestion": "Concrete mitigation step",
-  "source_quote": "Verbatim multi-sentence excerpt from the contract that substantiates the risk (NOT a section heading or single word — at least 80 chars of real contract text)",
+  "source_quote": "Verbatim contiguous excerpt from the SOURCE DOCUMENT substantiating the risk; include the complete operative wording and its exceptions. Short clauses are valid if they contain the full relevant obligation. Never cite headings alone.",
   "source_text_snippet": "Same or longer surrounding context for traceability",
-  "clause_ref": "Explicit source clause number such as 5.2, or null if no numbered clause is visible"
+  "clause_ref": "Exact printed source locator, numeric or alphanumeric, such as 5.2, SLA-A or Annex B; null if no identifier is visible"
 }
 
 CRITICAL OUTPUT RULES:
@@ -358,12 +526,16 @@ CRITICAL OUTPUT RULES:
 1. Respond with ONLY a JSON object — no markdown, no prose, no explanations, no code fences.
 2. The JSON envelope MUST be exactly: {"risks": [ ... ]}
 3. Every risk MUST have all keys above. Omit risks you cannot ground in a verbatim quote.
-4. Prefer FEWER, well-grounded risks (3-8) over many superficial ones.
-5. source_quote must be ≥80 characters of contract text. NEVER use section labels alone.
-6. clause_ref is ONLY the exact numeric section number explicitly printed in the contract adjacent to the cited text (e.g., 5.2). If none is explicit, emit null; never infer a clause number.
+4. Review ALL substantive source sections before deciding which risks to return. Include each distinct material risk supported by a verbatim source quote; do not stop after an arbitrary number of items. Do not invent a risk merely to represent every clause.
+5. Examine obligations and their exceptions together: notice windows, carve-outs, exclusions, conditions for relief, and clauses stating when relief is NOT available can materially change the risk.
+6. Prefer fewer supported risks to superficial, duplicative or speculative ones, but never omit an independently supported material risk solely to keep the list short.
+7. source_quote must cover the actual operative text and relevant conditions. Do not invent padding or omit a valid short clause to satisfy an arbitrary length. NEVER use section labels alone.
+8. clause_ref is the exact section, schedule, annex or clause identifier printed in the supplied source near the cited text; it may be numeric, alphanumeric or named (e.g. 5.2, SLA-A, Annex B). never infer a clause number or invent any locator; emit null when none is explicit.
+9. source_quote MUST be a single, contiguous, character-for-character substring of the provided SOURCE DOCUMENT, with the original words, numbers, punctuation and exceptions. Never paraphrase, rewrite, merge non-adjacent text or invent a quotation. Check each quote against the CONTRACT before emitting JSON.
+10. When the operative clause contains carve-outs, limits, conditions, excluded relief or denied compensation, include that operative exception in the cited excerpt and in the interpretation; do not cite only its introductory sentence.
 """.strip()
 
-        user_prompt = f"CONTRACT:\n\n{input_data.document_text}"
+        user_prompt = f"SOURCE DOCUMENT:\n\n{input_data.document_text}"
 
         if is_retry:
             user_prompt = (
@@ -396,13 +568,11 @@ CRITICAL OUTPUT RULES:
 
     def _is_immediate_alert(self, risk: RiskExtractionCandidate) -> bool:
         """Check if risk requires immediate alert."""
-        return (
-            risk.impact == RiskImpact.CRITICAL
-            and risk.probability == RiskProbability.HIGH
-        )
+        return risk.impact == RiskImpact.CRITICAL and risk.probability == RiskProbability.HIGH
 
     def _extract_items(self, payload: Any) -> list[dict[str, Any]]:
         """Extract risk items from payload."""
+
         def dict_items(value: Any) -> list[dict[str, Any]]:
             if isinstance(value, list):
                 return [item for item in value if isinstance(item, dict)]
@@ -491,11 +661,12 @@ CRITICAL OUTPUT RULES:
     def _looks_like_risk_item(self, item: dict[str, Any]) -> bool:
         has_label = any(self._clean_text(item.get(key)) for key in ("title", "risk", "name"))
         has_detail = any(
-            self._clean_text(item.get(key))
-            for key in ("summary", "description", "detail")
+            self._clean_text(item.get(key)) for key in ("summary", "description", "detail")
         )
         has_category = self._normalize_category(item.get("category")) is not None
-        has_severity = self._normalize_impact(item.get("impact") or item.get("severity")) is not None
+        has_severity = (
+            self._normalize_impact(item.get("impact") or item.get("severity")) is not None
+        )
         return has_label or (has_detail and (has_category or has_severity))
 
     def _normalize_category(self, value: Any) -> RiskCategory | None:
@@ -523,52 +694,8 @@ CRITICAL OUTPUT RULES:
         return None
 
     def _filter_relevant_text(self, text: str) -> str:
-        """Filter text to relevant sections for risk extraction.
-
-        Multilingual (ES+EN) keyword include/exclude. Truncation cap is
-        configurable via ``RISK_EXTRACTION_MAX_CHARS`` (default 40,000).
-        Logs structured events when the include filter falls through
-        (no paragraphs matched), so this failure mode is observable.
-        """
-        paragraphs = self._split_paragraphs(text)
-        if not paragraphs:
-            return text.strip()
-
-        selected: list[str] = []
-        for paragraph in paragraphs:
-            lower = paragraph.lower()
-            if any(keyword in lower for keyword in _EXCLUDE_KEYWORDS):
-                continue
-            if any(keyword in lower for keyword in _INCLUDE_KEYWORDS):
-                selected.append(paragraph)
-
-        filter_fell_through = not selected
-        if filter_fell_through:
-            selected = paragraphs
-            logger.info(
-                "risk_extraction_filter_fellthrough",
-                extra={
-                    "paragraphs_total": len(paragraphs),
-                    "doc_chars": len(text),
-                    "reason": "no_include_keyword_match",
-                },
-            )
-
-        combined = "\n\n".join(selected)
-        max_chars = _resolve_max_chars()
-        truncated = self._truncate(combined, max_chars=max_chars)
-        if len(combined) > len(truncated):
-            logger.info(
-                "risk_extraction_filter_truncated",
-                extra={
-                    "original_chars": len(combined),
-                    "truncated_chars": len(truncated),
-                    "dropped_chars": len(combined) - len(truncated),
-                    "max_chars_cap": max_chars,
-                    "filter_fell_through": filter_fell_through,
-                },
-            )
-        return truncated
+        """Deprecated compatibility method. Never prune source text for N4."""
+        return text
 
     def _split_paragraphs(self, text: str) -> list[str]:
         """Split text into paragraphs."""
@@ -583,6 +710,7 @@ CRITICAL OUTPUT RULES:
 
     def _extract_json_from_text(self, text: str) -> Any:
         """Extract JSON from text that may contain markdown or other formatting."""
+
         def parse_candidate(candidate: str) -> Any | None:
             cleaned = candidate.strip()
             if not cleaned:

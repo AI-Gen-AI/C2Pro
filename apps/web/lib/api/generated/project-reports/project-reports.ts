@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,9 +31,9 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
@@ -50,7 +50,12 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { CurrentStateReport, HTTPValidationError } from "../models";
+import type {
+  CurrentStateReport,
+  ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  GetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet200,
+  HTTPValidationError,
+} from "../models";
 
 import { orvalApiClient } from "../../client";
 
@@ -71,6 +76,281 @@ const withQueryKey = <T extends object, K>(
   }
   return result;
 };
+
+/**
+ * @summary Export selected B1 contract review as PDF or Word
+ */
+export const exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet = (
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<Blob>({
+    url: `/api/v1/projects/${projectId}/reports/review.${format}`,
+    method: "GET",
+    params,
+    responseType: "blob",
+    signal,
+  });
+};
+
+export const getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryKey =
+  (
+    projectId: string,
+    format: "pdf" | "docx",
+    params?: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  ) => {
+    return [
+      `/api/v1/projects/${projectId}/reports/review.${format}`,
+      ...(params ? [params] : []),
+    ] as const;
+  };
+
+export const getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    format: "pdf" | "docx",
+    params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryKey(
+        projectId,
+        format,
+        params,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+        >
+      >
+    > = ({ signal }) =>
+      exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet(
+        projectId,
+        format,
+        params,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled:
+        projectId !== null &&
+        projectId !== undefined &&
+        format !== null &&
+        format !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+      >
+    >
+  >;
+export type ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryError =
+  void | HTTPValidationError;
+
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Export selected B1 contract review as PDF or Word
+ */
+
+export function useExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet<
+  TData = Awaited<
+    ReturnType<
+      typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  format: "pdf" | "docx",
+  params: ExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof exportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getExportPilotReviewApiV1ProjectsProjectIdReportsReviewFormatGetQueryOptions(
+      projectId,
+      format,
+      params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 /**
  * Project the current state of a project the caller owns.
@@ -306,6 +586,749 @@ export function useGetCurrentStateReportApiV1ProjectsProjectIdReportsCurrentStat
 } {
   const queryOptions =
     getGetCurrentStateReportApiV1ProjectsProjectIdReportsCurrentStateGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Return canonical XLSX observations, never procurement-BOM authority.
+ *
+ * No source SQL runs unless project ownership is proven. A missing migration
+ * is UNAVAILABLE (503), not an invented zero budget or empty schedule.
+ * @summary Get original budget and schedule observations for an owned project
+ */
+export const getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<GetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet200>(
+      {
+        url: `/api/v1/projects/${projectId}/reports/source-evidence`,
+        method: "GET",
+        signal,
+      },
+    );
+  };
+
+export const getGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/reports/source-evidence`] as const;
+  };
+
+export const getGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+        >
+      >
+    > = ({ signal }) =>
+      getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type GetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+      >
+    >
+  >;
+export type GetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryError =
+  void | HTTPValidationError;
+
+export function useGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get original budget and schedule observations for an owned project
+ */
+
+export function useGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getGetProjectSourceEvidenceApiV1ProjectsProjectIdReportsSourceEvidenceGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Return Journey V1 Excel spreadsheet (journey.xlsx).
+ *
+ * Multi-tenant isolation: project belonging to another tenant returns 404.
+ * Values are derived exclusively from read models.
+ * @summary Get Journey V1 Excel Export Report
+ */
+export const getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<unknown>({
+      url: `/api/v1/projects/${projectId}/reports/journey.xlsx`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/reports/journey.xlsx`] as const;
+  };
+
+export const getGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+        >
+      >
+    > = ({ signal }) =>
+      getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type GetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+      >
+    >
+  >;
+export type GetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryError =
+  void | HTTPValidationError;
+
+export function useGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Journey V1 Excel Export Report
+ */
+
+export function useGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getGetJourneyExcelReportApiV1ProjectsProjectIdReportsJourneyXlsxGetQueryOptions(
+      projectId,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Return the Journey V1 executive PDF (journey.pdf).
+ *
+ * Same ownership check and export read model as the Excel endpoint: a project
+ * of another tenant is a 404 and no export data is read.
+ * @summary Get Journey V1 Executive PDF Report
+ */
+export const getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet = (
+  projectId: string,
+  signal?: AbortSignal,
+) => {
+  return orvalApiClient<Blob>({
+    url: `/api/v1/projects/${projectId}/reports/journey.pdf`,
+    method: "GET",
+    responseType: "blob",
+    signal,
+  });
+};
+
+export const getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryKey =
+  (projectId: string) => {
+    return [`/api/v1/projects/${projectId}/reports/journey.pdf`] as const;
+  };
+
+export const getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+        >
+      >
+    > = ({ signal }) =>
+      getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type GetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+      >
+    >
+  >;
+export type GetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryError =
+  void | HTTPValidationError;
+
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get Journey V1 Executive PDF Report
+ */
+
+export function useGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet<
+  TData = Awaited<
+    ReturnType<
+      typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof getJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getGetJourneyPdfReportApiV1ProjectsProjectIdReportsJourneyPdfGetQueryOptions(
       projectId,
       options,
     );

@@ -15,6 +15,8 @@
 # ===========================================
 # Stage 1: Builder
 # ===========================================
+# Railway passes this explicit build ARG; the default remains production.
+ARG C2PRO_DOCKER_TARGET=production
 FROM python:3.11-slim AS builder
 
 # Install build dependencies
@@ -42,7 +44,7 @@ RUN pip install --no-cache-dir \
 # ===========================================
 # Stage 2: Runtime
 # ===========================================
-FROM python:3.11-slim AS runtime
+FROM python:3.11-slim AS runtime-base
 
 # Metadata
 LABEL maintainer="C2Pro Team <dev@c2pro.app>"
@@ -61,6 +63,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     libpq5 \
     tesseract-ocr \
+    tesseract-ocr-eng \
     tesseract-ocr-spa \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
@@ -102,3 +105,21 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 # Default image role is API-only. Railway worker and scheduler services reuse
 # this image with explicit run_worker.sh / run_scheduler.sh start commands.
 CMD ["bash", "scripts/run_api.sh"]
+
+
+# Governed UAT may invoke owner/admin bootstrap tools explicitly. Existing
+# pilot images are unchanged; future UAT deployments must select --target uat.
+FROM runtime-base AS uat
+
+# Default image is production. Admin-only bootstrap scripts and the UAT
+# launcher must never be shipped to production containers. The CI production
+# image smoke gate asserts their absence rather than relaxing the check.
+FROM runtime-base AS production
+USER root
+RUN rm -f /app/scripts/admin_ops_bootstrap.py \
+          /app/scripts/checkpoint_bootstrap.py \
+          /app/scripts/run_uat_api.sh
+USER appuser
+
+# Select the existing UAT stage only for explicitly configured pilot builds.
+FROM ${C2PRO_DOCKER_TARGET} AS selected-runtime

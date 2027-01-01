@@ -16,6 +16,12 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
+import {
+  AuthContextChangedError,
+  explicitCredentialsMatchSession,
+  getAuthContextKey,
+  refreshAuthToken,
+} from "./auth-refresh";
 
 /**
  * Processed entity type for document analysis
@@ -25,7 +31,7 @@ export interface ProcessedEntity {
   type: "stakeholder" | "wbs" | "bom" | "clause";
   text: string;
   page: number | null;
-  confidence: number;
+  confidence: number | null;
   metadata?: Record<string, unknown>;
 }
 
@@ -176,7 +182,7 @@ export function createHighlightsFromEntities(
         entity.id,
         page,
         rects,
-        getHighlightColor(entity.confidence * 100),
+        entity.confidence === null ? "gray" : getHighlightColor(entity.confidence * 100),
         entity.text,
       ),
     ];
@@ -218,6 +224,13 @@ export async function getProjectDocuments(
  * back to the same-origin proxy, where the size limit does not apply locally.
  */
 async function resolveUploadBaseUrl(): Promise<string> {
+  // In UAT/production with a configured absolute API base, the backend URL is
+  // already known. Avoid the optional same-origin runtime lookup, which is not
+  // mounted on some Vercel preview deployments and otherwise creates a 404.
+  if (/^https?:\/\//i.test(env.API_BASE_URL)) {
+    return env.API_BASE_URL;
+  }
+
   try {
     const res = await fetch("/api/runtime/backend-url", { cache: "no-store" });
     if (res.ok) {
@@ -247,15 +260,23 @@ export async function uploadDocument(
     token?: string | null;
     tenantId?: string | null;
   },
-): Promise<{ id: string; task_id: string }> {
+): Promise<{ id: string; task_id: string | null }> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("document_type", documentType);
 
   const { useAuthStore } = await import("@/stores/auth");
+  // Capture the identity key and the credentials in ONE synchronous block, so the key always
+  // describes the token/tenant that are actually sent. Nothing below re-reads the store.
+  const requestKey = getAuthContextKey();
   const storeAuth = useAuthStore.getState();
   const token = authOverride?.token ?? storeAuth.token;
   const tenantId = authOverride?.tenantId ?? storeAuth.tenantId;
+  // Explicit credentials are not bound to the session the key was taken from: never refresh or
+  // replay them, and only let a 401 sign out if they are provably the current session's own.
+  const hasExplicitCredentials = authOverride?.token != null || authOverride?.tenantId != null;
+  const explicitIsCurrentSession =
+    !hasExplicitCredentials || explicitCredentialsMatchSession(authOverride ?? {}, storeAuth);
 
   const headers: Record<string, string> = {};
   if (token) {
@@ -266,17 +287,34 @@ export async function uploadDocument(
   }
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
-  const response = await fetch(
-    `${uploadBaseUrl}/projects/${projectId}/documents`,
-    {
-      method: "POST",
-      headers,
-      body: formData,
-    },
-  );
+  const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
+  let response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+
+  // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
+  // uploads can legitimately run long.
+  if (response.status === 401 && !hasExplicitCredentials) {
+    const outcome = await refreshAuthToken(requestKey);
+    if (outcome.kind === "stale") {
+      // The user/org changed since this upload was sent: never replay it under another identity.
+      throw new AuthContextChangedError();
+    }
+    if (outcome.kind === "ok") {
+      // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
+      response = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
+        body: formData,
+      });
+      if (response.status === 401 && requestKey !== getAuthContextKey()) {
+        throw new AuthContextChangedError();
+      }
+    }
+  }
 
   if (!response.ok) {
-    handleAuthErrorStatus(response.status);
+    if (explicitIsCurrentSession) {
+      handleAuthErrorStatus(response.status, requestKey);
+    }
     if (response.status === 413) {
       throw new Error(
         "File is too large to upload (413). Please use a smaller file.",

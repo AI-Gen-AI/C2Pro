@@ -38,6 +38,7 @@ import {
   establishAuthenticatedSession,
   observeAuth,
 } from "./support/p0b-auth";
+import { captureJsonResponse } from "./support/response-json";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONTRACT_FIXTURE = path.join(HERE, "test-data", "sample-contract.pdf");
@@ -49,13 +50,13 @@ const HEALTH_POLL_INTERVAL_MS = 5_000;
 
 /** Load the analysis page and return the health vector it fetched. */
 async function loadHealthVector(page: Page, projectId: string): Promise<HealthVector> {
-  const responsePromise = page.waitForResponse(
-    (response) =>
-      /\/projects\/[0-9a-f-]{36}\/health/.test(response.url()) && response.status() === 200,
-    { timeout: 60_000 },
+  const healthVector = captureJsonResponse<HealthVector>(
+    page,
+    (response) => /\/projects\/[0-9a-f-]{36}\/health/.test(response.url()) && response.status() === 200,
+    { label: "project health" },
   );
   await page.goto(`/projects/${projectId}/analysis`);
-  return (await responsePromise).json() as Promise<HealthVector>;
+  return healthVector;
 }
 
 interface P0bDocumentRecord {
@@ -67,15 +68,15 @@ interface P0bDocumentRecord {
 
 async function waitForDocumentTerminal(page: Page, projectId: string, documentId: string, deadline: number, requireAnalyzed = false): Promise<P0bDocumentRecord> {
   while (Date.now() < deadline) {
-    const responsePromise = page.waitForResponse(
+    const documentsPayload = captureJsonResponse<{ items?: P0bDocumentRecord[] } | P0bDocumentRecord[]>(
+      page,
       (response) => response.request().method() === "GET" &&
         (["/api/projects/", "/api/v1/projects/"].some((prefix) => new URL(response.url()).pathname.replace(/\/$/, "") === `${prefix}${projectId}/documents`) && (response.headers()["content-type"] ?? "").includes("application/json")) &&
         response.status() === 200,
-      { timeout: 60_000 },
+      { label: "documents list" },
     );
     await page.goto(`/projects/${projectId}/documents`);
-    const payload = await (await responsePromise).json() as
-      { items?: P0bDocumentRecord[] } | P0bDocumentRecord[];
+    const payload = await documentsPayload;
     const records = Array.isArray(payload) ? payload : payload.items ?? [];
     const document = records.find((item) => item.id === documentId);
     if (!document) {
@@ -97,15 +98,16 @@ async function waitForDocumentTerminal(page: Page, projectId: string, documentId
 async function approveP0bReview(page: Page, projectId: string, reviewItemId: string, deadline: number): Promise<void> {
   // Documents expose the business item_id; the review UI submits the immutable
   // row_id. Read the actual queue response so the HTTP waiter targets that row.
-  const queueResponsePromise = page.waitForResponse(
+  const queueResponse = captureJsonResponse<{
+    items?: Array<{ item_id: string; row_id?: string | null }>;
+  }>(
+    page,
     (response) => response.request().method() === "GET" && response.status() === 200 &&
       new URL(response.url()).pathname.replace(/\/$/, "") === "/api/hitl/queue",
-    { timeout: 30_000 },
+    { timeout: 30_000, label: "HITL queue" },
   );
   await page.goto(`/projects/${projectId}/review?itemId=${encodeURIComponent(reviewItemId)}`);
-  const queue = await (await queueResponsePromise).json() as {
-    items?: Array<{ item_id: string; row_id?: string | null }>;
-  };
+  const queue = await queueResponse;
   const matchingRows = (queue.items ?? []).filter((item) => item.item_id === reviewItemId);
   if (matchingRows.length !== 1 || !matchingRows[0].row_id) {
     throw new Error("P0B_HITL_EXACT_REVIEW_ROW_UNAVAILABLE");
@@ -113,13 +115,39 @@ async function approveP0bReview(page: Page, projectId: string, reviewItemId: str
   const reviewRowId = matchingRows[0].row_id;
   const card = page.getByTestId(`review-item-${reviewItemId}`);
   await expect(card).toBeVisible({ timeout: 30_000 });
-  await card.getByTestId(`approve-${reviewItemId}`).click();
-  const dialog = page.getByRole("dialog", { name: /approve review item/i });
+
+  // P0b runs against the public sample contract and an explicitly synthetic
+  // test-only N4 proposal. This scripted human action proves individual
+  // review → ledger → final approval; it is NOT a validation of model recall.
+  const findings = card.getByTestId(`review-findings-${reviewRowId}`);
+  await expect(findings).toBeVisible({ timeout: 30_000 });
+  await expect(findings.getByText('1 hallazgo en este análisis')).toBeVisible();
+  await expect(findings.getByTestId('finding-quote-0')).toBeVisible();
+  const reviewed = findings.getByTestId('finding-source-reviewed-0');
+  const confirmFinding = findings.getByTestId('finding-action-0-CONFIRMED');
+  await expect(confirmFinding).toHaveText('Confirmar hallazgo');
+  await expect(confirmFinding).toBeDisabled();
+  const evidence = findings.getByTestId('finding-evidence-badge-0');
+  await expect(evidence).toContainText('Cita encontrada en el texto · página por confirmar');
+  await expect(evidence).toHaveAttribute('title', /no se ha comprobado de forma independiente en el PDF original/);
+  await expect(reviewed).toBeEnabled();
+  await reviewed.check();
+  await expect(confirmFinding).toBeEnabled();
+  await confirmFinding.click();
+  await expect(card.getByTestId(`review-findings-progress-${reviewRowId}`))
+    .toContainText('1/1 confirmados.', { timeout: 30_000 });
+  await expect(card.getByTestId(`review-findings-progress-${reviewRowId}`))
+    .toContainText('1/1 con evidencia válida para confirmar.', { timeout: 30_000 });
+  const approveAll = card.getByTestId(`approve-${reviewItemId}`);
+  await expect(approveAll).toHaveText('Cerrar revisión y aprobar análisis');
+  await expect(approveAll).toBeEnabled({ timeout: 30_000 });
+  await approveAll.click();
+  const dialog = page.getByRole("dialog", { name: /cerrar revisión y aprobar análisis|aprobar elemento de revisión/i });
   await expect(dialog).toBeVisible();
   // The review row may become visible before LangGraph has durably bound its
   // resumable checkpoint. Retry only that explicitly transient failure; all
   // other approval failures remain fail-closed and surface immediately.
-  const confirm = dialog.getByRole("button", { name: /confirm approve/i });
+  const confirm = dialog.getByRole("button", { name: /confirmar aprobación/i });
   await approveWithHttpResponse({
     now: () => Date.now(),
     submitOnce: async (rowId, remaining) => {
@@ -237,8 +265,8 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //     required, and create-project-button renders solely on the review
     //     step. Drive it the way a user does rather than reaching for the
     //     submit button that does not exist yet.
-    await page.getByRole("button", { name: "Next step" }).click();
-    await page.getByRole("button", { name: "Review project" }).click();
+    await page.getByRole("button", { name: "Siguiente paso" }).click();
+    await page.getByRole("button", { name: "Revisar proyecto" }).click();
     const createButton = page.getByTestId("create-project-button");
     await expect(createButton).toBeEnabled({ timeout: 15_000 });
     await createButton.click();
@@ -256,11 +284,11 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //     dialog, so it must be opened first, and staging a file is separate
     //     from uploading it. A .pdf defaults to the "contract" document type
     //     (defaultDocumentTypeForFile), which is what this journey needs.
-    await page.getByRole("button", { name: /upload document/i }).click();
+    await page.getByRole("button", { name: /subir documento/i }).click();
     await expect(page.getByTestId("document-upload-surface")).toBeVisible({ timeout: 15_000 });
     await page.setInputFiles('input[type="file"]', CONTRACT_FIXTURE);
 
-    const uploadButton = page.getByRole("button", { name: /^upload 1 file$/i });
+    const uploadButton = page.getByRole("button", { name: /^subir 1 archivo$/i });
     await expect(uploadButton, "the staged file must be uploadable").toBeEnabled({
       timeout: 15_000,
     });
@@ -412,7 +440,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
         /\b0\s*%/,
       );
 
-      const isUnknown = tileText.includes("Unknown / Insufficient evidence");
+      const isUnknown = tileText.includes("Desconocido / evidencia insuficiente");
       if (isUnknown) {
         await expect(
           tile.getByTestId("health-missing-data"),
@@ -428,9 +456,9 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     // --- 10. Granularity disclosed in the UI, matching the API's claim.
     const granularityText = await granularityDisclosure.innerText();
     if (granularity === "clause") {
-      expect(granularityText).toMatch(/clause-level/i);
+      expect(granularityText).toMatch(/por cláusula/i);
     } else if (granularity === "document") {
-      expect(granularityText).toMatch(/whole-document/i);
+      expect(granularityText).toMatch(/solo del documento completo/i);
     }
 
     // --- 11. Coherence: a number only when positive evidence says it is available.
@@ -460,7 +488,7 @@ test.describe("TS-E2E-P0B-HEALTH-001: single-document Health journey", () => {
     //         asserted nothing while looking like it did. The tracker also
     //         reopens its SSE stream on reload, after this analysis already
     //         finished, so its live state is not this journey's to assert.
-    const healthRegion = page.getByRole("region", { name: "Document health" });
+    const healthRegion = page.getByRole("region", { name: "Salud del documento" });
     await expect(healthRegion).toBeVisible();
     await expect(page.getByTestId("health-loading")).toHaveCount(0);
     await expect(page.getByTestId("health-error")).toHaveCount(0);

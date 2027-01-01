@@ -14,19 +14,30 @@ import { CategoryV2Panel } from "@/components/coherence/CategoryV2Panel";
 import type { DashboardSummary } from "@/lib/api/contracts";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 import { ProjectedCoherencePanel } from "@/components/coherence/ProjectedCoherencePanel";
+import { TriadDiscrepancies } from "@/components/coherence/TriadDiscrepancies";
+import { categoryHasEvidence, isCoherenceEngineAlert } from "@/lib/coherence/triad-discrepancies";
+import { CoherenceNotReadyCard } from "@/components/coherence/CoherenceNotReadyCard";
+import { dimensionList } from "@/lib/dimension-labels";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import type { AlertResponse } from "@/lib/api/generated/models";
+import {
+  alertSeverityPresentation,
+  hasActiveScoreWithheldAlert,
+  SCORE_UNAVAILABLE_LABEL,
+} from "@/lib/alerts/alert-presentation";
 
 const LABELS: Record<string, string> = {
-  SCOPE: "Scope",
-  BUDGET: "Budget",
-  QUALITY: "Quality",
-  TECHNICAL: "Technical",
+  SCOPE: "Alcance",
+  BUDGET: "Presupuesto",
+  QUALITY: "Calidad",
+  TECHNICAL: "Técnico",
   LEGAL: "Legal",
-  TIME: "Time",
+  TIME: "Plazo",
 };
 
 type ViewMode = "breakdown" | "radar" | "alerts";
+
+const VIEW_LABELS: Record<ViewMode, string> = { breakdown: "Desglose", radar: "Radar", alerts: "Alertas" };
 
 interface CoherenceClientProps {
   summary: DashboardSummary;
@@ -40,16 +51,28 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     isLoading: alertsLoading,
     error: alertsError,
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(summary.project_id, undefined);
-  const score = typeof summary.coherence_score === "number" ? summary.coherence_score : null;
-  const hasScore = score !== null;
-  const missingDimensions = summary.score_missing_dimensions ?? [];
   const alerts = alertsResponse?.items ?? [];
   const alertsAvailable = !alertsLoading && !alertsError;
-  const severityCounts = alerts.reduce(
+  // An active "Coherence Score withheld" alert and a number cannot be shown together.
+  const scoreWithheldByAlert = alertsAvailable && hasActiveScoreWithheldAlert(alerts);
+  const score =
+    summary.evaluation_is_stale !== true && !scoreWithheldByAlert && typeof summary.coherence_score === "number"
+      ? summary.coherence_score
+      : null;
+  const hasScore = score !== null;
+  const missingDimensions = summary.score_missing_dimensions ?? [];
+  // The distribution counts coherence-engine alerts only: contract-review findings live in Resumen/Alertas.
+  const coherenceAlerts = alerts.filter(isCoherenceEngineAlert);
+  const severityCounts = coherenceAlerts.reduce(
     (counts: { critical: number; high: number; medium: number; low: number }, alert: AlertResponse) => {
-      const severity = alert.severity.toLowerCase();
-      if (severity === "critical" || severity === "high" || severity === "medium" || severity === "low") {
-        counts[severity] += 1;
+      // Only assessed severities are counted: an unassessed finding's stored placeholder is not "low".
+      const severity = alertSeverityPresentation({
+        severity: alert.severity,
+        severityStatus: alert.severity_status,
+        severityProposed: alert.severity_proposed,
+      });
+      if (severity.status === "ASSESSED" && severity.level) {
+        counts[severity.level] += 1;
       }
       return counts;
     },
@@ -68,12 +91,18 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     return count === undefined ? 0 : count;
   };
 
-  const barData = Object.entries(summary.sub_scores).map(([k, score]) => ({
+  // A category without evidence (null, or the placeholder 0) is never plotted as a score of 0.
+  const evidencedEntries = Object.entries(summary.sub_scores).filter(([, score]) => categoryHasEvidence(score));
+  const areasTotal = Object.keys(LABELS).length;
+  const areasCovered = Object.keys(LABELS).filter((k) => categoryHasEvidence(summary.sub_scores[k])).length;
+  const partialIndex = areasCovered < areasTotal;
+
+  const barData = evidencedEntries.map(([k, score]) => ({
     name: LABELS[k] ?? k,
     score,
   }));
 
-  const radarData = Object.entries(summary.sub_scores).map(([k, score]) => ({
+  const radarData = evidencedEntries.map(([k, score]) => ({
     category: LABELS[k] ?? k,
     score,
     target: 80,
@@ -89,6 +118,13 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
     },
   );
 
+  // No score = the contract triad is incomplete (or the index is withheld): ONE card says what Coherencia does, which
+  // documents are in and what to do next. Never score tiles, radar, exposure tables or a projection on top of it:
+  // for a buyer that reads as "your contract scores 0/100 everywhere". A stale evaluation keeps its own screen.
+  if (!hasScore && summary.evaluation_is_stale !== true) {
+    return <CoherenceNotReadyCard projectId={summary.project_id} missingDimensions={missingDimensions} />;
+  }
+
   return (
     <>
       {!hasScore ? (
@@ -98,16 +134,16 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden />
               <div>
                 <p className="font-semibold">
-                  Supply missing dimensions to unlock full Coherence Score
+                  Aporta las dimensiones que faltan para obtener el índice de coherencia completo
                 </p>
                 <p className="mt-1 text-amber-900/80">
-                  Score withheld: this audit is missing{" "}
+                  Índice retenido: a esta auditoría le falta{" "}
                   <span className="font-semibold">
                     {missingDimensions.length > 0
-                      ? missingDimensions.join(", ")
-                      : "required schedule or budget evidence"}
+                      ? dimensionList(missingDimensions)
+                      : "evidencia de cronograma o de presupuesto"}
                   </span>
-                  . Upload them to unlock the full Coherence Score.
+                  . Súbela para obtener el índice de coherencia completo.
                 </p>
               </div>
             </div>
@@ -115,15 +151,20 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               className="inline-flex h-9 items-center justify-center rounded-md bg-amber-900 px-3 text-xs font-semibold text-white transition-colors hover:bg-amber-800"
               href={`/projects/${summary.project_id}/documents`}
             >
-              Upload schedule and budget
+              Subir cronograma y presupuesto
             </Link>
           </div>
         </div>
       ) : null}
 
+      <TriadDiscrepancies projectId={summary.project_id} alerts={alertsAvailable ? alerts : null} loading={alertsLoading} />
+
+      <section className="space-y-5" aria-labelledby="coherence-index-heading" data-testid="coherence-index-section">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h3 className="text-lg font-semibold">Coherence Dashboard</h3>
+          <h3 id="coherence-index-heading" className="text-lg font-semibold">
+            Índice de coherencia (orientativo)
+          </h3>
           <ScoreVersionBadge scoreVersion={summary.score_version} />
         </div>
         <div className="flex gap-2">
@@ -132,19 +173,32 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
               key={v}
               onClick={() => setView(v)}
               className={cn(
-                "rounded-md border px-3 py-1.5 text-xs font-medium capitalize transition-all duration-150",
+                "rounded-md border px-3 py-1.5 text-xs font-medium transition-all duration-150",
                 view === v
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-card text-muted-foreground hover:text-foreground",
               )}
             >
-              {v}
+              {VIEW_LABELS[v]}
             </button>
           ))}
         </div>
       </div>
 
-      <ProjectedCoherencePanel summary={summary} />
+      {summary.includes_auto_accepted === true && summary.includes_auto_accepted_label ? (
+        <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+          data-testid="coherence-auto-accepted-label">
+          Resultado: {summary.includes_auto_accepted_label}.
+        </p>
+      ) : null}
+
+      <ProjectedCoherencePanel
+        summary={
+          summary.evaluation_is_stale === true || scoreWithheldByAlert
+            ? { ...summary, trusted_score: null, coherence_score: null }
+            : summary
+        }
+      />
 
       <div className="grid gap-5 lg:grid-cols-[280px_1fr]">
         {hasScore ? (
@@ -152,15 +206,27 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             score={score}
             documentsAnalyzed={summary.document_count}
             dataPointsChecked={summary.alert_count}
+            partial={partialIndex ? { covered: areasCovered, total: areasTotal } : undefined}
           />
+        ) : scoreWithheldByAlert ? (
+          <div
+            className="flex min-h-[230px] flex-col items-center justify-center rounded-md border border-dashed bg-card p-6 text-center shadow-sm"
+            data-testid="coherence-score-unavailable"
+          >
+            <div className="text-2xl font-bold text-muted-foreground">{SCORE_UNAVAILABLE_LABEL}</div>
+            <p className="mt-2 text-sm font-medium">Índice de coherencia retenido</p>
+            <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
+              Hay una alerta activa de auditoría incompleta. Complétala o resuélvela en Alertas para ver el índice.
+            </p>
+          </div>
         ) : (
           <div className="flex min-h-[230px] flex-col items-center justify-center rounded-md border border-dashed bg-card p-6 text-center shadow-sm">
             <div className="font-mono text-[40px] font-bold leading-none text-muted-foreground">
               --
             </div>
-            <p className="mt-2 text-sm font-medium">Score withheld</p>
+            <p className="mt-2 text-sm font-medium">Índice retenido</p>
             <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-muted-foreground">
-              Provide the full contract, schedule, and budget triplet to calculate v1.
+              Aporta el contrato, el cronograma y el presupuesto completos para calcularlo.
             </p>
           </div>
         )}
@@ -168,7 +234,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
           {view === "breakdown" && <BreakdownChart data={barData} />}
           {view === "radar" && <RadarView data={radarData} />}
           {view === "alerts" && (
-            alertsAvailable && alerts.length > 0 ? (
+            alertsAvailable && coherenceAlerts.length > 0 ? (
               <AlertsDistribution
                 critical={severityCounts.critical}
                 high={severityCounts.high}
@@ -178,12 +244,14 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             ) : (
               <div className="flex min-h-[190px] flex-col items-center justify-center rounded-md border border-dashed bg-muted/20 p-6 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  {alertsLoading ? "Loading alert data" : "No alert data"}
+                  {alertsLoading ? "Cargando alertas" : alertsAvailable ? "Sin alertas de coherencia" : "Sin datos de alertas"}
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                   {alertsLoading
-                    ? "Alert distribution will appear when the backend response is available."
-                    : "Alert distribution requires live project alerts from the backend."}
+                    ? "La distribución de alertas aparecerá cuando estén disponibles los datos."
+                    : alertsAvailable
+                      ? "No hay alertas de coherencia activas en este proyecto."
+                      : "La distribución de alertas necesita las alertas actuales del proyecto."}
                 </p>
               </div>
             )
@@ -196,7 +264,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
       ) : (
         <>
           <div>
-            <h3 className="mb-3 text-sm font-semibold">Sub-Category Breakdown</h3>
+            <h3 className="mb-3 text-sm font-semibold">Desglose por categorías</h3>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {catEntries.map(([cat, score]) => (
                 <ScoreCard
@@ -212,10 +280,10 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
             </div>
           </div>
 
-          {selectedCat && summary.sub_scores[selectedCat] != null && (
+          {selectedCat && categoryHasEvidence(summary.sub_scores[selectedCat]) && (
             <CategoryDetail
               category={selectedCat}
-              score={summary.sub_scores[selectedCat]}
+              score={summary.sub_scores[selectedCat] as number}
               weight={summary.weights_used[selectedCat] ?? 0}
               alertCount={alertCountFor(selectedCat)}
               onClose={() => setSelectedCat(null)}
@@ -223,6 +291,7 @@ export function CoherenceClient({ summary }: CoherenceClientProps) {
           )}
         </>
       )}
+      </section>
     </>
   );
 }

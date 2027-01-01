@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from src.coherence.application.dtos.coherence_v2_dtos import CoherenceV2Payload
+from src.coherence.domain.exposure_contract import ExposureSummary
 from src.coherence.domain.v2_constants import SCORE_VERSION_V1
 
 # Canonical six-value risk / alert taxonomy — see
@@ -151,6 +152,46 @@ class ProjectContext(BaseModel):
     )
 
 
+class StructuredSourceRef(BaseModel):
+    """S4: a pointer to ONE original Budget row / Schedule activity a deterministic finding rests on.
+
+    Built only from what the parser observed in an immutable revision (document, revision, ``Sheet!row``, SHA-256),
+    never from model text. It is verified again, in the reader's tenant, before any cell is shown.
+    """
+
+    family: Literal["budget", "schedule"]
+    document_id: str
+    revision_id: str
+    source_locator: str
+    blob_sha256: str | None = None
+
+
+def structured_source_refs(raw: Any) -> list[StructuredSourceRef]:
+    """The well-formed structured references in ``raw`` (anything else is dropped, never repaired or invented)."""
+    refs: list[StructuredSourceRef] = []
+    if not isinstance(raw, list | tuple):
+        return refs
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        family = item.get("family")
+        if family not in ("budget", "schedule"):
+            continue
+        try:
+            ref = StructuredSourceRef(
+                family=family,
+                document_id=str(item.get("document_id") or ""),
+                revision_id=str(item.get("revision_id") or ""),
+                source_locator=str(item.get("source_locator") or ""),
+                blob_sha256=(item.get("blob_sha256") or item.get("blob_hash") or None),
+            )
+        except ValueError:
+            continue
+        if ref.document_id and ref.revision_id and ref.source_locator and ref not in refs:
+            refs.append(ref)
+    return refs
+
+
 class Evidence(BaseModel):
     """
     Represents the specific evidence supporting an alert.
@@ -163,6 +204,13 @@ class Evidence(BaseModel):
     quote: str = Field(
         ..., description="The direct quote from the clause text that serves as evidence."
     )
+    # S4: original Budget rows / Schedule activities the finding rests on (empty for clause-only evidence).
+    structured_sources: list[StructuredSourceRef] = Field(default_factory=list)
+    economic_discrepancy_key: str | None = None
+    contract_source: dict[str, str] | None = None
+    # Additive: typed, source-derived values of a cross-document finding (amounts, dates, days, item name)
+    # so a UI can present it without parsing ``message``. Absent for findings with no structured values.
+    facts: dict[str, Any] | None = None
     # Additional fields can be added here in future iterations, e.g., confidence, page_number.
 
 
@@ -372,11 +420,17 @@ class DashboardSummary(BaseModel):
     alert_count: int
     document_count: int
     methodology_version: str = "3.0"
+    evaluation_is_stale: bool = False
+    exposure: ExposureSummary | None = Field(default=None, exclude_if=lambda v: v is None)
     score_version: Literal["coherence-v1", "coherence-v2"] | None = None
     score_reason: str | None = None
     score_missing_dimensions: list[str] | None = None
     last_updated: datetime
     categories_v2: "CoherenceV2Payload | None" = None
+    # ADR-034 Enmienda 1: the trusted projection read by Coherence may include
+    # findings C2Pro accepted without a human. Additive; default keeps v1 clients unchanged.
+    includes_auto_accepted: bool = False
+    includes_auto_accepted_label: str | None = None
     # #714 trusted vs projected (additive). `coherence_score`/`global_score`
     # stay the canonical TRUSTED score; exports/reports use only those.
     # trusted_score is coherence_score's named alias (validator below).

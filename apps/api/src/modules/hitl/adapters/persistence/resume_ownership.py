@@ -37,6 +37,7 @@ request commits).
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -44,6 +45,11 @@ from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy import text
+
+from src.analysis.adapters.persistence.n4_approval import (
+    lock_n4_approval_document,
+    require_current_n4_approval,
+)
 
 logger = structlog.get_logger()
 
@@ -196,7 +202,15 @@ _ACQUIRE_SQL = text(
            -- with empty feedback -- which would read as a NEW revision and
            -- finalize a reason the human never gave.
            operation_metadata = coalesce(operation_metadata, '{}'::jsonb)
-                                || jsonb_build_object('feedback', cast(:feedback as text)),
+                                || jsonb_build_object(
+                                    'feedback', cast(:feedback as text),
+                                    -- S5-05: the authority receipt is part of
+                                    -- the fenced acquisition.  A crash after
+                                    -- this CAS therefore leaves recovery the
+                                    -- exact authority of the original
+                                    -- decision, never a claim without proof.
+                                    'authority', cast(:authority as jsonb)
+                                ),
            -- Taking ownership must not erase durable progress. A takeover
            -- of an operation whose N17 already committed, or which already
            -- reached a verified terminal checkpoint, inherits that phase;
@@ -378,6 +392,7 @@ async def acquire(
     decision: str,
     feedback: str,
     reviewer: str | None,
+    authority: dict[str, Any] | None = None,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
     session_factory: Any = None,
 ) -> tuple[Ownership | None, Phase, str | None]:
@@ -402,6 +417,8 @@ async def acquire(
     new_hash = decision_hash(decision, feedback)
 
     async with _session(session_factory, tenant_id) as session:
+        if decision == "approve":
+            await lock_n4_approval_document(session, tenant_id=tenant_id, document_id=document_id)
         await session.execute(
             _UPSERT_OPERATION_SQL,
             {
@@ -467,6 +484,10 @@ async def acquire(
         if not row.lease_expired and not decision_changed and row.owner_token is not None:
             return None, phase, "lease_held_by_other_owner"
 
+        if decision == "approve" and phase not in {Phase.N17_DURABLE, Phase.GRAPH_COMPLETED}:
+            await require_current_n4_approval(
+                session, tenant_id=tenant_id, review_row_id=review_row_id, document_id=document_id,
+            )
         attempt_id, owner_token = uuid4(), uuid4()
         acquired = (
             await session.execute(
@@ -481,6 +502,7 @@ async def acquire(
                     "decision_hash": new_hash,
                     "reviewer": reviewer,
                     "feedback": feedback,
+                    "authority": json.dumps(authority),
                     "lease_seconds": lease_seconds,
                     "force_revision": decision_changed,
                     "adopt_lineage": decided.adopt_operation_lineage,
@@ -1304,6 +1326,12 @@ async def _apply_trust_decision(
     )
     from src.core.tenants.types import require_tenant_id
 
+    if approved and not dry_run:
+        # N17/finalization already lock the document before the resume operation.
+        await lock_n4_approval_document(session, tenant_id=tenant_id, document_id=document_id)
+        await require_current_n4_approval(
+            session, tenant_id=tenant_id, review_row_id=review_row_id, document_id=document_id,
+        )
     tenant = require_tenant_id(str(tenant_id))
     review = (
         await session.execute(
@@ -1359,6 +1387,14 @@ async def _apply_trust_decision(
     if not approved:
         await repo.reject_candidate(binding, tenant_id=tenant)
         return None
+    # S5-05: revalidate the approver's grant, membership and the reconciliation digest INSIDE this transaction, right
+    # before the statement that materializes the first TRUSTED state (no-op for an already TRUSTED candidate, for the
+    # legacy `off` / `audit` modes and for non-analysis candidates).
+    from src.modules.hitl.application.approval_authority import revalidate_at_promotion
+
+    await revalidate_at_promotion(
+        session, tenant_id=tenant_id, review_row_id=review_row_id, artifact_id=binding.artifact_id
+    )
     return await repo.commit_candidate(binding, tenant_id=tenant)
 
 

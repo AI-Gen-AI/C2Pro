@@ -35,6 +35,9 @@ function mockBackendUrl(apiBaseUrl: string | null): void {
 
 describe("uploadDocument", () => {
   beforeEach(() => {
+    // CI may inject an absolute preview API URL. Tests of the runtime URL
+    // lookup must start from a same-origin base unless explicitly overridden.
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "/api");
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -43,6 +46,22 @@ describe("uploadDocument", () => {
     fetchMock.mockReset();
     mockedHandleAuthErrorStatus.mockReset();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the absolute UAT API base directly, without a missing same-origin URL lookup", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://c2pro-integrated-uat-api-pilot.up.railway.app/api/v1");
+    const { uploadDocument } = await import("./index");
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ id: "doc-uat", task_id: "task-uat" }),
+    });
+    await uploadDocument("p-uat", new File(["PDF"], "contract.pdf", { type: "application/pdf" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://c2pro-integrated-uat-api-pilot.up.railway.app/api/v1/projects/p-uat/documents",
+      expect.objectContaining({ method: "POST", body: expect.any(FormData) }),
+    );
   });
 
   it("uploads directly to the backend (bypassing the Vercel proxy) when an absolute backend URL is available", async () => {
@@ -176,7 +195,7 @@ describe("uploadDocument", () => {
       uploadDocument("proj_live_001", file, "contract"),
     ).rejects.toThrow("Unauthorized");
 
-    expect(mockedHandleAuthErrorStatus).toHaveBeenCalledWith(401);
+    expect(mockedHandleAuthErrorStatus).toHaveBeenCalledWith(401, expect.any(String));
   });
 
   it("prefers an explicit fresh auth token override for direct uploads", async () => {

@@ -7,7 +7,7 @@ Test Suite ID: TS-UD-COH-RUL-001
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 import structlog
@@ -19,11 +19,15 @@ from src.coherence.graph.prompts import (
 )
 from src.coherence.llm_schemas import LlmEvaluationV3Response
 from src.coherence.models import CoherenceCategory, impact_to_severity
-from src.core.ai.anthropic_wrapper import AIRequest, AnthropicWrapper, get_anthropic_wrapper
+from src.core.ai.anthropic_wrapper import AIRequest, get_anthropic_wrapper
 from src.core.ai.model_router import AITaskType
 from src.core.ai.structured_output import LLMSchemaError, parse_llm_json
 
 logger = structlog.get_logger()
+
+
+class _RuleLLMGenerator(Protocol):
+    async def generate(self, request: AIRequest) -> Any: ...
 
 
 @dataclass
@@ -43,9 +47,9 @@ class LLMRuleEvaluatorAdapter:
         )
     """
 
-    _wrapper: AnthropicWrapper | None = None
+    _wrapper: _RuleLLMGenerator | None = None
 
-    def __init__(self, wrapper: AnthropicWrapper | None = None):
+    def __init__(self, wrapper: _RuleLLMGenerator | None = None):
         """
         Initialize the adapter.
 
@@ -55,7 +59,7 @@ class LLMRuleEvaluatorAdapter:
         self._wrapper = wrapper
 
     @property
-    def wrapper(self) -> AnthropicWrapper:
+    def wrapper(self) -> _RuleLLMGenerator:
         """Get the underlying wrapper (lazy singleton)."""
         if self._wrapper is None:
             self._wrapper = get_anthropic_wrapper()
@@ -130,6 +134,18 @@ class LLMRuleEvaluatorAdapter:
             confidence = result.confidence
             severity = impact_to_severity(impact_score)
 
+            # A valid "no violation" is still a billable provider response.
+            # Prior code omitted cost and tokens from negative evaluations,
+            # causing downstream CoherenceLlmGate to report a fictitious $0.
+            # The payload contains metadata only (no source text or secrets).
+            receipt_metadata = {
+                "model_used": response.model_used,
+                "cached": response.cached,
+                "cost_usd": response.cost_usd,
+                "input_tokens": response.input_tokens,
+                "output_tokens": response.output_tokens,
+            }
+
             if impact_score < 0.05:
                 logger.debug(
                     "llm_rule_no_violation",
@@ -146,7 +162,7 @@ class LLMRuleEvaluatorAdapter:
                     category=coherence_category,
                     evidence_summary="No violation detected",
                     quote=None,
-                    raw_data={"model_used": response.model_used, "cached": response.cached},
+                    raw_data=receipt_metadata,
                 )
 
             return LLMRuleResult(
@@ -160,9 +176,7 @@ class LLMRuleEvaluatorAdapter:
                 quote=result.evidence.quote,
                 raw_data={
                     "recommendation": result.recommendation,
-                    "model_used": response.model_used,
-                    "cached": response.cached,
-                    "cost_usd": response.cost_usd,
+                    **receipt_metadata,
                 },
             )
 

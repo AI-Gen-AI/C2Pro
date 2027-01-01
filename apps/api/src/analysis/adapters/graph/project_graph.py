@@ -6,7 +6,7 @@ TS-UT-ADR017-PG-001
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
@@ -20,8 +20,13 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from src.analysis.adapters.graph.project_coherence_result import ProjectCoherenceResult
-from src.analysis.adapters.graph.project_graph_state import ProjectGraphState
-from src.analysis.adapters.graph.risk_signal_bridge import build_risk_signals
+from src.analysis.adapters.graph.project_graph_state import (
+    CoherenceAlertEvidence,
+    ProjectGraphState,
+)
+from src.analysis.adapters.graph.review_source_references import risk_quote_source_key
+from src.analysis.adapters.graph.risk_signal_bridge import RiskBridgeResult, build_risk_signals
+from src.analysis.adapters.graph.structured_source_comparison import compare_original_source_rows
 from src.analysis.domain.contracts import (
     BudgetItem,
     Citation,
@@ -47,12 +52,14 @@ from src.coherence.models import (
     FindingSignal,
     SeverityLevel,
 )
+from src.health.application.b10_scoring import snapshot_cutoff
 from src.health.application.coherence_subscore import coherence_subscore_from_result
 from src.health.application.contract_scorer import score_contract_dimension
 from src.health.application.documentation_scorer import score_documentation_dimension
 from src.health.application.governance_scorer import score_governance_dimension
 from src.health.application.health_engine import assemble_health_vector
 from src.health.application.risk_scorer import score_risk_dimension
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.domain.entities import ProjectRisk
 
 logger = structlog.get_logger(__name__)
@@ -102,9 +109,17 @@ def _artifact_key(artifact: DocumentArtifact) -> str:
 
 def load_current_artifacts(state: ProjectGraphState) -> dict[str, object]:
     artifacts = state.get("artifacts", [])
+    source_refs = state.get("structured_source_refs", [])
+    # Source-only XLSX observations are not approved baselines or extra trusted
+    # document-analysis artifacts, and are not yet included in scoring.
+    details: dict[str, object] = {"artifact_count": len(artifacts)}
+    if source_refs:
+        details["structured_source_revision_count"] = len(source_refs)
+        details["structured_source_role"] = "source_evidence_only_not_projected"
     return {
         "artifacts": artifacts,
-        "node_results": _ok("load_current_artifacts", {"artifact_count": len(artifacts)}),
+        "structured_source_refs": source_refs,
+        "node_results": _ok("load_current_artifacts", details),
     }
 
 
@@ -112,12 +127,17 @@ def align_entities(state: ProjectGraphState) -> dict[str, object]:
     anchors_by_doc_type: dict[str, list[str]] = {}
     for artifact in state.get("artifacts", []):
         anchors_by_doc_type.setdefault(artifact.doc_type, []).append(_artifact_key(artifact))
-    return {
-        "node_results": _ok(
-            "align_entities",
-            {"doc_type_groups": anchors_by_doc_type},
-        )
-    }
+    details: dict[str, object] = {"doc_type_groups": anchors_by_doc_type}
+    source_groups: dict[str, list[str]] = {}
+    for source in state.get("structured_source_refs", []):
+        family = str(source.get("family") or "")
+        document_id = str(source.get("document_id") or "")
+        revision_id = str(source.get("revision_id") or "")
+        if family in {"budget", "schedule"} and document_id and revision_id:
+            source_groups.setdefault(family, []).append(f"{document_id}@{revision_id}")
+    if source_groups:
+        details["structured_source_revision_groups"] = source_groups
+    return {"node_results": _ok("align_entities", details)}
 
 
 def _coherence_category(value: str | None) -> FindingCategory | None:
@@ -165,11 +185,7 @@ def _finding_signal_for_artifact(
     if category is None:
         return None
     score = finding.score
-    impact = (
-        1.0 - (score / 100.0)
-        if score is not None
-        else _severity_to_impact(finding.severity)
-    )
+    impact = 1.0 - (score / 100.0) if score is not None else _severity_to_impact(finding.severity)
     return FindingSignal(
         rule_id=finding.rule_id or "ARTIFACT-COHERENCE-FINDING",
         clause_id=f"{_artifact_key(artifact)}:finding:{finding_index}",
@@ -189,18 +205,90 @@ def _finding_signal_for_artifact(
     )
 
 
+def _risk_clause_id(
+    artifact: DocumentArtifact,
+    risk: RiskItem,
+    risk_source_clause_ids: Mapping[str, str] | None,
+) -> str:
+    """Physical clause UUID only for a VERIFIED, non-empty-quote risk whose per-risk
+    (doc, revision, code, quote SHA256) key was pre-grounded; else the surrogate."""
+    if risk_source_clause_ids and risk.source_quote_status == "VERIFIED":
+        key = risk_quote_source_key(
+            artifact.document_id,
+            artifact.document_revision_id,
+            risk.clause_ref,
+            risk.source_quote,
+        )
+        mapped = risk_source_clause_ids.get(key) if key is not None else None
+        if mapped is not None:
+            try:
+                return str(UUID(str(mapped)))
+            except ValueError:
+                pass
+    return _artifact_key(artifact)
+
+
+def _artifact_risk_signals(
+    artifact: DocumentArtifact,
+    risk_source_clause_ids: Mapping[str, str] | None,
+) -> RiskBridgeResult:
+    if not risk_source_clause_ids:
+        # A persisted risk's VERIFIED flag is not independent proof of the
+        # original document revision. Keep proposals in the artifact, but
+        # never score or certify the category without a grounded clause.
+        withheld = len(artifact.extracted_risks)
+        return RiskBridgeResult(
+            signals=(), coverage_seed={}, dropped_count=withheld,
+            dropped_reasons=(
+                {"quote_not_independently_verified": withheld} if withheld else {}
+            ),
+        )
+    # Per-risk bridging keeps risk order and every score/severity/confidence
+    # identical to the single call; only clause_id differs.
+    signals: list[FindingSignal] = []
+    coverage: dict[str, bool] = {}
+    dropped: dict[str, int] = {}
+    for risk in artifact.extracted_risks:
+        grounded_clause = _risk_clause_id(artifact, risk, risk_source_clause_ids)
+        if grounded_clause == _artifact_key(artifact):
+            # A claimed VERIFIED status, with no physical clause binding,
+            # cannot justify a risk signal or a coverage seed.
+            dropped["quote_not_independently_verified"] = (
+                dropped.get("quote_not_independently_verified", 0) + 1
+            )
+            continue
+        one = build_risk_signals(
+            [risk.model_dump(mode="json")],
+            clause_id=grounded_clause,
+            document_id=artifact.document_id,
+            document_revision_id=artifact.document_revision_id,
+            source_binding_kind=(
+                "verified_clause" if grounded_clause != _artifact_key(artifact)
+                else "document"
+            ),
+        )
+        signals.extend(one.signals)
+        coverage.update(one.coverage_seed)
+        for reason, count in one.dropped_reasons.items():
+            dropped[reason] = dropped.get(reason, 0) + count
+    return RiskBridgeResult(
+        signals=tuple(signals),
+        coverage_seed=coverage,
+        dropped_count=sum(dropped.values()),
+        dropped_reasons=dropped,
+    )
+
+
 def _aggregate_cross_doc_inputs(
     artifacts: list[DocumentArtifact],
+    risk_source_clause_ids: Mapping[str, str] | None = None,
 ) -> tuple[list[FindingSignal], dict[str, bool], int]:
     signals: list[FindingSignal] = []
     coverage: dict[str, bool] = {}
     finding_count = 0
 
     for artifact in artifacts:
-        risk_result = build_risk_signals(
-            [risk.model_dump(mode="json") for risk in artifact.extracted_risks],
-            clause_id=_artifact_key(artifact),
-        )
+        risk_result = _artifact_risk_signals(artifact, risk_source_clause_ids)
         for signal in risk_result.signals:
             signals.append(
                 signal.model_copy(
@@ -234,12 +322,12 @@ def _coherence_summary(
     finding_count: int,
     artifact_count: int,
     llm_on: bool,
+    excluded_risk_count: int = 0,
 ) -> ProjectCoherenceResult:
     return ProjectCoherenceResult(
         overall_score=result.overall_score,
         category_scores={
-            str(item.category).upper(): item.score
-            for item in result.category_breakdown
+            str(item.category).upper(): item.score for item in result.category_breakdown
         },
         signal_count=signal_count,
         finding_count=finding_count,
@@ -247,6 +335,11 @@ def _coherence_summary(
         llm_on=llm_on,
         insufficient_data_reasons=list(result.score_missing_dimensions or []),
         score_reason=result.score_reason,
+        excluded_risk_count=excluded_risk_count,
+        excluded_risk_reasons=(
+            {"quote_not_independently_verified": excluded_risk_count}
+            if excluded_risk_count else {}
+        ),
     )
 
 
@@ -256,6 +349,13 @@ class ArtifactSetEvaluation:
 
     summary: ProjectCoherenceResult
     score_version: str | None
+    # The unmodified engine result (alerts, finding signals, breakdown) behind
+    # ``summary``.  Alert reconciliation must use this, never the summary.
+    engine_result: EnrichedCoherenceResult | None = None
+    # Clauses the engine was evaluated with.  Artifact-set evaluation seeds
+    # signals and passes no clauses, so this is empty; verified clause
+    # provenance is resolved later against persisted trusted-current clauses.
+    source_clauses: tuple[Any, ...] = ()
 
 
 async def evaluate_artifact_set(
@@ -264,6 +364,8 @@ async def evaluate_artifact_set(
     project_id: UUID | str,
     tenant_id: UUID | str,
     llm_on: bool,
+    risk_source_clause_ids: Mapping[str, str] | None = None,
+    risk_source_binding_status: str = "NOT_CONFIGURED",
 ) -> ArtifactSetEvaluation:
     """THE canonical ProjectGraph Coherence evaluation of an artifact set.
 
@@ -272,9 +374,17 @@ async def evaluate_artifact_set(
     through exactly the same aggregation, engine and score_version.
     Read-only: it never persists anything.
     """
-    signals, coverage, finding_count = _aggregate_cross_doc_inputs(artifacts)
+    signals, coverage, finding_count = _aggregate_cross_doc_inputs(
+        artifacts, risk_source_clause_ids
+    )
+    # Only independently grounded risk signals enter the scored engine.
+    # Keep an explicit incomplete-evidence reason when proposals were withheld.
+    total_proposed_risks = sum(len(artifact.extracted_risks) for artifact in artifacts)
+    scored_risks = sum(s.rule_id == "EXTRACTOR-RISK" for s in signals)
+    excluded_risks = total_proposed_risks - scored_risks
+    source_clauses: tuple[Any, ...] = ()
     engine_result = await evaluate_coherence_async(
-        [],
+        list(source_clauses),
         str(project_id),
         config=EvaluationConfig(
             low_budget_mode=not llm_on,
@@ -289,6 +399,31 @@ async def evaluate_artifact_set(
         seed_signals=signals,
         seed_coverage=coverage,
     )
+    if excluded_risks:
+        # Preserve independently grounded/deterministic signals and their score.
+        # With NO independently proven signals, fail closed to NULL. Otherwise
+        # expose PARTIAL rather than describing a subset as complete evidence.
+        # A bound N4 risk has an authenticated physical quote, but is still
+        # N4's probabilistic interpretation. With other N4 risks withheld,
+        # a remaining N4 seed alone does not certify the aggregate as partial.
+        has_independent_evidence = any(
+            signal.rule_id != "EXTRACTOR-RISK" for signal in signals
+        )
+        partial_score = engine_result.overall_score if has_independent_evidence else None
+        engine_result = engine_result.model_copy(update={
+            "overall_score": partial_score,
+            "score_reason": (
+                "partial_withheld_risk_provenance"
+                if partial_score is not None
+                else "unassessed_risk_source_lookup_unavailable"
+                if risk_source_binding_status == "UNAVAILABLE"
+                else "unassessed_unbound_risk_provenance"
+            ),
+            "score_missing_dimensions": list(dict.fromkeys([
+                *(engine_result.score_missing_dimensions or []),
+                "risk_provenance",
+            ])),
+        })
     return ArtifactSetEvaluation(
         summary=_coherence_summary(
             engine_result,
@@ -296,8 +431,11 @@ async def evaluate_artifact_set(
             finding_count=finding_count,
             artifact_count=len(artifacts),
             llm_on=llm_on,
+            excluded_risk_count=excluded_risks,
         ),
         score_version=getattr(engine_result, "score_version", None),
+        engine_result=engine_result,
+        source_clauses=source_clauses,
     )
 
 
@@ -306,9 +444,18 @@ async def cross_doc_coherence(state: ProjectGraphState) -> dict[str, object]:
     artifacts = state.get("artifacts", [])
     project_id = state["project_id"]
     tenant_id = state["tenant_id"]
+    # The source-only comparison is deliberately outside the scored Coherence
+    # engine. No XLSX observation is interpreted as an approved project baseline.
+    source_comparison = compare_original_source_rows(
+        artifacts,
+        state.get("structured_source_units", []),
+        state.get("structured_document_quotes", []),
+    )
     if not artifacts:
         return {
             "coherence_result": None,
+            "coherence_alert_evidence": None,
+            "structured_source_comparison": source_comparison,
             "node_results": _skipped("cross_doc_coherence", "no artifacts"),
         }
 
@@ -317,18 +464,45 @@ async def cross_doc_coherence(state: ProjectGraphState) -> dict[str, object]:
     overall_score_present = False
     signal_count = 0
     try:
+        source_clause_ids = state.get("risk_source_clause_ids")
         evaluation = await evaluate_artifact_set(
-            artifacts, project_id=project_id, tenant_id=tenant_id, llm_on=llm_on
+            artifacts,
+            project_id=project_id,
+            tenant_id=tenant_id,
+            llm_on=llm_on,
+            risk_source_clause_ids=source_clause_ids,
+            risk_source_binding_status=state.get(
+                "risk_source_binding_status", "NOT_CONFIGURED"
+            ),
         )
         summary = evaluation.summary
         signal_count = summary.signal_count
         overall_score_present = summary.overall_score is not None
         status = _ok("cross_doc_coherence", summary)
-        return {"coherence_result": summary, "node_results": status}
+        # Legacy/mock evaluations may contain only a score summary. Missing
+        # raw evidence must not erase that score or manufacture alerts.
+        engine_result = getattr(evaluation, "engine_result", None)
+        return {
+            "coherence_result": summary,
+            "coherence_alert_evidence": (
+                CoherenceAlertEvidence(
+                    alerts=tuple(engine_result.alerts),
+                    source_clauses=tuple(evaluation.source_clauses),
+                    score_version=evaluation.score_version,
+                    artifact_revision_ids=tuple(_artifact_key(a) for a in artifacts),
+                )
+                if engine_result is not None
+                else None
+            ),
+            "structured_source_comparison": source_comparison,
+            "node_results": status,
+        }
     except Exception as exc:  # noqa: BLE001
         degraded = True
         return {
             "coherence_result": None,
+            "coherence_alert_evidence": None,
+            "structured_source_comparison": source_comparison,
             "node_results": _degraded("cross_doc_coherence", str(exc)),
         }
     finally:
@@ -473,7 +647,9 @@ def _paired_entries(
                 continue
             confidence = _anchor_ratio(prior_entry, current_entry)
             if confidence >= _FUZZY_MATCH_THRESHOLD:
-                candidates.append((confidence, prior_index, current_index, prior_entry, current_entry))
+                candidates.append(
+                    (confidence, prior_index, current_index, prior_entry, current_entry)
+                )
 
     for confidence, prior_index, current_index, prior_entry, current_entry in sorted(
         candidates,
@@ -690,37 +866,77 @@ def health(state: ProjectGraphState) -> dict[str, object]:
         artifacts = state.get("artifacts", [])
         project_id = state["project_id"]
         tenant_id = state["tenant_id"]
-        risks = [
-            ProjectRisk(entity_id=UUID(risk.source or artifact.document_id), payload=risk)
-            if _is_uuid(risk.source)
-            else ProjectRisk(entity_id=UUID(int=0), payload=risk)
-            for artifact in artifacts
-            for risk in artifact.extracted_risks
-        ]
+        canonical = state.get("canonical_project_state")
+        materialization_status = state.get("canonical_materialization_status")
+        # Canonical evidence originates from a verified TRUSTED+ACTIVE set only.
+        # Never score a partial state when a risk could not be anchored to a
+        # unique physical clause or a source revision is still pending.
+        blocked_canonical = materialization_status in {
+            "no_trusted_artifacts",
+            "source_provenance_unavailable",
+            "reconciliation_required",
+        }
+        if canonical is not None:
+            risks = canonical.risks
+            clauses = canonical.clauses
+            obligations = canonical.obligations
+        elif blocked_canonical:
+            risks = []
+            clauses = []
+            obligations = []
+        else:
+            # Legacy callers without the trusted projection dependency remain
+            # compatible. The production route supplies this dependency.
+            risks = [
+                ProjectRisk(entity_id=UUID(risk.source or artifact.document_id), payload=risk)
+                if _is_uuid(risk.source)
+                else ProjectRisk(entity_id=UUID(int=0), payload=risk)
+                for artifact in artifacts
+                for risk in artifact.extracted_risks
+            ]
+            clauses = []
+            obligations = []
         coherence = state.get("coherence_result")
         coherence_result: ProjectCoherenceResult | None
         if isinstance(coherence, dict):
             coherence_result = ProjectCoherenceResult.model_validate(coherence)
         else:
             coherence_result = coherence
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # missing/stale => unknown => null risk dimension. A true block
+        # (no usable source) has no state and keeps the withheld text below.
+        risk_coverage = resolve_coverage(canonical) if canonical is not None else None
+        risk_signal = score_risk_dimension(
+            risks,
+            assessment_ran=bool(artifacts) and not blocked_canonical,
+            extraction_quality=_artifact_confidence(artifacts),
+            withheld_risks=max(
+                0, sum(len(a.extracted_risks) for a in artifacts) - len(risks)
+            ) if canonical is not None else 0,
+            critique_assessed=bool(artifacts)
+            and all(a.confidence_score is not None for a in artifacts),
+            coverage=risk_coverage,
+        )
+        contract_signal = score_contract_dimension(
+            clauses,
+            obligations,
+            coherence_subscore=coherence_subscore_from_result(coherence_result),
+        )
+        if blocked_canonical:
+            note = f"canonical state withheld: {materialization_status}"
+            risk_signal = risk_signal.model_copy(update={"missing_data": [note]})
+            contract_signal = contract_signal.model_copy(update={"missing_data": [note]})
         vector = assemble_health_vector(
             project_id,
             tenant_id,
             signals=[
-                score_risk_dimension(
-                    risks,
-                    assessment_ran=bool(artifacts),
-                    extraction_quality=_artifact_confidence(artifacts),
-                ),
-                score_contract_dimension(
-                    [],
-                    [],
-                    coherence_subscore=coherence_subscore_from_result(coherence_result),
-                ),
+                risk_signal,
+                contract_signal,
                 score_documentation_dimension(_documentation_health_signal(artifacts)),
                 score_governance_dimension(None),
             ],
             prior_composite=None,
+            risk_coverage=risk_coverage,
         )
         return {
             "health_result": vector.model_dump(mode="json"),
@@ -745,9 +961,7 @@ def _is_uuid(value: str | None) -> bool:
 
 def _artifact_confidence(artifacts: list[DocumentArtifact]) -> float | None:
     scores = [
-        artifact.confidence_score
-        for artifact in artifacts
-        if artifact.confidence_score is not None
+        artifact.confidence_score for artifact in artifacts if artifact.confidence_score is not None
     ]
     if not scores:
         return None
@@ -791,22 +1005,162 @@ def snapshot_delta(state: ProjectGraphState) -> dict[str, object]:
     }
 
 
-def write_snapshot(_state: ProjectGraphState) -> dict[str, Any]:
-    return {
-        "snapshot_id": None,
-        "node_results": _skipped("write_snapshot", "pending ADR-015 snapshot write"),
+def _snapshot_health_identity(vector: dict[str, object]) -> dict[str, object]:
+    """Compare immutable evidence and outcomes, not time elapsed on a graph retry."""
+    b10 = vector.get("b10")
+    if not isinstance(b10, dict):
+        return vector
+    return {**vector, "b10": {key: value for key, value in b10.items() if key != "cutoff"}}
+
+
+async def _health_for_graph_snapshot(
+    state: ProjectGraphState, health_vector: dict[str, object], captured_at: datetime,
+) -> dict[str, object]:
+    scoring = state.get("b10_scoring")
+    if scoring is None:
+        return health_vector
+    report = await scoring.evaluate(state["project_id"], state["tenant_id"], snapshot_cutoff(captured_at))
+    return {**health_vector, "b10": report.model_dump(mode="json")}
+
+
+async def write_snapshot(state: ProjectGraphState) -> dict[str, Any]:
+    """Record the completed graph state without turning null coherence into a score."""
+    repository = state.get("snapshot_repository")
+    if repository is None:
+        return {
+            "snapshot_id": None,
+            "node_results": _skipped("write_snapshot", "snapshot repository unavailable"),
+        }
+    coherence = state.get("coherence_result")
+    if isinstance(coherence, dict):
+        coherence = ProjectCoherenceResult.model_validate(coherence)
+    if coherence is None or not isinstance(state.get("health_result"), dict):
+        return {
+            "snapshot_id": None,
+            "node_results": _skipped("write_snapshot", "project coherence or health unavailable"),
+        }
+
+    from src.temporal.domain.project_snapshot import ProjectSnapshot, SnapshotTrigger
+
+    artifact_revisions = [_artifact_key(artifact) for artifact in state.get("artifacts", [])]
+    counts = {
+        "project_graph": True,
+        "artifact_count": len(artifact_revisions),
+        "artifact_revision_ids": artifact_revisions,
+        "coherence_llm_on": coherence.llm_on,
+        "score_reason": coherence.score_reason,
+        "score_version": state.get("coherence_score_version"),
+        "missing_dimensions": list(coherence.insufficient_data_reasons),
     }
+    health_vector = state["health_result"]
+    if health_vector is None:
+        raise ValueError("cannot persist a snapshot without a health result")
+    try:
+        now = datetime.now(UTC).replace(tzinfo=None)
+        health_vector = await _health_for_graph_snapshot(state, health_vector, now)
+        previous = await repository.latest(state["project_id"], state["tenant_id"])
+        if (
+            previous is not None
+            and previous.trigger is SnapshotTrigger.GRAPH_COMPLETED
+            and previous.counts == counts
+            and _snapshot_health_identity(previous.health_vector) == _snapshot_health_identity(health_vector)
+            and previous.coherence_subscore == coherence.overall_score
+        ):
+            return {
+                "snapshot_id": previous.snapshot_id,
+                "node_results": _ok("write_snapshot", {"snapshot_reused": True}),
+            }
+        snapshot = ProjectSnapshot(
+            snapshot_id=uuid4(),
+            project_id=state["project_id"],
+            tenant_id=state["tenant_id"],
+            captured_at=now,
+            trigger=SnapshotTrigger.GRAPH_COMPLETED,
+            health_vector=health_vector,
+            coherence_subscore=coherence.overall_score,
+            counts=counts,
+            source_event_id=state.get("trigger_event_id"),
+            created_at=now,
+        )
+        persisted = await repository.append_snapshot(snapshot)
+        return {
+            "snapshot_id": persisted.snapshot_id,
+            "node_results": _ok("write_snapshot", {"snapshot_reused": False}),
+        }
+    except Exception as exc:  # no success state is emitted for a failed durable write
+        return {"snapshot_id": None, "node_results": _failed("write_snapshot", exc)}
 
 
-def alert_correlation(_state: ProjectGraphState) -> dict[str, Any]:
+async def alert_correlation(state: ProjectGraphState) -> dict[str, Any]:
+    """Reconcile the RAW Coherence alerts through the supplied Alerts runner.
+
+    The runner receives ``evaluation.alerts`` and the source clauses captured by
+    ``cross_doc_coherence``.  Alerts are never reconstructed from the
+    ``ProjectCoherenceResult`` summary: without raw evidence the node is SKIPPED.
+    """
+    runner = state.get("alert_correlation_runner")
+    if runner is None:
+        return {
+            "node_results": _skipped(
+                "alert_correlation", "alert correlation integration unavailable"
+            ),
+        }
+    evidence = state.get("coherence_alert_evidence")
+    if evidence is None:
+        return {
+            "node_results": _skipped("alert_correlation", "raw coherence evaluation unavailable"),
+        }
+    try:
+        outcome = await runner.correlate(
+            project_id=state["project_id"],
+            tenant_id=state["tenant_id"],
+            coherence_result=state.get("coherence_result"),
+            evaluation_alerts=evidence.alerts,
+            source_clauses=evidence.source_clauses,
+        )
+        return {"node_results": _ok("alert_correlation", dict(outcome))}
+    except Exception as exc:  # no silent correlation success
+        return {"node_results": _failed("alert_correlation", exc)}
+
+
+def hitl_routing(state: ProjectGraphState) -> dict[str, Any]:
+    """Expose the existing Alert review surface from the actual reconciliation.
+
+    Read-only: nothing is approved, resolved or dismissed here.  Without a
+    successful ``alert_correlation`` the node stays SKIPPED (fail-closed: absence
+    of evidence is never reported as "nothing needs review").
+    """
+    correlation = next(
+        (
+            item
+            for item in reversed(state.get("node_results", []))
+            if item.node == "alert_correlation"
+        ),
+        None,
+    )
+    data = correlation.data if correlation is not None else None
+    if (
+        correlation is None
+        or correlation.status is not NodeStatus.OK
+        or not isinstance(data, dict)
+        or not isinstance(data.get("review_alert_ids"), list)
+    ):
+        return {
+            "node_results": _skipped(
+                "hitl_routing", "alert reconciliation unavailable; review routing not evaluated"
+            ),
+        }
+    review_ids = [str(alert_id) for alert_id in data["review_alert_ids"]]
     return {
-        "node_results": _skipped("alert_correlation", "pending ADR-019 alert correlation"),
-    }
-
-
-def hitl_routing(_state: ProjectGraphState) -> dict[str, Any]:
-    return {
-        "node_results": _skipped("hitl_routing", "pending ADR-020 HITL routing"),
+        "node_results": _ok(
+            "hitl_routing",
+            {
+                "review_surface": "alerts",
+                "requires_human_review_count": len(review_ids),
+                "review_alert_ids": review_ids,
+                "auto_approved": False,
+            },
+        ),
     }
 
 
@@ -881,16 +1235,8 @@ def build_project_graph() -> CompiledStateGraph[
     workflow.add_node("change_impact", change_impact, input_schema=ProjectGraphState)
     workflow.add_node("health", health, input_schema=ProjectGraphState)
     workflow.add_node("snapshot_delta", snapshot_delta, input_schema=ProjectGraphState)
-    workflow.add_node(
-        "write_snapshot",
-        RunnableLambda(write_snapshot),
-        input_schema=ProjectGraphState,
-    )
-    workflow.add_node(
-        "alert_correlation",
-        RunnableLambda(alert_correlation),
-        input_schema=ProjectGraphState,
-    )
+    workflow.add_node("write_snapshot", write_snapshot, input_schema=ProjectGraphState)
+    workflow.add_node("alert_correlation", alert_correlation, input_schema=ProjectGraphState)
     workflow.add_node(
         "hitl_routing",
         RunnableLambda(hitl_routing),

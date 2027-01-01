@@ -8,7 +8,6 @@ Refers to Suite ID: TS-E2E-PER-LRG-001.
 import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias, TypedDict
 from uuid import UUID, uuid4
 
@@ -21,7 +20,8 @@ else:
 
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import String, case, cast, func, select
+from sqlalchemy import String, case, cast, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -29,15 +29,15 @@ from src.analysis.adapters.persistence.models import Alert
 from src.analysis.domain.enums import AlertSeverity, AlertStatus
 from src.bulk_operations.store import register_job
 from src.core.auth.dependencies import get_current_user
-from src.core.auth.models import User
+from src.core.auth.models import User, UserRole
 from src.core.database import get_session_with_tenant
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
-from src.procurement.adapters.persistence.budget_repository import SQLAlchemyBudgetRepository
-from src.procurement.application.budget_use_cases import GetBudgetUseCase
+from src.documents.adapters.persistence.processing_failure_reader import read_latest_project_failure
+from src.documents.application.dtos import ProcessingFailure
 from src.projects.adapters.persistence.models import ProjectORM
 from src.projects.application.project_wbs_view import build_project_wbs_view
-from src.projects.domain.models import ProjectType
+from src.projects.domain.models import ProjectPhase, ProjectType
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -58,6 +58,7 @@ class ProjectPayload(TypedDict):
     description: str | None
     project_type: str
     status: str
+    phase: ProjectPhase | None
     coherence_score: float | None
     location: str | None
     client_name: str | None
@@ -77,6 +78,7 @@ class ProjectResponse(BaseModel):
     description: str | None = None
     project_type: str = "construction"
     status: str = "draft"
+    phase: ProjectPhase | None = None
     coherence_score: float | None = None
     location: str | None = None
     client_name: str | None = None
@@ -84,6 +86,16 @@ class ProjectResponse(BaseModel):
     estimated_budget: float | None = None
     currency: str = "EUR"
     version: int = 1
+
+
+class ProjectProcessingFailure(ProcessingFailure):
+    document_id: UUID
+
+
+class ProjectDetailResponse(ProjectResponse):
+    processing_failure: ProjectProcessingFailure | None = Field(
+        default=None, description="Most recent current document processing failure, if any.",
+    )
 
 
 class ProjectListResponse(BaseModel):
@@ -116,6 +128,7 @@ class ProjectQuickViewSummaryResponse(BaseModel):
     description: str | None = None
     project_type: str
     status: str
+    phase: ProjectPhase | None = None
     coherence_score: float | None = None
     client_name: str | None = None
     open_alert_count: int = 0
@@ -135,6 +148,7 @@ class ProjectCreateRequest(BaseModel):
     code: str | None = None
     description: str | None = None
     project_type: str = "construction"
+    phase: ProjectPhase | None = None
     location: str | None = None
     client_name: str | None = None
     budget_planned: float | None = None
@@ -159,6 +173,7 @@ class ProjectUpdateRequest(BaseModel):
     description: str | None = None
     project_type: str | None = None
     status: str | None = None
+    phase: ProjectPhase | None = None
     location: str | None = None
     client_name: str | None = None
     budget_planned: float | None = None
@@ -186,6 +201,7 @@ def _project_to_response(project_data: ProjectPayload) -> ProjectResponse:
         description=project_data.get("description"),
         project_type=project_data.get("project_type", "construction"),
         status=project_data.get("status", "draft"),
+        phase=project_data.get("phase"),
         coherence_score=project_data.get("coherence_score"),
         location=project_data.get("location"),
         client_name=project_data.get("client_name"),
@@ -212,6 +228,7 @@ def _project_orm_to_dict(project: ProjectORM) -> ProjectPayload:
         "description": project.description,
         "project_type": project.project_type,
         "status": project.status,
+        "phase": ProjectPhase(project.project_phase) if project.project_phase is not None else None,
         "coherence_score": project.coherence_score,
         "location": metadata.get(PROJECT_METADATA_LOCATION_KEY),
         "client_name": metadata.get(PROJECT_METADATA_CLIENT_NAME_KEY),
@@ -253,6 +270,7 @@ def _build_project_quick_view_summary(
     *,
     project: ProjectORM,
     alerts: Sequence[Alert],
+    coherence_score: float | None,
 ) -> ProjectQuickViewSummaryResponse:
     project_data = _project_orm_to_dict(project)
     open_alerts = sorted(
@@ -274,7 +292,8 @@ def _build_project_quick_view_summary(
         description=project.description,
         project_type=project.project_type,
         status=project.status,
-        coherence_score=project.coherence_score,
+        phase=project_data["phase"],
+        coherence_score=coherence_score,
         client_name=project_data.get("client_name"),
         open_alert_count=len(open_alerts),
         critical_alert_count=critical_alert_count,
@@ -294,6 +313,23 @@ def _build_project_quick_view_summary(
     )
 
 
+async def _authoritative_coherence_score(
+    *,
+    project_id: UUID,
+    current_user: User,
+    db: AsyncSession,
+) -> float | None:
+    """Read the canonical dashboard Score; never promote the legacy project column."""
+    from src.coherence.router import get_coherence_dashboard
+
+    summary = await get_coherence_dashboard(
+        project_id=project_id,
+        current_user=current_user,
+        db=db,
+    )
+    return summary.coherence_score
+
+
 def _apply_project_update(project: ProjectORM, updates: JsonDict) -> None:
     metadata = dict(_extract_project_metadata(project))
     for field in (
@@ -307,6 +343,12 @@ def _apply_project_update(project: ProjectORM, updates: JsonDict) -> None:
     ):
         if field in updates:
             setattr(project, field, updates[field])
+
+    if "phase" in updates:
+        phase = updates["phase"]
+        if phase is not None and not isinstance(phase, str):
+            raise ValueError("Invalid project phase")
+        project.project_phase = ProjectPhase(phase).value if phase is not None else None
 
     if PROJECT_METADATA_LOCATION_KEY in updates:
         metadata[PROJECT_METADATA_LOCATION_KEY] = updates[PROJECT_METADATA_LOCATION_KEY]
@@ -427,6 +469,7 @@ async def create_project(
             description=request.description,
             project_type=request.project_type,  # Pass as string, ORM handles conversion
             status="draft",
+            project_phase=request.phase,
             estimated_budget=request.estimated_budget,
             currency=request.currency,
             metadata_json={
@@ -436,18 +479,27 @@ async def create_project(
                 PROJECT_METADATA_BUDGET_PLANNED_KEY: request.budget_planned,
             },
         )
+        if current_user.is_active and current_user.role in {UserRole.ADMIN, UserRole.USER}:
+            # WP14: pin the authenticated creator and this one new UUID in
+            # this transaction, not in mutable or copied project metadata.
+            # The migration trigger writes receipt, grants and events atomically.
+            await session.execute(
+                text("SELECT set_config('app.project_creator_project_id', :p, true), "
+                     "set_config('app.project_creator_user_id', :u, true)"),
+                {"p": str(project_id), "u": str(current_user.id)},
+            )
         session.add(project_orm)
         await session.commit()
         await session.refresh(project_orm)
         return _project_to_response(_project_orm_to_dict(project_orm))
 
 
-@router.get("/{project_id}", response_model=ProjectResponse)
+@router.get("/{project_id}", response_model=ProjectDetailResponse)
 async def get_project(
     project_id: UUID,
     response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
-) -> ProjectResponse:
+) -> ProjectDetailResponse:
     """
     Get project by ID.
 
@@ -462,9 +514,11 @@ async def get_project(
                 detail="Project not found",
             )
         project_data = _project_orm_to_dict(project)
+        latest = await read_latest_project_failure(session, current_user.tenant_id, project_id)
 
     response.headers["ETag"] = f'"v{project_data["version"]}"'
-    return _project_to_response(project_data)
+    failure = ProjectProcessingFailure(document_id=latest[0], **latest[1].model_dump()) if latest else None
+    return ProjectDetailResponse(**_project_to_response(project_data).model_dump(), processing_failure=failure)
 
 
 @router.get("/{project_id}/summary", response_model=ProjectQuickViewSummaryResponse)
@@ -490,8 +544,17 @@ async def get_project_summary(
             .order_by(_severity_rank_expression(), Alert.created_at.desc())
         )
         alerts = list(alerts_result.scalars().all())
+        coherence_score = await _authoritative_coherence_score(
+            project_id=project_id,
+            current_user=current_user,
+            db=session,
+        )
 
-    return _build_project_quick_view_summary(project=project, alerts=alerts)
+    return _build_project_quick_view_summary(
+        project=project,
+        alerts=alerts,
+        coherence_score=coherence_score,
+    )
 
 
 @router.get("", response_model=ProjectListResponse)
@@ -730,7 +793,21 @@ async def delete_project(
             )
 
         await session.delete(project)
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError as exc:
+            # The append-only grant/creator history already forbids physical
+            # deletion. B2 makes that constraint relevant to new projects.
+            constraint = getattr(exc.orig, "constraint_name", None) or getattr(
+                getattr(exc.orig, "__cause__", None), "constraint_name", None
+            )
+            if constraint not in {"fk_prg_project", "fk_prcr_project"}:
+                raise
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Project has review grant history; archive it instead.",
+            ) from None
 
 
 @router.patch("/{project_id}/status", response_model=ProjectResponse)
@@ -898,90 +975,6 @@ async def export_project_data(
         "status": "processing",
         "format": request.format,
         "include": request.include,
-    }
-
-
-# ===========================================
-# BUDGET ENDPOINTS (for TS-E2E-J2-001)
-# GREEN PHASE: Minimal "Fake It" implementation
-# ===========================================
-
-
-@router.get(
-    "/{project_id}/budget",
-    summary="Get Project Budget",
-    description="""
-    Returns budget information for a project.
-
-    **For TS-E2E-J2-001 E2E tests.**
-
-    Returns:
-    - Total budget
-    - Spent amount
-    - Utilization percentage
-    - Budget variance status
-    """,
-)
-async def get_project_budget(
-    project_id: UUID,
-    current_user: Annotated[User, Depends(get_current_user)],
-) -> dict[str, object]:
-    """
-    Get budget data for project.
-
-    Now uses procurement budget items for real data.
-
-    Args:
-        project_id: UUID of the project
-        current_user: Authenticated user
-
-    Returns:
-        Budget data with utilization stats
-
-    Raises:
-        404: Project not found or belongs to another tenant
-    """
-    async with get_session_with_tenant(current_user.tenant_id) as session:
-        project = await _get_project_for_tenant(session, project_id, current_user.tenant_id)
-
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
-    project_data = _project_orm_to_dict(project)
-    project_currency = project_data.get("currency", "EUR")
-
-    async with get_session_with_tenant(current_user.tenant_id) as session:
-        budget_repo = SQLAlchemyBudgetRepository(session)
-        budget_use_case = GetBudgetUseCase(budget_repo)
-        budget_response = await budget_use_case.execute(
-            project_id, require_tenant_id(current_user.tenant_id)
-        )
-
-    total_budget = budget_response.total_budget
-    spent_amount = Decimal("0")
-    utilization_percentage = (
-        0.0 if total_budget == 0 else round((float(spent_amount) / float(total_budget)) * 100, 2)
-    )
-
-    variance_status = "on_track"
-    if utilization_percentage > 90:
-        variance_status = "Critical"
-    elif utilization_percentage > 75:
-        variance_status = "Watch"
-    elif utilization_percentage > 50:
-        variance_status = "Caution"
-
-    return {
-        "project_id": str(project_id),
-        "currency": project_currency,
-        "total_budget": float(total_budget),
-        "spent_amount": float(spent_amount),
-        "remaining_budget": float(total_budget - spent_amount),
-        "utilization_percentage": utilization_percentage,
-        "variance_status": variance_status,
     }
 
 

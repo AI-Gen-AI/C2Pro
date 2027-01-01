@@ -162,9 +162,9 @@ async def test_cross_doc_coherence_aggregates_signals_and_returns_typed_summary(
     assert summary.overall_score == 82.5
     assert summary.artifact_count == 2
     assert summary.llm_on is True
-    assert summary.signal_count >= 4
+    assert summary.signal_count == 2  # one source-bound risk signal per artifact; no duplicate scoring
     assert summary.finding_count == 2
-    assert summary.insufficient_data_reasons == ["TIME"]
+    assert summary.insufficient_data_reasons == ["TIME", "risk_provenance"]  # no verified source quotes
     assert result["node_results"][0].status is NodeStatus.OK
 
     signals = captured["seed_signals"]
@@ -289,8 +289,8 @@ async def test_run_project_graph_once_populates_cross_doc_coherence(
     assert result["status"] == "ok"
     assert result["artifact_count"] == 2
     assert result["coherence_result"]["artifact_count"] == 2
-    by_node = {node_result.node: node_result for node_result in result["node_results"]}
-    assert by_node["cross_doc_coherence"].status is NodeStatus.OK
+    by_node = {summary["node"]: summary for summary in result["node_results"]}
+    assert by_node["cross_doc_coherence"]["status"] == NodeStatus.OK.value
 
 
 def test_cross_doc_coherence_does_not_call_raw_llm_or_bypass_anonymization() -> None:

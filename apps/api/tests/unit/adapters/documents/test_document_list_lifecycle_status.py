@@ -9,15 +9,18 @@ keeps the six user-meaningful states apart; ``status`` is unchanged for polling 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.core.database import get_session
 from src.documents.adapters.http.router import (
     _PENDING_REVIEW_STATUSES,
     get_list_documents_use_case,
+    get_missing_n4_cap_lookup,
     get_pending_review_document_ids,
 )
 from src.documents.adapters.http.router import router as documents_router
@@ -76,11 +79,22 @@ def app(project_id) -> FastAPI:
     app_obj.include_router(documents_router)
     app_obj.dependency_overrides[get_current_tenant_id] = lambda: uuid4()
     app_obj.dependency_overrides[get_current_user_id_with_bearer] = lambda: uuid4()
+    async def query_context(_statement, params=None):
+        # Seven columns: the last one is the stored AI-egress blocker the reader re-evaluates.
+        return [
+            (doc_id, False, None, False, None, None, None)
+            for doc_id in (params or {}).get("document_ids", [])
+        ]
+
+    app_obj.dependency_overrides[get_session] = lambda: AsyncMock(execute=AsyncMock(side_effect=query_context))
     app_obj.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCase(documents)
     # Default: no HITL context wired up. Tests that care about the
     # context-sensitive branch override this dependency themselves.
     app_obj.dependency_overrides[get_pending_review_document_ids] = lambda: (
         lambda tenant_id, document_ids: {}
+    )
+    app_obj.dependency_overrides[get_missing_n4_cap_lookup] = lambda: (
+        lambda tenant_id, project_id, document_ids: set()
     )
     return app_obj
 
@@ -205,7 +219,7 @@ def test_exhausted_retry_is_distinguishable_from_active_analysis(app, project_id
     assert item["retryable"] is True
 
 
-def test_needs_changes_is_retryable_false_and_stops_looking_like_processing(
+def test_needs_changes_is_retryable_and_stops_looking_like_processing(
     app, project_id
 ) -> None:
     document = _document(project_id, DocumentStatus.NEEDS_CHANGES)
@@ -218,10 +232,94 @@ def test_needs_changes_is_retryable_false_and_stops_looking_like_processing(
     item = response.json()["items"][0]
     assert item["lifecycle_status"] == "needs_changes"
     assert item["status"] != "processing"
-    assert item["retryable"] is False
+    # A human rejection is answered by an explicit re-analysis (re-uploading identical bytes is a no-op).
+    assert item["retryable"] is True
 
 
 
 def test_escalated_review_still_requires_human_attention() -> None:
     """Escalation changes the reviewer/priority, not the need for a decision."""
     assert ReviewStatus.ESCALATED in _PENDING_REVIEW_STATUSES
+
+
+def test_missing_n4_budget_is_not_retryable_and_explains_action(app, project_id) -> None:
+    document = _document(project_id, DocumentStatus.PARSED_PENDING_ANALYSIS)
+    document.document_metadata = {
+        "analysis_last_attempt_incomplete": True,
+        "analysis_blocker_code": "N4_BUDGET_NOT_CONFIGURED",
+    }
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    response = TestClient(app).get(f"/projects/{project_id}/documents")
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["lifecycle_status"] == "failed_retryable"
+    assert item["retryable"] is False
+    assert "AI budget authorization required" in item["status_detail"]
+    assert "Retry will not work" in item["status_detail"]
+
+
+def test_exceeded_n4_budget_requires_cap_decision_before_retry(app, project_id) -> None:
+    document = _document(project_id, DocumentStatus.PARSED_PENDING_ANALYSIS)
+    document.document_metadata = {
+        "analysis_last_attempt_incomplete": True,
+        "analysis_blocker_code": "N4_BUDGET_EXCEEDED",
+    }
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["retryable"] is False
+    assert "AI budget limit reached" in item["status_detail"]
+
+
+def test_legacy_budget_block_detected_by_readonly_lookup_without_metadata_write(
+    app, project_id,
+) -> None:
+    document = _document(project_id, DocumentStatus.PARSED_PENDING_ANALYSIS)
+    document.document_metadata = {"analysis_last_attempt_incomplete": True}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    app.dependency_overrides[get_missing_n4_cap_lookup] = lambda: (
+        lambda tenant_id, p, ids: {document.id}
+    )
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["lifecycle_status"] == "failed_retryable"
+    assert item["retryable"] is False
+    assert "AI budget authorization required" in item["status_detail"]
+
+
+def test_legacy_stored_error_budget_block_without_false_retry(app, project_id) -> None:
+    document = _document(project_id, DocumentStatus.ERROR)
+    document.document_metadata = {"analysis_last_attempt_incomplete": True}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    app.dependency_overrides[get_missing_n4_cap_lookup] = lambda: (
+        lambda tenant_id, p, ids: {document.id}
+    )
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["lifecycle_status"] == "error"
+    assert item["retryable"] is False
+    assert "AI budget authorization required" in item["status_detail"]
+
+
+def test_legacy_not_labeled_budget_when_caps_have_been_configured(app, project_id):
+    document = _document(project_id, DocumentStatus.ERROR)
+    document.document_metadata = {"analysis_last_attempt_incomplete": True}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["retryable"] is True
+    assert "AI budget" not in item["status_detail"]
+
+
+@pytest.mark.parametrize(("status", "recorded_version", "expected"), [
+    (DocumentStatus.UPLOADED, None, False),
+    (DocumentStatus.UPLOADED, 1, True),
+    (DocumentStatus.QUEUED, 1, True),
+    (DocumentStatus.PARSING, 1, True),
+    (DocumentStatus.PARSED_PENDING_ANALYSIS, 1, True),
+    (DocumentStatus.ERROR, 1, False),
+    (DocumentStatus.ANALYZED, 1, False),
+    (DocumentStatus.UPLOADED, 2, False),
+])
+def test_retry_progress_is_current_version_and_in_flight_only(app, project_id, status, recorded_version, expected):
+    document = _document(project_id, status)
+    document.document_metadata = {"processing_retry_version": recorded_version}
+    app.dependency_overrides[get_list_documents_use_case] = lambda: _FakeListUseCaseWithContext(document)
+    item = TestClient(app).get(f"/projects/{project_id}/documents").json()["items"][0]
+    assert item["retry_in_progress"] is expected

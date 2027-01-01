@@ -27,11 +27,17 @@ Conventions:
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.analysis.domain.documentation_health import DocumentationHealthSignal
+from src.budget_forecast.summary import BudgetSourceExclusion
+from src.health.domain.source_approval import (
+    ApprovedBudgetRow,
+    ApprovedScheduleRow,
+    HealthSourceUse,
+)
 
 # Schema-visible versioning prevents persisted/API payload consumers from
 # accepting contract drift silently.
@@ -73,11 +79,50 @@ class RiskItem(BaseModel):
     description: str
     category: str = "general"
     severity: Severity | None = None
+    # A persisted N4 model proposal. It remains separate from the human- or
+    # rule-validated severity and is never a Score input by itself.
+    # Keep both fields absent from legacy serialized risks.  The serialized
+    # risk is an identity input for existing HITL memberships, so ``null`` is
+    # not equivalent to a field that pre-dated this additive N4 proposal.
+    # The N4 bridge writes both fields explicitly for every N4 candidate.
+    severity_proposed: Severity | None = Field(default=None, exclude_if=lambda v: v is None)
+    severity_status: Literal["PROPOSED_UNVALIDATED", "UNASSESSED"] | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+    )
     impact: Severity | None = None
     likelihood: Severity | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     clause_ref: str | None = None
     source: str | None = None
+    # N4 proposes a mitigation; N11 may use it, but human approval is still required.
+    mitigation_suggestion: str | None = None
+    # Traceability (separate from the generated ``description``): the exact contract text a finding rests on. ``source_quote`` is
+    # set ONLY when ``source_quote_status`` is VERIFIED (found verbatim in the document, see risk_provenance); otherwise it is None
+    # and the status says why. ``clause_ref`` stays the extractor's own clause label.
+    source_quote: str | None = None
+    source_quote_status: str | None = None
+    # JV1-A7: page evidence is optional and only set when a page map located the
+    # quote; never inferred. ``page_verification_status`` separates an exact N2
+    # projection match from a page-verified citation of the original document.
+    # Omit absent fields from serialized artifacts: historical canonical risk
+    # identity must not change merely because the optional schema grew.
+    page_number: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
+    source_locator: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    page_verification_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    # WP3 global proposals: additive JSON payload fields, never canonical
+    # severity or evidence attestation. Legacy risk identity stays unchanged.
+    finding_type: Literal["RIESGO", "INCOHERENCIA", "AUSENCIA"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
+    epc_control_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    negotiation_ask: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    cross_check_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    supporting_quotes: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    sections_reviewed: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
+    source_evidence_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_citations: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
+    verification_warnings: list[dict[str, Any]] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="before")
     @classmethod
@@ -85,6 +130,18 @@ class RiskItem(BaseModel):
         if isinstance(data, dict) and data.get("severity") is None and data.get("impact") is not None:
             return {**data, "severity": data["impact"]}
         return data
+
+    @model_validator(mode="after")
+    def _proposed_severity_status_is_honest(self) -> RiskItem:
+        if self.severity_proposed is not None:
+            if self.severity_status == "PROPOSED_UNVALIDATED":
+                return self
+            return self.model_copy(update={"severity_status": "PROPOSED_UNVALIDATED"})
+        # An explicit N4 unknown proposal must remain visible as UNASSESSED,
+        # while a pre-N4 risk that never carried these fields stays unchanged.
+        if self.severity_status == "PROPOSED_UNVALIDATED":
+            return self.model_copy(update={"severity_status": "UNASSESSED"})
+        return self
 
 
 class WbsActivity(BaseModel):
@@ -96,6 +153,9 @@ class WbsActivity(BaseModel):
     code: str
     name: str
     description: str | None = None
+    # N5/N15: a source-bound WBS element must preserve a literal passage.
+    # Missing source quotes remain unverified and require human review.
+    source_quote: str | None = None
     level: int | None = Field(default=None, ge=0)
     parent_code: str | None = None
     budget_allocated: float | None = None
@@ -148,6 +208,29 @@ class CoherenceFinding(BaseModel):
     evidence_ref: str | None = None
 
 
+class StructuredSource(BaseModel):
+    """Frozen identity of the structured (XLSX) source a candidate speaks for (ADR-032).
+
+    Present only on a structured trust candidate (Budget/Schedule); it pins the immutable
+    revision bytes and the parser output the human decision applies to. A candidate that
+    carries it is never ProjectGraph, Coherence or analytic-materialization input.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    family: Literal["budget", "schedule"]
+    blob_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    parser_id: str = Field(min_length=1, max_length=120)
+    parser_version: str = Field(min_length=1, max_length=40)
+    row_count: int = Field(ge=0)
+    content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    health_use: HealthSourceUse | None = None
+    health_schedule_rows: tuple[ApprovedScheduleRow, ...] = ()
+    health_budget_rows: tuple[ApprovedBudgetRow, ...] = ()
+    health_budget_exclusions: tuple[BudgetSourceExclusion, ...] = ()
+    health_budget_filename: str | None = None
+
+
 class DocumentArtifact(BaseModel):
     """Typed Tier-1 → Tier-2 contract (ADR-017): the analysis output for ONE
     document, consumed by the ProjectGraph and immutable once emitted."""
@@ -170,6 +253,15 @@ class DocumentArtifact(BaseModel):
     documentation_health_signal: DocumentationHealthSignal | None = None
     confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
     pii_redaction_count: int = Field(default=0, ge=0)
+    # ADR-032 (additive, optional): structured-source trust candidate identity.
+    structured_source: StructuredSource | None = None
+    # Additive, optional N11 proposal snapshot: never a trusted decision or approval.
+    decision_snapshot: dict[str, Any] | None = None
+    # Additive run diagnostic; it is not evidence or a trusted decision.
+    # Absent on legacy artifacts so their serialized identity is unchanged.
+    n4_review_diagnostics: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # ADR-034: immutable candidate/projection lineage in the existing JSON payload.
+    selective_review: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 __all__ = [
@@ -181,5 +273,6 @@ __all__ = [
     "BudgetItem",
     "Citation",
     "CoherenceFinding",
+    "StructuredSource",
     "DocumentArtifact",
 ]

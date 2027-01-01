@@ -40,6 +40,7 @@ type Column = (typeof CSV_COLUMNS)[number];
 type CsvRow = Partial<Record<Column, string>>;
 type Cell = string | number | boolean | null | undefined;
 type ItemRow = Omit<CsvRow, "value" | "value_state"> & { value?: Cell };
+// Generated contract: `decision_proposals` (and its item `status`) are optional.
 type Sections = CurrentStateReport["sections"];
 type SectionKey = keyof Sections;
 
@@ -50,6 +51,7 @@ const SECTION_ORDER: SectionKey[] = [
   "missing_evidence",
   "coherence",
   "alerts",
+  "decision_proposals",
   "hitl",
   "budget",
   "wbs",
@@ -93,12 +95,12 @@ export function buildCurrentStateCsv(report: CurrentStateReport): string {
 }
 
 export function currentStateExportFilename(report: CurrentStateReport, extension: "json" | "csv"): string {
-  const slug = sanitizeFilenamePart(report.project.code || report.project.id);
+  const slug = sanitizeFilenamePart(report.project.code || report.project.name || "proyecto");
   const parsed = new Date(report.generated_at);
   const stamp = Number.isNaN(parsed.getTime())
-    ? "undated"
+    ? "sin-fecha"
     : parsed.toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:]/g, "");
-  return `current-state-report-${slug}-${stamp}.${extension}`;
+  return `informe-estado-actual-${slug}-${stamp}.${extension}`;
 }
 
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
@@ -122,6 +124,7 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
 
 function sectionRows(key: SectionKey, sections: Sections): CsvRow[] {
   const section = sections[key];
+  if (!section) return []; // Old backend did not project N11 decisions.
   const sectionRow: CsvRow = {
     section: key,
     section_status: section.status,
@@ -182,7 +185,7 @@ function detailRows(key: SectionKey, sections: Sections): CsvRow[] {
         metric("truncated", data.truncated),
         ...counts("by_lifecycle_status", data.by_lifecycle_status),
         ...counts("by_type", data.by_type),
-        ...data.items.map((document) =>
+        ...data.items.flatMap((document) => [
           item({
             record_id: document.id,
             record_label: document.filename,
@@ -191,7 +194,22 @@ function detailRows(key: SectionKey, sections: Sections): CsvRow[] {
             record_status: document.lifecycle_status,
             record_source_ref: document.id,
           }),
-        ),
+          ...(["trusted_revision", "pending_revision"] as const).flatMap((field) => {
+            const revision = document[field];
+            return revision
+              ? [
+                  item({
+                    record_id: document.id,
+                    record_label: document.filename,
+                    field,
+                    value: `rev ${revision.rev_no} sha256:${revision.blob_hash}`,
+                    record_status: document.lifecycle_status,
+                    record_source_ref: revision.revision_id,
+                  }),
+                ]
+              : [];
+          }),
+        ]),
       ];
     }
     case "health": {
@@ -260,6 +278,19 @@ function detailRows(key: SectionKey, sections: Sections): CsvRow[] {
           }),
         ),
       ];
+    }
+    case "decision_proposals": {
+      const data = sections.decision_proposals?.data;
+      if (!data) return [];
+      return data.items.map((decision) => item({
+        record_id: decision.analysis_id,
+        record_label: decision.title,
+        field: "proposed_action",
+        value: decision.proposed_action,
+        record_status: decision.status,
+        record_evidence_tier: "weak_linked",
+        record_source_ref: `${decision.source_document_id}@${decision.source_revision_id}`,
+      }));
     }
     case "hitl": {
       const data = sections.hitl.data;

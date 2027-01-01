@@ -27,7 +27,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analysis.adapters.persistence.document_artifact_repository import (
@@ -41,18 +41,27 @@ from src.analysis.domain.trust import (
     CandidateBinding,
     StaleCandidateError,
 )
+from src.coherence.adapters.persistence.models import CoherenceResultORM
 from src.core.auth.models import Tenant, User
-from src.core.tasks import project_graph_tasks
+from src.core.tasks import materialization_tasks, project_graph_tasks
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
+from src.modules.hitl.application.finding_review_authorization import FindingDecisionSubmission
+from src.modules.hitl.application.record_finding_decision_use_case import (
+    RecordFindingDecisionUseCase,
+)
+from src.modules.hitl.application.review_findings_view import ReviewFindingsViewService
 from src.modules.hitl.domain.entities import ReviewStatus
+from src.modules.hitl.domain.finding_decision import FindingDecisionAction
 from src.temporal.application import project_snapshot_trigger
 from src.wbs.adapters.persistence.models import WBSNodeORM
+from tests.modules.integration.hitl_actor import persisted_reviewer
 from tests.modules.integration.test_issue649_hitl_audit_idempotency import (
     _post_approve,
     _post_reject,
     request_sessions,  # noqa: F401 - pytest fixture
 )
 from tests.modules.integration.test_p0b_crash_safe_resume_recovery import (
+    _FIXTURE_CLAUSE,
     _arrange,
     _reload,
     independent_sessions,  # noqa: F401 - pytest fixture
@@ -114,6 +123,8 @@ def _risks(title: str, level: str = "HIGH") -> list[dict[str, str]]:
             "category": category,
             "impact": level,
             "likelihood": level,
+            "source_quote": _FIXTURE_CLAUSE,
+            "source_quote_status": "VERIFIED",
         }
         for i, category in enumerate(_CATEGORIES)
     ]
@@ -135,6 +146,7 @@ def _final_state(arranged: Any, tenant_id: UUID, *, gated: bool, title: str) -> 
         "document_id": str(arranged.document_id),
         "thread_id": f"document:{arranged.document_id}:analysis",
         "doc_type": "contract",
+        "document_text": _FIXTURE_CLAUSE,
         "human_approval_required": gated,
         "extracted_risks": _risks(title),
         "extracted_wbs": [],
@@ -143,10 +155,32 @@ def _final_state(arranged: Any, tenant_id: UUID, *, gated: bool, title: str) -> 
     }
 
 
-async def _propose(completion_sessions, arranged, tenant_id, *, title="AI risk") -> None:
+async def _propose(
+    completion_sessions,
+    arranged,
+    tenant_id,
+    *,
+    title="AI risk",
+    risks: list[dict[str, str]] | None = None,
+    state: dict[str, Any] | None = None,
+) -> None:
     completion_sessions["tenant"] = tenant_id
+    if state is None:
+        state = _final_state(arranged, tenant_id, gated=True, title=title)
+    if risks is not None:
+        state["extracted_risks"] = risks
+    # The completion hook receives the graph's actual immutable revision in
+    # production. This direct-hook test must supply the same persisted identity,
+    # rather than binding an unversioned candidate to a versioned review.
+    async with completion_sessions["sessions"](tenant_id) as session:
+        revision_id = (await session.execute(
+            text("SELECT revision_id FROM document_processing_operations WHERE document_id = :d"),
+            {"d": arranged.document_id},
+        )).scalar_one()
+    assert revision_id is not None
+    state["document_revision_id"] = str(revision_id)
     await document_artifact_completion._persist_artifact(
-        _final_state(arranged, tenant_id, gated=True, title=title)
+        state
     )
 
     # This suite shortcuts a full re-analysis by calling the completion hook
@@ -182,6 +216,71 @@ async def _propose(completion_sessions, arranged, tenant_id, *, title="AI risk")
         assert pending is not None
         if pending.checkpoint_id is None:
             pending.checkpoint_id = arranged.checkpoint_id
+        # The direct completion-hook shortcut opens a successor review without
+        # running the processing-worker lineage binder. Reproduce that
+        # production binding against the actual current operation, or the
+        # candidate rightly fails the exact generation/fence reader.
+        authority = (await session.execute(
+            text(
+                "SELECT generation, fencing_token "
+                "FROM document_processing_operations WHERE document_id = :d"
+            ),
+            {"d": arranged.document_id},
+        )).one()
+        pending.lineage_generation = authority.generation
+        pending.lineage_fencing_token = authority.fencing_token
+
+    await _confirm_current_synthetic_review(
+        completion_sessions["sessions"], tenant_id, arranged.document_id
+    )
+
+
+async def _confirm_current_synthetic_review(sessions, tenant_id, document_id) -> None:
+    """Use the real ledger after each new synthetic candidate, including Vn+1."""
+    actor = persisted_reviewer()
+    assert actor is not None, "a persisted reviewer is required for governed test setup"
+    async with sessions(tenant_id) as session:
+        review = (
+            await session.execute(
+                select(ReviewItemORM)
+                .where(ReviewItemORM.document_id == document_id)
+                .order_by(ReviewItemORM.created_at.desc())
+            )
+        ).scalars().all()
+        current = next(
+            (
+                row for row in review
+                if row.current_status in {
+                    ReviewStatus.PENDING_REVIEW_REQUIRED,
+                    ReviewStatus.PENDING_REVIEW_CONDITIONAL,
+                    ReviewStatus.ESCALATED,
+                }
+            ),
+            None,
+        )
+        assert current is not None
+        view = await ReviewFindingsViewService(session).execute(
+            tenant_id=tenant_id, user=actor, review_row_id=current.id,
+        )
+        # This is a synthetic pre-decision for mechanics tests, NOT user data
+        # or approval of the whole project. The signed ledger is real.
+        for offset, finding in enumerate(view.findings):
+            await RecordFindingDecisionUseCase(session).execute(
+                tenant_id=tenant_id, user=actor, review_row_id=current.id,
+                submission=FindingDecisionSubmission(
+                    artifact_id=view.artifact_id,
+                    artifact_version=view.artifact_version,
+                    artifact_hash=view.artifact_hash,
+                    document_revision_id=view.document_revision_id,
+                    generation=view.generation,
+                    fencing_token=view.fencing_token,
+                    source_item_id=finding.source_item_id,
+                    ordinal=finding.ordinal,
+                    action=FindingDecisionAction.CONFIRMED,
+                    expected_ledger_revision=view.ledger_revision + offset,
+                    idempotency_key=f"p714-fixture-{current.id}-{view.artifact_version}-{offset}",
+                ),
+            )
 
 
 async def _rows(sessions, tenant_id: UUID, document_id: UUID) -> list[DocumentArtifactORM]:
@@ -414,7 +513,10 @@ async def test_e_corrected_proposal_commits_only_corrected_version(
             DocumentArtifact(
                 document_id=str(arranged.document_id),
                 doc_type="contract",
-                extracted_risks=[RiskItem(title="Human corrected risk", description="d")],
+                extracted_risks=[RiskItem(
+                    title="Human corrected risk", description="d",
+                    source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED",
+                )],
             ),
             tenant_id=tenant.id,
             review_row_id=arranged.review_row_id,
@@ -426,6 +528,9 @@ async def test_e_corrected_proposal_commits_only_corrected_version(
     with pytest.raises(StaleCandidateError):
         await _commit_in(independent_sessions, tenant.id, original)
     assert await _canonical(independent_sessions, tenant.id, arranged.project_id) == []
+    await _confirm_current_synthetic_review(
+        independent_sessions, tenant.id, arranged.document_id
+    )
 
     await _post_approve(
         request_sessions, tenant.id, arranged.review_item_id,
@@ -439,6 +544,137 @@ async def test_e_corrected_proposal_commits_only_corrected_version(
     ]
     canonical = await _canonical(independent_sessions, tenant.id, arranged.project_id)
     assert _titles(canonical) == ["Human corrected risk"]
+    assert graph_enqueues == [(arranged.project_id, tenant.id)]
+
+
+async def test_corrected_v2_risks_replace_stale_v1_resume_state_in_analysis_and_alerts(
+    real_saver,
+    independent_sessions,
+    request_sessions,
+    completion_sessions,
+    graph_enqueues,
+    monkeypatch,
+    db: AsyncSession,
+    test_user: User,
+) -> None:
+    """A corrected, approved candidate alone authorizes resume materialization.
+
+    The production change this catches is using ``from_state`` after V2's
+    exact binding is committed: that would resurrect the three V1 findings
+    (including the dismissed one) in the persisted analysis and RISK alerts.
+    """
+    from tests.modules.integration import test_p0b_crash_safe_resume_recovery as p0b
+
+    v1_risks = _risks("V1 dismissed risk")[:3]
+    v2_risks = [
+        RiskItem(title="V2 retained risk A", description="approved A",
+                 source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED"),
+        RiskItem(title="V2 retained risk B", description="approved B",
+                 source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED"),
+    ]
+    initial_state = p0b._initial_state
+    monkeypatch.setattr(
+        p0b,
+        "_initial_state",
+        lambda *args, **kwargs: {
+            **initial_state(*args, **kwargs),
+            "extracted_risks": v1_risks,
+        },
+    )
+
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    await _propose(
+        completion_sessions, arranged, tenant.id, risks=v1_risks
+    )
+    v1 = await _binding(db, arranged.review_row_id)
+    assert v1 is not None
+
+    async with independent_sessions(tenant.id) as session:
+        v2 = await SqlAlchemyDocumentArtifactRepository(session).propose_correction(
+            v1,
+            DocumentArtifact(
+                document_id=str(arranged.document_id),
+                doc_type="contract",
+                extracted_risks=v2_risks,
+            ),
+            tenant_id=tenant.id,
+            review_row_id=arranged.review_row_id,
+        )
+
+    # A superseded V1 binding must fail closed; only the corrected V2 binding
+    # can be approved. V1 remains immutable audit evidence.
+    with pytest.raises(StaleCandidateError):
+        await _commit_in(independent_sessions, tenant.id, v1)
+    rows = await _rows(independent_sessions, tenant.id, arranged.document_id)
+    assert [risk["title"] for risk in rows[0].payload["extracted_risks"]] == [
+        risk["title"] for risk in v1_risks
+    ]
+    assert await _binding(db, arranged.review_row_id) == v2
+    await _confirm_current_synthetic_review(
+        independent_sessions, tenant.id, arranged.document_id
+    )
+
+    response = await _post_approve(
+        request_sessions,
+        tenant.id,
+        arranged.review_item_id,
+        saver=saver,
+        app=arranged.app,
+        sessions=independent_sessions,
+    )
+    assert response.current_status == ReviewStatus.APPROVED
+
+    analysis = (
+        await db.execute(
+            select(Analysis)
+            .where(Analysis.source_artifact_id == v2.artifact_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalars().one()
+    assert [risk["title"] for risk in analysis.result_json["risks"]] == [
+        "V2 retained risk A",
+        "V2 retained risk B",
+    ]
+    alerts = (
+        await db.execute(
+            select(Alert)
+            .where(Alert.analysis_id == analysis.id)
+            .order_by(Alert.title)
+            .execution_options(populate_existing=True)
+        )
+    ).scalars().all()
+    assert [alert.title for alert in alerts] == ["V2 retained risk A", "V2 retained risk B"]
+
+    # A lost acknowledgement may requeue the V2 obligation. Its artifact-keyed
+    # idempotency guard must only re-link this analysis, never duplicate alerts.
+    async with independent_sessions(tenant.id) as session:
+        await session.execute(
+            text(
+                "UPDATE system_recovery.trusted_projection_index "
+                "SET materialization_state = 'pending' "
+                "WHERE artifact_id = cast(:artifact_id as uuid)"
+            ),
+            {"artifact_id": str(v2.artifact_id)},
+        )
+    replay = await materialization_tasks.materialize_pending_artifact(
+        artifact_id=v2.artifact_id,
+        tenant_id=tenant.id,
+        session_factory=independent_sessions,
+    )
+    assert replay == {
+        "status": "already_materialized",
+        "analysis_id": str(analysis.id),
+        "qualifications": [],
+        "reason": None,
+    }
+    replay_alerts = (
+        await db.execute(
+            select(Alert).where(Alert.analysis_id == analysis.id).execution_options(populate_existing=True)
+        )
+    ).scalars().all()
+    assert len(replay_alerts) == 2
     assert graph_enqueues == [(arranged.project_id, tenant.id)]
 
 
@@ -863,13 +1099,17 @@ async def test_dashboard_trusted_ignores_pending_and_projection_uses_it(
     expected = await _expected_projection(
         arranged.project_id, tenant.id, [candidates[0].artifact]
     )
-    assert expected is not None
-    assert pending.projected_score == expected, "canonical evaluation, not a stored score"
-    assert pending.projection_baseline_score is None, "nothing trusted yet"
+    # The fixture has a literal but no revision-bound clause or physical
+    # binding. It is not eligible for canonical risk scoring; a stored
+    # candidate score must NOT resurrect an unverified projection.
+    assert expected is None
+    assert pending.projected_score is None
+    assert pending.projection_baseline_score is None
     assert pending.projected_delta is None
     assert pending.pending_review_count == 1
-    assert pending.projection_status == "provisional"
-    assert pending.projection_score_version == "coherence-v1"
+    assert pending.projection_status == "unavailable"
+    assert pending.projection_reason == "unassessed_unbound_risk_provenance"
+    assert pending.projection_score_version is None
 
     # reload/relogin: a brand-new session sees the identical durable state.
     again = await _dashboard(request_sessions, tenant.id, arranged.project_id)
@@ -882,13 +1122,133 @@ async def test_dashboard_trusted_ignores_pending_and_projection_uses_it(
         saver=saver, app=arranged.app, sessions=independent_sessions,
     )
     approved = await _dashboard(request_sessions, tenant.id, arranged.project_id)
-    # The trusted score is RECOMPUTED by the pipeline (N17 persists the
-    # resumed run's engine output: 90 in this harness), not copied from
-    # the projection (60).
-    assert approved.trusted_score == approved.coherence_score == 90
+    # N8=90 belongs to the interrupted graph state, while the approved V2
+    # candidate was independently persisted with different content. Its
+    # provisional candidate score (60) cannot become the trusted score either:
+    # publish no score until N8 runs against this exact trusted artifact.
+    assert approved.trusted_score is approved.coherence_score is None
+    assert approved.score_reason == "not_evaluated"
     assert approved.projected_score is None
     assert approved.pending_review_count == 0
     assert approved.projection_status == "none"
+
+
+async def test_dashboard_publishes_resumed_n8_only_for_the_exact_approved_artifact(
+    real_saver,  # noqa: F811
+    independent_sessions,  # noqa: F811
+    request_sessions,  # noqa: F811
+    completion_sessions,
+    graph_enqueues,
+    monkeypatch,
+    db: AsyncSession,
+    test_user: User,
+) -> None:
+    """Only a persisted A17 outcome for the exact approval becomes publishable.
+
+    The resumed N8 state is not itself a dashboard outcome.  After APPROVE the
+    dashboard must remain stale while it recovers/enqueues A17; only the
+    durable ``CoherenceResult`` carrying both approval identities may publish
+    the score.  A result for either another revision or another artifact is
+    deliberately indistinguishable from no result.
+    """
+    from src.coherence.application import approved_evaluation as a17
+    from tests.modules.integration import test_p0b_crash_safe_resume_recovery as p0b
+
+    exact_risks = _risks("Exact V2 risk")
+    initial_state = p0b._initial_state
+    monkeypatch.setattr(
+        p0b,
+        "_initial_state",
+        lambda *args, **kwargs: {
+            **initial_state(*args, **kwargs),
+            "extracted_risks": exact_risks,
+        },
+    )
+
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    matching_state = _final_state(arranged, tenant.id, gated=True, title="Exact V2 risk")
+    matching_state.update(
+        {
+            "extracted_risks": exact_risks,
+            "coherence_score": 90,
+            "coherence_score_version": "coherence-v1",
+            "confidence_score": 0.0,
+        }
+    )
+    await _propose(completion_sessions, arranged, tenant.id, state=matching_state)
+
+    await _post_approve(
+        request_sessions,
+        tenant.id,
+        arranged.review_item_id,
+        saver=saver,
+        app=arranged.app,
+        sessions=independent_sessions,
+    )
+    stale = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert stale.evaluation_is_stale is True
+    assert stale.trusted_score is stale.coherence_score is None
+    assert stale.score_reason == "not_evaluated"
+
+    async with independent_sessions(tenant.id) as session:
+        approval = await a17.latest_approval(session, arranged.project_id, tenant.id)
+        assert approval is not None
+        wrong_revision = {
+            **approval.metadata(),
+            "a17_approved_revision_id": str(uuid4()),
+        }
+        wrong_artifact = {
+            **approval.metadata(),
+            "a17_approved_artifact_id": str(uuid4()),
+        }
+        session.add_all([
+            CoherenceResultORM(
+                project_id=arranged.project_id,
+                tenant_id=tenant.id,
+                global_score=90,
+                category_scores={"TIME": 90},
+                category_details=[],
+                alerts=[],
+                score_version="coherence-v1",
+                scoring_snapshot=wrong_revision,
+            ),
+            CoherenceResultORM(
+                project_id=arranged.project_id,
+                tenant_id=tenant.id,
+                global_score=90,
+                category_scores={"TIME": 90},
+                category_details=[],
+                alerts=[],
+                score_version="coherence-v1",
+                scoring_snapshot=wrong_artifact,
+            ),
+        ])
+        await session.commit()
+
+    mismatched = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert mismatched.evaluation_is_stale is True
+    assert mismatched.trusted_score is mismatched.coherence_score is None
+
+    async with independent_sessions(tenant.id) as session:
+        session.add(CoherenceResultORM(
+            project_id=arranged.project_id,
+            tenant_id=tenant.id,
+            global_score=90,
+            category_scores={"TIME": 90},
+            category_details=[],
+            alerts=[],
+            score_version="coherence-v1",
+            scoring_snapshot=approval.metadata(),
+        ))
+        await session.commit()
+
+    approved = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert approved.evaluation_is_stale is False
+    assert approved.trusted_score == approved.coherence_score == 90
+    assert approved.score_reason is None
+    assert graph_enqueues == [(arranged.project_id, tenant.id)]
 
 
 async def test_dashboard_reject_removes_candidate_from_projection(
@@ -904,7 +1264,10 @@ async def test_dashboard_reject_removes_candidate_from_projection(
     tenant = await db.get(Tenant, test_user.tenant_id)
     arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
     await _propose(completion_sessions, arranged, tenant.id)
-    assert (await _dashboard(request_sessions, tenant.id, arranged.project_id)).projected_score is not None
+    pending = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert pending.projected_score is None
+    assert pending.projection_status == "unavailable"
+    assert pending.pending_review_count == 1
 
     await _post_reject(
         request_sessions, tenant.id, arranged.review_item_id,
@@ -956,8 +1319,18 @@ async def test_dashboard_correction_replaces_candidate_in_projection(
     assert view.projected_score == await _expected_projection(
         arranged.project_id, tenant.id, [corrected]
     )
-    assert view.projected_score != before.projected_score, "the corrected version is projected"
+    assert view.projected_score is None
+    assert view.projection_status == "unavailable"
+    assert before.projected_score is None
     assert view.projected_score != 75.0, "stored per-run scores are never used"
+    # Verify actual correction replaced the pending candidate even though
+    # neither ungrounded version may produce a numerical projection.
+    async with independent_sessions(tenant.id) as session:
+        candidates = await SqlAlchemyDocumentArtifactRepository(
+            session
+        ).list_pending_candidates(project_id=arranged.project_id, tenant_id=tenant.id)
+    assert len(candidates) == 1
+    assert candidates[0].artifact.extracted_risks[0].title == "Corrected"
 
 
 # ── P0 race: a decision before the candidate is persisted/bound ─────────────
@@ -1278,6 +1651,7 @@ async def test_lost_enqueue_is_repaired_by_the_reconciler_without_new_activity(
 
     async def record(*, project_id, tenant_id, **_):
         enqueued.append((UUID(str(project_id)), UUID(str(tenant_id))))
+        return True  # enqueue_project_graph reports whether a task was really queued
 
     async def enabled(_tenant_id):
         return True
@@ -1365,3 +1739,168 @@ async def test_older_projection_cannot_acknowledge_a_newer_trusted_version(
         (1, "obsolete"),
         (2, "pending"),
     ], "V2 stays pending until a run that actually loaded V2 completes"
+
+
+async def test_g1_uncited_technical_wbs_candidate_cannot_cross_trusted_boundary(
+    real_saver,  # noqa: F811
+    independent_sessions,  # noqa: F811
+    completion_sessions,
+    graph_enqueues,
+    db: AsyncSession,
+    test_user: User,
+) -> None:
+    """Real PG: a 6-WBS/0-citation technical candidate remains PROPOSED.
+
+    This protects the case where the tenant is in transitional HITL mode OFF;
+    authority/grants do not substitute for source evidence at commit time.
+    """
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    state = _final_state(arranged, tenant.id, gated=True, title="FAT risk")
+    state["doc_type"] = "technical_spec"
+    state["extracted_wbs"] = [
+        {"code": f"1.{i}", "name": f"Proposed technical task {i}", "description": "Not source verified"}
+        for i in range(1, 7)
+    ]
+    state["citations"] = []
+    await _propose(completion_sessions, arranged, tenant.id, state=state)
+
+    rows = await _rows(independent_sessions, tenant.id, arranged.document_id)
+    assert len(rows) == 1
+    proposed = rows[0]
+    assert proposed.trust_state == "proposed"
+    binding = CandidateBinding(
+        artifact_id=proposed.artifact_id,
+        document_id=proposed.document_id,
+        artifact_version=proposed.artifact_version,
+        artifact_hash=proposed.artifact_hash,
+    )
+
+    async with independent_sessions(tenant.id) as session:
+        with pytest.raises(StaleCandidateError, match="TECHNICAL_WBS_SOURCE_EVIDENCE"):
+            await SqlAlchemyDocumentArtifactRepository(session).verify_candidate(
+                binding, tenant_id=tenant.id
+            )
+
+    with pytest.raises(StaleCandidateError, match="TECHNICAL_WBS_SOURCE_EVIDENCE"):
+        await _commit_in(independent_sessions, tenant.id, binding)
+
+    after = await _rows(independent_sessions, tenant.id, arranged.document_id)
+    assert len(after) == 1 and after[0].trust_state == "proposed"
+    assert await _canonical(independent_sessions, tenant.id, arranged.project_id) == []
+    assert graph_enqueues == []
+
+
+async def test_g1_pre_hitl_technical_spec_is_proposed_with_literal_citations(
+    real_saver,  # noqa: F811
+    independent_sessions,  # noqa: F811
+    completion_sessions,
+    graph_enqueues,
+    db: AsyncSession,
+    test_user: User,
+) -> None:
+    """Real PG: a source-cited technical candidate can be reviewed, not auto-trusted.
+
+    N15 runs only after a human resume. The source-citation seam before
+    N13 must already persist exact WBS citations into the initial artifact.
+    """
+    from src.analysis.adapters.graph.nodes import _stamp_pre_hitl_technical_wbs_evidence
+
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    quote = "Factory acceptance testing shall be completed no later than 2027-06-10"
+    state = _final_state(arranged, tenant.id, gated=True, title="FAT evidence")
+    state["doc_type"] = "technical_spec"
+    state["document_text"] = "6.3 Factory Acceptance Test: " + quote + " before dispatch."
+    state["anonymized_text"] = state["document_text"]
+    state["extracted_wbs"] = [{
+        "code": "1.2",
+        "name": "Factory Acceptance Test",
+        "description": "Complete FAT before dispatch",
+        "source_quote": quote,
+    }]
+    _stamp_pre_hitl_technical_wbs_evidence(state)
+    assert state["citation_validation_passed"] is True
+    await _propose(completion_sessions, arranged, tenant.id, state=state)
+
+    [proposed] = await _rows(independent_sessions, tenant.id, arranged.document_id)
+    assert proposed.trust_state == "proposed"
+    assert proposed.payload["citations"] == [{
+        "type": "wbs",
+        "item": "1.2",
+        "quote": quote,
+        "found_in_source": True,
+    }]
+    binding = CandidateBinding(
+        artifact_id=proposed.artifact_id,
+        document_id=proposed.document_id,
+        artifact_version=proposed.artifact_version,
+        artifact_hash=proposed.artifact_hash,
+    )
+    async with independent_sessions(tenant.id) as session:
+        await SqlAlchemyDocumentArtifactRepository(session).verify_candidate(
+            binding, tenant_id=tenant.id
+        )
+
+    assert await _canonical(independent_sessions, tenant.id, arranged.project_id) == []
+    assert graph_enqueues == []
+
+
+async def test_a17_recovers_lost_publication_and_serializes_duplicate_tasks(
+    real_saver, independent_sessions, request_sessions, completion_sessions, graph_enqueues,
+    monkeypatch, db: AsyncSession, test_user: User,
+) -> None:
+    from unittest.mock import AsyncMock, Mock
+
+    from src.coherence.adapters.persistence.models import CoherenceResultORM
+    from src.coherence.application import approved_evaluation as a17
+
+    saver, register = real_saver
+    tenant = await db.get(Tenant, test_user.tenant_id)
+    arranged = await _arrange(db, tenant, saver, register, with_candidate=False)
+    await _propose(completion_sessions, arranged, tenant.id)
+    lost = AsyncMock()  # successful final commit, no Celery publication
+    monkeypatch.setattr(a17, "enqueue_after_approval", lost)
+    for _ in range(2):
+        await _post_approve(request_sessions, tenant.id, arranged.review_item_id,
+                            saver=saver, app=arranged.app, sessions=independent_sessions)
+    lost.assert_awaited_once()
+
+    publish = Mock()
+    monkeypatch.setattr(a17, "enqueue", publish)
+    pending = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert pending.evaluation_is_stale and pending.trusted_score is None
+    publish.assert_called_once()
+    approval = publish.call_args.args[2]
+    assert approval.artifact_id == lost.await_args.args[2]
+
+    async def persist(session, project, tenant_id, approved):
+        session.add(CoherenceResultORM(
+            project_id=project, tenant_id=tenant_id, global_score=73,
+            category_scores={"TIME": 73}, category_details=[], alerts=[],
+            score_version="coherence-v1", scoring_snapshot=approved.metadata(),
+        ))
+        await asyncio.sleep(0.05)  # second worker must wait for the real PG lock
+
+    evaluation = AsyncMock(side_effect=persist)
+    monkeypatch.setattr(a17, "evaluate", evaluation)
+
+    async def deliver():
+        async with independent_sessions(tenant.id) as session:
+            return await a17.run_evaluation(session, arranged.project_id, tenant.id, approval)
+
+    actual_latest = a17.latest_approval
+    monkeypatch.setattr(a17, "latest_approval", AsyncMock(side_effect=[approval, a17.ApprovedRevision(uuid4(), uuid4())]))
+    assert await deliver() == "superseded"
+    monkeypatch.setattr(a17, "latest_approval", actual_latest)
+    async with independent_sessions(tenant.id) as session:
+        assert await a17.load_outcome(session, arranged.project_id, tenant.id, approval) == (None, None)
+    evaluation.reset_mock()
+    assert sorted(await asyncio.gather(deliver(), deliver())) == ["already_evaluated", "completed"]
+    evaluation.assert_awaited_once()
+    publish.reset_mock()
+    fresh = await _dashboard(request_sessions, tenant.id, arranged.project_id)
+    assert not fresh.evaluation_is_stale and fresh.trusted_score == 73
+    publish.assert_not_called()

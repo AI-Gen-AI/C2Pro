@@ -12,7 +12,6 @@ import json
 from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any, TypeVar
 
 from pydantic import ValidationError
@@ -46,7 +45,11 @@ from src.reporting.domain.current_state_report import (
     CoherenceSection,
     CurrentStateReport,
     CurrentStateSections,
+    DecisionProposalItem,
+    DecisionProposalsData,
+    DecisionProposalsSection,
     DocumentItem,
+    DocumentRevisionRef,
     DocumentsData,
     DocumentsSection,
     EvidenceBreakdown,
@@ -72,6 +75,9 @@ from src.reporting.domain.current_state_report import (
     ReportEvidenceTier,
     ReportSectionBase,
     SectionStatus,
+    SourceDiscrepanciesData,
+    SourceDiscrepanciesSection,
+    SourceDiscrepancyItem,
     StakeholderItem,
     StakeholdersData,
     StakeholdersSection,
@@ -119,11 +125,10 @@ NOT_MODELED_REASONS = {
 }
 
 BUDGET_NOTES = (
-    "Currency is the system default; it is not extracted from contract evidence.",
-    "Spent amount is the sum of the legacy budget_spent field of WBS items; it is not cost authority, even for an "
-    "approved WBS; zero can mean no spend has been recorded.",
+    "Currency is configured on the project; a document observation may still have an unknown currency.",
+    "Real spend is UNKNOWN because no Cost-authoritative spend source is available. Legacy WBS fields are not used as spend.",
 )
-BUDGET_NO_SPEND_NOTE = "Remaining budget is not shown because no spend has been recorded."
+BUDGET_NO_SPEND_NOTE = "Remaining budget is not shown while real spend is UNKNOWN."
 
 COHERENCE_GAP_DESCRIPTION = "No evidence for this coherence dimension."
 
@@ -243,6 +248,14 @@ def _lifecycle_status(upload_status: object) -> str:
 _AWAITING_ANALYSIS = (DocumentLifecycleStatus.PARSED.value, DocumentLifecycleStatus.ANALYSIS_PENDING.value)
 
 
+def _revision_ref(state: Any, which: str) -> DocumentRevisionRef | None:
+    ref = getattr(state, which, None) if state is not None else None
+    if ref is None:
+        return None
+    revision_id, rev_no, blob_hash = ref
+    return DocumentRevisionRef(revision_id=revision_id, rev_no=rev_no, blob_hash=blob_hash)
+
+
 def project_documents(result: Any) -> DocumentsSection:
     domain = "documents"
     if not isinstance(result, SourceOk):
@@ -267,6 +280,8 @@ def project_documents(result: Any) -> DocumentsSection:
             version=document.version,
             uploaded_at=_as_utc(document.created_at) if document.created_at else None,
             parsed_at=_as_utc(document.parsed_at) if document.parsed_at else None,
+            trusted_revision=_revision_ref(result.value.revisions.get(document.id), "trusted"),
+            pending_revision=_revision_ref(result.value.revisions.get(document.id), "pending"),
         )
         for document in ordered[:MAX_LISTED_ITEMS]
     ]
@@ -534,7 +549,7 @@ def project_budget(result: Any) -> BudgetSection:
         BudgetLineItem(id=item.id, name=item.name, code=item.code, amount=item.amount)
         for item in sorted(budget.items, key=lambda item: (item.code, item.name, str(item.id)))[:MAX_LISTED_ITEMS]
     ]
-    spend_recorded = budget.spent_amount != Decimal(0)
+    spend_recorded = False
     notes = list(BUDGET_NOTES)
     if not spend_recorded:
         notes.append(BUDGET_NO_SPEND_NOTE)
@@ -547,9 +562,9 @@ def project_budget(result: Any) -> BudgetSection:
         data=BudgetData(
             item_count=len(budget.items),
             total_budget=budget.total_budget,
-            spent_amount=budget.spent_amount,
+            spent_amount=None,
             spend_recorded=spend_recorded,
-            remaining_budget=budget.remaining_budget if spend_recorded else None,
+            remaining_budget=None,
             currency=budget.currency,
             notes=notes,
             items=items,
@@ -769,6 +784,58 @@ def project_raci(result: Any) -> RaciSection:
             tasks=tasks,
             truncated=len(rows) > len(tasks),
         ),
+    )
+
+
+
+def project_decision_proposals(result: Any) -> DecisionProposalsSection:
+    domain = "analysis"
+    if not isinstance(result, SourceOk):
+        return _not_ok(DecisionProposalsSection, domain, result)
+    if not result.value:
+        return _without_data(
+            DecisionProposalsSection, domain, SectionStatus.EMPTY,
+            "No current revision-bound N11 decision proposals were found.",
+        )
+    return DecisionProposalsSection(
+        status=SectionStatus.AVAILABLE,
+        source_domain=domain,
+        evidence_tier=ReportEvidenceTier.WEAK_LINKED,
+        evidence_note=(
+            "Source document and trusted revision verified. AI interpretation and "
+            "source quote still require human validation; no approval implied."
+        ),
+        data=DecisionProposalsData(items=[
+            DecisionProposalItem.model_validate(item) for item in result.value[:5]
+        ]),
+    )
+
+
+def project_source_discrepancies(result: Any) -> SourceDiscrepanciesSection:
+    """A distinct advisory section; never merge these into scored coherence or alerts."""
+    domain = "project_graph"
+    if not isinstance(result, SourceOk):
+        return _not_ok(SourceDiscrepanciesSection, domain, result)
+    payload = result.value
+    raw_items = payload.get("items") if isinstance(payload, dict) else None
+    if not raw_items:
+        return _without_data(
+            SourceDiscrepanciesSection, domain, SectionStatus.EMPTY,
+            "No current, two-source provisional discrepancies were recorded.",
+        )
+    items = [SourceDiscrepancyItem.model_validate(item) for item in raw_items[:25]]
+    return SourceDiscrepanciesSection(
+        status=SectionStatus.AVAILABLE,
+        source_domain=domain,
+        source_ref=str(payload["event_id"]),
+        source_as_of=_as_utc(payload["observed_at"]),
+        evidence_tier=ReportEvidenceTier.WEAK_LINKED,
+        evidence_note=(
+            "Both source revisions and original XLSX row hashes are current. "
+            "Comparisons remain provisional: the row is not an approved budget/schedule baseline, "
+            "the contract quote does not imply a verified clause highlight, and nothing is scored."
+        ),
+        data=SourceDiscrepanciesData(items=items),
     )
 
 
@@ -1093,6 +1160,8 @@ def assemble_current_state_report(
     risks = not_modeled_section("risks")
     obligations = not_modeled_section("obligations")
     schedule = not_modeled_section("schedule")
+    decision_proposals = project_decision_proposals(inputs.decision_proposals)
+    source_discrepancies = project_source_discrepancies(inputs.source_discrepancies)
 
     content_sections: dict[str, ReportSectionBase] = {
         "documents": documents,
@@ -1108,6 +1177,8 @@ def assemble_current_state_report(
         "risks": risks,
         "obligations": obligations,
         "schedule": schedule,
+        "decision_proposals": decision_proposals,
+        "source_discrepancies": source_discrepancies,
     }
 
     sections = CurrentStateSections(
@@ -1133,6 +1204,8 @@ def assemble_current_state_report(
         risks=risks,
         obligations=obligations,
         schedule=schedule,
+        decision_proposals=decision_proposals,
+        source_discrepancies=source_discrepancies,
         evidence_quality=project_evidence_quality(content_sections),
     )
     return CurrentStateReport(
@@ -1163,5 +1236,6 @@ __all__ = [
     "project_missing_evidence",
     "project_raci",
     "project_stakeholders",
+    "project_source_discrepancies",
     "project_wbs",
 ]

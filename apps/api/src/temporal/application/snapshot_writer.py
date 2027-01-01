@@ -13,17 +13,24 @@ from uuid import UUID, uuid4
 
 from src.analysis.ports.analysis_repository import IAnalysisRepository
 from src.core.tenants.types import TenantId
+from src.health.application.b10_scoring import B10ScoringService, snapshot_cutoff
 from src.health.application.contract_scorer import score_contract_dimension
 from src.health.application.documentation_scorer import score_documentation_dimension
 from src.health.application.governance_scorer import score_governance_dimension
 from src.health.application.health_engine import assemble_health_vector
 from src.health.application.risk_scorer import score_risk_dimension
-from src.health.domain.analysis_assessment import decode_single_document_assessment
+from src.health.domain.analysis_assessment import (
+    HEALTH_METHOD_CLAUSE_V2,
+    HEALTH_METHOD_ROUTER_V1,
+    HealthMethodVersion,
+    decode_single_document_assessment,
+)
 from src.health.domain.single_document_coverage import (
     EvidenceGranularity,
     SingleDocumentCoverage,
 )
 from src.project_state.domain.aggregate import ProjectState
+from src.project_state.domain.coverage_binding import resolve_coverage
 from src.project_state.ports.project_state_repository import ProjectStateRepository
 from src.temporal.domain.project_snapshot import ProjectSnapshot, SnapshotTrigger
 from src.temporal.ports.project_event_repository import IProjectEventRepository
@@ -69,10 +76,18 @@ class ResolvedAssessment:
     lineage: AssessmentLineage
     coverage: SingleDocumentCoverage | None = None
     granularity: EvidenceGranularity | None = None
+    method_version: HealthMethodVersion | None = None
 
     def __post_init__(self) -> None:
         if (self.coverage is None) != (self.granularity is None):
             raise ValueError("coverage and granularity are present together or not at all")
+        if self.coverage is None and self.method_version is not None:
+            raise ValueError("method version requires coverage")
+        if (
+            self.method_version == HEALTH_METHOD_CLAUSE_V2
+            and self.granularity is not EvidenceGranularity.CLAUSE
+        ):
+            raise ValueError("v2 method requires clause granularity")
 
 
 def _utcnow() -> datetime:
@@ -89,6 +104,8 @@ class SnapshotWriter:
         event_repository: IProjectEventRepository | None = None,
         analysis_repository: IAnalysisRepository | None = None,
         clock: Callable[[], datetime] | None = None,
+        *,
+        b10: B10ScoringService | None = None,
     ) -> None:
         self._project_state_repository = project_state_repository
         self._snapshot_repository = snapshot_repository
@@ -97,6 +114,7 @@ class SnapshotWriter:
         self._event_repository = event_repository
         self._analysis_repository = analysis_repository
         self._clock = clock or _utcnow
+        self._b10 = b10 if b10 is not None else B10ScoringService()
 
     async def write_snapshot(
         self,
@@ -126,26 +144,56 @@ class SnapshotWriter:
             source_event_id=source_event_id,
             prior_snapshot=prior_snapshot,
         )
+        # Coverage is read from the state being scored (bound by fingerprint);
+        # absent/stale => 'unknown' => null risk dimension, never a clean score.
+        risk_coverage = resolve_coverage(state) if state is not None else None
+        risk_signal = score_risk_dimension(
+            state.risks if state is not None else [],
+            assessment_ran=state is not None,
+            coverage=risk_coverage,
+        )
+        contract_signal = score_contract_dimension(
+            state.clauses if state is not None else [],
+            state.obligations if state is not None else [],
+            coherence_subscore=None,
+        )
+        if state is None:
+            # An absent canonical ProjectState is a projection gap, NOT proof
+            # that no document was parsed or no risk extraction took place.
+            # A separate analysis/clauses table can hold relevant evidence,
+            # but without tenant+revision-verified canonical materialization
+            # it must never be auto-promoted into Health or Coherence Score.
+            risk_signal = risk_signal.model_copy(
+                update={
+                    "missing_data": [
+                        "canonical project state not materialized; risk assessment availability unverified"
+                    ]
+                }
+            )
+            contract_signal = contract_signal.model_copy(
+                update={
+                    "missing_data": [
+                        "canonical project state not materialized; contract clauses not projected"
+                    ]
+                }
+            )
         health_vector = assemble_health_vector(
             project_id,
             tenant_id,
             signals=[
-                score_risk_dimension(
-                    state.risks if state is not None else [],
-                    assessment_ran=state is not None,
-                ),
-                score_contract_dimension(
-                    state.clauses if state is not None else [],
-                    state.obligations if state is not None else [],
-                    coherence_subscore=None,
-                ),
+                risk_signal,
+                contract_signal,
                 score_documentation_dimension(None),
                 score_governance_dimension(None),
             ],
             prior_composite=self._prior_composite(prior_snapshot),
             single_document_coverage=resolved_assessment.coverage,
             single_document_evidence_granularity=resolved_assessment.granularity,
+            single_document_classification_method_version=resolved_assessment.method_version,
+            risk_coverage=risk_coverage,
         )
+        report = await self._b10.evaluate(project_id, tenant_id, snapshot_cutoff(now))
+        health_vector = health_vector.model_copy(update={"b10": report})
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=project_id,
@@ -190,18 +238,26 @@ class SnapshotWriter:
             resolved = await self._coverage_from_lineage(tenant_id, source_event_id)
             if resolved is None:
                 return ResolvedAssessment(AssessmentLineage.UNAVAILABLE)
-            coverage, granularity = resolved
-            return ResolvedAssessment(AssessmentLineage.RESOLVED, coverage, granularity)
+            coverage, granularity, method_version = resolved
+            return ResolvedAssessment(
+                AssessmentLineage.RESOLVED, coverage, granularity, method_version
+            )
         carried = self._carry_forward_coverage(prior_snapshot)
         if carried is None:
             return ResolvedAssessment(AssessmentLineage.NO_NEW_ANALYSIS)
-        coverage, granularity = carried
-        return ResolvedAssessment(AssessmentLineage.NO_NEW_ANALYSIS, coverage, granularity)
+        coverage, granularity, method_version = carried
+        return ResolvedAssessment(
+            AssessmentLineage.NO_NEW_ANALYSIS, coverage, granularity, method_version
+        )
 
     async def _coverage_from_lineage(
         self, tenant_id: TenantId, source_event_id: UUID | None
-    ) -> tuple[SingleDocumentCoverage, EvidenceGranularity] | None:
-        if source_event_id is None or self._event_repository is None or self._analysis_repository is None:
+    ) -> tuple[SingleDocumentCoverage, EvidenceGranularity, HealthMethodVersion] | None:
+        if (
+            source_event_id is None
+            or self._event_repository is None
+            or self._analysis_repository is None
+        ):
             return None
         event = await self._event_repository.get(source_event_id, tenant_id)
         if event is None:
@@ -217,13 +273,17 @@ class SnapshotWriter:
         assessment = decode_single_document_assessment(result_json)
         if assessment is None:
             return None
-        return assessment.coverage, assessment.evidence_granularity
+        return (
+            assessment.coverage,
+            assessment.evidence_granularity,
+            assessment.classification_method_version,
+        )
 
     @staticmethod
     def _carry_forward_coverage(
         snapshot: ProjectSnapshot | None,
-    ) -> tuple[SingleDocumentCoverage, EvidenceGranularity] | None:
-        """Carry the last known assessment forward, granularity included; never fabricate one.
+    ) -> tuple[SingleDocumentCoverage, EvidenceGranularity, HealthMethodVersion] | None:
+        """Carry the last known assessment forward with provenance; never fabricate one.
 
         A carried-forward coverage keeps the granularity it was written with — the prior
         assessment's evidence ids did not change meaning just because time passed. A
@@ -242,7 +302,17 @@ class SnapshotWriter:
             granularity = EvidenceGranularity(raw_granularity)
         except ValueError:
             return None
-        return SingleDocumentCoverage.model_validate(stored), granularity
+        # Pre-v2 snapshots with coverage were computed with method v1. If a
+        # method field is present but unknown, fail closed rather than treating
+        # the assessment as a known method.
+        raw_method = snapshot.health_vector.get(
+            "single_document_classification_method_version", HEALTH_METHOD_ROUTER_V1
+        )
+        if raw_method not in (HEALTH_METHOD_ROUTER_V1, HEALTH_METHOD_CLAUSE_V2):
+            return None
+        if raw_method == HEALTH_METHOD_CLAUSE_V2 and granularity is not EvidenceGranularity.CLAUSE:
+            return None
+        return SingleDocumentCoverage.model_validate(stored), granularity, raw_method
 
     async def _find_existing_snapshot(
         self,

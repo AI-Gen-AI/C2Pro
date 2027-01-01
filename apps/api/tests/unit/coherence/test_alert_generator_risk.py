@@ -87,6 +87,81 @@ class TestAlertGeneratorRiskAlerts:
         # Third item: impact_level="medium" -> AlertSeverity.MEDIUM
         assert alerts[2].severity == AlertSeverity.MEDIUM
 
+    @pytest.mark.parametrize(
+        ("model_field", "level", "expected"),
+        [
+            ("severity", "CRITICAL", AlertSeverity.CRITICAL),
+            ("severity", "HIGH", AlertSeverity.HIGH),
+            ("impact", "HIGH", AlertSeverity.HIGH),
+            ("impact", "medium", AlertSeverity.MEDIUM),
+        ],
+    )
+    def test_actual_n4_risk_severity_alias_not_downgraded(
+        self, project_id, analysis_id, model_field, level, expected
+    ):
+        """N4 emits severity/impact; no impact_level is present in real V2 risks.
+
+        A verified source quote does not itself validate this severity label.
+        This test only checks faithful field mapping, leaving the alert's
+        evidence authority and review disposition independent.
+        """
+        risk = {
+            "title": "Contractual completion risk",
+            "description": "Grounded risk, interpretation pending review",
+            model_field: level,
+            "source_quote_status": "VERIFIED",
+        }
+        [alert] = AlertGenerator(
+            project_id=project_id, analysis_id=analysis_id
+        ).generate_risk_alerts([risk])
+        assert alert.severity == expected
+        assert alert.alert_metadata["raw"][model_field] == level
+
+    @pytest.mark.parametrize(
+        ("risk_fields", "expected"),
+        [
+            ({"impact_level": "MEDIUM"}, AlertSeverity.MEDIUM),
+            (
+                {
+                    "severity": "low",
+                    "impact_level": "CRITICAL",
+                    "impact": "HIGH",
+                },
+                AlertSeverity.LOW,
+            ),
+            (
+                {
+                    "severity": "unrecognised",
+                    "impact_level": "HIGH",
+                    "impact": "LOW",
+                },
+                AlertSeverity.HIGH,
+            ),
+            (
+                {
+                    "severity": "unrecognised",
+                    "impact_level": "unknown",
+                    "impact": "severe",
+                },
+                AlertSeverity.LOW,
+            ),
+        ],
+    )
+    def test_generate_risk_alerts_maps_severity_aliases_in_precedence_order(
+        self, project_id, analysis_id, risk_fields, expected
+    ):
+        """Severity, legacy impact_level, then impact determine alert severity.
+
+        Unknown values fall through to a recognized lower-precedence alias;
+        without a recognized enum, the conservative fallback remains LOW.
+        """
+        [alert] = AlertGenerator(
+            project_id=project_id, analysis_id=analysis_id
+        ).generate_risk_alerts([risk_fields])
+
+        assert alert.severity == expected
+        assert alert.alert_metadata["raw"] == risk_fields
+
     def test_generate_risk_alerts_leaves_category_none_when_missing(
         self, project_id, analysis_id
     ):

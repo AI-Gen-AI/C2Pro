@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,17 +31,20 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
+import type { B10Report } from "./b10Report";
 import type { ContractClarityFinding } from "./contractClarityFinding";
 import type { EvidenceGranularity } from "./evidenceGranularity";
 import type { HealthBand } from "./healthBand";
 import type { HealthSignal } from "./healthSignal";
 import type { HealthTrend } from "./healthTrend";
+import type { HealthVectorSingleDocumentClassificationMethodVersion } from "./healthVectorSingleDocumentClassificationMethodVersion";
+import type { RiskCoverage } from "./riskCoverage";
 import type { SingleDocumentCoverage } from "./singleDocumentCoverage";
 
 /**
@@ -58,4 +61,7 @@ export interface HealthVector {
   contract_clarity_findings?: ContractClarityFinding[];
   single_document_coverage?: SingleDocumentCoverage | null;
   single_document_evidence_granularity?: EvidenceGranularity | null;
+  single_document_classification_method_version?: HealthVectorSingleDocumentClassificationMethodVersion;
+  risk_coverage?: RiskCoverage | null;
+  b10?: B10Report | null;
 }

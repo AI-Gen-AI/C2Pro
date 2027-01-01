@@ -3,7 +3,9 @@ Budget Use Cases - TASK-BCK-021
 Application layer use cases for Budget API.
 """
 
-from decimal import Decimal
+from collections.abc import Awaitable, Callable, Mapping
+from decimal import Decimal, InvalidOperation
+from typing import Any, Literal
 from uuid import UUID
 
 import structlog
@@ -50,45 +52,129 @@ class BudgetItemResponse(BaseModel):
         from_attributes = True
 
 
+class BudgetSourceLineItemResponse(BaseModel):
+    """An original line observed in the project's canonical budget document."""
+
+    document_id: UUID
+    revision_id: UUID
+    source_locator: str
+    unit_sha256: str
+    name: str
+    amount: Decimal | None = None
+    currency: str | None = None
+    status: Literal["OBSERVED"] = "OBSERVED"
+
+
+class BudgetDeclaredTotalResponse(BaseModel):
+    """A declared total observed in a canonical budget document revision."""
+
+    document_id: UUID
+    revision_id: UUID
+    source_locator: str
+    unit_sha256: str
+    amount: Decimal | None = None
+    currency: str | None = None
+    status: Literal["OBSERVED"] = "OBSERVED"
+
+
 class BudgetResponse(BaseModel):
     """DTO for project budget summary."""
 
     project_id: UUID
     items: list[BudgetItemResponse]
+    source_line_items: list[BudgetSourceLineItemResponse] = Field(default_factory=list)
+    declared_totals: list[BudgetDeclaredTotalResponse] = Field(default_factory=list)
     total_budget: Decimal = Decimal(0)
-    spent_amount: Decimal = Decimal(0)
-    remaining_budget: Decimal = Decimal(0)
+    spent_amount: Decimal | None = None
+    remaining_budget: Decimal | None = None
     currency: str = "EUR"
     # PC-2a.3 (#897): spend is the sum of the WBS rows' legacy budget_spent field. An approved WBS
     # baseline confers authority on scope only, so this is never Cost authority (kept, qualified).
     spent_amount_source: str = Field(
-        default="LEGACY_WBS_BUDGET_SPENT", description="Spend is summed from the WBS rows' legacy budget_spent field."
+        default="UNKNOWN_NO_COST_AUTHORITY", description="No Cost-authoritative spend source is available."
     )
     spent_amount_cost_authority: bool = Field(
-        default=False, description="Always false: WBS budget_spent is not Cost authority (nor remaining_budget)."
+        default=False, description="Always false: no Cost-authoritative spend source is available."
     )
+    spent_amount_status: Literal["UNKNOWN"] = Field(
+        default="UNKNOWN",
+        description="Real spend is not available from a Cost-authoritative source.",
+    )
+
+
+class BudgetProjectNotFoundError(ValueError):
+    """Avoid revealing whether an absent project belongs to another tenant."""
 
 
 class GetBudgetUseCase:
     """Use case for getting project budget."""
 
-    def __init__(self, repository: BudgetRepository) -> None:
+    def __init__(
+        self,
+        repository: BudgetRepository,
+        *,
+        load_budget_source_rows: Callable[..., Awaitable[list[Mapping[str, Any]]]] | None = None,
+    ) -> None:
         self.repository: BudgetRepository = repository
+        self.load_budget_source_rows = load_budget_source_rows
 
     async def execute(self, project_id: UUID, tenant_id: TenantId) -> BudgetResponse:
         """Get budget for a project."""
+        currency = await self.repository.get_project_currency(project_id, tenant_id)
+        if currency is None:
+            raise BudgetProjectNotFoundError("Project not found")
         items = await self.repository.get_by_project(project_id, tenant_id)
         total_budget = sum((Decimal(str(item["amount"])) for item in items), Decimal(0))
-        spent_amount = await self.repository.get_total_spent_by_project(project_id, tenant_id)
-        remaining_budget = total_budget - spent_amount
+        source_rows = (
+            await self.load_budget_source_rows(project_id=project_id, tenant_id=tenant_id)
+            if self.load_budget_source_rows is not None
+            else []
+        )
+        source_line_items, declared_totals = _source_observations(source_rows)
 
         return BudgetResponse(
             project_id=project_id,
             items=[BudgetItemResponse.model_validate(item) for item in items],
+            source_line_items=source_line_items,
+            declared_totals=declared_totals,
             total_budget=total_budget,
-            spent_amount=spent_amount,
-            remaining_budget=remaining_budget,
+            currency=currency,
         )
+
+
+def _source_observations(
+    rows: list[Mapping[str, Any]],
+) -> tuple[list[BudgetSourceLineItemResponse], list[BudgetDeclaredTotalResponse]]:
+    """Project only typed canonical evidence; never promote it into manual budget rows."""
+    line_items: list[BudgetSourceLineItemResponse] = []
+    declared_totals: list[BudgetDeclaredTotalResponse] = []
+    for row in rows:
+        payload = row.get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        common = {
+            "document_id": row["document_id"],
+            "revision_id": row["revision_id"],
+            "source_locator": str(row["source_locator"]),
+            "unit_sha256": str(row["unit_sha256"]),
+            "amount": _source_amount(payload.get("total")),
+            "currency": payload.get("currency") if isinstance(payload.get("currency"), str) else None,
+        }
+        if payload.get("kind") == "line_item":
+            value = payload.get("item") or payload.get("name") or "Partida observada"
+            line_items.append(BudgetSourceLineItemResponse(name=str(value), **common))
+        elif payload.get("kind") == "declared_total":
+            declared_totals.append(BudgetDeclaredTotalResponse(**common))
+    return line_items, declared_totals
+
+
+def _source_amount(value: object) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
 
 
 class CreateBudgetItemUseCase:

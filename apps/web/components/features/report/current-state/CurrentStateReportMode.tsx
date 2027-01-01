@@ -40,7 +40,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
   if (!projectId) {
     return (
       <p data-testid="current-state-no-project" className="text-sm text-muted-foreground">
-        No project selected.
+        No hay ningún proyecto seleccionado.
       </p>
     );
   }
@@ -53,7 +53,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
         className="flex items-center justify-center py-24 text-muted-foreground"
       >
         <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden="true" />
-        Generating current state report...
+        Generando el informe del estado actual...
       </div>
     );
   }
@@ -73,12 +73,12 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
       >
         <p>
           {notFound
-            ? "This project was not found, or you do not have access to it."
-            : "The current state report could not be generated."}
+            ? "No se encontró este proyecto o no tienes acceso a él."
+            : "No se pudo generar el informe del estado actual."}
         </p>
         {notFound ? null : (
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-            Try again
+            Reintentar
           </Button>
         )}
       </div>
@@ -90,7 +90,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
       <div className="flex flex-wrap items-center justify-end gap-2 print:hidden">
         <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
           <RefreshCw className={query.isFetching ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"} aria-hidden="true" />
-          Regenerate
+          Volver a generar
         </Button>
         <Button
           variant="outline"
@@ -103,7 +103,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
           }
         >
           <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-          Download JSON
+          Descargar JSON
         </Button>
         <Button
           variant="outline"
@@ -116,7 +116,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
           }
         >
           <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-          Download CSV
+          Descargar CSV
         </Button>
       </div>
       {query.isError ? (
@@ -125,7 +125,7 @@ export function CurrentStateReportMode({ projectId }: { projectId: string }) {
           data-testid="regenerate-failed"
           className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
         >
-          Could not regenerate the report; showing the report generated {formatDateTime(report.generated_at)}.
+          No se pudo volver a generar el informe; se muestra el generado {formatDateTime(report.generated_at)}.
         </div>
       ) : null}
       <CurrentStateReportView report={report} />

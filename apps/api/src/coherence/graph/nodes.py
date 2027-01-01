@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -42,6 +43,7 @@ from ..models import (
     FindingSignal,
     SeverityCount,
     impact_to_severity,
+    structured_source_refs,
 )
 from ..rules_engine.base import ApplicabilityState
 from ..rules_engine.category_utils import infer_category
@@ -298,10 +300,31 @@ async def _load_context_embeddings(
 
             if project_uuid and _session_factory is not None:
                 async with _session_factory() as session:
+                    clause_ids = [c.id for c in state.clauses]
+                    # Explicitly opt-in only. Source-bound embeddings are an
+                    # auxiliary search index, never a requirement to score
+                    # deterministic EPC evidence. Default: ZERO provider calls.
+                    if os.getenv("C2PRO_CLAUSE_VECTOR_INDEX_ON_DEMAND") == "1":
+                        if tenant_uuid is None:
+                            raise PermissionError("Clause indexing requires tenant context")
+                        from src.coherence.application.canonical_clause_vectors import (
+                            index_current_clause_vectors,
+                        )
+
+                        async with session.begin():
+                            index_result = await index_current_clause_vectors(
+                                db=session,
+                                tenant_id=tenant_uuid,
+                                project_id=project_uuid,
+                                clause_ids=clause_ids,
+                            )
+                        logger.info(
+                            "prepare_context: canonical source vector index result %s",
+                            index_result,
+                        )
                     repo = PgvectorEmbeddingRepository(
                         session=session, tenant_id=tenant_uuid
                     )
-                    clause_ids = [c.id for c in state.clauses]
                     embeddings_by_clause = await repo.load_embeddings_batch(
                         clause_ids=clause_ids,
                         project_id=project_uuid,
@@ -974,6 +997,12 @@ def cross_clause_eval(state: CoherenceGraphState) -> NodeOutput:
         )
         signals.extend(to_finding_signal(finding) for finding in assessment.findings)
         provisional.extend(assessment.provisional)
+        if state.config.triad_source_rows:
+            from src.coherence.cross_document.triad import assess_triad_advisories
+
+            provisional.extend(assess_triad_advisories(
+                state.clauses, state.config.triad_source_rows, state.config.schedule_planned_finish
+            ))
     except (AttributeError, TypeError, ValueError) as e:
         error_msg = f"Cross-document comparator failed: {e}"
         logger.warning(error_msg)
@@ -1441,6 +1470,19 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
     observed = dict(evidence.get("observed") or {})
     clause_id = str(item.source_clause_id or "")
     clause_text = next((c.text for c in clauses if str(c.id) == clause_id), "")
+    if item.rule_id != "DET-CRS-SCHDEAD":
+        return Alert(
+            rule_id=item.rule_id,
+            severity="medium",
+            category="scope" if item.category == "SCOPE" else "schedule",
+            message=item.summary,
+            evidence=Evidence(
+                claim=item.summary, source_clause_id=clause_id,
+                quote=evidence.get("source_quote") or clause_text[:300],
+                structured_sources=structured_source_refs(evidence.get("sources")),
+                facts=dict(evidence["facts"]) if isinstance(evidence.get("facts"), dict) else None,
+            ),
+        )
     days = int(item.delta)
     message = (
         f"Provisional schedule risk (not a confirmed breach): the submitted schedule's latest "
@@ -1448,6 +1490,31 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
         f"date {expected.get('date')}. The schedule date is a source observation, not an approved "
         f"temporal baseline."
     )
+    duration = evidence.get("relative_duration")
+    if isinstance(duration, dict):
+        basis = duration["start_basis"]
+        source_label = (
+            "submitted commencement (not a contractual calendar date)"
+            if basis == "SUBMITTED_COMMENCEMENT" else "explicit contractual commencement"
+        )
+        message = (
+            f"Provisional schedule risk (not a confirmed breach): assuming {source_label} "
+            f"{duration['start']} + {duration['days']} days, completion is due "
+            f"{expected.get('date')}; submitted finish {observed.get('date')} is {days} days later. "
+            "Confirm the commencement and contractual calendar before award."
+        )
+    facts: dict[str, Any] = {
+        "kind": "DEADLINE",
+        "contract_deadline": expected.get("date"),
+        "schedule_end": observed.get("date"),
+        "days_late": days,
+    }
+    if isinstance(duration, dict):
+        facts.update(
+            duration_days=duration["days"],
+            start=duration["start"],
+            start_basis=duration["start_basis"],
+        )
     claim = (
         f"{message} Sources: contract clause {clause_id} (document {expected.get('document_id')}, "
         f"revision {expected.get('revision_id')}); schedule document {observed.get('document_id')}, "
@@ -1461,9 +1528,49 @@ def _provisional_deviation_alert(item: Any, clauses: list[Clause]) -> Alert:
         evidence=Evidence(
             claim=claim,
             source_clause_id=clause_id,
-            quote=clause_text[:300],
+            quote=evidence.get("source_quote") or clause_text[:300],
+            structured_sources=structured_source_refs(evidence.get("sources")),
+            facts=facts,
         ),
     )
+
+
+def _economic_impact_key(signal: FindingSignal) -> str | None:
+    from src.coherence.economic_signal_dedup import economic_discrepancy_key
+
+    return economic_discrepancy_key(signal)
+
+
+_AMOUNT_RULES = frozenset({"DET-CRS-CONBUD", "DET-CRS-NEGMARGIN"})
+
+
+def _amount_facts(signal: FindingSignal) -> dict[str, Any] | None:
+    """Typed contract-vs-budget amounts, taken from the deterministic comparator's numeric values."""
+    if signal.rule_id not in _AMOUNT_RULES:
+        return None
+    raw = signal.raw_data
+    contract, budget = raw.get("contract_total"), raw.get("budget_total")
+    if not (
+        isinstance(contract, int | float)
+        and isinstance(budget, int | float)
+        and not isinstance(contract, bool)
+        and not isinstance(budget, bool)
+    ):
+        return None
+    facts: dict[str, Any] = {
+        "kind": "AMOUNT",
+        "contract_total": float(contract),
+        "budget_total": float(budget),
+        "delta": float(budget) - float(contract),
+    }
+    source_evidence = raw.get("evidence")
+    currency = source_evidence.get("currency") if isinstance(source_evidence, dict) else None
+    if isinstance(currency, str) and currency:
+        facts["currency"] = currency
+    ratio = raw.get("materiality_ratio")
+    if isinstance(ratio, int | float) and not isinstance(ratio, bool):
+        facts["materiality_ratio"] = float(ratio)
+    return facts
 
 
 def _signal_to_alert(signal: FindingSignal) -> Alert:
@@ -1487,8 +1594,19 @@ def _signal_to_alert(signal: FindingSignal) -> Alert:
         message=signal.evidence_summary,
         evidence=Evidence(
             source_clause_id=signal.clause_id,
+            economic_discrepancy_key=_economic_impact_key(signal),
+            contract_source=(
+                (signal.raw_data.get("evidence") or {}).get("contract_source")
+                if isinstance(signal.raw_data.get("evidence"), dict) else None
+            ),
             claim=signal.evidence_summary,
             quote=signal.quote or "",
+            structured_sources=structured_source_refs(
+                (signal.raw_data.get("evidence") or {}).get("sources")
+                if isinstance(signal.raw_data.get("evidence"), dict)
+                else None
+            ),
+            facts=_amount_facts(signal),
         ),
     )
 
@@ -1537,6 +1655,9 @@ def _build_category_breakdown(
     set is upgraded to ``budget_throttled`` instead — surfacing the distinction
     between "no document / no evidence" and "your analysis budget cap was hit".
     """
+    # Canaries see one independent impact for two related rule alerts.
+    # format_output retains both original alerts for human review.
+    signals = ScoringService()._distinct_economic_impacts(signals)
     breakdown: list[CategoryBreakdown] = []
     # CROSS-category signals are not bucketed into the 6 canonical categories
     # but still count toward total_impact (the impact_percentage denominator).

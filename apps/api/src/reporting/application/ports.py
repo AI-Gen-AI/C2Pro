@@ -7,8 +7,8 @@ feature); any other exception is treated as a read failure by the use case.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Generic, Protocol, TypeVar
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
 if TYPE_CHECKING:
@@ -50,11 +50,20 @@ class SourceFailed:
 
 
 @dataclass(frozen=True)
+class DocumentRevisionState:
+    """Which revision of one document is trusted and which one still awaits approval."""
+
+    trusted: tuple[UUID, int, str] | None = None  # (revision_id, rev_no, blob_hash)
+    pending: tuple[UUID, int, str] | None = None
+
+
+@dataclass(frozen=True)
 class DocumentsInput:
     """Documents that could be read, plus the repository's true total."""
 
     documents: list[Document]
     total: int
+    revisions: dict[UUID, DocumentRevisionState] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -90,6 +99,14 @@ class CurrentStateInputs:
     wbs: SourceOk[WbsInput] | SourceUnavailable | SourceFailed
     stakeholders: SourceOk[StakeholdersInput] | SourceUnavailable | SourceFailed
     raci: SourceOk[RaciMatrixViewResponse] | SourceUnavailable | SourceFailed
+    decision_proposals: SourceOk[list[dict[str, Any]]] | SourceUnavailable | SourceFailed = field(
+        default_factory=lambda: SourceUnavailable("No revision-bound N11 proposals have been assessed.")
+    )
+    source_discrepancies: SourceOk[dict[str, Any]] | SourceUnavailable | SourceFailed = field(
+        default_factory=lambda: SourceUnavailable(
+            "No revision-bound ProjectGraph source discrepancies have been assessed."
+        )
+    )
 
 
 class CurrentStateSources(Protocol):
@@ -110,6 +127,10 @@ class CurrentStateSources(Protocol):
     async def load_stakeholders(self, project_id: UUID, tenant_id: UUID) -> StakeholdersInput: ...
 
     async def load_raci(self, project_id: UUID, tenant_id: UUID) -> RaciMatrixViewResponse: ...
+
+    async def load_decision_proposals(self, project_id: UUID, tenant_id: UUID) -> list[dict[str, Any]]: ...
+
+    async def load_source_discrepancies(self, project_id: UUID, tenant_id: UUID) -> dict[str, Any]: ...
 
 
 __all__ = [

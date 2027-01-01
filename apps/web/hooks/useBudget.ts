@@ -1,178 +1,156 @@
-/**
- * useBudget Hook
- *
- * Provides budget state management with CRUD operations.
- *
- * TASK-FRT-165: Budget Dashboard UI
- */
+/** Manual budget entries and document observations are separate contracts. */
 
-import { useState, useCallback, useMemo } from "react"; // eslint-disable-line @typescript-eslint/no-unused-vars -- Phase 2: memoized budget calculations
+import { useState, useCallback, useEffect } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 
+export type BudgetAmount = string | number;
 export interface BudgetItem {
   id: string;
+  project_id: string;
   name: string;
-  category: string;
+  code: string;
+  amount: BudgetAmount;
+}
+export interface BudgetItemInput {
+  name: string;
+  code: string;
   amount: number;
-  actualAmount?: number;
-  variance?: number;
-  description?: string;
-  status: string;
 }
-
+export interface BudgetSourceLineItem {
+  document_id: string;
+  revision_id: string;
+  source_locator: string;
+  unit_sha256: string;
+  name: string;
+  amount: BudgetAmount | null;
+  currency: string | null;
+  status: "OBSERVED";
+}
+export interface BudgetDeclaredTotal {
+  document_id: string;
+  revision_id: string;
+  source_locator: string;
+  unit_sha256: string;
+  amount: BudgetAmount | null;
+  currency: string | null;
+  status: "OBSERVED";
+}
 export interface BudgetSummary {
-  total_budget: number;
-  spent_amount: number;
-  remaining_budget: number;
-  utilization_percentage: number;
-  variance_status: string;
-  currency: string;
+  project_id: string;
   items: BudgetItem[];
+  source_line_items: BudgetSourceLineItem[];
+  declared_totals: BudgetDeclaredTotal[];
+  total_budget: BudgetAmount;
+  spent_amount: BudgetAmount | null;
+  remaining_budget: BudgetAmount | null;
+  spent_amount_status: "UNKNOWN";
+  spent_amount_cost_authority: false;
+  currency: string;
 }
-
-export interface BudgetCategoryTotals {
-  planned: number;
-  actual: number;
-}
-
-export interface BudgetCategoryBreakdown {
-  name: string;
-  planned: number;
-  actual: number;
-  variance: number;
-}
-
-export interface BudgetVariancePoint {
-  name: string;
-  planned: number;
-  actual: number;
-  variance: number;
-}
-
 interface UseBudgetOptions {
   projectId: string;
   enabled?: boolean;
 }
-
 interface UseBudgetReturn {
-  // Data
   budget: BudgetSummary | null;
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
-
-  // CRUD Actions
-  createItem: (item: Partial<BudgetItem>) => Promise<BudgetItem | null>;
+  createItem: (item: BudgetItemInput) => Promise<BudgetItem | null>;
   updateItem: (
     itemId: string,
-    item: Partial<BudgetItem>,
+    item: Partial<BudgetItemInput>,
   ) => Promise<BudgetItem | null>;
   deleteItem: (itemId: string) => Promise<boolean>;
-
-  // State
   selectedItem: BudgetItem | null;
   setSelectedItem: (item: BudgetItem | null) => void;
-
-  // Refresh
   refetch: () => void;
+}
+
+export function budgetQueryKey(
+  orgId: string | null | undefined,
+  userId: string | null | undefined,
+  projectId: string,
+) {
+  return ["budget", orgId ?? null, userId ?? null, projectId] as const;
 }
 
 export function useBudget({
   projectId,
   enabled = true,
 }: UseBudgetOptions): UseBudgetReturn {
+  const { orgId, userId, isLoaded } = useAuth();
   const queryClient = useQueryClient();
   const [selectedItem, setSelectedItem] = useState<BudgetItem | null>(null);
-
-  // Fetch budget
+  useEffect(() => {
+    setSelectedItem(null);
+  }, [orgId, userId, projectId]);
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["budget", projectId],
-    queryFn: async () => {
-      const response = await apiClient.get<BudgetSummary>(
-        `/projects/${projectId}/budget`,
-      );
-      return response.data;
-    },
-    enabled: !!projectId && enabled,
+    queryKey: budgetQueryKey(orgId, userId, projectId),
+    queryFn: async () =>
+      (await apiClient.get<BudgetSummary>(`/projects/${projectId}/budget`))
+        .data,
+    enabled: Boolean(isLoaded && userId && projectId && enabled),
   });
-
-  // Create mutation
   const createMutation = useMutation({
-    mutationFn: async (item: Partial<BudgetItem>) => {
-      const response = await apiClient.post(
-        `/projects/${projectId}/budget/items`,
-        item,
-      );
-      return response.data;
-    },
+    mutationFn: async (item: BudgetItemInput) =>
+      (
+        await apiClient.post<BudgetItem>(
+          `/projects/${projectId}/budget/items`,
+          item,
+        )
+      ).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
+      queryClient.invalidateQueries({
+        queryKey: budgetQueryKey(orgId, userId, projectId),
+      });
     },
   });
-
-  // Update mutation
   const updateMutation = useMutation({
     mutationFn: async ({
       itemId,
       item,
     }: {
       itemId: string;
-      item: Partial<BudgetItem>;
-    }) => {
-      const response = await apiClient.patch(
-        `/budget/items/${itemId}`,
-        item,
-      );
-      return response.data;
-    },
+      item: Partial<BudgetItemInput>;
+    }) =>
+      (await apiClient.patch<BudgetItem>(`/budget/items/${itemId}`, item)).data,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
+      queryClient.invalidateQueries({
+        queryKey: budgetQueryKey(orgId, userId, projectId),
+      });
     },
   });
-
-  // Delete mutation
   const deleteMutation = useMutation({
     mutationFn: async (itemId: string) => {
       await apiClient.delete(`/budget/items/${itemId}`);
       return true;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["budget", projectId] });
+      queryClient.invalidateQueries({
+        queryKey: budgetQueryKey(orgId, userId, projectId),
+      });
     },
   });
-
-  // Create item
   const createItem = useCallback(
-    async (item: Partial<BudgetItem>): Promise<BudgetItem | null> => {
-      return createMutation.mutateAsync(item);
-    },
+    async (item: BudgetItemInput) => createMutation.mutateAsync(item),
     [createMutation],
   );
-
-  // Update item
   const updateItem = useCallback(
-    async (
-      itemId: string,
-      item: Partial<BudgetItem>,
-    ): Promise<BudgetItem | null> => {
-      return updateMutation.mutateAsync({ itemId, item });
-    },
+    async (itemId: string, item: Partial<BudgetItemInput>) =>
+      updateMutation.mutateAsync({ itemId, item }),
     [updateMutation],
   );
-
-  // Delete item
   const deleteItem = useCallback(
-    async (itemId: string): Promise<boolean> => {
+    async (itemId: string) => {
       await deleteMutation.mutateAsync(itemId);
-      if (selectedItem?.id === itemId) {
-        setSelectedItem(null);
-      }
+      if (selectedItem?.id === itemId) setSelectedItem(null);
       return true;
     },
     [deleteMutation, selectedItem],
   );
-
   return {
     budget: data ?? null,
     isLoading,
@@ -185,40 +163,4 @@ export function useBudget({
     setSelectedItem,
     refetch,
   };
-}
-
-/**
- * Calculate category breakdown from budget items
- */
-export function calculateCategoryBreakdown(
-  items: BudgetItem[],
-): BudgetCategoryBreakdown[] {
-  const categories: Record<string, BudgetCategoryTotals> = {};
-
-  items.forEach((item) => {
-    if (!categories[item.category]) {
-      categories[item.category] = { planned: 0, actual: 0 };
-    }
-    categories[item.category].planned += item.amount;
-    categories[item.category].actual += item.actualAmount ?? item.amount;
-  });
-
-  return Object.entries(categories).map(([name, values]) => ({
-    name,
-    planned: values.planned,
-    actual: values.actual,
-    variance: values.planned - values.actual,
-  }));
-}
-
-/**
- * Calculate variance data for charts
- */
-export function calculateVarianceData(items: BudgetItem[]): BudgetVariancePoint[] {
-  return items.map((item) => ({
-    name: item.name,
-    planned: item.amount,
-    actual: item.actualAmount ?? item.amount,
-    variance: item.variance ?? item.amount - (item.actualAmount ?? item.amount),
-  }));
 }

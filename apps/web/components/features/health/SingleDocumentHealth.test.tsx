@@ -6,6 +6,7 @@
  * CategoryAssessment / EvidenceGranularity), never a hand-rolled parallel shape — if
  * the API contract changes, these fixtures stop compiling rather than drifting.
  */
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders, screen, within } from "@/src/tests/test-utils";
@@ -18,7 +19,6 @@ import {
   HealthDimension,
   type CategoryAssessment,
   type HealthSignal,
-  type HealthVector,
   type SingleDocumentCoverage,
 } from "@/lib/api/generated/models";
 
@@ -26,6 +26,8 @@ import {
   COHERENCE_SUBSCORE_EVIDENCE_REF,
   SingleDocumentHealth,
 } from "./SingleDocumentHealth";
+import type { HealthVectorWithRiskCoverage, RiskCoverage } from "./RiskCoverageSummary";
+import { b10 } from "@/src/tests/browser/jv1-health-b10/t3-mixed-example.json";
 
 const healthQueryMock = vi.fn();
 
@@ -106,7 +108,7 @@ function contractDimension(withCoherence: boolean): HealthSignal {
   } as HealthSignal;
 }
 
-function vector(overrides: Partial<HealthVector> = {}): HealthVector {
+function vector(overrides: Partial<HealthVectorWithRiskCoverage> = {}): HealthVectorWithRiskCoverage {
   return {
     project_id: "proj-1",
     tenant_id: "tenant-1",
@@ -114,10 +116,11 @@ function vector(overrides: Partial<HealthVector> = {}): HealthVector {
     single_document_coverage: COVERAGE,
     single_document_evidence_granularity: EvidenceGranularity.clause,
     ...overrides,
-  } as HealthVector;
+  } as HealthVectorWithRiskCoverage;
 }
 
-function resolved(data: HealthVector) {
+// The mock can also return malformed B10 payloads to exercise the runtime guard.
+function resolved(data: Omit<HealthVectorWithRiskCoverage, "b10"> & { b10?: unknown }) {
   return { data, isLoading: false, isError: false, error: null };
 }
 
@@ -129,7 +132,196 @@ beforeEach(() => {
   healthQueryMock.mockReset();
 });
 
+describe("Dimensiones de Salud B10 en la pestaña", () => {
+  const legacy = vector({ risk_coverage: {
+    status: "partial", extracted: 3, included: 2, excluded: 1,
+    excluded_risks: [{ title: "Garantía de obra", reason: "unverified_quote", document_id: "doc-1", revision_id: "rev-1" }],
+  } });
+  const panel = () => screen.queryByRole("region", { name: "Dimensiones de salud" });
+
+  it("muestra el resultado añadido y conserva evidencia y riesgos verificados", async () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(within(screen.getByRole("region", { name: "Dimensiones de salud" })).getByRole("article", { name: "Entregables" })).toHaveTextContent("Sin puntuación");
+    expect(screen.getByRole("region", { name: "Salud del documento" })).toBeVisible();
+    await userEvent.click(screen.getByText("Pendientes de verificar"));
+    expect(screen.getByText("Garantía de obra")).toBeVisible();
+  });
+
+  it.each([undefined, null])("conserva la vista anterior si no hay B10 (%s)", (optionalB10) => {
+    const data = { ...legacy, b10: optionalB10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("presenta un error aislado si B10 es ilegible y no oculta lo verificado", () => {
+    const data = { ...legacy, b10: { ...b10, cost: { ...b10.cost, score: null } } };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron mostrar las dimensiones de salud");
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("no reutiliza una puntuación B10 que se está actualizando", () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue({ ...resolved(data), isFetching: true });
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText("Actualizando las dimensiones de salud…")).toBeVisible();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("no muestra un B10 anterior si la actualización está en pausa por la conexión", () => {
+    const data = { ...legacy, b10 };
+    healthQueryMock.mockReturnValue({ ...resolved(data), isPaused: true });
+    renderHealth();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByText(/Comprueba la conexión/)).toBeVisible();
+    expect(screen.getByText("Calculado con 2 de 3 riesgos verificados")).toBeVisible();
+  });
+
+  it("dibuja B10 aunque el contrato no tenga cobertura anterior", () => {
+    const data = { ...legacy, single_document_coverage: null, b10 };
+    healthQueryMock.mockReturnValue(resolved(data));
+    renderHealth();
+    expect(panel()).toBeVisible();
+    expect(screen.getByTestId("health-unavailable")).toBeVisible();
+  });
+});
+
+describe("Cobertura de riesgos", () => {
+  const excludedRisks = [
+    { title: "Penalización por demora", reason: "unverified_quote", document_id: "doc-1", revision_id: "rev-1" },
+    { title: "Coste de sustitución", reason: "no_anchor", document_id: "doc-1", revision_id: "rev-1" },
+    { title: "Ampliación de garantía", reason: "ambiguous_anchor", document_id: "doc-1", revision_id: "rev-1" },
+  ] satisfies NonNullable<RiskCoverage["excluded_risks"]>;
+
+  const riskSignal: HealthSignal = {
+    dimension: HealthDimension.risk,
+    band: HealthBand.healthy,
+    score: 87,
+    confidence: 0.8,
+  };
+
+  function withCoverage(riskCoverage?: RiskCoverage | null) {
+    return vector({
+      dimensions: [contractDimension(false), riskSignal],
+      ...(riskCoverage === undefined ? {} : { risk_coverage: riskCoverage }),
+    });
+  }
+
+  it("informa de cuántos riesgos se verificaron y muestra la puntuación de ese subconjunto", () => {
+    healthQueryMock.mockReturnValue(resolved(withCoverage({
+      status: "partial", included: 2, extracted: 5, excluded: 3,
+    })));
+
+    renderHealth();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Calculado con 2 de 5 riesgos verificados");
+    expect(screen.getByText("Puntuación de riesgo")).toBeVisible();
+    expect(screen.getByText("87")).toBeVisible();
+  });
+
+  it("muestra la puntuación sin aviso si la cobertura es completa", () => {
+    healthQueryMock.mockReturnValue(resolved(withCoverage({
+      status: "complete", included: 3, extracted: 3, excluded: 0, excluded_risks: [],
+    })));
+
+    renderHealth();
+
+    expect(screen.getByText("87")).toBeVisible();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pendientes de verificar")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["insufficient", "Cobertura insuficiente: ningún riesgo verificado"],
+    ["unknown", "Cobertura desconocida"],
+  ] as const)("oculta cualquier puntuación cuando la cobertura es %s", (status, notice) => {
+    healthQueryMock.mockReturnValue(resolved(withCoverage({
+      status, included: 0, extracted: 3, excluded: 3,
+    })));
+
+    renderHealth();
+
+    expect(screen.getByRole("status")).toHaveTextContent(notice);
+    expect(screen.queryByText("Puntuación de riesgo")).not.toBeInTheDocument();
+    expect(screen.queryByText("87")).not.toBeInTheDocument();
+  });
+
+  it("permite desplegar y plegar la lista con cada motivo en español", async () => {
+    const user = userEvent.setup();
+    healthQueryMock.mockReturnValue(resolved(withCoverage({
+      status: "insufficient", included: 0, extracted: 3, excluded: 3, excluded_risks: excludedRisks,
+    })));
+    renderHealth();
+
+    const summary = screen.getByText("Pendientes de verificar");
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    await user.click(summary);
+    expect(details).toHaveAttribute("open");
+    const items = within(screen.getByRole("list", { name: "Riesgos excluidos" })).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(within(items[0]).getByText("Penalización por demora")).toBeVisible();
+    expect(within(items[0]).getByText("cita sin verificar")).toBeVisible();
+    expect(within(items[1]).getByText("Coste de sustitución")).toBeVisible();
+    expect(within(items[1]).getByText("sin ancla en el contrato")).toBeVisible();
+    expect(within(items[2]).getByText("Ampliación de garantía")).toBeVisible();
+    expect(within(items[2]).getByText("ancla ambigua")).toBeVisible();
+    await user.click(summary);
+    expect(details).not.toHaveAttribute("open");
+  });
+
+  it.each([undefined, null])("mantiene la vista anterior sin cobertura (%s)", (coverage) => {
+    healthQueryMock.mockReturnValue(resolved(withCoverage(coverage)));
+
+    renderHealth();
+
+    expect(screen.getAllByTestId(/^health-category-/)).toHaveLength(6);
+    expect(screen.queryByRole("region", { name: "Cobertura de riesgos" })).not.toBeInTheDocument();
+    expect(screen.queryByText("87")).not.toBeInTheDocument();
+  });
+
+  it("muestra el aviso aun sin evaluación por categoría", () => {
+    healthQueryMock.mockReturnValue(resolved({
+      ...withCoverage({ status: "unknown", included: 0, extracted: 0, excluded: 0 }),
+      single_document_coverage: null,
+    }));
+
+    renderHealth();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Cobertura desconocida");
+    expect(screen.getByTestId("health-unavailable")).toBeVisible();
+  });
+
+  it("no convierte una puntuación nula en cero para una cobertura completa", () => {
+    healthQueryMock.mockReturnValue(resolved(vector({
+      risk_coverage: { status: "complete", included: 1, extracted: 1, excluded: 0 },
+      dimensions: [{ ...riskSignal, score: null }],
+    })));
+
+    renderHealth();
+
+    expect(screen.queryByText("Puntuación de riesgo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Cobertura de riesgos" })).not.toBeInTheDocument();
+  });
+});
+
 // ── 1 — six-category view renders from the generated HealthVector type ─────────
+
+describe("Health revalidation", () => {
+  it("asks the server again every time the view opens (it is derived from decisions made elsewhere)", () => {
+    healthQueryMock.mockReset();
+    healthQueryMock.mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null });
+    renderWithProviders(<SingleDocumentHealth projectId="project-1" />);
+    expect(healthQueryMock).toHaveBeenCalledWith("project-1", { query: { refetchOnMount: "always" } });
+  });
+});
 
 describe("1 — six-category view from the generated contract", () => {
   it("renders exactly the six canonical categories", () => {
@@ -158,7 +350,7 @@ describe("1 — six-category view from the generated contract", () => {
     renderHealth();
 
     const quality = screen.getByTestId(`health-category-${CoherenceCategory.QUALITY}`);
-    expect(within(quality).getByText(/insufficient evidence/i)).toBeInTheDocument();
+    expect(within(quality).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
   });
 });
 
@@ -185,8 +377,8 @@ describe("3 — INSUFFICIENT category", () => {
     renderHealth();
 
     const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
-    expect(within(scope).getByText(/unknown/i)).toBeInTheDocument();
-    expect(within(scope).getByText(/insufficient evidence/i)).toBeInTheDocument();
+    expect(within(scope).getByText(/desconocido/i)).toBeInTheDocument();
+    expect(within(scope).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
     expect(within(scope).getByTestId("health-missing-data")).toHaveTextContent(
       "statement of work",
     );
@@ -300,16 +492,16 @@ describe("5 — evidence traceability", () => {
 
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const link = within(within(budget).getByTestId("health-evidence-links")).getByRole("link", {
-      name: /view supporting clause #1/i,
+      name: /ver cláusula de apoyo n.º 1/i,
     });
     expect(link).toHaveAttribute(
       "href",
-      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${BUDGET_CLAUSE}`,
+      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${BUDGET_CLAUSE}&origin=health`,
     );
     const legal = screen.getByTestId(`health-category-${CoherenceCategory.LEGAL}`);
-    expect(within(legal).getByRole("link", { name: /view supporting clause #1/i })).toHaveAttribute(
+    expect(within(legal).getByRole("link", { name: /ver cláusula de apoyo n.º 1/i })).toHaveAttribute(
       "href",
-      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${LEGAL_CLAUSE}`,
+      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${LEGAL_CLAUSE}&origin=health`,
     );
   });
 
@@ -327,7 +519,7 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    for (const link of screen.getAllByRole("link", { name: /view supporting clause/i })) {
+    for (const link of screen.getAllByRole("link", { name: /ver cláusula de apoyo/i })) {
       expect(link.getAttribute("href")).toContain(`documentId=${DOCUMENT_B}`);
       expect(link.getAttribute("href")).not.toContain("documentId=aaaaaaaa");
     }
@@ -340,11 +532,11 @@ describe("5 — evidence traceability", () => {
 
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const links = within(budget).getByTestId("health-evidence-links");
-    expect(within(links).getByRole("link", { name: /view document evidence/i })).toHaveAttribute(
+    expect(within(links).getByRole("link", { name: /ver la evidencia del documento/i })).toHaveAttribute(
       "href",
-      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}`,
+      `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&origin=health`,
     );
-    expect(within(links).queryByRole("link", { name: /supporting clause/i })).not.toBeInTheDocument();
+    expect(within(links).queryByRole("link", { name: /cláusula de apoyo/i })).not.toBeInTheDocument();
   });
 
   it("fails closed when the assessment does not name its document: no link, no fallback", () => {
@@ -355,7 +547,7 @@ describe("5 — evidence traceability", () => {
     const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
     const links = within(budget).getByTestId("health-evidence-links");
     expect(within(links).queryByRole("link")).not.toBeInTheDocument();
-    expect(links).toHaveTextContent(/supporting clause #1 \(unavailable\)/i);
+    expect(links).toHaveTextContent(/cláusula de apoyo n.º 1 \(no disponible\)/i);
   });
 
   it("offers no evidence link for a category without evidence", () => {
@@ -378,8 +570,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/clause-level/i);
-    expect(disclosure).not.toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).toHaveTextContent(/es por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
   });
 
   it("discloses document granularity as degraded whole-document evidence", () => {
@@ -394,9 +586,9 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).toHaveTextContent(/solo del documento completo/i);
     // Must never imply clause-level precision when granularity is document.
-    expect(disclosure).not.toHaveTextContent(/clause-level/i);
+    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
   });
 
   it("does not claim any granularity when the API reports none", () => {
@@ -407,8 +599,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).not.toHaveTextContent(/clause-level/i);
-    expect(disclosure).not.toHaveTextContent(/whole[- ]document/i);
+    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
   });
 });
 
@@ -465,7 +657,7 @@ describe("8 — Coherence suppression for one document", () => {
 
     expect(screen.queryByTestId("health-coherence-score")).not.toBeInTheDocument();
     expect(screen.getByTestId("health-coherence-note")).toHaveTextContent(
-      /reconcilable evidence/i,
+      /evidencia suficiente/i,
     );
   });
 
@@ -478,7 +670,7 @@ describe("8 — Coherence suppression for one document", () => {
     renderHealth();
 
     expect(screen.getByTestId("health-coherence-note")).not.toHaveTextContent(
-      /at least two|two reconcilable documents|second document/i,
+      /al menos dos|dos documentos|segundo documento/i,
     );
   });
 
@@ -490,7 +682,7 @@ describe("8 — Coherence suppression for one document", () => {
     renderHealth();
 
     expect(screen.getByTestId("health-coherence-note")).not.toHaveTextContent(
-      /has not produced enough|insufficient evidence/i,
+      /no ha producido suficiente|evidencia insuficiente/i,
     );
   });
 
@@ -622,6 +814,6 @@ describe("12 — accessibility", () => {
 
     renderHealth();
 
-    expect(screen.getByRole("region", { name: /health/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /salud del documento/i })).toBeInTheDocument();
   });
 });

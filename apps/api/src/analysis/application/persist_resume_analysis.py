@@ -43,7 +43,7 @@ truthfulness, and it must never be able to roll back durable business state.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -160,7 +160,6 @@ async def persist_resume_analysis_atomically(
         )
 
         # 6. First execution: the ONE canonical materializer, same transaction.
-        content = materializer.MaterializationContent.from_state(state)
         link = materializer.ResumeLink(
             operation_id=provenance.operation_id,
             attempt_id=provenance.attempt_id,
@@ -169,16 +168,23 @@ async def persist_resume_analysis_atomically(
         )
         created = True
         if commit is not None:
+            ref = materializer.ArtifactRef(
+                artifact_id=commit.binding.artifact_id,
+                document_id=commit.binding.document_id,
+                artifact_version=commit.binding.artifact_version,
+                artifact_hash=commit.binding.artifact_hash,
+                project_id=commit.project_id,
+                tenant_id=tenant_id,
+            )
+            # A post-HITL candidate is immutable, revision-pinned authority.
+            # The graph state may be from the prior candidate, so it must never
+            # supply canonical risks (or any other approved artifact content).
+            content = await materializer.content_from_current_authority(
+                session, ref, resumed_state=state
+            )
             outcome = await materializer.materialize_in_transaction(
                 session,
-                ref=materializer.ArtifactRef(
-                    artifact_id=commit.binding.artifact_id,
-                    document_id=commit.binding.document_id,
-                    artifact_version=commit.binding.artifact_version,
-                    artifact_hash=commit.binding.artifact_hash,
-                    project_id=commit.project_id,
-                    tenant_id=tenant_id,
-                ),
+                ref=ref,
                 content=content,
                 resume=link,
                 actor="analysis_graph",
@@ -196,7 +202,15 @@ async def persist_resume_analysis_atomically(
             created = outcome.status is materializer.MaterializationStatus.CREATED
         else:
             # Pre-#714 review: nothing was proposed or bound, so there is no
-            # artifact identity -- same core effects, no obligation.
+            # artifact identity -- same core effects, no obligation. It also
+            # has no canonical revision authority, so any in-memory locator
+            # must remain explicitly NOT_VERIFIED rather than being attached
+            # to a possibly different current revision.
+            legacy_content = materializer.MaterializationContent.from_state(state)
+            content = replace(
+                legacy_content,
+                risks=materializer.unverified_resume_risk_sources(legacy_content.risks),
+            )
             analysis_id, _ = await materializer.write_canonical_effects(
                 session,
                 tenant_id=tenant_id,

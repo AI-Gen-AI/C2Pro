@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { useParams, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { type ExtractedEntity } from "@/components/evidence";
 import { EvidenceActionDialog } from "@/components/features/evidence/EvidenceActionDialog";
 import { EvidenceDocumentsCard } from "@/components/features/evidence/EvidenceDocumentsCard";
 import { EvidenceHeader } from "@/components/features/evidence/EvidenceHeader";
+import { StructuredSourceRowPanel } from "@/components/features/evidence/StructuredSourceRowPanel";
 import { EvidenceRevisionHistoryPanel } from "@/components/features/evidence/EvidenceRevisionHistoryPanel";
 import { EvidenceTemplateDialog } from "@/components/features/evidence/EvidenceTemplateDialog";
 import { EvidenceWorkspace } from "@/components/features/evidence/EvidenceWorkspace";
@@ -28,9 +30,25 @@ import {
   normalizeConfidence,
   normalizeEntityType,
   sanitizeFilename,
+  technicalSourcePresentation,
   type EvidencePanelTab,
   type PendingEvidenceAction,
 } from "@/components/features/evidence/evidence-page-utils";
+import { TechnicalDetail } from "@/components/ui/technical-detail";
+import {
+  alertStatusLabelEs,
+  entityTypeLabel,
+  friendlyError,
+  severityLabelEs,
+  validationStatusLabel,
+} from "@/lib/ui/user-messages";
+import { DocumentQuotesList } from "@/components/features/pilot/DocumentQuotesList";
+import { readEvidenceTarget } from "@/lib/pilot-review/evidence-link";
+import { usePilotFindings } from "@/lib/pilot-review/use-pilot-findings";
+import { AiNotice } from "@/components/features/pilot/AiNotice";
+import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
+import { useDeadlineEvidence } from "@/lib/alerts/deadline-evidence";
+import { QUOTE_UNAVAILABLE_MESSAGE, useRequestedQuote } from "@/lib/pilot-review/use-requested-quote";
 import { useDocumentAlerts } from "@/hooks/useDocumentAlerts";
 import { useDocumentEntities } from "@/hooks/useDocumentEntities";
 import { useDocumentHistory } from "@/hooks/useDocumentHistory";
@@ -97,6 +115,23 @@ export default function EvidencePage() {
   const requestedDocumentId = searchParams.get("documentId");
   const requestedHighlightId = searchParams.get("highlightId");
   const requestedRevisionId = searchParams.get("revisionId");
+  const requestedDeadlineId = searchParams.get("deadline");
+  // S4: a Budget row / Schedule activity reference (exact locator + the SHA-256 the finding was raised on).
+  const requestedLocator = searchParams.get("locator");
+  const requestedExpectedHash = searchParams.get("expectedHash");
+  // Return path is constructed locally from the authenticated project scope,
+  // never from a user-supplied full URL (no open redirects or cross-project jump).
+  const returnReviewItemId = searchParams.get("returnReviewItemId");
+  // A finding or an alert opens the PDF on its page with the quote highlighted (page + quote in the link).
+  const evidenceTarget = useMemo(() => requestedDeadlineId ? null : readEvidenceTarget(searchParams), [searchParams, requestedDeadlineId]);
+  const findingEvidence = useRequestedQuote(id, evidenceTarget);
+  const deadlineEvidence = useDeadlineEvidence(id, requestedDeadlineId ? {
+    deadlineId: requestedDeadlineId, documentId: requestedDocumentId,
+    revisionId: requestedRevisionId, clauseId: requestedHighlightId,
+  } : null);
+  const { quote: requestedQuote, unavailable: requestedQuoteUnavailable } = requestedDeadlineId ? deadlineEvidence : findingEvidence;
+  // Health links cite the persisted source clause, not a semantic/alert alias.
+  const requestedFromHealth = searchParams.get("origin") === "health";
   const revisionReadOnly = Boolean(requestedRevisionId);
   const { isLoaded: isUserLoaded, user } = useUser();
   const reviewerName = user?.primaryEmailAddress?.emailAddress ?? user?.id;
@@ -153,6 +188,10 @@ export default function EvidencePage() {
     }
   }, [documents, requestedDocumentId, selectedDocumentId]);
 
+  // Pilot (B1 run): the Evidencia is the PDF plus the quotes the findings rest on; no extraction/graph/3D panels.
+  const { selective: pilotEvidence } = useSelectiveRun(id);
+  const pilotFindings = usePilotFindings(id, { documentId: selectedDocumentId });
+
   const selectedDocument = useMemo(
     () => documents.find((doc) => doc.id === selectedDocumentId) ?? null,
     [documents, selectedDocumentId],
@@ -177,10 +216,10 @@ export default function EvidencePage() {
   const {
     explanation: relationshipExplanation,
   } = useDocumentRelationshipExplanation(revisionReadOnly ? null : selectedDocumentId);
-  const shouldResolveSourceEvidence = Boolean(
+  const shouldResolveRequestedDocumentDetail = Boolean(
     selectedDocumentId &&
       requestedDocumentId === selectedDocumentId &&
-      requestedHighlightId,
+      (requestedHighlightId || requestedRevisionId),
   );
   const {
     data: documentDetail,
@@ -188,7 +227,7 @@ export default function EvidencePage() {
   } = useGetDocumentEndpointApiV1DocumentsDocumentIdGet(
     selectedDocumentId ?? "",
     requestedRevisionId ? { revision_id: requestedRevisionId } : undefined,
-    { query: { enabled: shouldResolveSourceEvidence } },
+    { query: { enabled: shouldResolveRequestedDocumentDetail } },
   );
   const [alertsState, setAlertsState] = useState(alerts);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -196,10 +235,15 @@ export default function EvidencePage() {
   const reviewProjectAlert = useReviewAlertApiV1AlertsAlertIdReviewPost();
   const resolveProjectAlert = useResolveAlertApiV1AlertsAlertIdResolvePost();
 
-  const sourceClauses = useMemo(
-    () => sourceEvidenceClausesFromDocumentDetail(documentDetail?.clauses),
-    [documentDetail?.clauses],
-  );
+  const sourceClauses = useMemo(() => {
+    // The cited document must be the fetched one and belong to this project.
+    // A stale or mismatched detail response must never lend a clause to another source.
+    if (!documentDetail || documentDetail.id !== selectedDocumentId ||
+        (documentDetail.project_id && documentDetail.project_id !== id)) {
+      return [];
+    }
+    return sourceEvidenceClausesFromDocumentDetail(documentDetail.clauses);
+  }, [documentDetail, id, selectedDocumentId]);
   // The generated document-detail type does not guarantee an immutable
   // PDF revision identity yet. An absent/incorrect server binding must
   // block a revision-pinned link rather than display today's PDF as history.
@@ -250,6 +294,7 @@ export default function EvidencePage() {
       evidenceId: requestedHighlightId,
       semanticTargets: semanticEvidenceTargets,
       sourceClauses,
+      preferSourceClause: requestedFromHealth,
       revisionId: requestedRevisionId,
       documentRevisionId,
     });
@@ -257,6 +302,7 @@ export default function EvidencePage() {
     requestedDocumentId,
     requestedHighlightId,
     requestedRevisionId,
+    requestedFromHealth,
     documentRevisionId,
     selectedDocumentId,
     semanticEvidenceTargets,
@@ -360,6 +406,7 @@ export default function EvidencePage() {
         approvalResourceType: mapEntityTypeToApprovalResourceType(entity.type),
         confidence: normalizeConfidence(entity.confidence),
         page: entity.page,
+        ...technicalSourcePresentation(entity.metadata),
         validationStatus: "pending",
       })),
     [apiEntities, revisionReadOnly],
@@ -463,82 +510,71 @@ export default function EvidencePage() {
     requestedEvidenceResolution?.kind === "document-fallback"
       ? requestedEvidenceResolution.target
       : null;
+  const exactSourceClause = requestedSourceClause ?? requestedDocumentFallback;
 
-  const handleApproveEntity = useCallback(
-    async (entityId: string, note?: string) => {
+  // One authoritative decision flow (the card's single confirmation). It resolves only after the server answered
+  // and shows the status the SERVER reports; every failure throws so the dialog stays open with the reason.
+  const persistEntityDecision = useCallback(
+    async (
+      entityId: string,
+      status: "APPROVED" | "REJECTED",
+      comment: string | null,
+    ) => {
       const entity = entities.find((item) => item.id === entityId);
       if (!entity) {
-        return;
+        throw new Error("Este elemento ya no está en la lista. No se ha cambiado nada.");
       }
-
       if (!entity.approvalResourceType) {
-        setActionError(
-          `No backend approval endpoint is available for ${entity.type.toLowerCase()} entities yet.`,
+        // Defensive: unsupported types render no actions, so this must never look like a success.
+        throw new Error(
+          `Los elementos de tipo «${entity.type}» no tienen aprobación individual. No se ha guardado nada.`,
         );
-        return;
       }
 
       setActionError(null);
-      await reviewResource.mutateAsync({
-        resourceType: entity.approvalResourceType,
-        resourceId: entityId,
-        data: {
-          status: "APPROVED",
-          correction_data: undefined,
-          feedback_comment: note?.trim() || null,
-        },
-      });
-
-      setEntities((prev) =>
-        prev.map((item) =>
-          item.id === entityId
-            ? { ...item, validationStatus: "approved", validated: true }
-            : item,
-        ),
-      );
-    },
-    [entities],
-  );
-
-  const handleRejectEntity = useCallback(
-    async (entityId: string, reason: string) => {
-      const entity = entities.find((item) => item.id === entityId);
-      if (!entity) {
-        return;
+      let confirmed: { status?: string } | undefined;
+      try {
+        confirmed = (await reviewResource.mutateAsync({
+          resourceType: entity.approvalResourceType,
+          resourceId: entityId,
+          data: { status, correction_data: undefined, feedback_comment: comment },
+        })) as { status?: string } | undefined;
+      } catch {
+        throw new Error("No se pudo guardar la decisión. No se ha cambiado nada; inténtalo de nuevo.");
       }
 
-      if (!entity.approvalResourceType) {
-        setActionError(
-          `No backend approval endpoint is available for ${entity.type.toLowerCase()} entities yet.`,
+      // Trust the persisted record the server returned, not the click.
+      const serverStatus = String(confirmed?.status ?? "").toUpperCase();
+      if (serverStatus !== status) {
+        throw new Error(
+          `El servidor respondió «${serverStatus || "sin estado"}» en lugar de «${status}». La decisión no se ha registrado.`,
         );
-        return;
       }
-
-      setActionError(null);
-      await reviewResource.mutateAsync({
-        resourceType: entity.approvalResourceType,
-        resourceId: entityId,
-        data: {
-          status: "REJECTED",
-          correction_data: undefined,
-          feedback_comment: reason,
-        },
-      });
-
       setEntities((prev) =>
         prev.map((item) =>
           item.id === entityId
             ? {
                 ...item,
-                validationStatus: "rejected",
-                validated: false,
-                rejectionReason: reason,
+                validationStatus: status === "APPROVED" ? "approved" : "rejected",
+                validated: status === "APPROVED",
+                rejectionReason: status === "REJECTED" ? (comment ?? undefined) : undefined,
               }
             : item,
         ),
       );
     },
-    [entities],
+    [entities, reviewResource],
+  );
+
+  const handleApproveEntity = useCallback(
+    (entityId: string, note?: string) =>
+      persistEntityDecision(entityId, "APPROVED", note?.trim() || null),
+    [persistEntityDecision],
+  );
+
+  const handleRejectEntity = useCallback(
+    (entityId: string, reason: string) => persistEntityDecision(entityId, "REJECTED", reason),
+    [persistEntityDecision],
   );
 
   const handleEntityClick = useCallback(
@@ -563,7 +599,7 @@ export default function EvidencePage() {
   const handleRefreshClick = useCallback(() => {
     setActionError(null);
     handleRefresh().catch(() => {
-      setActionError("Unable to refresh evidence.");
+      setActionError("No se pudo actualizar la evidencia.");
     });
   }, [handleRefresh]);
 
@@ -597,7 +633,7 @@ export default function EvidencePage() {
     const updatedAlert = await resolveProjectAlert.mutateAsync({
       alertId,
       data: {
-        resolution: "Resolved from evidence viewer",
+        resolution: "Resuelta desde el visor de evidencia",
         root_cause: "other",
       },
     });
@@ -613,44 +649,10 @@ export default function EvidencePage() {
   const handleResolveAlertClick = useCallback(
     (alertId: string) => {
       handleResolveAlert(alertId).catch(() => {
-        setActionError("Unable to resolve alert.");
+        setActionError("No se pudo resolver la alerta.");
       });
     },
     [handleResolveAlert],
-  );
-
-  const requestApproveEntity = useCallback(
-    async (entityId: string) => {
-      const entity = entities.find((item) => item.id === entityId);
-      if (!entity) {
-        return;
-      }
-
-      setPendingAction({
-        kind: "entity-approve",
-        entityId,
-        label: entity.text,
-        confidence: entity.confidence,
-      });
-    },
-    [entities],
-  );
-
-  const requestRejectEntity = useCallback(
-    async (entityId: string, reason: string) => {
-      const entity = entities.find((item) => item.id === entityId);
-      if (!entity) {
-        return;
-      }
-
-      setPendingAction({
-        kind: "entity-reject",
-        entityId,
-        label: entity.text,
-        reason,
-      });
-    },
-    [entities],
   );
 
   const requestReviewAlert = useCallback(
@@ -671,37 +673,26 @@ export default function EvidencePage() {
   );
 
   const confirmPendingAction = useCallback(async () => {
-    if (!pendingAction) {
+    if (!pendingAction || pendingAction.kind !== "alert-review") {
       return;
     }
 
-    if (pendingAction.kind === "entity-approve") {
-      await handleApproveEntity(pendingAction.entityId, validationNote);
-    } else if (pendingAction.kind === "entity-reject") {
-      await handleRejectEntity(pendingAction.entityId, pendingAction.reason);
-    } else {
-      await handleReviewAlert(pendingAction.alertId, pendingAction.decision);
-    }
+    await handleReviewAlert(pendingAction.alertId, pendingAction.decision);
 
     setPendingAction(null);
     setValidationNote("");
-  }, [
-    handleApproveEntity,
-    handleRejectEntity,
-    handleReviewAlert,
-    pendingAction,
-  ]);
+  }, [handleReviewAlert, pendingAction]);
 
   const handleConfirmPendingActionClick = useCallback(() => {
     confirmPendingAction().catch(() => {
-      setActionError("Unable to complete evidence action.");
+      setActionError("No se pudo completar la acción.");
     });
   }, [confirmPendingAction]);
 
   const requiresValidationNote = useMemo(
     () =>
       pendingAction?.kind === "entity-approve" &&
-      pendingAction.confidence < 90,
+      (pendingAction.confidence === null || pendingAction.confidence < 90),
     [pendingAction],
   );
 
@@ -711,14 +702,16 @@ export default function EvidencePage() {
     }
 
     if (pendingAction.kind === "entity-approve") {
-      return `You are about to approve ${pendingAction.label}.`;
+      return `Vas a aprobar ${pendingAction.label}.`;
     }
 
     if (pendingAction.kind === "entity-reject") {
-      return `You are about to reject ${pendingAction.label}.`;
+      return `Vas a rechazar ${pendingAction.label}.`;
     }
 
-    return `You are about to ${pendingAction.decision} ${pendingAction.label}.`;
+    return pendingAction.decision === "approve"
+      ? `Vas a aprobar ${pendingAction.label}.`
+      : `Vas a rechazar ${pendingAction.label}.`;
   }, [pendingAction]);
 
   const handleExportJson = useCallback(() => {
@@ -757,7 +750,7 @@ export default function EvidencePage() {
         entity.id,
         entity.text,
         String(entity.page ?? ""),
-        entity.validationStatus ?? "pending",
+        entity.approvalResourceType ? (validationStatusLabel(entity.validationStatus)) : "inspection_only",
       ]),
       ...alertsState.map((alert) => [
         "alert",
@@ -800,10 +793,10 @@ export default function EvidencePage() {
     const entityRows = entities
       .map(
         (entity) =>
-          `<tr><td>${escapeXml(entity.type)}</td><td>${escapeXml(
+          `<tr><td>${escapeXml(entityTypeLabel(entity.type))}</td><td>${escapeXml(
             entity.text,
           )}</td><td>${entity.page ?? ""}</td><td>${escapeXml(
-            entity.validationStatus ?? "pending",
+            validationStatusLabel(entity.validationStatus),
           )}</td></tr>`,
       )
       .join("");
@@ -811,15 +804,15 @@ export default function EvidencePage() {
       .map(
         (alert) =>
           `<tr><td>${escapeXml(alert.title)}</td><td>${escapeXml(
-            String(alert.severity),
-          )}</td><td>${escapeXml(String(alert.status))}</td></tr>`,
+            severityLabelEs(String(alert.severity)),
+          )}</td><td>${escapeXml(alertStatusLabelEs(String(alert.status)))}</td></tr>`,
       )
       .join("");
 
     popup.document.write(`<!DOCTYPE html>
-<html lang="en">
+<html lang="es">
   <head>
-    <title>${escapeXml(selectedDocument.name)} Evidence Export</title>
+    <title>${escapeXml(selectedDocument.name)} Exportación de evidencia</title>
     <style>
       body { font-family: Arial, sans-serif; padding: 32px; color: #111827; }
       h1 { margin-bottom: 8px; font-size: 28px; }
@@ -831,17 +824,17 @@ export default function EvidencePage() {
     </style>
   </head>
   <body>
-    <h1>Evidence Export</h1>
+    <h1>Exportación de evidencia</h1>
     <p>${escapeXml(selectedDocument.name)}</p>
-    <p>${highlights.length} highlights, ${entities.length} entities, ${alertsState.length} alerts</p>
-    <h2>Entities</h2>
+    <p>${highlights.length} resaltados, ${entities.length} elementos extraídos, ${alertsState.length} alertas</p>
+    <h2>Elementos extraídos</h2>
     <table>
-      <thead><tr><th>Type</th><th>Text</th><th>Page</th><th>Status</th></tr></thead>
+      <thead><tr><th>Tipo</th><th>Texto</th><th>Página</th><th>Estado</th></tr></thead>
       <tbody>${entityRows}</tbody>
     </table>
-    <h2>Alerts</h2>
+    <h2>Alertas</h2>
     <table>
-      <thead><tr><th>Title</th><th>Severity</th><th>Status</th></tr></thead>
+      <thead><tr><th>Título</th><th>Gravedad</th><th>Estado</th></tr></thead>
       <tbody>${alertRows}</tbody>
     </table>
   </body>
@@ -861,6 +854,15 @@ export default function EvidencePage() {
 
   return (
     <div className="space-y-6">
+      {pilotEvidence ? (
+        <header className="space-y-1" data-testid="evidence-pilot-header">
+          <h1 className="text-xl font-bold tracking-tight">Evidencia</h1>
+          <p className="text-sm text-muted-foreground">
+            Comprueba en el contrato original cada cita en la que se basa un riesgo.
+          </p>
+          <AiNotice />
+        </header>
+      ) : (
       <EvidenceHeader
         projectName={projectName}
         documentCount={documents.length}
@@ -875,10 +877,12 @@ export default function EvidencePage() {
         onOpenTemplates={() => setIsTemplateOpen(true)}
         onToggleSplitView={() => setSplitView((value) => !value)}
       />
+      )}
 
       {documentsError ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          Failed to load documents: {documentsError.message}
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          {friendlyError(documentsError, "No se pudieron cargar los documentos")}
+          <TechnicalDetail error={documentsError} />
         </div>
       ) : null}
 
@@ -891,41 +895,94 @@ export default function EvidencePage() {
       {sourceLinkNotice === "revision" && (
         <Alert data-testid="evidence-link-revision-unavailable">
           <AlertDescription>
-            This source revision cannot be verified against the PDF currently
-            available. No document or highlight was opened for this revision-bound link.
+            Esta versión de la fuente no se puede comprobar con el PDF disponible.
+            No se abrió ningún documento ni resaltado para este enlace de versión.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "document" && (
         <Alert data-testid="evidence-link-unavailable">
           <AlertDescription>
-            The linked document is not available in this project, so no other document was opened.
+            El documento enlazado no está disponible en este proyecto, así que no se abrió ningún otro.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "highlight" && (
         <Alert data-testid="evidence-link-unavailable">
           <AlertDescription>
-            The linked evidence was not found in this document. Nothing else was selected.
+            No se encontró la evidencia enlazada en este documento. No se seleccionó nada más.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "source-clause" && requestedSourceClause && (
         <Alert data-testid="evidence-link-source-clause">
           <AlertDescription>
-            Showing source clause {requestedSourceClause.clauseCode ?? requestedSourceClause.id} on page {requestedSourceClause.page}. Exact highlight unavailable when source geometry is not persisted.
+            Página {requestedSourceClause.page} de la cláusula {requestedSourceClause.clauseCode ?? requestedSourceClause.id}. La posición exacta no está disponible: localiza el texto en esta página.
           </AlertDescription>
         </Alert>
       )}
       {sourceLinkNotice === "fallback" && (
         <Alert data-testid="evidence-link-document-fallback">
           <AlertDescription>
-            Exact highlight unavailable. The linked source evidence has no resolvable page span, so its source document is shown without inventing a page.
+            No hay resaltado exacto. La evidencia enlazada no indica una página concreta, así que se muestra el documento sin inventar una.
           </AlertDescription>
         </Alert>
       )}
 
-      <EvidenceRevisionHistoryPanel documentId={selectedDocumentId} />
+      {requestedQuoteUnavailable ? (
+        <p className="mx-4 mt-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" role="status"
+          data-testid="evidence-quote-unavailable">
+          {QUOTE_UNAVAILABLE_MESSAGE}
+        </p>
+      ) : null}
+      {exactSourceClause && selectedDocument && !requestedRevisionUnavailable && (
+        <section
+          data-testid="evidence-exact-source"
+          data-source-document-id={selectedDocumentId ?? ""}
+          data-source-clause-id={exactSourceClause.id}
+          aria-label="Cláusula de origen verificada"
+          className="rounded-xl border bg-card p-4 text-sm"
+        >
+          <h2 className="font-semibold">{exactSourceClause.clauseCode ? `Cláusula ${exactSourceClause.clauseCode}` : "Cláusula de origen"}</h2>
+          <p className="mt-1 text-muted-foreground" data-testid="evidence-source-document">
+            De {selectedDocument.name}
+            {exactSourceClause.page !== null ? ` · pág. ${exactSourceClause.page}` : " · página no verificada"}
+          </p>
+          {exactSourceClause.excerpt ? (
+            <blockquote
+              data-testid="evidence-source-excerpt"
+              className="mt-3 whitespace-pre-wrap border-l-2 pl-3 text-foreground"
+            >
+              {exactSourceClause.excerpt}
+            </blockquote>
+          ) : (
+            <p data-testid="evidence-source-text-unavailable" className="mt-2 text-muted-foreground">
+              El texto original de la cláusula no está disponible; no se ha inventado ninguno.
+            </p>
+          )}
+        </section>
+      )}
+
+      {returnReviewItemId ? (
+        <Link
+          data-testid="evidence-return-to-review"
+          href={`/projects/${encodeURIComponent(id)}/review?itemId=${encodeURIComponent(returnReviewItemId)}`}
+          className="inline-flex rounded-md border px-3 py-2 text-sm font-medium text-primary hover:underline"
+        >
+          Volver a la revisión
+        </Link>
+      ) : null}
+
+      {requestedDocumentId && requestedRevisionId && requestedLocator ? (
+        <StructuredSourceRowPanel
+          documentId={requestedDocumentId}
+          revisionId={requestedRevisionId}
+          locator={requestedLocator}
+          expectedBlobHash={requestedExpectedHash}
+        />
+      ) : null}
+
+      {pilotEvidence ? null : <EvidenceRevisionHistoryPanel documentId={selectedDocumentId} projectId={id} />}
 
       <EvidenceWorkspace
         splitView={splitView}
@@ -933,7 +990,8 @@ export default function EvidencePage() {
         selectedDocument={requestedRevisionUnavailable ? null : selectedDocument}
         selectedDocumentId={requestedRevisionUnavailable ? null : selectedDocumentId}
         highlights={requestedRevisionUnavailable ? [] : highlights}
-        selectedRevisionId={requestedRevisionUnavailable ? null : requestedRevisionId}
+        // A finding link opens the exact revision the finding was raised on (download URL carries revision_id).
+        selectedRevisionId={requestedRevisionUnavailable ? null : (requestedRevisionId ?? evidenceTarget?.revisionId ?? (pilotEvidence ? pilotFindings.report?.revisionId ?? null : null))}
         activeHighlightId={activeHighlightId}
         activePanelTab={activePanelTab}
         entities={revisionReadOnly ? [] : entities}
@@ -952,30 +1010,40 @@ export default function EvidencePage() {
         reviewerIdentityReady={reviewerIdentityReady}
         onHighlightClick={handleHighlightClick}
         onActivePanelTabChange={setActivePanelTab}
-        onApproveEntity={requestApproveEntity}
-        onRejectEntity={requestRejectEntity}
+        onApproveEntity={handleApproveEntity}
+        onRejectEntity={handleRejectEntity}
         onEntityClick={handleEntityClick}
         onSearchQueryChange={setHighlightSearchQuery}
         onSelectPanelItem={syncPanelSelection}
         onRelationshipViewModeChange={setRelationshipViewMode}
         onReviewAlert={requestReviewAlert}
         onResolveAlert={handleResolveAlertClick}
+        quote={requestedRevisionUnavailable || (requestedDeadlineId && selectedDocumentId !== requestedDocumentId) ? null : requestedQuote}
+        minimal={pilotEvidence ? true : undefined}
+        sidePanel={pilotEvidence && selectedDocumentId ? (
+          <DocumentQuotesList projectId={id} documentId={selectedDocumentId}
+            findings={pilotFindings.report?.findings ?? []} activeFindingId={evidenceTarget?.findingId ?? null} />
+        ) : null}
       />
 
-      <EvidenceTemplateDialog
-        open={isTemplateOpen}
-        templates={EVIDENCE_TEMPLATES}
-        selectedTemplate={selectedTemplate}
-        onOpenChange={setIsTemplateOpen}
-        onSelectTemplate={setSelectedTemplateId}
-      />
+      {pilotEvidence ? null : (
+        <EvidenceTemplateDialog
+          open={isTemplateOpen}
+          templates={EVIDENCE_TEMPLATES}
+          selectedTemplate={selectedTemplate}
+          onOpenChange={setIsTemplateOpen}
+          onSelectTemplate={setSelectedTemplateId}
+        />
+      )}
 
-      <EvidenceDocumentsCard
-        documents={documents}
-        documentsLoading={documentsLoading}
-        selectedDocumentId={selectedDocumentId}
-        onSelectDocument={setSelectedDocumentId}
-      />
+      {pilotEvidence && documents.length <= 1 ? null : (
+        <EvidenceDocumentsCard
+          documents={documents}
+          documentsLoading={documentsLoading}
+          selectedDocumentId={selectedDocumentId}
+          onSelectDocument={setSelectedDocumentId}
+        />
+      )}
 
       <EvidenceActionDialog
         pendingAction={pendingAction}

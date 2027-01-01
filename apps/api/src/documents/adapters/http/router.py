@@ -11,22 +11,28 @@ import pathlib
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from typing import cast
+from dataclasses import replace
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 import structlog
 from anyio import open_file
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from src.config import settings
+from src.core.ai.document_egress_policy import EgressBlocked
+from src.core.auth.dependencies import get_current_user
+from src.core.auth.models import User
 from src.core.database import get_session
 from src.core.json_types import JsonDict
-from src.core.processing_authority import ProcessingAuthorityLost
+from src.core.processing_authority import ProcessingAuthorityLost, lock_retry_state
 from src.core.repositories import get_project_repository
 from src.core.security import CurrentTenantId, CurrentUserId, security_scheme
+from src.core.tasks.time_limits import PROCESSING_TIME_LIMIT_MESSAGE_ES
 from src.documents.adapters.extraction.documents_entity_extraction_service import (
     DocumentsEntityExtractionService,
 )
@@ -35,6 +41,14 @@ from src.documents.adapters.parsers.composite_file_parser import CompositeFilePa
 from src.documents.adapters.parsers.docx_file_parser import DocxFileParser
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.parsers.pdf_file_parser import PDFFileParser
+from src.documents.adapters.persistence.processing_failure_reader import (
+    PENDING_REVIEW_STATUSES as _PENDING_REVIEW_STATUSES,
+)
+from src.documents.adapters.persistence.processing_failure_reader import (
+    read_failure_contexts,
+    read_missing_n4_cap_ids,
+)
+from src.documents.adapters.persistence.project_ai_consent_reader import read_ai_consent_granted
 from src.documents.adapters.persistence.sqlalchemy_document_repository import (
     SqlAlchemyDocumentRepository,
 )
@@ -64,7 +78,6 @@ from src.documents.application.dtos import (
     DocumentUploadResponse,
     RagAnswerResponse,
     RagQuestionRequest,
-    document_is_retryable,
     document_lifecycle_status,
 )
 from src.documents.application.get_document_history_use_case import GetDocumentHistoryUseCase
@@ -79,6 +92,22 @@ from src.documents.application.list_project_documents_use_case import (
     ListProjectDocumentsUseCase,
 )
 from src.documents.application.parse_document_use_case import ParseDocumentUseCase
+from src.documents.application.processing_failure import (
+    is_known_analysis_timeout,
+    is_processing_failure,
+    public_processing_failure,
+)
+from src.documents.application.reextract_budget_source_units import (
+    BudgetReextractionError,
+    reextract_budget_source_units,
+)
+from src.documents.application.retry_policy import (
+    RETRY_CANDIDATE_STATUSES,
+    RetryContext,
+    retry_denial,
+    retry_lifecycle,
+    retry_policy_blocker,
+)
 from src.documents.application.reupload_document_use_case import (
     ReuploadDocumentUseCase,  # TASK-BCK-023
 )
@@ -92,11 +121,11 @@ from src.documents.domain.upload_policy import (
     WBS_ANALYSIS_EXCLUDED_DETAIL,
     UploadFormatError,
     is_analysis_excluded,
+    is_health_schedule_csv,
     require_upload_extension,
 )
 from src.documents.ports.storage_service import IStorageService
 from src.modules.hitl.adapters.persistence.models import ReviewItemORM
-from src.modules.hitl.domain.entities import ReviewStatus
 from src.projects.ports.project_repository import ProjectRepository
 
 # Cross-module dependencies for entity extraction
@@ -191,8 +220,10 @@ def _validate_upload_extension(
     document_type: DocumentType | None = None,
 ) -> None:
     if file_extension not in ALLOWED_EXTENSIONS:
+        # PQ-HITL-09 S2: unknown media types are 415, while a valid extension
+        # assigned to the wrong structured document family remains 400.
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=f"File type '{file_extension}' is not allowed.",
         )
     if document_type is not None:
@@ -241,6 +272,9 @@ def _enqueue_document_processing(
         return None
 
 
+_SCHEDULE_CSV_STORED_DETAIL = "Schedule source stored. Request review for this exact version."
+
+
 def _normalize_document_status_for_polling(status: DocumentStatus) -> DocumentPollingStatus:
     if status == DocumentStatus.UPLOADED:
         return DocumentPollingStatus.QUEUED
@@ -280,17 +314,24 @@ def _document_status_detail_for_polling(status: DocumentStatus) -> str:
     return "Document ingestion is still in progress. Analysis has not started."
 
 
-# #712: the two review statuses that mean "a human decision is still pending" --
-# APPROVED/REJECTED/ESCALATED/CLOSED/DRAFT items are not what makes a document
-# say REVIEW_REQUIRED.
-_PENDING_REVIEW_STATUSES = (
-    ReviewStatus.PENDING_REVIEW_REQUIRED,
-    ReviewStatus.PENDING_REVIEW_CONDITIONAL,
-    ReviewStatus.ESCALATED,
-)
-
 # (pending_review_count, exact_item_id_if_exactly_one_else_None) per document_id.
 PendingReviewLookup = Callable[[UUID, list[UUID]], Awaitable[dict[UUID, tuple[int, UUID | None]]]]
+
+# Read-only diagnosis for legacy failed attempts written before the durable
+# N4 machine-readable blocker was implemented. Never modify budget or data.
+N4MissingCapLookup = Callable[[UUID, UUID, list[UUID]], Awaitable[set[UUID]]]
+
+
+def get_missing_n4_cap_lookup(
+    db: AsyncSession = Depends(get_session),
+) -> N4MissingCapLookup:
+    async def _lookup(
+        tenant_id: UUID, project_id: UUID, document_ids: list[UUID],
+    ) -> set[UUID]:
+        return await read_missing_n4_cap_ids(db, tenant_id, project_id, document_ids)
+
+    return _lookup
+
 
 
 async def _fetch_pending_review_counts(
@@ -328,15 +369,66 @@ def get_pending_review_document_ids(
     return _lookup
 
 
+# Acknowledged explicit retries are distinguishable from newly uploaded documents
+# for this version only. A later revision increments the version.
+_PROCESSING_RETRY_VERSION_KEY = "processing_retry_version"
+_RETRY_IN_PROGRESS_LIFECYCLES = {
+    DocumentLifecycleStatus.UPLOADED,
+    DocumentLifecycleStatus.PROCESSING,
+    DocumentLifecycleStatus.ANALYSIS_PENDING,
+}
+
+
+def _analysis_failure_message(doc: Any, lifecycle: DocumentLifecycleStatus) -> str | None:
+    """Persisted, user-facing reason for a FAILED_RETRYABLE analysis (timeout)."""
+    if lifecycle != DocumentLifecycleStatus.FAILED_RETRYABLE:
+        return None
+    metadata = doc.document_metadata or {}
+    if is_known_analysis_timeout(metadata):
+        return PROCESSING_TIME_LIMIT_MESSAGE_ES
+    return None
+
+
 def _document_status_detail(
     status: DocumentStatus,
     lifecycle: DocumentLifecycleStatus,
     review_count: int | None,
+    analysis_blocker_code: str | None = None,
+    analysis_failure_message: str | None = None,
 ) -> str:
     """Context-aware status detail. Falls back to the polling-only text for
     every lifecycle state that isn't one of #712's new truthful states, so
     existing copy for UPLOADED/PROCESSING/PARSED/ANALYSIS_PENDING/ANALYZED/
     ERROR is unchanged."""
+    if analysis_blocker_code == "DOCUMENT_AI_EGRESS_BLOCKED":
+        return (
+            "Document AI analysis is blocked by the project's processing policy. "
+            "Ask the project administrator to check customer authorization and provider settings."
+        )
+    if analysis_blocker_code == "N4_PARTIAL_RESULTS":
+        return (
+            "Partial N4 findings are available but not approved. "
+            "Open the proposed findings to see analyzed windows, evidence and "
+            "unresolved references. Automatic retry is disabled."
+        )
+    if analysis_blocker_code == "N4_PRIOR_RUN_RECONCILIATION_REQUIRED":
+        return (
+            "An earlier N4 execution requires financial reconciliation. "
+            "Previously persisted findings may still be available. "
+            "Automatic retry is disabled to prevent duplicate charges."
+        )
+    if analysis_blocker_code == "N4_BUDGET_NOT_CONFIGURED":
+        return (
+            "AI budget authorization required: no approved N4 spending cap "
+            "is configured for this project/document. The document was "
+            "parsed, but contractual AI analysis has not run. "
+            "Retry will not work until the budget is configured."
+        )
+    if analysis_blocker_code == "N4_BUDGET_EXCEEDED":
+        return (
+            "AI budget limit reached. Contractual AI analysis is incomplete. "
+            "An authorized budget decision is required before retrying."
+        )
     if lifecycle == DocumentLifecycleStatus.REVIEW_REQUIRED:
         if review_count is not None and review_count > 1:
             return (
@@ -345,6 +437,9 @@ def _document_status_detail(
             )
         return "Analysis completed and is waiting for a human review decision."
     if lifecycle == DocumentLifecycleStatus.FAILED_RETRYABLE:
+        if analysis_failure_message:
+            # e.g. the task hit its soft time limit (user-facing Spanish text).
+            return analysis_failure_message
         return "Automatic analysis did not complete after several attempts. Retry to try again."
     if lifecycle == DocumentLifecycleStatus.NEEDS_CHANGES:
         return "A reviewer requested changes. Upload a corrected version to continue."
@@ -587,6 +682,11 @@ async def upload_document_for_processing(
         tenant_id=tenant_id,
     )
     response_data = DocumentResponse.model_validate(document).model_dump()
+    if is_health_schedule_csv(document_type, file.filename):
+        response_data["task_id"] = None
+        response_data["processing_status"] = DocumentPollingStatus.STORED_FOR_REVIEW
+        response_data["status_detail"] = _SCHEDULE_CSV_STORED_DETAIL
+        return DocumentQueuedResponse(**response_data)
     if is_analysis_excluded(document_type):
         # PC-2b.3: a WBS source is never ingested or analysed -- nothing is enqueued.
         response_data["task_id"] = None
@@ -594,9 +694,15 @@ async def upload_document_for_processing(
         response_data["status_detail"] = _wbs_source_status_detail(DocumentStatus.UPLOADED)
         return DocumentQueuedResponse(**response_data)
     created_revision_id = getattr(upload_use_case, "created_revision_id", None)
+    revision_id = created_revision_id if isinstance(created_revision_id, UUID) else None
+    # Reserve a generation before publishing, so a PENDING ownerless row means
+    # a task may be queued even before a worker claims its lease.
+    generation = await upload_use_case.reserve_processing_generation(document.id, tenant_id)
     response_data["task_id"] = _enqueue_document_processing(
-        document.id, created_revision_id if isinstance(created_revision_id, UUID) else None
+        document.id, revision_id, generation=generation,
     )
+    if response_data["task_id"] is None and generation is not None:
+        await upload_use_case.mark_dispatch_unconfirmed(document.id, tenant_id, generation)
     response_data["processing_status"] = DocumentPollingStatus.QUEUED
     response_data["status_detail"] = (
         "Upload accepted. File stored successfully. Background processing will start when the worker is available."
@@ -711,6 +817,9 @@ async def get_document_endpoint(
     _user_id: CurrentUserId,
     tenant_id: CurrentTenantId,
     use_case: GetDocumentWithClausesUseCase = Depends(get_get_document_with_clauses_use_case),
+    pending_review_lookup: PendingReviewLookup = Depends(get_pending_review_document_ids),
+    missing_n4_cap_lookup: N4MissingCapLookup = Depends(get_missing_n4_cap_lookup),
+    failure_session: Annotated[AsyncSession | None, Depends(get_session)] = None,
     revision_id: UUID | None = Query(
         default=None,
         description=(
@@ -727,6 +836,36 @@ async def get_document_endpoint(
     # verified revision ownership within the requested tenant and document.
     # It does not confer TRUSTED status or mutate current lifecycle state.
     response_data["revision_id"] = revision_id
+    response_data["parsing_error"] = None
+    # A failure describes the current processing attempt, not historical clauses.
+    if revision_id is None and not is_analysis_excluded(document.document_type):
+        metadata = document.document_metadata or {}
+        incomplete = metadata.get("analysis_last_attempt_incomplete") is True
+        has_review = False
+        if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS and incomplete:
+            lookup = pending_review_lookup(tenant_id, [document.id])
+            pending = await lookup if inspect.isawaitable(lookup) else lookup
+            has_review = pending.get(document.id, (0, None))[0] > 0
+        lifecycle = document_lifecycle_status(
+            document.upload_status, has_pending_review=has_review, analysis_attempt_failed=incomplete,
+        )
+        if is_processing_failure(lifecycle):
+            contexts = (
+                await read_failure_contexts(failure_session, tenant_id, document.project_id, [document.id])
+                if failure_session is not None else {}
+            )
+            blocker = metadata.get("analysis_blocker_code")
+            if incomplete and not blocker:
+                lookup_caps = missing_n4_cap_lookup(tenant_id, document.project_id, [document.id])
+                caps_missing = await lookup_caps if inspect.isawaitable(lookup_caps) else lookup_caps
+                if document.id in caps_missing:
+                    blocker = "N4_BUDGET_NOT_CONFIGURED"
+            failure = public_processing_failure(
+                document, lifecycle, blocker_code=blocker,
+                context=contexts.get(document.id, RetryContext(unavailable=True)),
+            )
+            response_data["processing_failure"] = failure
+
     response_data["clauses"] = [
         {
             "id": clause.id,
@@ -938,18 +1077,54 @@ async def get_document_entities_endpoint(
                 "normalized": bool(evidence_location.get("normalized", True)),
             },
         }
+        # Surface the *literal* technical section ID to the evidence UI as
+        # unverified source metadata. This is not compliance, an approved WBS
+        # reference, a page coordinate or a scored assessment.
+        technical_source = (
+            clause.extracted_entities.get("technical_requirement")
+            if clause.extracted_entities
+            else None
+        )
+        if isinstance(technical_source, dict):
+            section = technical_source.get("source_section")
+            if (
+                isinstance(section, str)
+                and section
+                and all(part.isdigit() and 1 <= len(part) <= 3 for part in section.split("."))
+            ):
+                metadata["technical_requirement"] = {
+                    "source_section": section,
+                    "verification_status": "unverified",
+                }
         entities.append(
             DocumentEntityResponse(
                 id=clause.id,
                 type="clause",
                 text=clause.title or clause.full_text or clause.clause_code,
                 page=page_number,
-                confidence=float(clause.extraction_confidence or 1.0),
+                # Unknown extraction confidence must never become a fabricated 100%.
+                confidence=clause.extraction_confidence,
                 metadata=metadata,
             )
         )
 
     return entities
+
+
+class _OwnedDownloadResponse(FileResponse):
+    """Serve an owned temporary file and unlink it even if sending fails."""
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Do not delegate opening the path to the server: cleanup must follow
+        # completed delivery, not merely dispatch of a filesystem path.
+        extensions = dict(scope.get("extensions", {}))
+        extensions.pop("http.response.pathsend", None)
+        safe_scope = {**scope, "extensions": extensions}
+        try:
+            await super().__call__(safe_scope, receive, send)
+        finally:
+            with suppress(OSError):
+                pathlib.Path(self.path).unlink(missing_ok=True)
 
 
 @router.get(
@@ -972,7 +1147,20 @@ async def download_document_endpoint(
         file_path, media_type = await download_use_case.execute(
             document_id, user_id, tenant_id, revision_id=revision_id
         )
-    return FileResponse(path=file_path, filename=file_path.name, media_type=media_type)
+    owned = download_use_case.owns_downloaded_file is True
+    response_type = _OwnedDownloadResponse if owned else FileResponse
+    try:
+        return response_type(
+            path=file_path,
+            filename=file_path.name,
+            media_type=media_type,
+            headers={"Cache-Control": "private, no-store"},
+        )
+    except BaseException:
+        if owned:
+            with suppress(OSError):
+                file_path.unlink(missing_ok=True)
+        raise
 
 
 @router.delete(
@@ -1002,6 +1190,8 @@ async def list_documents_for_project(
     limit: int = Query(default=20, ge=1, le=100),
     list_use_case: ListProjectDocumentsUseCase = Depends(get_list_documents_use_case),
     pending_review_lookup: PendingReviewLookup = Depends(get_pending_review_document_ids),
+    missing_n4_cap_lookup: N4MissingCapLookup = Depends(get_missing_n4_cap_lookup),
+    failure_session: Annotated[AsyncSession | None, Depends(get_session)] = None,
 ) -> DocumentListResponse:
     documents, total_count = await list_use_case.execute(
         project_id=project_id,
@@ -1022,35 +1212,86 @@ async def list_documents_for_project(
             await lookup_result if inspect.isawaitable(lookup_result) else lookup_result
         )
 
-    items = []
+    document_states = []
     for doc in documents:
         review_count, review_item_id = pending_by_document.get(doc.id, (0, None))
-        has_pending_review = review_count > 0
-        analysis_attempt_failed = bool(
-            (doc.document_metadata or {}).get("analysis_last_attempt_incomplete")
-        )
-        lifecycle = document_lifecycle_status(
-            doc.upload_status,
-            has_pending_review=has_pending_review,
-            analysis_attempt_failed=analysis_attempt_failed,
-        )
+        lifecycle = retry_lifecycle(doc, has_pending_review=review_count > 0)
+        document_states.append((doc, review_count, review_item_id, lifecycle))
+
+    failed_documents = [
+        doc for doc, _, _, lifecycle in document_states
+        if is_processing_failure(lifecycle) and not is_analysis_excluded(doc.document_type)
+    ]
+    # Legacy blocked documents have no persisted blocker code. Only look up
+    # failed documents with evidence that an analysis actually ran.
+    n4_candidates = [
+        doc.id for doc in failed_documents
+        if (doc.document_metadata or {}).get("analysis_last_attempt_incomplete") is True
+        and not (doc.document_metadata or {}).get("analysis_blocker_code")
+    ]
+    budget_missing: set[UUID] = set()
+    if n4_candidates:
+        pending = missing_n4_cap_lookup(tenant_id, project_id, n4_candidates)
+        budget_missing = await pending if inspect.isawaitable(pending) else pending
+    retry_candidates = [
+        doc.id for doc, _, _, _ in document_states
+        if doc.upload_status in RETRY_CANDIDATE_STATUSES and not is_analysis_excluded(doc.document_type)
+    ]
+    contexts = (
+        await read_failure_contexts(failure_session, tenant_id, project_id, retry_candidates)
+        if failure_session is not None else {}
+    )
+    items = []
+    for doc, review_count, review_item_id, lifecycle in document_states:
+        metadata = doc.document_metadata or {}
+        blocker_code = metadata.get("analysis_blocker_code")
+        if not blocker_code and doc.id in budget_missing:
+            blocker_code = "N4_BUDGET_NOT_CONFIGURED"
         wbs_source = is_analysis_excluded(doc.document_type)
+        schedule_csv_stored = doc.upload_status == DocumentStatus.UPLOADED and is_health_schedule_csv(
+            doc.document_type, doc.filename
+        )
+        context = contexts.get(doc.id, RetryContext(unavailable=True))
+        failure = None if wbs_source else public_processing_failure(
+            doc, lifecycle, blocker_code=blocker_code, context=context,
+        )
+        if schedule_csv_stored:
+            detail = _SCHEDULE_CSV_STORED_DETAIL
+        elif wbs_source:
+            detail = _wbs_source_status_detail(doc.upload_status)
+        elif failure and not failure.retryable and not blocker_code:
+            detail = failure.message
+        else:
+            detail = _document_status_detail(
+                doc.upload_status,
+                lifecycle,
+                review_count or None,
+                blocker_code if failure else None,
+                _analysis_failure_message(doc, lifecycle),
+            )
         items.append(
             DocumentListItem(
                 id=doc.id,
                 filename=doc.filename,
                 document_type=doc.document_type.value if doc.document_type is not None else None,
-                status=_normalize_document_status_for_polling(doc.upload_status),
-                status_detail=_wbs_source_status_detail(doc.upload_status) if wbs_source else _document_status_detail(
-                    doc.upload_status,
-                    lifecycle,
-                    review_count if has_pending_review else None,
-                ),
+                status=(DocumentPollingStatus.STORED_FOR_REVIEW if schedule_csv_stored else
+                        _normalize_document_status_for_polling(doc.upload_status)),
+                status_detail=detail,
                 lifecycle_status=lifecycle,
-                retryable=not wbs_source and document_is_retryable(lifecycle),
-                review_count=review_count if has_pending_review else None,
-                review_item_id=review_item_id if has_pending_review else None,
-                error_message=doc.parsing_error if doc.upload_status == DocumentStatus.ERROR else None,
+                retryable=False if schedule_csv_stored else (
+                    failure.retryable if failure else (
+                        retry_denial(doc, lifecycle, context, blocker_code=blocker_code) is None
+                    )
+                ),
+                review_count=review_count or None,
+                review_item_id=review_item_id if review_count else None,
+                processing_failure=failure,
+                retry_in_progress=(
+                    not wbs_source and not schedule_csv_stored
+                    and lifecycle in _RETRY_IN_PROGRESS_LIFECYCLES
+                    and metadata.get(_PROCESSING_RETRY_VERSION_KEY) == doc.version
+                ),
+                error_message=failure.message if failure else None,
                 uploaded_at=doc.created_at,
                 file_size_bytes=doc.file_size_bytes or 0,
             )
@@ -1123,8 +1364,14 @@ async def reprocess_document_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found or access denied.",
         )
-    if is_analysis_excluded(document.document_type):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=WBS_ANALYSIS_EXCLUDED_DETAIL)
+    # A retry re-evaluates the AI gate instead of trusting the stored marker: if the project has
+    # consent now, the attempt runs and its own result replaces the marker.
+    consent_now: bool | None = None
+    if (document.document_metadata or {}).get("analysis_blocker_code") == "DOCUMENT_AI_EGRESS_BLOCKED":
+        consent_now = await read_ai_consent_granted(repo.session, tenant_id, project_id)
+    blocker = retry_policy_blocker(document, consent_granted=consent_now)
+    if blocker is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=blocker.detail)
 
     expected_authority = (
         expected_revision_id,
@@ -1141,37 +1388,46 @@ async def reprocess_document_endpoint(
             detail="Expected processing authority must be supplied as a complete tuple.",
         )
 
-    review_count = 0
-    if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS:
-        lookup_result = pending_review_lookup(tenant_id, [document_id])
-        pending = (
-            await lookup_result if inspect.isawaitable(lookup_result) else lookup_result
-        )
-        review_count, _review_item_id = pending.get(document_id, (0, None))
+    context = RetryContext()
+    if document.upload_status in RETRY_CANDIDATE_STATUSES:
+        await lock_retry_state(repo.session, tenant_id=tenant_id, document_id=document_id)
+        # Read the same durable inputs as GET while the document and processing
+        # operation are locked in the existing order. Never trust the list snapshot.
+        current = await repo.get_by_id(tenant_id, document_id)
+        if current is None or current.project_id != project_id or current.upload_status != document.upload_status:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Document changed; refresh before retrying.")
+        document = current
+        contexts = await read_failure_contexts(repo.session, tenant_id, project_id, [document_id])
+        context = contexts.get(document_id, RetryContext(unavailable=True))
 
-    lifecycle = document_lifecycle_status(
-        document.upload_status,
-        has_pending_review=review_count > 0,
-        analysis_attempt_failed=bool(
-            (document.document_metadata or {}).get(
-                "analysis_last_attempt_incomplete"
-            )
-        ),
-    )
-    if not document_is_retryable(lifecycle):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "Document cannot be retried while lifecycle state is "
-                f"'{lifecycle.value}'."
-            ),
-        )
+    has_review = False
+    if document.upload_status == DocumentStatus.PARSED_PENDING_ANALYSIS:
+        lookup = pending_review_lookup(tenant_id, [document_id])
+        pending = await lookup if inspect.isawaitable(lookup) else lookup
+        has_review = pending.get(document_id, (0, None))[0] > 0
+    lifecycle = retry_lifecycle(document, has_pending_review=has_review)
+    metadata = document.document_metadata or {}
+    blocker_code = metadata.get("analysis_blocker_code")
+    if (
+        is_processing_failure(lifecycle)
+        and metadata.get("analysis_last_attempt_incomplete") is True
+        and not blocker_code
+        and not context.prior_usage
+        and document_id in await read_missing_n4_cap_ids(repo.session, tenant_id, project_id, [document_id])
+    ):
+        blocker_code = "N4_BUDGET_NOT_CONFIGURED"
+    if consent_now is not None:
+        context = replace(context, ai_consent_granted=consent_now)
+    denial = retry_denial(document, lifecycle, context, blocker_code=blocker_code)
+    if denial is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=denial.detail)
 
     # An explicit user retry starts a fresh bounded recovery budget while
     # preserving every unrelated piece of document metadata.
     metadata = dict(document.document_metadata or {})
-    if metadata.pop("processing_recovery", None) is not None:
-        await repo.update_metadata(tenant_id, document_id, metadata)
+    metadata.pop("processing_recovery", None)
+    metadata[_PROCESSING_RETRY_VERSION_KEY] = document.version
+    await repo.update_metadata(tenant_id, document_id, metadata)
 
     await repo.update_status(tenant_id, document_id, DocumentStatus.UPLOADED, parsing_error=None)
     # #711: an explicit reprocess starts a new processing generation in the
@@ -1199,6 +1455,8 @@ async def reprocess_document_endpoint(
 
     response_data = DocumentResponse.model_validate(document).model_dump()
     response_data["task_id"] = _enqueue_document_processing(document_id, generation=generation)
+    if response_data["task_id"] is None and generation is not None:
+        await repo.mark_processing_dispatch_unconfirmed(tenant_id, document_id, generation)
     response_data["processing_status"] = DocumentPollingStatus.QUEUED
     response_data["status_detail"] = (
         "Document status reset successfully. Background reprocessing will start when the worker is available."
@@ -1206,6 +1464,659 @@ async def reprocess_document_endpoint(
         else "Document reprocessing has been queued."
     )
     return DocumentQueuedResponse(**response_data)
+
+
+@router.post(
+    "/projects/{project_id}/documents/{document_id}/n4-only-pilot/reprocess",
+    response_model=DocumentQueuedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Explicit scoped N4-only research pilot (no N12, HITL, or TRUSTED)",
+)
+async def reprocess_n4_only_pilot_endpoint(
+    project_id: UUID,
+    document_id: UUID,
+    user_id: CurrentUserId,
+    tenant_id: CurrentTenantId,
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+) -> DocumentQueuedResponse:
+    """Use the official fenced generation/reprocess machinery, NEVER a SQL reset.
+
+    Disabled unless an expiring one-document, one-owner, one-revision UAT scope
+    was provisioned separately by CORE. This endpoint cannot enable arbitrary
+    N4-only mode for any other contract.
+    """
+    from src.analysis.application.n4_only_pilot_policy import (
+        N4OnlyPilotDenied,
+        N4OnlyPilotScope,
+        pilot_marker,
+    )
+
+    try:
+        scope = N4OnlyPilotScope.from_environment()
+        scope.check_target(
+            tenant_id=tenant_id, project_id=project_id, document_id=document_id,
+            revision_id=scope.revision_id, generation=scope.next_generation,
+            scope_digest=scope.digest, user_id=user_id,
+        )
+    except N4OnlyPilotDenied as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="N4-only pilot not authorized") from exc
+
+    document = await repo.get_by_id(tenant_id, document_id)
+    if (
+        document is None or document.project_id != project_id
+        or document.upload_status != DocumentStatus.ERROR
+        or document.document_type != DocumentType.CONTRACT
+        or (document.document_metadata or {}).get("parsed_text_revision_id") != str(scope.revision_id)
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="N4-only pilot source is not the pinned retryable contract")
+
+    # Row locks and exact expected lineage prevent racing with an upload,
+    # another reprocess, or a recovery worker; no metadata write can commit
+    # until the generation CAS succeeds.
+    op = (await repo.session.execute(text("""
+        SELECT revision_id, generation, stage, phase, outcome, fencing_token
+          FROM public.document_processing_operations
+         WHERE tenant_id = CAST(:tenant AS uuid) AND document_id = CAST(:document AS uuid)
+         FOR UPDATE
+    """), {"tenant": str(tenant_id), "document": str(document_id)})).mappings().one_or_none()
+    if not op or (
+        str(op["revision_id"]) != str(scope.revision_id)
+        or op["generation"] != scope.predecessor_generation
+        or op["fencing_token"] != scope.predecessor_fence
+        or str(op["stage"]) != "ANALYSIS"
+        or str(op["phase"]) != "FAILED"
+        or str(op["outcome"]) != "fail_retryable"
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="N4-only pilot processing authority has changed")
+
+    metadata = dict(document.document_metadata or {})
+    metadata["n4_only_pilot"] = pilot_marker(scope)
+    await repo.update_metadata(tenant_id, document_id, metadata)
+    await repo.update_status(tenant_id, document_id, DocumentStatus.UPLOADED, parsing_error=None)
+    try:
+        generation = await repo.begin_processing_generation(
+            tenant_id, document_id,
+            expected_revision_id=scope.revision_id,
+            expected_generation=scope.predecessor_generation,
+            expected_stage="ANALYSIS",
+            expected_phase="FAILED",
+            expected_outcome="fail_retryable",
+        )
+    except ProcessingAuthorityLost as exc:
+        await repo.session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="N4-only pilot retry lost the generation CAS") from exc
+    if generation != scope.next_generation:
+        await repo.session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="N4-only pilot unexpected new generation")
+    await repo.commit()
+    await repo.refresh(document)
+    payload = DocumentResponse.model_validate(document).model_dump()
+    payload["task_id"] = _enqueue_document_processing(
+        document_id, revision_id=scope.revision_id, generation=generation
+    )
+    payload["processing_status"] = DocumentPollingStatus.QUEUED
+    payload["status_detail"] = (
+        "N4-only pilot ingestion queued; N12/approval will not run."
+        if payload["task_id"] else
+        "N4-only pilot generation reserved, but worker enqueue unavailable; manual recovery needed."
+    )
+    return DocumentQueuedResponse(**payload)
+
+
+@router.post(
+    "/projects/{project_id}/documents/{document_id}/n4-only-pilot/recover-enqueue",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Manual recovery of a stranded N4-only enqueue, under a new fenced claim",
+)
+async def recover_n4_only_enqueue_endpoint(
+    project_id: UUID,
+    document_id: UUID,
+    user_id: CurrentUserId,
+    tenant_id: CurrentTenantId,
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+) -> dict[str, object]:
+    """Recover COMMITTED CAS -> NO broker ack without resetting the generation.
+
+    Only a separately enabled, server-authorized owner can claim a queued
+    INGESTION attempt that has never reached N4. No auto-retry, no provider,
+    no generic recovery and NO N12. Failed dispatch retains the CLAIMED
+    DB-clock lease, so the next manual claim cannot duplicate a live worker.
+    """
+    from src.documents.application.n4_only_enqueue_recovery import (
+        N4OnlyEnqueueRecoveryDenied,
+        claim_stranded_n4_enqueue,
+    )
+
+    try:
+        claimed = await claim_stranded_n4_enqueue(
+            repo=repo, tenant_id=tenant_id, project_id=project_id,
+            document_id=document_id, user_id=user_id,
+        )
+        # The CLAIMED authority and audit event must be durable before any
+        # broker interaction. If this commit fails, no task is sent.
+        await repo.commit()
+    except N4OnlyEnqueueRecoveryDenied as exc:
+        await repo.session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="N4-only enqueue recovery denied; verify owner, fence and receipts",
+        ) from exc
+
+    # Exact authority handshake; duplicate messages cannot both adopt it.
+    # Reuse the original INGESTION task; the existing trigger selects the
+    # N4-only ANALYSIS task from the server-persisted marker.
+    task_id: str | None = None
+    try:
+        from src.core.tasks.ingestion_tasks import process_document_async
+
+        task = process_document_async.apply_async(
+            kwargs={
+                "document_id": str(document_id),
+                "revision_id": str(claimed.revision_id),
+                "generation": claimed.generation,
+                "authority": claimed.authority.to_message(),
+            },
+            task_id=f"n4-pilot-recovery-{claimed.authority.attempt_id}",
+        )
+        task_id = getattr(task, "id", None)
+    except Exception:
+        # An exception can mean broker rejection OR lost acknowledgement.
+        # Never roll back the committed grant and never enqueue a second
+        # task now. Wait for DB lease expiry and a *new* owner command.
+        logger.exception(
+            "n4_only_recovery_broker_ack_unknown",
+            document_id=str(document_id),
+            generation=claimed.generation,
+            fencing_token=claimed.authority.fencing_token,
+            attempt_id=str(claimed.authority.attempt_id),
+        )
+
+    if task_id is None:
+        logger.warning(
+            "n4_only_recovery_claimed_but_not_confirmed",
+            document_id=str(document_id),
+            generation=claimed.generation,
+            fencing_token=claimed.authority.fencing_token,
+        )
+    else:
+        logger.info(
+            "n4_only_recovery_enqueued",
+            document_id=str(document_id),
+            generation=claimed.generation,
+            fencing_token=claimed.authority.fencing_token,
+            task_id=task_id,
+        )
+    return {
+        "status": "ENQUEUED" if task_id else "BROKER_ACK_UNKNOWN_STOP",
+        "task_id": task_id,
+        "document_revision_id": str(claimed.revision_id),
+        "generation": claimed.generation,
+        "fencing_token": claimed.authority.fencing_token,
+        "n4_billable_in_this_request": False,
+        "n12_status": "UNASSESSED",
+        "retry_policy": "MANUAL_AFTER_LEASE_AND_RECEIPT_PREFLIGHT_ONLY",
+    }
+
+
+@router.get(
+    "/projects/{project_id}/documents/{document_id}/n4-findings",
+    summary="Read the pinned N4 run's provisional candidates without approval",
+)
+async def read_n4_partial_findings(
+    project_id: UUID,
+    document_id: UUID,
+    user_id: CurrentUserId,  # noqa: ARG001 -- authentication required
+    tenant_id: CurrentTenantId,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+) -> dict[str, object]:
+    """Read durable PROPOSED candidates; never invoke N4, HITL or Score.
+
+    The document's fenced analysis result pins run, source digest and revision.
+    A newer empty retry must not erase a prior run containing valid evidence.
+    """
+    import re
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    from src.analysis.adapters.graph.n4_governed_bridge import (
+        N4GraphBridgeBlocked,
+        _a11_a9_page_map,
+        _candidate_payload,
+    )
+    from src.analysis.adapters.persistence.n4_approval import n4_approvable
+    from src.analysis.domain.n4_failure_kinds import n4_proposed_severity
+    from src.documents.application.n4_source_identity import build_n4_source_identity
+    from src.documents.application.page_span_lineage import (
+        read_a9_physical_page_map,
+        read_revision_page_spans,
+    )
+    from src.documents.domain.quote_page_locator import PageSpan
+
+    doc = await repo.get_by_id(tenant_id, document_id)
+    if doc is None or doc.project_id != project_id:
+        raise HTTPException(status_code=404, detail="document unavailable")
+    metadata = doc.document_metadata or {}
+    run_raw = metadata.get("analysis_n4_run_id")
+    revision_raw = metadata.get("analysis_n4_revision_id")
+    digest = metadata.get("analysis_n4_source_sha256")
+    if not run_raw or not revision_raw or not digest:
+        # NOT_AVAILABLE is not the claim that the contract contains zero risks.
+        return {
+            "status": "RESULTS_NOT_AVAILABLE", "findings": [],
+            "total_findings": None, "coverage": None,
+            "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
+            "trusted": False, "approvable": False,
+        }
+    try:
+        pinned_run = UUID(str(run_raw))
+        pinned_revision = UUID(str(revision_raw))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=404, detail="N4 run unavailable") from exc
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        raise HTTPException(status_code=404, detail="N4 source identity unavailable")
+
+    run = (await repo.session.execute(text("""
+        SELECT r.run_id, r.status, r.total_windows, r.generation, dr.blob_hash,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
+          FROM public.n4_extraction_runs r
+          JOIN public.document_revisions dr
+            ON dr.tenant_id = r.tenant_id
+           AND dr.document_id = r.document_id
+           AND dr.project_id = r.project_id
+           AND dr.revision_id = r.document_revision_id
+           AND dr.valid_to IS NULL
+          JOIN public.document_processing_operations op
+            ON op.tenant_id = r.tenant_id
+           AND op.document_id = r.document_id
+           AND op.revision_id = r.document_revision_id
+           AND op.generation >= r.generation
+         WHERE r.tenant_id = CAST(:tenant AS uuid)
+           AND r.project_id = CAST(:project AS uuid)
+           AND r.document_id = CAST(:document AS uuid)
+           AND r.document_revision_id = CAST(:revision AS uuid)
+           AND r.run_id = CAST(:run AS uuid)
+           AND r.source_sha256 = :digest
+    """), {
+        "tenant": str(tenant_id), "project": str(project_id),
+        "document": str(document_id), "revision": str(pinned_revision),
+        "run": str(pinned_run), "digest": digest,
+    })).mappings().one_or_none()
+    if run is None:
+        raise HTTPException(status_code=404, detail="N4 run unavailable or superseded")
+
+    windows = (await repo.session.execute(text("""
+        SELECT w.ordinal, w.status, w.blocked_reason, w.unresolved_refs,
+               to_jsonb(w)->>'blocked_detail' AS blocked_detail,
+               (w.committed_at IS NOT NULL
+                AND w.findings_sha256 IS NOT NULL) AS has_result
+          FROM public.n4_extraction_windows w
+         WHERE w.tenant_id = CAST(:tenant AS uuid)
+           AND w.run_id = CAST(:run AS uuid)
+         ORDER BY w.ordinal
+    """), {"tenant": str(tenant_id), "run": str(pinned_run)})).mappings().all()
+    read_count = sum(1 for w in windows if w["has_result"])
+    examined = sum(1 for w in windows if w["status"] == "EXAMINED")
+    blocked = sum(1 for w in windows if w["status"] == "BLOCKED")
+    count = (await repo.session.execute(text("""
+        SELECT count(*) FROM public.n4_candidate_findings
+         WHERE tenant_id = CAST(:tenant AS uuid)
+           AND run_id = CAST(:run AS uuid)
+    """), {"tenant": str(tenant_id), "run": str(pinned_run)})).scalar_one()
+    rows = (await repo.session.execute(text("""
+        SELECT f.finding_key, f.window_ordinal, f.claim, f.source_refs
+          FROM public.n4_candidate_findings f
+         WHERE f.tenant_id = CAST(:tenant AS uuid)
+           AND f.run_id = CAST(:run AS uuid)
+         ORDER BY f.window_ordinal, f.finding_key
+         LIMIT :limit OFFSET :offset
+    """), {
+        "tenant": str(tenant_id), "run": str(pinned_run),
+        "limit": limit, "offset": offset,
+    })).mappings().all()
+    approvable = await n4_approvable(
+        repo.session, tenant_id=tenant_id, project_id=project_id,
+        document_id=document_id, metadata=metadata,
+    )
+    # The A9 map describes the parser text, not an arbitrary anonymized
+    # projection. Only a byte-identical digest permits using its offsets.
+    # No provider call, N2 rerun, checkpoint read or guessed page number.
+    source = metadata.get("parsed_text")
+    spans: list[PageSpan] = []
+    if isinstance(source, str) and sha256(source.encode("utf-8")).hexdigest() == digest:
+        revision = SimpleNamespace(
+            revision_id=pinned_revision, tenant_id=tenant_id, project_id=project_id,
+            document_id=document_id, blob_hash=run.get("blob_hash"),
+        )
+        # Older/malformed metadata is not evidence of physical pages.
+        try:
+            identity = build_n4_source_identity(
+                metadata=metadata, parsed_text=source, revision=revision,
+                tenant_id=tenant_id, project_id=project_id, document_id=document_id,
+            )
+            if identity is not None:
+                identity["physical_page_lineage"] = read_revision_page_spans(
+                    metadata, parsed_text=source, revision=revision,
+                )
+                identity["a9_physical_page_map"] = read_a9_physical_page_map(
+                    metadata, parsed_text=source, revision=revision,
+                )
+                spans, _ = _a11_a9_page_map({
+                    "tenant_id": str(tenant_id), "project_id": str(project_id),
+                    "document_id": str(document_id), "document_revision_id": str(pinned_revision),
+                    "document_text": source, "anonymized_text": source,
+                    "n4_source_identity": identity,
+                })
+        except (AttributeError, TypeError, ValueError):
+            spans = []
+
+    findings: list[dict[str, object]] = []
+    for row in rows:
+        claim = row["claim"] if isinstance(row["claim"], dict) else {}
+        refs = row["source_refs"] if isinstance(row["source_refs"], list) else []
+        # Both the claim and its immutable span must attest the N2 quote.
+        # A forged/mismatched source ref alone must never elevate a quote.
+        matched_n2 = (
+            claim.get("source_evidence_status") == "EXACT_MODEL_SAFE_MATCH"
+            and isinstance(claim.get("source_quote"), str)
+            and bool(claim["source_quote"].strip())
+            and any(
+                isinstance(ref, dict)
+                and ref.get("document_revision_id") == str(pinned_revision)
+                and ref.get("source_sha256") == digest
+                and ref.get("source_kind") == "MODEL_SAFE_PROJECTION"
+                and ref.get("evidence_status") == "EXACT_MODEL_SAFE_MATCH"
+                and isinstance(ref.get("analysis_span"), list)
+                and len(ref["analysis_span"]) == 2
+                and all(type(value) is int and value >= 0 for value in ref["analysis_span"])
+                and ref["analysis_span"][1] > ref["analysis_span"][0]
+                for ref in refs
+            )
+        )
+        page_start = page_end = None
+        page_status = "PAGE_UNRESOLVED"
+        if matched_n2 and isinstance(source, str) and spans:
+            # Use exactly the graph's primary-occurrence validation, including
+            # identity, supporting-reference cardinality and ambiguity checks.
+            try:
+                payload = _candidate_payload(
+                    claim, refs, source, revision_id=str(pinned_revision),
+                    page_spans=spans, map_claimed=True,
+                )
+            except N4GraphBridgeBlocked:
+                payload = {}
+            occurrences = payload.get("occurrence_evidence") or []
+            if occurrences and occurrences[0].get("page_verification_status") == "PAGE_LOCATED":
+                page_start = occurrences[0]["page_start"]
+                page_end = occurrences[0]["page_end"]
+                page_status = "PAGE_LOCATED"
+        # AI proposal only: the validated `severity` stays UNASSESSED and the
+        # proposal never reaches the Score or `approvable`.
+        severity_proposed, severity_status = n4_proposed_severity(claim)
+        findings.append({
+            "finding_key": row["finding_key"],
+            "window_ordinal": row["window_ordinal"],
+            "title": str(claim.get("title") or "Untitled provisional finding"),
+            "interpretation": str(claim.get("risk_reason") or ""),
+            "clause_ref": claim.get("clause_ref"),
+            "source_quote": claim.get("source_quote") if matched_n2 else None,
+            "n2_quote_status": "N2_EXACT_MATCH" if matched_n2 else "NOT_LOCATED",
+            "original_pdf_quote_status": "UNVERIFIED",
+            "page_start": page_start,
+            "page_end": page_end,
+            "page_status": page_status,
+            "severity": "UNASSESSED",
+            "severity_proposed": severity_proposed,
+            "severity_status": severity_status,
+            "review_state": "PROPOSED",
+            "approvable": approvable and matched_n2,
+        })
+    return {
+        "status": "PARTIAL_UNASSESSED" if run["status"] != "COMPLETE"
+            else "PROPOSED_UNASSESSED",
+        "run_id": str(pinned_run),
+        "document_revision_id": str(pinned_revision),
+        "ledger_status": str(run["status"]),
+        "total_findings": int(count), "offset": offset, "limit": limit,
+        "model_attempts": run.get("model_attempts") or [],
+        "findings": findings,
+        "coverage": {
+            "total": int(run["total_windows"]),
+            "windows_with_result": read_count,
+            "examined": examined,
+            "blocked": blocked,
+            "gap_windows": [int(w["ordinal"]) for w in windows if w["status"] == "BLOCKED"],
+            "windows": [
+                {
+                    "ordinal": int(w["ordinal"]), "status": str(w["status"]),
+                    "blocked_reason": w["blocked_reason"],
+                    "blocked_detail": w.get("blocked_detail"),
+                    "unresolved_refs": [ref for ref in (w["unresolved_refs"] or []) if isinstance(ref, str)],
+                    "has_result": bool(w["has_result"]),
+                }
+                for w in windows
+            ],
+            "semantic_recall_certified": False,
+            "original_pdf_coverage_certified": False,
+        },
+        "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
+        "trusted": False, "approvable": approvable,
+    }
+
+
+@router.get(
+    "/projects/{project_id}/documents/{document_id}/n4-only-pilot/findings",
+    summary="Read the authorized N4 pilot ledger; N2 citations are NOT PDF-verified",
+)
+async def read_n4_only_pilot_findings(
+    project_id: UUID,
+    document_id: UUID,
+    user_id: CurrentUserId,
+    tenant_id: CurrentTenantId,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+) -> dict[str, object]:
+    """Owner-scoped read-only output, independent of automatic HITL creation."""
+    from src.analysis.application.n4_only_pilot_policy import (
+        N4OnlyPilotDenied,
+        require_readable_pilot,
+    )
+
+    doc = await repo.get_by_id(tenant_id, document_id)
+    if doc is None or doc.project_id != project_id:
+        raise HTTPException(status_code=404, detail="document unavailable")
+    marker = (doc.document_metadata or {}).get("n4_only_pilot")
+    if not isinstance(marker, dict):
+        raise HTTPException(status_code=404, detail="pilot findings unavailable")
+    generation = marker.get("generation")
+    if not isinstance(generation, int) or isinstance(generation, bool):
+        raise HTTPException(status_code=404, detail="pilot findings unavailable")
+    try:
+        scope = require_readable_pilot(
+            marker, tenant_id=tenant_id, project_id=project_id,
+            document_id=document_id,
+            revision_id=marker.get("revision_id") if isinstance(marker, dict) else None,
+            generation=generation,
+            user_id=user_id,
+        )
+        if (doc.document_metadata or {}).get("parsed_text_revision_id") != str(scope.revision_id):
+            raise N4OnlyPilotDenied("N4 pilot document revision has been superseded")
+    except N4OnlyPilotDenied as exc:
+        raise HTTPException(status_code=404, detail="pilot findings unavailable") from exc
+
+    # The trusted DB metadata, not an unvalidated query parameter, chooses
+    # the exact tenant/doc/revision/generation. No writes or approval endpoint.
+    run = (await repo.session.execute(text("""
+        SELECT r.run_id, r.status, r.fencing_token, r.total_windows,
+               COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                       'window_ordinal', u.window_ordinal,
+                       'reserved_model', u.model_name,
+                       'observed_model', u.actual_model_name,
+                       'observed_provider', u.actual_provider,
+                       'receipt_status', u.status
+                   ) ORDER BY u.window_ordinal, u.created_at, u.reservation_id)
+                   FROM public.n4_usage_reservations u
+                   WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id
+               ), '[]'::jsonb) AS model_attempts
+          FROM public.n4_extraction_runs r
+          JOIN public.document_processing_operations op
+            ON op.tenant_id = r.tenant_id
+           AND op.document_id = r.document_id
+           AND op.revision_id = r.document_revision_id
+           AND op.generation = r.generation
+           AND op.fencing_token = r.fencing_token
+         WHERE r.tenant_id = CAST(:tenant AS uuid)
+           AND r.project_id = CAST(:project AS uuid)
+           AND r.document_id = CAST(:document AS uuid)
+           AND r.document_revision_id = CAST(:revision AS uuid)
+           AND r.source_sha256 = :source_sha
+           AND r.generation = :generation
+           AND r.fencing_token > :predecessor_fence
+           AND EXISTS (
+               SELECT 1 FROM public.document_revisions dr
+                WHERE dr.document_id = r.document_id
+                  AND dr.tenant_id = r.tenant_id
+                  AND dr.revision_id = r.document_revision_id
+                  AND dr.valid_to IS NULL
+           )
+         ORDER BY r.created_at DESC LIMIT 1
+    """), {
+        "tenant": str(tenant_id), "project": str(project_id),
+        "document": str(document_id), "revision": str(scope.revision_id),
+        "generation": scope.next_generation,
+        "source_sha": scope.source_sha256,
+        "predecessor_fence": scope.predecessor_fence,
+    })).mappings().one_or_none()
+    if run is None:
+        # Queued without a persisted run is possible. PARTIAL without one
+        # could be a crash before any window was booked; don't imply
+        # COMPLETED and don't open a retry or create any review.
+        if marker["state"] == "QUEUED":
+            return {
+                "status": "NOT_RUN", "findings": [], "total_findings": 0,
+                "n12_status": "UNASSESSED", "original_pdf_coverage": "UNVERIFIED",
+            }
+        raise HTTPException(status_code=404, detail="pilot run unavailable or superseded")
+    if marker["state"] in ("PROPOSED_N12_UNASSESSED", "NO_FINDINGS_UNASSESSED") and run["status"] != "COMPLETE":
+        raise HTTPException(status_code=409, detail="Terminal N4 marker contradicts incomplete ledger")
+    count = (await repo.session.execute(text("""
+        SELECT count(*) FROM public.n4_candidate_findings
+         WHERE tenant_id = CAST(:tenant AS uuid) AND run_id = CAST(:run AS uuid)
+    """), {"tenant": str(tenant_id), "run": str(run["run_id"])})).scalar_one()
+    rows = (await repo.session.execute(text("""
+        SELECT f.finding_key, f.window_ordinal, f.claim, f.source_refs
+          FROM public.n4_candidate_findings f
+         WHERE f.tenant_id = CAST(:tenant AS uuid)
+           AND f.run_id = CAST(:run AS uuid)
+         ORDER BY f.window_ordinal, f.finding_key
+         LIMIT :limit OFFSET :offset
+    """), {
+        "tenant": str(tenant_id), "run": str(run["run_id"]),
+        "limit": limit, "offset": offset,
+    })).mappings().all()
+    items: list[dict[str, object]] = []
+    for row in rows:
+        claim = row["claim"] if isinstance(row["claim"], dict) else {}
+        refs = row["source_refs"] if isinstance(row["source_refs"], list) else []
+        exact = any(
+            isinstance(ref, dict)
+            and ref.get("source_kind") == "MODEL_SAFE_PROJECTION"
+            and ref.get("evidence_status") == "EXACT_MODEL_SAFE_MATCH"
+            and isinstance(ref.get("analysis_span"), list)
+            for ref in refs
+        )
+        items.append({
+            "finding_key": row["finding_key"],
+            "window_ordinal": row["window_ordinal"],
+            "claim": claim,
+            "n2_source_refs": refs,
+            "n2_quote_status": "VERIFIED_IN_N2" if exact else "UNVERIFIED_IN_N2",
+            "pdf_quote_status": "UNVERIFIED",
+            "review_state": "PROPOSED",
+        })
+    return {
+        "status": (
+            "PARTIAL_UNASSESSED" if marker["state"] == "PARTIAL_UNASSESSED"
+            else str(run["status"])
+        ),
+        "pilot_status": marker["state"],
+        "ledger_status": str(run["status"]),
+        "run_id": str(run["run_id"]),
+        "document_revision_id": str(scope.revision_id),
+        "generation": scope.next_generation,
+        "fencing_token": int(run["fencing_token"]),
+        "total_windows": int(run["total_windows"]),
+        "model_attempts": run.get("model_attempts") or [],
+        "total_findings": count,
+        "offset": offset, "limit": limit,
+        "findings": items,
+        "n12_status": "UNASSESSED",
+        "original_pdf_coverage": "UNVERIFIED",
+        "trusted": False,
+    }
+
+
+async def require_document_writer(
+    tenant_id: CurrentTenantId,
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> None:
+    if current_user.tenant_id != tenant_id or not current_user.is_active or not current_user.can_edit:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Document write permission required.")
+
+
+@router.post(
+    "/projects/{project_id}/documents/{document_id}/reextract-source-units",
+    summary="Re-derive the original XLSX budget rows of the current, already analysed revision",
+    dependencies=[Depends(require_document_writer)],
+)
+async def reextract_budget_source_units_endpoint(
+    project_id: UUID,
+    document_id: UUID,
+    expected_revision_id: UUID,
+    expected_blob_hash: str,
+    tenant_id: CurrentTenantId,
+    db: AsyncSession = Depends(get_session),
+    repo: SqlAlchemyDocumentRepository = Depends(get_document_repository),
+    rev_repo: SqlAlchemyDocumentRevisionRepository = Depends(get_document_revision_repository),
+    storage: IStorageService = Depends(get_storage_service),
+    file_parser: CompositeFileParser = Depends(get_file_parser_service),
+) -> JsonDict:
+    """Recompute only ``document_source_units`` and the revision-keyed summaries of the current
+    revision from its SHA-256-verified original bytes. Same document, revision and hash; no
+    reprocess, no N4/N12, no LLM, no change to analysis/HITL state. Idempotent and CAS-guarded."""
+    try:
+        return await reextract_budget_source_units(
+            session=db,
+            document_repository=repo,
+            revision_repository=rev_repo,
+            storage=storage,
+            file_parser=file_parser,
+            tenant_id=tenant_id,
+            project_id=project_id,
+            document_id=document_id,
+            expected_revision_id=expected_revision_id,
+            expected_blob_hash=expected_blob_hash,
+        )
+    except BudgetReextractionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from exc
 
 
 @router.post(
@@ -1227,6 +2138,11 @@ async def answer_project_question(
             tenant_id=tenant_id,
             top_k=payload.top_k or 5,
         )
+    except EgressBlocked as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "DOCUMENT_AI_EGRESS_BLOCKED", "retryable": False},
+        ) from exc
     except RagProviderUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

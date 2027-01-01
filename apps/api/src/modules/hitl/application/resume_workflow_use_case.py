@@ -16,10 +16,19 @@ from uuid import UUID
 
 import structlog
 from langgraph.types import Command
+from langsmith import tracing_context
 
 if TYPE_CHECKING:
     from src.modules.hitl.adapters.checkpoint_service import CheckpointService
 
+from src.analysis.adapters.persistence.n4_approval import N4CoverageGapsError as N4CoverageGapsError
+from src.analysis.domain.n4_failure_kinds import (
+    N4_COVERAGE_SCHEMA_VERSION,
+    N4_ITEM_DATA_COVERAGE_KEY,
+    N4_METADATA_COVERAGE_KEY,
+    N4CoverageStatus,
+    N4GapResolution,
+)
 from src.core import resume_lineage
 from src.core.checkpoint_lineage import is_legacy_shared_analysis_thread
 from src.core.observability.monitoring import (
@@ -36,6 +45,7 @@ from src.modules.hitl.adapters.persistence.resume_ownership import (
     Ownership,
     Phase,
     acquire,
+    decision_hash,
     finalize_v3,
     get_graph_completed_marker,
     mark_graph_completed,
@@ -51,6 +61,19 @@ from src.modules.hitl.adapters.persistence.resume_recovery import (
 )
 from src.modules.hitl.adapters.persistence.resume_recovery import (
     acquire_for_reconciliation,
+)
+from src.modules.hitl.application.approval_authority import (
+    ApprovalAuthority,
+    recorded_durable_approval,
+    require_reconciled_approval,
+)
+from src.modules.hitl.application.final_decision_authorization import (
+    AuthorizedFinalDecider,
+    FinalDecisionNotAuthorized,
+)
+from src.modules.hitl.application.project_review_authorization import (
+    ProjectCapability,
+    ProjectReviewAuthorizer,
 )
 from src.modules.hitl.domain.entities import (
     AWAITING_DECISION_STATUSES,
@@ -95,6 +118,10 @@ class ResumeWorkflowRequest:
     # pre-existing /resume/{review_id} route (which has no user identity
     # today) keeps working unchanged.
     approved_by: str | None = None
+    # The server-authenticated human who takes this FINAL decision (HIGH finding: VIEWER/API could approve to TRUSTED,
+    # and /resume carried no actor). ``execute`` refuses any request without it; the reconciler's ``recover()`` does
+    # not use ``execute`` -- it completes a decision a human already recorded, it never creates one.
+    decider: AuthorizedFinalDecider | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +130,124 @@ class ResumeWorkflowResponse:
     review_id: UUID
     status: str  # "resumed", "approved", "rejected", "terminated"
     message: str
+
+
+
+def _n4_coverage_identity(coverage: Any) -> dict[str, Any]:
+    """Reject unknown N4 runs before interpreting gap counters."""
+    if not isinstance(coverage, dict) or coverage.get("schema_version") != N4_COVERAGE_SCHEMA_VERSION:
+        raise N4CoverageGapsError(pending_windows=0)
+    if coverage.get("status") not in {status.value for status in N4CoverageStatus}:
+        raise N4CoverageGapsError(pending_windows=0)
+    if coverage["status"] == N4CoverageStatus.INCOMPLETE:
+        raise N4CoverageGapsError(
+            pending_windows=len(coverage.get("gap_windows", []))
+            if isinstance(coverage.get("gap_windows"), list) else 0
+        )
+    if not isinstance(coverage.get("run_id"), str) or not coverage["run_id"]:
+        raise N4CoverageGapsError(pending_windows=0)
+    if not isinstance(coverage.get("source_sha256"), str) or not coverage["source_sha256"]:
+        raise N4CoverageGapsError(pending_windows=0)
+    return coverage
+
+
+def _n4_coverage_shape(coverage: dict[str, Any]) -> tuple[int, int, list[Any], list[Any]]:
+    """Read counters and evidence lists without coercing invalid types."""
+    total, examined = coverage.get("total_windows"), coverage.get("examined_windows")
+    if (
+        type(total) is not int or type(examined) is not int
+        or total <= 0 or examined < 0 or examined > total
+    ):
+        raise N4CoverageGapsError(pending_windows=0)
+    gap_windows, gaps = coverage.get("gap_windows"), coverage.get("gaps")
+    if not isinstance(gap_windows, list) or not isinstance(gaps, list):
+        raise N4CoverageGapsError(pending_windows=0)
+    return total, examined, gap_windows, gaps
+
+
+def _n4_checked_ordinal(ordinal: Any, total: int) -> int:
+    """Accept only persisted integer ordinals, never bool or a coerced value."""
+    if type(ordinal) is not int or ordinal < 0 or ordinal > total:
+        raise N4CoverageGapsError(pending_windows=0)
+    return ordinal
+
+
+def _n4_gap_resolution_sets(
+    gap_windows: list[Any], gaps: list[Any], total: int,
+) -> tuple[set[int], set[int]]:
+    """Resolve only original ledger gaps; OPEN dominates conflicting closure."""
+    original_gaps = {_n4_checked_ordinal(ordinal, total) for ordinal in gap_windows}
+    open_gaps: set[int] = set()
+    closed_gaps: set[int] = set()
+    for gap in gaps:
+        if not isinstance(gap, dict):
+            raise N4CoverageGapsError(pending_windows=0)
+        ordinal = _n4_checked_ordinal(gap.get("ordinal"), total)
+        resolution = gap.get("resolution")
+        if resolution == N4GapResolution.OPEN:
+            open_gaps.add(ordinal)
+        elif resolution == N4GapResolution.CLOSED_MANUALLY:
+            if any(
+                not isinstance(gap.get(field), str) or not gap[field].strip()
+                for field in ("closed_reason", "closed_by", "closed_at")
+            ):
+                raise N4CoverageGapsError(pending_windows=1)
+            closed_gaps.add(ordinal)
+        else:
+            raise N4CoverageGapsError(pending_windows=0)
+
+    # Forged manual closures must never reduce a missing-window deficit.
+    if closed_gaps - original_gaps:
+        raise N4CoverageGapsError(pending_windows=0)
+    closed_gaps.difference_update(open_gaps)
+    open_gaps.update(original_gaps - closed_gaps)
+    return open_gaps, closed_gaps
+
+
+def _n4_uncovered_windows(coverage: Any) -> int:
+    """Validate persisted JV1-A1 coverage; unknown evidence fails closed.
+
+    The original gap ledger remains authoritative. A16 may close only its
+    entries with attributable, auditable CLOSED_MANUALLY evidence.
+    """
+    identified = _n4_coverage_identity(coverage)
+    total, examined, gap_windows, gaps = _n4_coverage_shape(identified)
+    open_gaps, closed_gaps = _n4_gap_resolution_sets(gap_windows, gaps, total)
+    return max(0, len(open_gaps), total - examined - len(closed_gaps))
+
+
+def require_n4_coverage_ready(review_item: Any, *, approve: bool) -> None:
+    """Early A15 snapshot diagnostics only; never grant a ledger-backed approval.
+
+    A16c revalidates the live ledger and exact review inside the decision
+    transaction. Rejection and pre-N4 legacy reviews remain compatible.
+    """
+    if not approve:
+        return
+    metadata = getattr(review_item, "metadata", None) or {}
+    item_data = getattr(review_item, "item_data", None) or {}
+    coverage_records = [
+        source[key] for source, key in (
+            (metadata, N4_METADATA_COVERAGE_KEY),
+            (item_data, N4_ITEM_DATA_COVERAGE_KEY),
+        )
+        if isinstance(source, dict) and key in source
+    ]
+    if not coverage_records:
+        return
+
+    # If both projections exist they must belong to the same N4 run/source.
+    # Treat a mismatch as an unsafe rebind rather than choosing the nicer one.
+    identities = {
+        (record.get("run_id"), record.get("source_sha256"))
+        for record in coverage_records if isinstance(record, dict)
+    }
+    if any(not isinstance(record, dict) for record in coverage_records) or len(identities) != 1:
+        raise N4CoverageGapsError(pending_windows=0)
+    pending = max(_n4_uncovered_windows(record) for record in coverage_records)
+    if pending:
+        raise N4CoverageGapsError(pending_windows=pending)
+
 
 
 class ResumeWorkflowUseCase:
@@ -124,6 +269,10 @@ class ResumeWorkflowUseCase:
     _ERR_NOT_FOUND = "Review item {review_id} not found"
     _ERR_ALREADY_CLAIMED = (
         "Review item {review_id} is already being resumed by another request"
+    )
+    _ERR_CONTRADICTORY_DECISION = (
+        "Review item {review_id} was already {stored} by a human; a {requested} decision cannot "
+        "replace it"
     )
     _ERR_OPERATOR_REQUIRED = (
         "Review item {review_id} needs operator intervention and will not be "
@@ -184,6 +333,7 @@ class ResumeWorkflowUseCase:
         claim_session_factory: Any = None,
         lease_seconds: int = DEFAULT_LEASE_SECONDS,
         fault: Any = None,
+        project_authorizer: ProjectReviewAuthorizer | None = None,
     ) -> None:
         """
         Initialize use case with dependencies.
@@ -204,6 +354,51 @@ class ResumeWorkflowUseCase:
         # named checkpoint; raising from it simulates hard process loss at
         # that exact durability boundary.
         self._fault = fault
+        # S5-02: the ONE per-project authority. Built lazily from the repository's own request-scoped session unless a
+        # caller injects one; with neither, a final decision FAILS CLOSED (ProjectAuthorizationUnavailable).
+        self._project_authorizer = project_authorizer
+
+    async def _require_project_approval(self, review_item: Any, decider: AuthorizedFinalDecider) -> None:
+        """APPROVE_CANDIDATE on the review row's OWN project (read from the row, never from the request)."""
+        authorizer = self._project_authorizer or ProjectReviewAuthorizer.for_repository(self.review_queue_repo)
+        raw = (review_item.metadata or {}).get("project_id")
+        try:
+            project_id = UUID(str(raw)) if raw else None
+        except ValueError:
+            project_id = None
+        await authorizer.require(
+            tenant_id=decider.tenant_id,
+            user_id=decider.user_id,
+            project_id=project_id,
+            capability=ProjectCapability.APPROVE_CANDIDATE,
+        )
+
+    async def _require_reconciled_approval(
+        self, review_item: Any, request: ResumeWorkflowRequest, row_id: UUID
+    ) -> ApprovalAuthority | None:
+        if request.decision is not WorkflowDecision.APPROVE or not isinstance(request.decider, AuthorizedFinalDecider):
+            return None
+        authorizer = self._project_authorizer or ProjectReviewAuthorizer.for_repository(self.review_queue_repo)
+        if not hasattr(authorizer, "session"):  # an injected authorizer without a database (mechanics-only suites)
+            return None
+        # N17_DURABLE / GRAPH_COMPLETED recovery is the SAME human decision.
+        # N17 may have already promoted its artifact to TRUSTED. The ordinary
+        # reconciler selects only PROPOSED artifacts and would reject an
+        # otherwise valid crash-safe retry before acquiring ownership.
+        # A first-time approval remains subject to the full S5-04 ledger gate.
+        durable, saved_authority = await recorded_durable_approval(
+            authorizer,
+            tenant_id=request.decider.tenant_id,
+            user_id=request.decider.user_id,
+            review_row_id=row_id,
+            decision_hash=decision_hash(request.decision.value, request.feedback),
+        )
+        if durable:
+            return saved_authority
+        return await require_reconciled_approval(
+            authorizer, tenant_id=request.decider.tenant_id, user_id=request.decider.user_id,
+            review_row_id=row_id, review_metadata=getattr(review_item, "metadata", None),
+        )
 
     async def _heartbeat_loop(self, ownership: Ownership) -> None:
         """Renew the lease while the graph runs.
@@ -734,8 +929,11 @@ class ResumeWorkflowUseCase:
             ResumeWorkflowResponse with status and message
 
         Raises:
+            FinalDecisionNotAuthorized: no authenticated human decider (checked before ANY state is read)
             ValueError: If review item not found, not pending, or missing checkpoint
         """
+        if not isinstance(request.decider, AuthorizedFinalDecider):
+            raise FinalDecisionNotAuthorized("a final decision needs an authenticated human decider")
         start_time = time.perf_counter()
         decision = request.decision.value
         status = "unknown"
@@ -747,10 +945,25 @@ class ResumeWorkflowUseCase:
                 record_hitl_resume_error("not_found")
                 raise ValueError(self._ERR_NOT_FOUND.format(review_id=review_id))
 
+            # 1b. S5-02: per-project authority, BEFORE any status/replay/contradiction detail is disclosed.
+            await self._require_project_approval(review_item, request.decider)
+
             # 2. Validate review item is in pending status
             if review_item.current_status not in AWAITING_DECISION_STATUSES:
                 # Check if already processed (idempotency)
                 if review_item.current_status in {ReviewStatus.APPROVED, ReviewStatus.REJECTED}:
+                    stored_is_approval = review_item.current_status is ReviewStatus.APPROVED
+                    if stored_is_approval != (request.decision is WorkflowDecision.APPROVE):
+                        # Only the SAME decision is an idempotent replay. The opposite one
+                        # changes nothing and must not be answered as if it had been applied.
+                        record_hitl_resume_error("contradictory_decision")
+                        raise ValueError(
+                            self._ERR_CONTRADICTORY_DECISION.format(
+                                review_id=review_id,
+                                stored=review_item.current_status.value.lower(),
+                                requested=request.decision.value,
+                            )
+                        )
                     status = "already_processed"
                     record_hitl_resume_attempt(decision, status)
                     duration = time.perf_counter() - start_time
@@ -883,6 +1096,16 @@ class ResumeWorkflowUseCase:
                 approve=request.decision == WorkflowDecision.APPROVE,
             )
 
+            # JV1-A15: never acquire a fenced resume operation while any
+            # original N4 section remains uncovered. Rejection remains allowed.
+            require_n4_coverage_ready(
+                review_item, approve=request.decision is WorkflowDecision.APPROVE
+            )
+
+            # S5-04: under enforce, an approval of a candidate-bound analysis review needs a CURRENT, clean
+            # reconciliation of the finding decisions. Refused here -- BEFORE any resume operation exists.
+            authority = await self._require_reconciled_approval(review_item, request, row_id)
+
             ownership, phase, refusal = await acquire(
                 review_row_id=row_id,
                 tenant_id=tenant_id,
@@ -893,6 +1116,7 @@ class ResumeWorkflowUseCase:
                 decision=request.decision.value,
                 feedback=request.feedback,
                 reviewer=request.approved_by,
+                authority=authority.to_json() if authority else None,
                 lease_seconds=self._lease_seconds,
                 session_factory=self._claim_session_factory,
             )
@@ -911,6 +1135,20 @@ class ResumeWorkflowUseCase:
                     phase=phase.value if phase is not None else None,
                     reason=refusal,
                 )
+                if (phase is Phase.FINALIZED_APPROVED and request.decision is WorkflowDecision.REJECT) or (
+                    phase is Phase.FINALIZED_REJECTED and request.decision is WorkflowDecision.APPROVE
+                ):
+                    # A replay repeats the SAME decision. The opposite one is a contradiction: it
+                    # changes nothing, and it must not be answered as if it had been applied
+                    # ("rejected (already completed)" for a review that is approved).
+                    record_hitl_resume_error("contradictory_decision")
+                    raise ValueError(
+                        self._ERR_CONTRADICTORY_DECISION.format(
+                            review_id=review_id,
+                            stored="approved" if phase is Phase.FINALIZED_APPROVED else "rejected",
+                            requested=request.decision.value,
+                        )
+                    )
                 if phase in {Phase.FINALIZED_APPROVED, Phase.FINALIZED_REJECTED}:
                     # Everything durable already landed (e.g. the process
                     # died after finalization but before the HTTP response).
@@ -1064,16 +1302,18 @@ class ResumeWorkflowUseCase:
                 # The attempt's provenance rides along so every
                 # descendant checkpoint, and N17's own write, belong to
                 # exactly this attempt.
-                resumed_state = await graph_app.ainvoke(
-                    Command(
-                        resume={
-                            "decision": request.decision.value,
-                            "feedback": request.feedback,
-                            "resume_provenance": ownership.as_graph_provenance(),
-                        }
-                    ),
-                    resume_config,
-                )
+                # Graph state may contain original document text. Never export it to tracing.
+                with tracing_context(enabled=False, parent=False):
+                    resumed_state = await graph_app.ainvoke(
+                        Command(
+                            resume={
+                                "decision": request.decision.value,
+                                "feedback": request.feedback,
+                                "resume_provenance": ownership.as_graph_provenance(),
+                            }
+                        ),
+                        resume_config,
+                    )
 
                 if self._fault is not None:
                     await self._fault("after_graph_before_terminal_marker")
@@ -1187,6 +1427,10 @@ class ResumeWorkflowUseCase:
         # once-only guarantee as the correction above.
         for commit in trusted_commits:
             await self._enqueue_trusted_project_graph(commit)
+            if request.decision == WorkflowDecision.APPROVE:
+                from src.coherence.application.approved_evaluation import enqueue_after_approval
+
+                await enqueue_after_approval(commit.project_id, commit.tenant_id, commit.binding.artifact_id)
 
         # Record success metrics + audit event
         duration = time.perf_counter() - start_time

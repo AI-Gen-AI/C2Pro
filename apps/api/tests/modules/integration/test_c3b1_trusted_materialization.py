@@ -810,9 +810,9 @@ async def test_risk_alerts_are_qualified_and_existing_reviews_are_untouched(
         )
     assert linked == len(t714._risks("Approved risk"))
     obligation = await _obligation(independent_sessions, tenant.id, binding.artifact_id)
-    assert obligation.materialization_detail["qualifications"] == [
-        materializer.MaterializationQualification.RISK_ALERT_RECONCILIATION_REQUIRED
-    ]
+    # Living alerts: a revision-bound artifact reconciles RISK alerts, so nothing is left open.
+    assert obligation.materialization_detail["qualifications"] == []
+    assert obligation.materialization_detail["alert_reconciliation"]["changes"] == []
 
 
 # ── 12. a PROPOSED revision performs zero canonical writes ───────────────────

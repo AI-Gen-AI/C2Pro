@@ -9,7 +9,7 @@ describe("CoherenceEmptyState", () => {
   it("renders the 'Pending evidence' heading", () => {
     render(<CoherenceEmptyState projectId="proj-1" reason={null} />);
     expect(
-      screen.getByRole("heading", { name: /pending evidence/i }),
+      screen.getByRole("heading", { name: /evidencia pendiente/i }),
     ).toBeInTheDocument();
   });
 
@@ -30,6 +30,16 @@ describe("CoherenceEmptyState", () => {
     expect(screen.getByTestId("empty-state-reason")).toHaveTextContent(
       "insufficient_active_weight",
     );
+  });
+
+  it.each([
+    ["contract_pending_approval", /pendiente de aprobación/i],
+    ["contract_rejected", /se rechazó el contrato/i],
+    ["not_evaluated", /aún no se ha evaluado/i],
+  ])("S3 — %s has its own copy, not the generic upload prompt", (reason, copy) => {
+    render(<CoherenceEmptyState projectId="proj-1" reason={reason} />);
+    expect(screen.getByRole("status")).toHaveTextContent(copy);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/Sube los documentos que faltan para calcular/);
   });
 
   it("never renders the text '0' as a fallback score", () => {

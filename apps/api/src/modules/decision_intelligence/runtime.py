@@ -32,6 +32,7 @@ from src.modules.decision_intelligence.adapters.ports.ingestion_port_adapter imp
 )
 from src.modules.decision_intelligence.adapters.ports.retrieval_port_adapter import (
     RetrievalPortAdapter,
+    ScopedEmbedFn,
 )
 from src.modules.decision_intelligence.application.ports import (
     CoherenceScoringPort,
@@ -152,13 +153,12 @@ def _default_session_provider() -> SessionProvider:
     return _provider
 
 
-def _default_embed_fn() -> EmbedFn:
-    """Return the OpenAI embeddings helper used by the RAG pipeline."""
+def _default_embed_fn() -> ScopedEmbedFn:
+    """Same wire policy as RAG, with the authenticated retrieval scope."""
+    from src.documents.adapters.rag.rag_service import embed_project_rag_query
 
-    from src.documents.adapters.rag.rag_service import _embed_texts
-
-    async def _embed(texts: list[str]) -> list[list[float]]:
-        return await _embed_texts(texts)
+    async def _embed(texts: list[str], tenant_id: UUID, project_id: UUID) -> list[list[float]]:
+        return await embed_project_rag_query(texts, tenant_id=tenant_id, project_id=project_id)
 
     return _embed
 
@@ -179,13 +179,15 @@ def build_decision_intelligence_services(
     """
 
     provider = session_provider or _default_session_provider()
-    embed = embed_fn or _default_embed_fn()
     wrapper = anthropic_wrapper or get_anthropic_wrapper()
     scoring_service = coherence_scoring_service or CoherenceScoringService()
 
     ingestion = IngestionPortAdapter()
     extraction = ExtractionPortAdapter(wrapper=wrapper)
-    retrieval = RetrievalPortAdapter(session_provider=provider, embed_fn=embed)
+    retrieval = RetrievalPortAdapter(
+        session_provider=provider, embed_fn=embed_fn,
+        scoped_embed_fn=_default_embed_fn() if embed_fn is None else None,
+    )
     coherence = CoherenceScoringPortAdapter(service=scoring_service)
     hitl = _SessionFactoryHITLAdapter(session_provider=provider)
 

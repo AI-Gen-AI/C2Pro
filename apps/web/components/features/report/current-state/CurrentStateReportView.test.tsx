@@ -24,12 +24,16 @@ describe("CurrentStateReportView", () => {
     const summary = screen.getByTestId("executive-summary");
     const items = within(summary).getAllByTestId("attention-item");
     expect(items).toHaveLength(3);
-    expect(items[0]).toHaveTextContent("Critical");
-    expect(items[0]).toHaveTextContent("2 open critical or high-severity alert(s).");
-    expect(items[2]).toHaveTextContent("4 review item(s) await a human decision.");
+    expect(items[0]).toHaveTextContent("Crítico");
+    expect(items[0]).toHaveTextContent(
+      "2 open critical or high-severity alert(s).",
+    );
+    expect(items[2]).toHaveTextContent(
+      "4 review item(s) await a human decision.",
+    );
   });
 
-  it("says plainly when nothing needs attention", () => {
+  it("says plainly when nothing needs attention, only when nothing was left unevaluated", () => {
     const report = buildCurrentStateReport();
     const summary = report.sections.executive_summary;
     renderReport({
@@ -38,26 +42,74 @@ describe("CurrentStateReportView", () => {
         ...report.sections,
         executive_summary: {
           ...summary,
-          data: summary.data ? { ...summary.data, attention_items: [] } : summary.data,
+          data: summary.data
+            ? {
+                ...summary.data,
+                attention_items: [],
+                not_modeled_section_keys: [],
+                unavailable_section_keys: [],
+                error_section_keys: [],
+                awaiting_analysis_document_count: 0,
+              }
+            : summary.data,
+        },
+        coherence: {
+          ...report.sections.coherence,
+          data: report.sections.coherence.data
+            ? {
+                ...report.sections.coherence.data,
+                score: 87,
+                missing_dimensions: [],
+              }
+            : report.sections.coherence.data,
         },
       },
     });
     expect(screen.getByTestId("executive-summary")).toHaveTextContent(
-      "Nothing requires attention in the data that is available.",
+      "Con los datos disponibles, nada requiere atención.",
+    );
+  });
+
+  it("never calls an empty attention list clean while parts of the project were not evaluated", () => {
+    const report = buildCurrentStateReport();
+    const summary = report.sections.executive_summary;
+    renderReport({
+      ...report,
+      sections: {
+        ...report.sections,
+        executive_summary: {
+          ...summary,
+          data: summary.data
+            ? {
+                ...summary.data,
+                attention_items: [],
+                not_modeled_section_keys: ["coherence"],
+              }
+            : summary.data,
+        },
+      },
+    });
+    expect(screen.getByTestId("attention-not-evaluated")).toHaveTextContent(
+      /NO es un resultado limpio/,
+    );
+    expect(screen.getByTestId("executive-summary")).not.toHaveTextContent(
+      "Nada requiere atención",
     );
   });
 
   it("states which domains the report does not cover", () => {
     renderReport();
     const summary = screen.getByTestId("executive-summary");
-    expect(summary).toHaveTextContent("Not modeled yet: Risks, Obligations, Schedule");
-    expect(summary).toHaveTextContent("Could not load: WBS");
+    expect(summary).toHaveTextContent(
+      "Aún no modelado: Riesgos, Obligaciones, Cronograma",
+    );
+    expect(summary).toHaveTextContent("No se pudo cargar: Desglose (WBS)");
   });
 
   it("explains a document count whose processing status is only partially known", () => {
     renderReport();
     expect(screen.getByTestId("executive-summary")).toHaveTextContent(
-      "45 uploaded (document status partially loaded)",
+      "45 subidos (estado de los documentos cargado parcialmente)",
     );
   });
 
@@ -67,31 +119,47 @@ describe("CurrentStateReportView", () => {
     expect(header).toHaveTextContent("Hospital North");
     expect(header).toHaveTextContent(formatDate("2026-09-13T12:00:00Z"));
     expect(header).toHaveTextContent("a3f1c9d2e4b5");
-    expect(header).toHaveTextContent("same fingerprint means the same state");
+    expect(header).toHaveTextContent("la misma huella significa el mismo estado");
   });
 
   it("gives every section a navigable heading", () => {
     renderReport();
-    expect(screen.getByRole("heading", { level: 3, name: "Budget" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Awaiting decision" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Evidence quality" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Presupuesto" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Pendientes de decisión" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Calidad de la evidencia" }),
+    ).toBeInTheDocument();
   });
 
   it("renders not-modeled domains with their reason and no data", () => {
     renderReport();
     for (const key of ["risks", "obligations", "schedule"]) {
       const card = section(key);
-      expect(within(card).getByTestId("section-status")).toHaveTextContent("Not modeled yet");
-      expect(within(card).getByTestId("section-reason")).not.toBeEmptyDOMElement();
+      expect(within(card).getByTestId("section-status")).toHaveTextContent(
+        "Aún no modelado",
+      );
+      expect(
+        within(card).getByTestId("section-reason"),
+      ).not.toBeEmptyDOMElement();
     }
-    expect(section("risks")).toHaveTextContent("Risk-type findings are reported under Alerts");
+    expect(section("risks")).toHaveTextContent(
+      "Risk-type findings are reported under Alerts",
+    );
   });
 
   it("renders a failed source as could-not-load, not as empty", () => {
     renderReport();
     const card = section("wbs");
-    expect(within(card).getByTestId("section-status")).toHaveTextContent("Could not load");
-    expect(card).toHaveTextContent("This source could not be read when the report was generated.");
+    expect(within(card).getByTestId("section-status")).toHaveTextContent(
+      "No se pudo cargar",
+    );
+    expect(card).toHaveTextContent(
+      "This source could not be read when the report was generated.",
+    );
   });
 
   it("shows the six canonical Health categories honestly, never an unknown as zero", () => {
@@ -106,50 +174,74 @@ describe("CurrentStateReportView", () => {
       "LEGAL",
       "QUALITY",
     ]);
-    expect(card).toHaveTextContent("Unknown / Insufficient evidence");
+    expect(card).toHaveTextContent("Desconocido / evidencia insuficiente");
     expect(card).not.toHaveTextContent("0%");
-    expect(card).toHaveTextContent("budget / bill of quantities (BoQ) not detected");
-    expect(card).toHaveTextContent("Upload the budget or bill of quantities (BoQ) to assess BUDGET.");
+    expect(card).toHaveTextContent(
+      "budget / bill of quantities (BoQ) not detected",
+    );
+    expect(card).toHaveTextContent(
+      "Upload the budget or bill of quantities (BoQ) to assess BUDGET.",
+    );
     expect(card).not.toHaveTextContent(/composite/i);
   });
 
   it("shows every section's evidence tier visibly", () => {
     renderReport();
-    expect(within(section("documents")).getByTestId("evidence-tier")).toHaveTextContent("Source document record");
-    expect(within(section("stakeholders")).getByTestId("evidence-tier")).toHaveTextContent("Weak source link");
-    expect(within(section("budget")).getByTestId("evidence-tier")).toHaveTextContent("No source link");
-    expect(within(section("budget")).getByTestId("evidence-note")).toHaveTextContent(
+    expect(
+      within(section("documents")).getByTestId("evidence-tier"),
+    ).toHaveTextContent("Registro del documento de origen");
+    expect(
+      within(section("stakeholders")).getByTestId("evidence-tier"),
+    ).toHaveTextContent("Vínculo débil con la fuente");
+    expect(
+      within(section("budget")).getByTestId("evidence-tier"),
+    ).toHaveTextContent("Sin vínculo con la fuente");
+    expect(
+      within(section("budget")).getByTestId("evidence-note"),
+    ).toHaveTextContent(
       "Budget items record no source document or clause reference",
     );
   });
 
   it("says when a source records no timestamp instead of inventing one", () => {
     renderReport();
-    expect(within(section("budget")).getByTestId("section-source")).toHaveTextContent(
-      "Source records carry no timestamp",
-    );
-    expect(within(section("documents")).getByTestId("section-source")).toHaveTextContent(
-      `As of ${formatDateTime("2026-09-12T08:00:00Z")}`,
-    );
+    expect(
+      within(section("budget")).getByTestId("section-source"),
+    ).toHaveTextContent("Los registros de origen no tienen fecha");
+    expect(
+      within(section("documents")).getByTestId("section-source"),
+    ).toHaveTextContent(`A fecha de ${formatDateTime("2026-09-12T08:00:00Z")}`);
   });
 
   it("does not present unrecorded spend or remaining budget as fact", () => {
     renderReport();
     const card = section("budget");
-    expect(card).toHaveTextContent("€1,250.50");
-    expect(within(card).getByTestId("budget-spend")).toHaveTextContent("No spend recorded");
-    expect(within(card).getByTestId("budget-spend")).not.toHaveTextContent("€0.00");
-    expect(within(card).getByTestId("budget-remaining")).toHaveTextContent("Not shown");
-    expect(card).toHaveTextContent("Currency is the system default");
+    expect(card).toHaveTextContent("1250,50 €");
+    expect(within(card).getByTestId("budget-spend")).toHaveTextContent(
+      "Gasto no disponible / desconocido",
+    );
+    expect(within(card).getByTestId("budget-spend")).not.toHaveTextContent(
+      "€0.00",
+    );
+    expect(within(card).getByTestId("budget-remaining")).toHaveTextContent(
+      "No se muestra",
+    );
+    expect(card).toHaveTextContent("Currency is configured on the project");
   });
 
   it("marks partial counts instead of presenting them as complete", () => {
     renderReport();
-    expect(within(section("documents")).getByTestId("partial-note")).toHaveTextContent(
-      "Counts cover the documents that could be loaded, not all 45",
+    expect(
+      within(section("documents")).getByTestId("partial-note"),
+    ).toHaveTextContent(
+      "Los recuentos cubren los documentos que se pudieron cargar, no los 45",
     );
-    expect(within(section("stakeholders")).getByTestId("key-players")).toHaveTextContent("Unknown");
-    expect(within(section("hitl")).getByTestId("hitl-overdue")).toHaveTextContent("Unknown");
+    expect(
+      within(section("stakeholders")).getByTestId("key-players"),
+    ).toHaveTextContent("Desconocido");
+    expect(
+      within(section("hitl")).getByTestId("hitl-overdue"),
+    ).toHaveTextContent("Desconocido");
   });
 
   it("flags overdue alerts and shows their evidence link strength", () => {
@@ -157,22 +249,26 @@ describe("CurrentStateReportView", () => {
     const card = section("alerts");
     const rows = within(card).getAllByTestId("alert-row");
     expect(rows[0]).toHaveTextContent("Penalty clause conflicts with schedule");
-    expect(rows[0]).toHaveTextContent("Overdue");
-    expect(rows[0]).toHaveTextContent("Strong source link");
-    expect(rows[1]).not.toHaveTextContent("Overdue");
-    expect(rows[1]).toHaveTextContent("No source link");
+    expect(rows[0]).toHaveTextContent("Vencida");
+    expect(rows[0]).toHaveTextContent("Vínculo sólido con la fuente");
+    expect(rows[1]).not.toHaveTextContent("Vencida");
+    expect(rows[1]).toHaveTextContent("Sin vínculo con la fuente");
   });
 
   it("surfaces RACI accountability gaps", () => {
     renderReport();
-    expect(section("raci")).toHaveTextContent("1 task(s) without an accountable party");
+    expect(section("raci")).toHaveTextContent(
+      "1 tarea(s) sin responsable final",
+    );
   });
 
   it("summarizes evidence quality for every section", () => {
     renderReport();
     const table = screen.getByTestId("evidence-quality");
-    expect(within(table).getAllByTestId("evidence-quality-row")).toHaveLength(13);
-    expect(table).toHaveTextContent("Stakeholders");
+    expect(within(table).getAllByTestId("evidence-quality-row")).toHaveLength(
+      13,
+    );
+    expect(table).toHaveTextContent("Partes interesadas");
     expect(within(table).getAllByRole("columnheader")).toHaveLength(4);
   });
 
@@ -186,20 +282,48 @@ describe("CurrentStateReportView", () => {
         budget: {
           ...budget,
           data: budget.data
-            ? { ...budget.data, spent_amount: "400", spend_recorded: true, remaining_budget: null }
+            ? {
+                ...budget.data,
+                spent_amount: "400",
+                spend_recorded: true,
+                remaining_budget: null,
+              }
             : budget.data,
         },
       },
     });
     const spend = within(section("budget")).getByTestId("budget-spend");
-    expect(spend).toHaveTextContent("€400.00");
-    expect(spend).not.toHaveTextContent("No spend recorded");
-    expect(within(section("budget")).getByTestId("budget-remaining")).toHaveTextContent("Not shown");
+    expect(spend).toHaveTextContent("400,00 €");
+    expect(spend).not.toHaveTextContent("Gasto no disponible / desconocido");
+    expect(
+      within(section("budget")).getByTestId("budget-remaining"),
+    ).toHaveTextContent("No se muestra");
   });
 
   it("cites the health snapshot the section was projected from", () => {
     renderReport();
-    expect(within(section("health")).getByTestId("section-source")).toHaveTextContent("snapshot 7e1d2c3b");
+    expect(
+      within(section("health")).getByTestId("section-source"),
+    ).toHaveTextContent("instantánea 7e1d2c3b");
+  });
+
+  it("shows which revision is trusted and which one still awaits approval, with hashes", () => {
+    renderReport();
+    const documents = within(section("documents"));
+    expect(documents.getByTestId("document-trusted-revision")).toHaveAttribute(
+      "data-blob-hash",
+      "a".repeat(64),
+    );
+    expect(
+      documents.getByTestId("document-trusted-revision"),
+    ).toHaveTextContent("Versión de confianza 1");
+    expect(documents.getByTestId("document-pending-revision")).toHaveAttribute(
+      "data-blob-hash",
+      "b".repeat(64),
+    );
+    expect(
+      documents.getByTestId("document-pending-revision"),
+    ).toHaveTextContent("pendiente de aprobación");
   });
 
   it("labels documents by lifecycle, keeping analyzed, awaiting analysis and parsed apart", () => {
@@ -214,19 +338,26 @@ describe("CurrentStateReportView", () => {
           data: documents.data
             ? {
                 ...documents.data,
-                by_lifecycle_status: { analyzed: 12, analysis_pending: 5, parsed: 3, uploaded: 3, processing: 1, error: 2 },
+                by_lifecycle_status: {
+                  analyzed: 12,
+                  analysis_pending: 5,
+                  parsed: 3,
+                  uploaded: 3,
+                  processing: 1,
+                  error: 2,
+                },
               }
             : documents.data,
         },
       },
     });
     const card = section("documents");
-    expect(card).toHaveTextContent("Contract · Analyzed");
-    expect(card).toHaveTextContent("Analyzed: 12");
-    expect(card).toHaveTextContent("Analysis pending: 5");
-    expect(card).toHaveTextContent("Parsed: 3");
-    expect(card).toHaveTextContent("Uploaded: 3");
-    expect(card).toHaveTextContent("Processing: 1");
+    expect(card).toHaveTextContent("Contrato · Analizado");
+    expect(card).toHaveTextContent("Analizado: 12");
+    expect(card).toHaveTextContent("Análisis pendiente: 5");
+    expect(card).toHaveTextContent("Leído: 3");
+    expect(card).toHaveTextContent("Subido: 3");
+    expect(card).toHaveTextContent("En proceso: 1");
     expect(card).toHaveTextContent("Error: 2");
     expect(card).not.toHaveTextContent("Processed");
     expect(card).not.toHaveTextContent("Queued");
@@ -242,13 +373,20 @@ describe("CurrentStateReportView", () => {
         executive_summary: {
           ...summary,
           data: summary.data
-            ? { ...summary.data, document_count: 20, analyzed_document_count: 12, awaiting_analysis_document_count: 8 }
+            ? {
+                ...summary.data,
+                document_count: 20,
+                analyzed_document_count: 12,
+                awaiting_analysis_document_count: 8,
+              }
             : summary.data,
         },
       },
     });
     const card = screen.getByTestId("executive-summary");
-    expect(card).toHaveTextContent("20 uploaded · 12 analyzed · 8 awaiting analysis");
+    expect(card).toHaveTextContent(
+      "20 subidos · 12 analizados · 8 pendientes de análisis",
+    );
     expect(card).not.toHaveTextContent("processed");
   });
 
@@ -264,7 +402,8 @@ describe("CurrentStateReportView", () => {
           source_domain: "wbs",
           source_as_of: null,
           evidence_tier: "unlinked",
-          evidence_note: "Some WBS items record no source document or clause. WBS items record no timestamps.",
+          evidence_note:
+            "Some WBS items record no source document or clause. WBS items record no timestamps.",
           data: {
             authority_state: "LEGACY_UNGOVERNED",
             approved: false,
@@ -295,7 +434,11 @@ describe("CurrentStateReportView", () => {
               },
             ],
             truncated: false,
-            evidence_breakdown: { strong_linked: 1, weak_linked: 0, unlinked: 2 },
+            evidence_breakdown: {
+              strong_linked: 1,
+              weak_linked: 0,
+              unlinked: 2,
+            },
           },
         },
       },
@@ -303,15 +446,258 @@ describe("CurrentStateReportView", () => {
     const card = section("wbs");
     // PC-2a.3: a legacy WBS is shown, explicitly unapproved
     expect(within(card).getByTestId("wbs-scope")).toHaveTextContent(
-      "Unapproved / Legacy WBS · not approved project scope",
+      "Unapproved / Legacy WBS · alcance del proyecto sin aprobar",
     );
-    expect(card).toHaveTextContent("3 item(s) · 1 top-level · 2 leaf · deepest level 2");
+    expect(card).toHaveTextContent(
+      "3 elemento(s) · 1 de primer nivel · 2 finales · nivel máximo 2",
+    );
     expect(within(card).getByTestId("wbs-coverage")).toHaveTextContent(
-      "1 of 3 with a budget · 0 of 3 with planned start and end",
+      "1 de 3 con presupuesto · 0 de 3 con fecha de inicio y fin previstas",
     );
     expect(card).toHaveTextContent("Harbour Extension");
-    expect(card).toHaveTextContent("Deliverable · Strong source link");
-    expect(within(card).getByTestId("section-source")).toHaveTextContent("Source records carry no timestamp");
+    expect(card).toHaveTextContent("Deliverable · Vínculo sólido con la fuente");
+    expect(within(card).getByTestId("section-source")).toHaveTextContent(
+      "Los registros de origen no tienen fecha",
+    );
+  });
+
+  it("shows each provisional discrepancy with separate quote-revision and XLSX-row links", () => {
+    const report = buildCurrentStateReport();
+    const documentId = "11111111-1111-4111-8111-111111111111";
+    const rowId = "22222222-2222-4222-8222-222222222222";
+    const revQuote = "33333333-3333-4333-8333-333333333333";
+    const revRow = "44444444-4444-4444-8444-444444444444";
+    const withEvidence = {
+      ...report,
+      sections: {
+        ...report.sections,
+        source_discrepancies: {
+          status: "available",
+          status_reason: null,
+          source_domain: "project_graph",
+          source_as_of: "2026-11-04T21:30:00Z",
+          source_ref: "event-1",
+          evidence_tier: "weak_linked",
+          evidence_note: "Provisional, not scored.",
+          data: {
+            items: [
+              {
+                rule_id: "DET-CRS-SCHDEAD",
+                summary: "Schedule ends after contractual date by 92 days",
+                state: "PROVISIONAL",
+                scored: false,
+                requires_human_review: true,
+                compared_values: {
+                  overrun_days: 92,
+                  planned_finish: "2027-09-30",
+                },
+                sources: [
+                  {
+                    role: "verified_document_quote",
+                    document_id: documentId,
+                    revision_id: revQuote,
+                    source_locator: "verified-quote:abcdef123",
+                    source_quote:
+                      "The contractual completion date is 2027-06-30.",
+                    source_quote_sha256: "a".repeat(64),
+                  },
+                  {
+                    role: "original_source_row",
+                    family: "schedule",
+                    document_id: rowId,
+                    revision_id: revRow,
+                    source_locator: "Schedule!4",
+                    blob_sha256: "b".repeat(64),
+                    unit_sha256: "c".repeat(64),
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as CurrentStateReport;
+    renderReport(withEvidence);
+    const card = section("source_discrepancies");
+    expect(within(card).getByTestId("section-status")).toHaveTextContent(
+      "Disponible",
+    );
+    expect(card).toHaveTextContent("Provisional");
+    expect(card).toHaveTextContent("ni líneas base aprobadas de presupuesto o cronograma");
+    expect(card).toHaveTextContent("92 days");
+    expect(card).toHaveTextContent(
+      `localizador verified-quote:abcdef123 · huella ${"a".repeat(64)}`,
+    );
+    expect(within(card).getAllByTestId("source-discrepancy-item")).toHaveLength(
+      1,
+    );
+    const links = within(card).getAllByTestId(
+      "source-discrepancy-evidence-link",
+    );
+    expect(links).toHaveLength(2);
+    expect(links[0].getAttribute("href")).toBe(
+      `/projects/${report.project.id}/evidence?documentId=${documentId}&revisionId=${revQuote}`,
+    );
+    expect(links[1].getAttribute("href")).toBe(
+      `/projects/${report.project.id}/evidence?documentId=${rowId}&revisionId=${revRow}&locator=Schedule!4&expectedHash=${"b".repeat(64)}`,
+    );
+    expect(card).toHaveTextContent("No se garantiza que la cita aparezca resaltada");
+  });
+
+  it("does not invent a second evidence link when a compared source is incomplete", () => {
+    const report = buildCurrentStateReport();
+    const withMissingSource = {
+      ...report,
+      sections: {
+        ...report.sections,
+        source_discrepancies: {
+          status: "available",
+          status_reason: null,
+          source_domain: "project_graph",
+          source_as_of: "2026-11-04T21:30:00Z",
+          source_ref: "event-1",
+          evidence_tier: "weak_linked",
+          evidence_note: "Provisional, not scored.",
+          data: {
+            items: [
+              {
+                rule_id: "DET-CRS-BUDGET",
+                summary: "A value differs between two sources",
+                state: "PROVISIONAL",
+                scored: false,
+                requires_human_review: true,
+                compared_values: { delta: "reported by source data" },
+                sources: [
+                  {
+                    role: "verified_document_quote",
+                    document_id: "document-a",
+                    revision_id: "revision-a",
+                    source_locator: "clause 3",
+                    source_quote_sha256: "a".repeat(64),
+                  },
+                  {
+                    role: "original_source_row",
+                    document_id: "document-b",
+                    revision_id: null,
+                    source_locator: "Budget!5",
+                    blob_sha256: "b".repeat(64),
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as CurrentStateReport;
+
+    renderReport(withMissingSource);
+    const card = section("source_discrepancies");
+    expect(
+      within(card).getAllByTestId("source-discrepancy-evidence-link"),
+    ).toHaveLength(1);
+    expect(
+      within(card).getByTestId("source-discrepancy-unverified-source"),
+    ).toHaveTextContent(
+      "Fuente sin verificar: esta comparación aún no tiene dos fuentes vinculadas a una versión, un localizador y una huella.",
+    );
+    expect(card).toHaveTextContent(
+      "Siguiente paso: localizar y verificar la fuente que falta",
+    );
+    expect(card).not.toHaveTextContent("revision null");
+  });
+
+  it("keeps a null coherence score as NOT EVALUATED rather than normalizing it to zero", () => {
+    const report = buildCurrentStateReport();
+    const summary = report.sections.executive_summary;
+    renderReport({
+      ...report,
+      sections: {
+        ...report.sections,
+        executive_summary: {
+          ...summary,
+          data: summary.data
+            ? {
+                ...summary.data,
+                attention_items: [],
+                not_modeled_section_keys: [],
+                unavailable_section_keys: [],
+                error_section_keys: [],
+                awaiting_analysis_document_count: 0,
+              }
+            : summary.data,
+        },
+      },
+    });
+    const card = section("coherence");
+    expect(card).toHaveTextContent("Índice: SIN EVALUAR");
+    expect(card).not.toHaveTextContent("Índice: 0");
+    expect(card).not.toHaveTextContent("0%");
+    expect(screen.getByTestId("attention-not-evaluated")).toHaveTextContent(
+      "una coherencia incompleta",
+    );
+  });
+
+  it("does not invent discrepancy findings when an older backend omits the section", () => {
+    renderReport();
+    expect(
+      screen.queryByTestId("section-source_discrepancies"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not invent decision proposals when an older backend omits the section", () => {
+    const report = buildCurrentStateReport();
+    expect(report.sections.decision_proposals).toBeUndefined();
+    renderReport(report);
+    expect(
+      screen.queryByTestId("section-decision_proposals"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("current-state-decision-proposals"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders a decision proposal whose optional status is absent without inventing one", () => {
+    const report = buildCurrentStateReport();
+    const sourceDocumentId = "55555555-5555-4555-8555-555555555555";
+    const sourceRevisionId = "66666666-6666-4666-8666-666666666666";
+    const withDecision: CurrentStateReport = {
+      ...report,
+      sections: {
+        ...report.sections,
+        decision_proposals: {
+          status: "available",
+          status_reason: null,
+          source_domain: "analysis",
+          source_as_of: null,
+          evidence_tier: "weak_linked",
+          evidence_note: null,
+          data: {
+            items: [
+              {
+                analysis_id: "77777777-7777-4777-8777-777777777777",
+                document_id: sourceDocumentId,
+                revision_id: sourceRevisionId,
+                source_document_id: sourceDocumentId,
+                source_revision_id: sourceRevisionId,
+                title: "Clarify liquidated damages cap",
+                proposed_action: "Request a capped LD clause",
+                priority_proposal: "high",
+              },
+            ],
+          },
+        },
+      },
+    };
+    renderReport(withDecision);
+    const card = section("decision_proposals");
+    const list = within(card).getByTestId("current-state-decision-proposals");
+    expect(list).toHaveTextContent("Clarify liquidated damages cap · high");
+    expect(list).toHaveTextContent("Request a capped LD clause");
+    expect(list).toHaveTextContent(
+      "Origen verificado",
+    );
+    expect(list).not.toHaveTextContent("PROPOSED_REQUIRES_HUMAN_REVIEW");
+    expect(list).not.toHaveTextContent("undefined");
   });
 
   it("renders an empty section with its reason", () => {
@@ -333,8 +719,14 @@ describe("CurrentStateReportView", () => {
     };
     renderReport(emptyAlerts);
     const card = section("alerts");
-    expect(within(card).getByTestId("section-status")).toHaveTextContent("Nothing recorded");
-    expect(card).toHaveTextContent("No alerts have been raised for this project.");
-    expect(within(card).getByTestId("evidence-tier")).toHaveTextContent("No data to assess");
+    expect(within(card).getByTestId("section-status")).toHaveTextContent(
+      "Sin registros",
+    );
+    expect(card).toHaveTextContent(
+      "No alerts have been raised for this project.",
+    );
+    expect(within(card).getByTestId("evidence-tier")).toHaveTextContent(
+      "Sin datos para evaluar",
+    );
   });
 });

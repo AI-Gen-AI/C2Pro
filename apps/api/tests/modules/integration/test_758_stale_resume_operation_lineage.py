@@ -62,7 +62,7 @@ from src.analysis.application.persist_resume_analysis import (
     ResumeProvenance,
     persist_resume_analysis_atomically,
 )
-from src.analysis.domain.contracts import DocumentArtifact
+from src.analysis.domain.contracts import DocumentArtifact, RiskItem
 from src.analysis.domain.trust import TrustState
 from src.core import checkpoint_lineage, resume_lineage
 from src.core import processing_authority as pa
@@ -191,6 +191,16 @@ def _build_real_graph(saver: AsyncPostgresSaver) -> Any:
     return g.compile(checkpointer=saver)
 
 
+_FIXTURE_CLAUSE = "Completion after the agreed date incurs liquidated damages."
+
+
+def _fixture_risk() -> RiskItem:
+    return RiskItem(
+        title="Synthetic lineage test risk", description="Delay damages",
+        source_quote=_FIXTURE_CLAUSE, source_quote_status="VERIFIED",
+    )
+
+
 def _initial_state(document_id: UUID, project_id: UUID, tenant_id: UUID, thread_id: str):
     return {
         "project_id": str(project_id),
@@ -198,12 +208,12 @@ def _initial_state(document_id: UUID, project_id: UUID, tenant_id: UUID, thread_
         "tenant_id": str(tenant_id),
         "thread_id": thread_id,
         "doc_type": "contract",
-        "document_text": "",
+        "document_text": _FIXTURE_CLAUSE,
         "retry_count": 0,
         "confidence_score": 0.0,
         "critique_notes": "",
         "messages": [],
-        "extracted_risks": [],
+        "extracted_risks": [_fixture_risk().model_dump(mode="json")],
         "extracted_wbs": [],
         "coherence_score": 90,
         "coherence_breakdown": {"overall": 90},
@@ -296,7 +306,9 @@ async def _arrange(
     # exercise lineage/recovery races, not candidate-readiness, so reproduce
     # that real precondition here instead of bypassing the trust gate.
     await SqlAlchemyDocumentArtifactRepository(db).save(
-        DocumentArtifact(document_id=str(document_id), doc_type="contract"),
+        DocumentArtifact(
+            document_id=str(document_id), doc_type="contract", extracted_risks=[_fixture_risk()]
+        ),
         project_id=project_id,
         tenant_id=tenant_id,
         trust_state=TrustState.PROPOSED,

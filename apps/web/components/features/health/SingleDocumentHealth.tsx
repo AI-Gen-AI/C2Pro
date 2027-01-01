@@ -5,8 +5,8 @@
  *
  * Answers four questions for one uploaded contract: what do I know, what evidence
  * supports it, what is missing, what should I do next. It reads the Health contract
- * published by #581 through the GENERATED client only — there is no second Health API
- * and no parallel data shape.
+ * published by #581 through the generated client, with the additive risk
+ * coverage metadata from #1433.
  *
  * Two product invariants are enforced here, in the render, not merely documented:
  *
@@ -41,6 +41,9 @@ import {
   type HealthVector,
 } from "@/lib/api/generated/models";
 import { useGetProjectHealthApiV1ProjectsProjectIdHealthGet } from "@/lib/api/generated/project-health/project-health";
+import { RiskCoverageSummary, type HealthVectorWithRiskCoverage } from "./RiskCoverageSummary";
+import { HealthB10Dimensions } from "./HealthB10Dimensions";
+import { projectHealthB10 } from "./health-b10-adapter";
 
 const CATEGORY_ORDER: CoherenceCategory[] = [
   CoherenceCategory.SCOPE,
@@ -51,7 +54,16 @@ const CATEGORY_ORDER: CoherenceCategory[] = [
   CoherenceCategory.QUALITY,
 ];
 
-const UNKNOWN_LABEL = "Unknown / Insufficient evidence";
+const UNKNOWN_LABEL = "Desconocido / evidencia insuficiente";
+
+const CATEGORY_LABELS: Record<string, string> = {
+  SCOPE: "Alcance",
+  BUDGET: "Presupuesto",
+  TIME: "Plazo",
+  TECHNICAL: "Técnico",
+  LEGAL: "Legal",
+  QUALITY: "Calidad",
+};
 
 /** Emitted by the contract scorer only when a coherence subscore was available. */
 export const COHERENCE_SUBSCORE_EVIDENCE_REF = "project-coherence-subscore";
@@ -103,10 +115,10 @@ function GranularityDisclosure({
 }) {
   const text =
     granularity === EvidenceGranularity.clause
-      ? "Evidence is clause-level: each reference below points at a specific clause of the document."
+      ? "La evidencia es por cláusula: cada referencia de abajo apunta a una cláusula concreta del documento."
       : granularity === EvidenceGranularity.document
-        ? "Evidence is whole-document only: this document was not segmented into clauses, so references identify the document rather than a specific clause."
-        : "Evidence granularity was not reported for this analysis.";
+        ? "La evidencia es solo del documento completo: no se dividió en cláusulas, así que las referencias señalan el documento y no una cláusula concreta."
+        : "Este análisis no indica el nivel de detalle de la evidencia.";
 
   return (
     <p data-testid="health-granularity" className="text-sm text-muted-foreground">
@@ -142,16 +154,16 @@ function EvidenceLinks({
         {documentId ? (
           <Link
             data-testid="health-evidence-link"
-            href={`/projects/${projectId}/evidence?documentId=${documentId}`}
+            href={`/projects/${projectId}/evidence?documentId=${encodeURIComponent(documentId)}&origin=health`}
             className={EVIDENCE_LINK_CLASS}
           >
             <FileText className="h-3 w-3" aria-hidden="true" />
-            View document evidence
+            Ver la evidencia del documento
           </Link>
         ) : (
           <span className={EVIDENCE_UNAVAILABLE_CLASS}>
             <FileText className="h-3 w-3" aria-hidden="true" />
-            Document evidence (unavailable)
+            Evidencia del documento (no disponible)
           </span>
         )}
       </div>
@@ -166,16 +178,16 @@ function EvidenceLinks({
             key={clauseId}
             data-testid="health-evidence-link"
             data-clause-id={clauseId}
-            href={`/projects/${projectId}/evidence?documentId=${documentId}&highlightId=${clauseId}`}
+            href={`/projects/${projectId}/evidence?documentId=${encodeURIComponent(documentId)}&highlightId=${encodeURIComponent(clauseId)}&origin=health`}
             className={EVIDENCE_LINK_CLASS}
           >
             <FileText className="h-3 w-3" aria-hidden="true" />
-            View supporting clause #{index + 1}
+            Ver cláusula de apoyo n.º {index + 1}
           </Link>
         ) : (
           <span key={clauseId} className={EVIDENCE_UNAVAILABLE_CLASS}>
             <FileText className="h-3 w-3" aria-hidden="true" />
-            Supporting clause #{index + 1} (unavailable)
+            Cláusula de apoyo n.º {index + 1} (no disponible)
           </span>
         ),
       )}
@@ -205,7 +217,7 @@ function CategoryTile({
       className="rounded-lg border bg-card p-4"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{assessment.category}</h3>
+        <h3 className="text-sm font-semibold text-foreground">{CATEGORY_LABELS[assessment.category] ?? assessment.category}</h3>
         {/* Textual state, never colour alone (a11y). */}
         <span
           data-testid="health-state"
@@ -215,12 +227,12 @@ function CategoryTile({
               : "text-xs font-medium text-amber-700 dark:text-amber-400"
           }
         >
-          {isPresent ? "Evidence found" : UNKNOWN_LABEL}
+          {isPresent ? "Evidencia encontrada" : UNKNOWN_LABEL}
         </span>
       </div>
 
       <p className="mt-2 text-xs text-muted-foreground">
-        Supporting clauses:{" "}
+        Cláusulas de apoyo:{" "}
         <span data-testid="health-evidence-count" className="font-mono text-foreground">
           {evidenceIds.length || assessment.evidence_count || 0}
         </span>
@@ -247,7 +259,7 @@ function CategoryTile({
 
       {missingData.length > 0 && (
         <p data-testid="health-missing-data" className="mt-2 text-xs text-muted-foreground">
-          Missing: {missingData.join(", ")}
+          Falta: {missingData.join(", ")}
         </p>
       )}
 
@@ -268,11 +280,10 @@ function CrossFindings({ findings }: { findings: FindingSignal[] }) {
   return (
     <div data-testid="health-cross-findings" className="rounded-lg border bg-card p-4">
       <h3 className="text-sm font-semibold text-foreground">
-        Cross-dimensional findings
+        Hallazgos entre dimensiones
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        These span two dimensions, so they are reported separately rather than attributed
-        to a single category.
+        Afectan a dos dimensiones, por eso se muestran aparte y no se asignan a una sola categoría.
       </p>
       <ul className="mt-2 space-y-1">
         {findings.map((finding, index) => (
@@ -287,9 +298,9 @@ function CrossFindings({ findings }: { findings: FindingSignal[] }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <Card role="region" aria-label="Document health">
+    <Card role="region" aria-label="Salud del documento">
       <CardHeader>
-        <CardTitle className="text-sm font-semibold">Document health</CardTitle>
+        <CardTitle className="text-sm font-semibold">Salud del documento</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
     </Card>
@@ -297,15 +308,17 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export function SingleDocumentHealth({ projectId }: { projectId: string }) {
-  const { data, isLoading, isError, error } =
-    useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId);
+  const { data: response, isLoading, isFetching, isPaused, isError, error } =
+    // Health is derived from decisions made elsewhere (an approved revision), so it is revalidated
+    // every time the view opens instead of trusting a copy cached for minutes.
+    useGetProjectHealthApiV1ProjectsProjectIdHealthGet(projectId, { query: { refetchOnMount: "always" } });
 
   if (isLoading) {
     return (
       <Shell>
         <p data-testid="health-loading" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Loading document health…
+          Cargando la salud del documento…
         </p>
       </Shell>
     );
@@ -319,7 +332,7 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
         <Shell>
           <p data-testid="health-not-found" className="flex items-center gap-2 text-sm text-muted-foreground">
             <FileQuestion className="h-4 w-4" aria-hidden="true" />
-            This project was not found, or it belongs to another organisation.
+            No se encontró este proyecto o pertenece a otra organización.
           </p>
         </Shell>
       );
@@ -328,22 +341,51 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
       <Shell>
         <p data-testid="health-error" className="flex items-center gap-2 text-sm text-muted-foreground">
           <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-          Document health could not be loaded. This is a loading failure, not a finding —
-          no conclusion should be drawn from it.
+          No se pudo cargar la salud del documento. Es un fallo de carga, no un resultado:
+          no debe sacarse ninguna conclusión de ello.
         </p>
       </Shell>
     );
   }
 
+  const documentHealth = <VerifiedDocumentHealth data={response} projectId={projectId} />;
+  const b10 = projectHealthB10(response, projectId);
+  if (b10.kind === "absent") return documentHealth;
+
+  return (
+    <div className="space-y-5">
+      {isFetching || isPaused ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {isPaused
+            ? "No se han podido actualizar las dimensiones de salud. Comprueba la conexión."
+            : "Actualizando las dimensiones de salud…"}
+        </p>
+      ) : b10.kind === "invalid" ? (
+        <p role="alert" className="text-sm text-muted-foreground">
+          No se pudieron mostrar las dimensiones de salud. Vuelve a abrir la pestaña para intentarlo de nuevo.
+        </p>
+      ) : (
+        <HealthB10Dimensions dimensions={b10.cards} />
+      )}
+      {documentHealth}
+    </div>
+  );
+}
+
+function VerifiedDocumentHealth({ data, projectId }: {
+  data: HealthVectorWithRiskCoverage | undefined;
+  projectId: string;
+}) {
   const coverage = data?.single_document_coverage;
   if (!coverage) {
     // Not evaluated is not the same as evaluated-and-empty; say so rather than
     // rendering six confident "unknown" tiles for an analysis that never ran.
     return (
       <Shell>
+        <RiskCoverageSummary vector={data} />
         <p data-testid="health-unavailable" className="text-sm text-muted-foreground">
-          No document assessment is available for this project yet. Upload and analyse a
-          contract to see per-category coverage.
+          Este proyecto aún no tiene una evaluación del documento. Sube y analiza un
+          contrato para ver la cobertura por categoría.
         </p>
       </Shell>
     );
@@ -355,6 +397,7 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
 
   return (
     <Shell>
+      <RiskCoverageSummary vector={data} />
       <GranularityDisclosure
         granularity={data?.single_document_evidence_granularity}
       />
@@ -375,8 +418,8 @@ export function SingleDocumentHealth({ projectId }: { projectId: string }) {
 
       {!coherenceSubscoreIsIncorporated(data) && (
         <p data-testid="health-coherence-note" className="text-xs text-muted-foreground">
-          Coherence is not available for this analysis yet. Availability depends on
-          having enough reconcilable evidence to evaluate consistency.
+          La coherencia aún no está disponible para este análisis. Depende de que haya
+          evidencia suficiente para contrastar los documentos entre sí.
         </p>
       )}
     </Shell>

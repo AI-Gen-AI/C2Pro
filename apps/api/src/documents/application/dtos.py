@@ -91,6 +91,7 @@ class RagAnswer:
 class DocumentPollingStatus(StrEnum):
     """Polling status exposed to clients."""
     QUEUED = "queued"
+    STORED_FOR_REVIEW = "stored_for_review"
     PROCESSING = "processing"
     PARSED = "parsed"
     ERROR = "error"
@@ -161,18 +162,52 @@ def document_lifecycle_status(
 # Lifecycle states the existing reprocess endpoint (POST .../reprocess) can
 # genuinely recover: it unconditionally resets upload_status to UPLOADED and
 # re-enqueues parsing + analysis, which is a real fix for a system/parsing
-# fault (ERROR) or an exhausted automatic analysis attempt (FAILED_RETRYABLE).
-# It is NOT offered for REVIEW_REQUIRED (a decision is pending, not a retry)
-# or NEEDS_CHANGES (a human already decided; re-upload/correction is the
-# honest next step, not blindly re-running the same pipeline).
+# fault (ERROR), an exhausted automatic analysis attempt (FAILED_RETRYABLE) or a
+# human rejection (NEEDS_CHANGES): the reviewer decided the previous result was
+# unfit, and re-uploading byte-identical content is a no-op (same SHA-256), so an
+# explicit re-analysis is the only way to obtain a new PROPOSED candidate for the
+# SAME revision. It never approves anything: the new result starts a new review.
+# It is NOT offered for REVIEW_REQUIRED (a decision is pending, not a retry).
 _RETRYABLE_LIFECYCLE_STATUSES = frozenset(
-    {DocumentLifecycleStatus.ERROR, DocumentLifecycleStatus.FAILED_RETRYABLE}
+    {
+        DocumentLifecycleStatus.ERROR,
+        DocumentLifecycleStatus.FAILED_RETRYABLE,
+        DocumentLifecycleStatus.NEEDS_CHANGES,
+    }
 )
 
 
 def document_is_retryable(lifecycle_status: DocumentLifecycleStatus) -> bool:
     """Whether the UI's Retry action is honest for this lifecycle state."""
     return lifecycle_status in _RETRYABLE_LIFECYCLE_STATUSES
+
+
+class FailureCode(StrEnum):
+    INGESTION_FAILED = "INGESTION_FAILED"
+    ANALYSIS_FAILED = "ANALYSIS_FAILED"
+    PROCESSING_TIME_LIMIT = "PROCESSING_TIME_LIMIT"
+    RECOVERY_EXHAUSTED = "RECOVERY_EXHAUSTED"
+    SETUP_REQUIRED = "SETUP_REQUIRED"
+    MANUAL_REVIEW_REQUIRED = "MANUAL_REVIEW_REQUIRED"
+    N4_BUDGET_NOT_CONFIGURED = "N4_BUDGET_NOT_CONFIGURED"
+    N4_BUDGET_EXCEEDED = "N4_BUDGET_EXCEEDED"
+    N4_PARTIAL_RESULTS = "N4_PARTIAL_RESULTS"
+    N4_PRIOR_RUN_RECONCILIATION_REQUIRED = "N4_PRIOR_RUN_RECONCILIATION_REQUIRED"
+    RETRY_UNAVAILABLE = "RETRY_UNAVAILABLE"
+    # A budget uploaded as PDF or Word: it parses as free text and never yields the structured
+    # rows the comparison needs, so retrying the same file can never succeed.
+    STRUCTURED_SOURCE_FORMAT = "STRUCTURED_SOURCE_FORMAT"
+    # The project has not authorized sending its documents to the external AI provider, so no
+    # analysis ran. It is a blocked state with an action for the project administrator, never
+    # "analizado" and never a retry that cannot work.
+    AI_AUTHORIZATION_REQUIRED = "AI_AUTHORIZATION_REQUIRED"
+
+
+class ProcessingFailure(BaseModel):
+    code: FailureCode
+    message: str
+    retryable: bool
+    failed_at: datetime | None
 
 
 class DocumentResponse(BaseModel):
@@ -191,6 +226,7 @@ class DocumentResponse(BaseModel):
     file_size_bytes: int | None = None
     parsed_at: datetime | None = None
     parsing_error: str | None = None
+    processing_failure: ProcessingFailure | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     version: int = 1  # TASK-BCK-023
@@ -223,6 +259,8 @@ class DocumentListItem(BaseModel):
     review_count: int | None = None
     review_item_id: UUID | None = None
     error_message: str | None = None
+    processing_failure: ProcessingFailure | None = None
+    retry_in_progress: bool = False
     uploaded_at: datetime | None = None
     file_size_bytes: int | None = None
 
@@ -298,5 +336,5 @@ class DocumentEntityResponse(BaseModel):
     type: str
     text: str
     page: int | None = None
-    confidence: float
+    confidence: float | None
     metadata: JsonDict = Field(default_factory=dict)

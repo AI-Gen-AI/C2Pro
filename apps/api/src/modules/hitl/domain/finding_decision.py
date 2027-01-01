@@ -14,6 +14,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.analysis.domain.contracts import Severity
+from src.evidence.domain.models import Dimension
+
 
 class FindingDecisionKind(StrEnum):
     RISK = "RISK"
@@ -72,6 +75,23 @@ def stable_finding_id(
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+FINDING_CLASSIFICATION_KEY = "finding_decision_classification"
+
+
+class FindingClassification(BaseModel):
+    """Human assessment only, never a change to the candidate or its evidence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    severity: Severity | None = None
+    dimension: Dimension | None = None
+
+    @model_validator(mode="after")
+    def require_assessment(self) -> FindingClassification:
+        if self.severity is None and self.dimension is None:
+            raise ValueError("classification requires severity or dimension")
+        return self
+
+
 class FindingDecisionDraft(BaseModel):
     """Uncommitted reviewer intent; cannot itself approve an entire candidate."""
 
@@ -85,13 +105,14 @@ class FindingDecisionDraft(BaseModel):
     expected_ledger_revision: int = Field(ge=0)
     reason: str | None = None
     proposed_text: str | None = None
+    classification: FindingClassification | None = None
 
     @model_validator(mode="after")
     def validate_provisional_change(self) -> FindingDecisionDraft:
-        if self.action is not FindingDecisionAction.CONFIRMED and not (
+        if (self.classification is not None or self.action is not FindingDecisionAction.CONFIRMED) and not (
             self.reason and self.reason.strip()
         ):
-            raise ValueError("Non-confirmation decisions require a reason.")
+            raise ValueError("Classified or non-confirmation decisions require a reason.")
         if self.action is FindingDecisionAction.CORRECTION_PROPOSED:
             if not (self.proposed_text and self.proposed_text.strip()):
                 raise ValueError("A correction needs proposed replacement text.")

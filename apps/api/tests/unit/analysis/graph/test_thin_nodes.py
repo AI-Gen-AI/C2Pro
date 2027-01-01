@@ -142,7 +142,15 @@ class TestRouterNodeThinDelegation:
 
     @pytest.mark.asyncio
     async def test_delegates_to_use_case_when_unknown(self, monkeypatch) -> None:
+        from contextlib import asynccontextmanager
+
         from src.analysis.adapters.graph import nodes
+
+        @asynccontextmanager
+        async def isolated_admission(_state, _path):
+            yield
+
+        monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
 
         ai = _FakeAI(payload={"doc_type": "budget"})
         monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai, raising=False)
@@ -152,14 +160,16 @@ class TestRouterNodeThinDelegation:
         assert len(ai.calls) == 1
 
     @pytest.mark.asyncio
-    async def test_falls_back_via_use_case(self, monkeypatch) -> None:
+    async def test_model_failure_must_not_guess_contract_by_keywords(self, monkeypatch) -> None:
         from src.analysis.adapters.graph import nodes
 
         ai = _FakeAI(raises=RuntimeError())
         monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai, raising=False)
 
         result = await nodes.router_node(_make_state(document_text="contract clauses"))
-        assert result["doc_type"] == "contract"
+        assert result["doc_type"] == "classification_unassessed"
+        assert result["node_results"][-1].status is NodeStatus.DEGRADED
+        assert result["node_results"][-1].degradation_reason == "classification_unassessed"
 
 
 # ── N12 critique_node ───────────────────────────────────────────────────────
@@ -167,8 +177,10 @@ class TestRouterNodeThinDelegation:
 
 class TestCritiqueNodeThinDelegation:
     @pytest.mark.asyncio
-    async def test_ok_path(self, monkeypatch) -> None:
+    async def test_ok_from_unverified_revision_must_not_bypass_hitl(self, monkeypatch) -> None:
+        """N12 cannot treat a short, unproven upstream excerpt as full coverage."""
         from src.analysis.adapters.graph import nodes
+        from src.analysis.adapters.graph.workflow import _next_after_critique_v2
 
         monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
         ai = _FakeAI(payload={"status": "OK", "notes": ""})
@@ -177,26 +189,75 @@ class TestCritiqueNodeThinDelegation:
         result = await nodes.critique_node(
             _make_state(extracted_risks=[{"confidence": 0.9}])
         )
-        assert result["human_approval_required"] is False
-        assert result["confidence_score"] == pytest.approx(0.9)
+        assert result["human_approval_required"] is True
+        assert result["confidence_score"] is None
+        assert "upstream document completeness not verified" in result["critique_notes"]
+        assert _next_after_critique_v2(result) == "human_interrupt"
         assert result["retry_count"] == 0
         node_result = result["node_results"][-1]
         assert node_result.node == "critique"
         assert node_result.status is NodeStatus.OK
 
     @pytest.mark.asyncio
-    async def test_retry_path_increments(self, monkeypatch) -> None:
+    async def test_unsupported_retry_requires_hitl_without_reextraction(self, monkeypatch) -> None:
         from src.analysis.adapters.graph import nodes
+        from src.analysis.adapters.graph.workflow import _next_after_critique_v2
 
         monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
-        ai = _FakeAI(payload={"status": "RETRY", "notes": "redo"})
+        monkeypatch.delenv("C2PRO_SKIP_HITL", raising=False)
+        ai = _FakeAI(payload={
+            "status": "RETRY",
+            "notes": "redo",
+            "findings": [],
+        })
         monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai, raising=False)
 
         result = await nodes.critique_node(
-            _make_state(extracted_risks=[{"confidence": 0.9}], retry_count=0)
+            _make_state(
+                document_text="EPC-04: The Contractor shall rectify a notified defect within 14 days.",
+                extracted_risks=[{"confidence": 0.9}],
+                retry_count=0,
+            )
         )
-        assert result["retry_count"] == 1
-        assert result["critique_notes"] == "redo"
+        assert result["confidence_score"] is None
+        assert result["retry_count"] == 0
+        assert result["human_approval_required"] is True
+        assert result["critique_notes"].startswith("N12_UNASSESSED:")
+        assert _next_after_critique_v2(result) == "human_interrupt"
+
+    @pytest.mark.asyncio
+    async def test_llm_cited_finding_cannot_auto_reextract_without_semantic_proof(self, monkeypatch) -> None:
+        from src.analysis.adapters.graph import nodes
+        from src.analysis.adapters.graph.workflow import _next_after_critique_v2
+
+        monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+        monkeypatch.delenv("C2PRO_SKIP_HITL", raising=False)
+        quote = "The Contractor shall rectify a notified defect within 14 days."
+        ai = _FakeAI(payload={
+            "status": "RETRY",
+            "notes": "Missing defects obligation.",
+            "findings": [{
+                "clause_ref": "EPC-04",
+                "issue_type": "omission",
+                "source_quote": quote,
+                "explanation": "The defects obligation was omitted.",
+            }],
+        })
+        monkeypatch.setattr(nodes, "get_ai_service", lambda tenant_id: ai, raising=False)
+
+        result = await nodes.critique_node(
+            _make_state(
+                document_text=f"EPC-04: {quote}",
+                doc_type="contract",
+                extracted_risks=[{"confidence": 0.9}],
+                retry_count=0,
+            )
+        )
+        assert result["confidence_score"] is None
+        assert result["retry_count"] == 0
+        assert result["human_approval_required"] is True
+        assert "EPC-04" in result["critique_notes"]
+        assert _next_after_critique_v2(result) == "human_interrupt"
 
     @pytest.mark.asyncio
     async def test_use_case_exception_emits_failed_node_result_and_persists_error(
@@ -933,6 +994,18 @@ class TestSaveToDbNodeShortCircuit:
 
 
 class TestExtractorAIToolDelegation:
+    @pytest.fixture(autouse=True)
+    def isolate_disclosure_port(self, monkeypatch):
+        from contextlib import asynccontextmanager
+
+        from src.analysis.adapters.graph import nodes
+
+        @asynccontextmanager
+        async def isolated_admission(_state, _path):
+            yield
+
+        monkeypatch.setattr(nodes, "bind_document_egress", isolated_admission)
+
     @pytest.mark.asyncio
     async def test_risk_extractor_uses_tool_registry(self, monkeypatch) -> None:
         from src.analysis.adapters.graph import nodes
@@ -1027,6 +1100,44 @@ class TestExtractorAIToolDelegation:
         assert node_result.node == "risk_extractor"
         assert node_result.status is NodeStatus.FAILED
         assert node_result.error is not None
+
+    @pytest.mark.asyncio
+    async def test_n4_failed_tool_result_persists_sanitized_failure_class(
+        self, monkeypatch
+    ) -> None:
+        """A failed ToolResult must not disappear as an untraceable empty N4."""
+        import sys
+        import types
+
+        from src.analysis.adapters.graph import nodes
+
+        monkeypatch.delenv("C2PRO_AI_MOCK", raising=False)
+        persisted: list[NodeResult] = []
+
+        async def _fake_tool(state):
+            state["extracted_risks"] = []
+            state["risk_extraction_error_type"] = "ToolValidationError"
+            return state
+
+        fake = types.ModuleType("src.core.ai.tools")
+        fake.get_tool = lambda name, *, version: _fake_tool
+        monkeypatch.setitem(sys.modules, "src.core.ai.tools", fake)
+        monkeypatch.setattr(
+            nodes, "_persist_node_error",
+            lambda _state, record: persisted.append(record),
+        )
+
+        result = await nodes.risk_extractor_node(
+            _make_state(document_text="The contractor must pay a penalty.")
+        )
+        failure = result["node_results"][-1]
+        assert failure.status is NodeStatus.FAILED
+        assert failure.error is not None
+        assert failure.error.error_type == "ToolValidationError"
+        assert failure.error.message == "N4 extraction failed or returned no risk items"
+        assert persisted == [failure]
+        assert result["extracted_risks"] == []
+        assert result["confidence_score"] is None
 
     @pytest.mark.asyncio
     async def test_risk_extractor_tool_exception_emits_failed_node_result(

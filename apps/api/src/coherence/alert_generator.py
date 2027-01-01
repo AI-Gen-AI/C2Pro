@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from src.alerts.domain.severity_assessment import severity_assessment_metadata
 from src.analysis.application.dtos import AlertCreate
 from src.analysis.domain.risk_categories import normalize_category
 from src.coherence.rules_engine.context_rules import CoherenceRuleResult
@@ -234,6 +235,7 @@ class AlertGenerator:
             category = canonical.value if canonical is not None else None
             impact_level = item.get("impact_level")
             confidence = item.get("confidence")
+            source_clause_id, source_provenance = self._risk_source_provenance(item)
 
             alerts.append(
                 AlertCreate(
@@ -248,28 +250,96 @@ class AlertGenerator:
                     alert_metadata={
                         "confidence": confidence,
                         "raw": item,
+                        "source_provenance": source_provenance,
+                        # The severity column is NOT NULL: a finding without
+                        # severity is stored with a LOW placeholder. This says
+                        # whether that value is assessed, AI-proposed or absent.
+                        "severity_assessment": severity_assessment_metadata(item),
                     },
                                     recommendation=None,
                     rule_id=None,
-                    source_clause_id=None,
+                    source_clause_id=source_clause_id,
                     related_clause_ids=None,
                 )
             )
 
         return alerts
 
+    @staticmethod
+    def _risk_source_provenance(item: dict[str, Any]) -> tuple[UUID | None, dict[str, Any]]:
+        """Keep only an exact, pre-grounded revision locator on a RISK alert.
+
+        The generator has no database access, so it accepts only the internal
+        ``source_references`` shape made by the tenant-scoped projection.  It
+        never turns an extractor's clause label or generated description into a
+        navigable source.
+        """
+        references = item.get("source_references")
+        # Marks provenance written after the quote check; unmarked (historical)
+        # provenance is of unknown evidence status.
+        quote_status = "VERIFIED" if item.get("source_quote_status") == "VERIFIED" else "NOT_VERIFIED"
+        if item.get("source_locator_status") != "VERIFIED" or not isinstance(references, list):
+            return None, {
+                "verification_status": "NOT_VERIFIED",
+                "quote_verification_status": quote_status,
+                "source_references": [],
+            }
+
+        normalized: list[dict[str, str]] = []
+        raw_clause_code = item.get("clause_ref")
+        expected_clause_code = (
+            raw_clause_code.removeprefix("§").strip()
+            if isinstance(raw_clause_code, str)
+            else ""
+        )
+        for reference in references:
+            if not isinstance(reference, dict):
+                continue
+            try:
+                document_id = str(UUID(str(reference.get("document_id"))))
+                revision_id = str(UUID(str(reference.get("revision_id"))))
+                clause_id = str(UUID(str(reference.get("clause_id"))))
+            except (TypeError, ValueError):
+                continue
+            clause_code = reference.get("clause_code")
+            if (
+                not isinstance(clause_code, str)
+                or not clause_code.strip()
+                or clause_code.removeprefix("§").strip() != expected_clause_code
+            ):
+                continue
+            normalized.append(
+                {
+                    "document_id": document_id,
+                    "revision_id": revision_id,
+                    "clause_id": clause_id,
+                    "clause_code": clause_code,
+                }
+            )
+
+        # One risk may navigate to one exact source clause.  More than one is
+        # ambiguous, so leave the FK null rather than arbitrarily selecting it.
+        if len(normalized) != 1:
+            return None, {
+                "verification_status": "NOT_VERIFIED",
+                "quote_verification_status": quote_status,
+                "source_references": [],
+            }
+        reference = normalized[0]
+        return UUID(reference["clause_id"]), {
+            "verification_status": "VERIFIED",
+            "quote_verification_status": quote_status,
+            "source_references": [reference],
+        }
+
     def _map_risk_severity(self, risk_item: dict[str, Any]) -> AlertSeverity:
+        """Map a supported N4 risk-level field to ``AlertSeverity``.
+
+        N4's canonical ``severity`` takes precedence over the legacy
+        ``impact_level`` and ``impact`` aliases.  An unrecognised value is not
+        treated as a severity, so a valid lower-precedence value is retained;
+        if none is valid, default conservatively to ``LOW``.
         """
-        Map risk impact_level to AlertSeverity.
-
-        Args:
-            risk_item: Risk dictionary with impact_level field
-
-        Returns:
-            AlertSeverity enum value
-        """
-        impact_level = str(risk_item.get("impact_level", "")).lower()
-
         severity_mapping = {
             "critical": AlertSeverity.CRITICAL,
             "high": AlertSeverity.HIGH,
@@ -277,7 +347,21 @@ class AlertGenerator:
             "low": AlertSeverity.LOW,
         }
 
-        return severity_mapping.get(impact_level, AlertSeverity.LOW)
+        from src.analysis.domain.selective_review import enabled, proposed_severity
+
+        if enabled() and risk_item.get("severity") is None:
+            proposed = proposed_severity(risk_item)
+            if proposed is not None:
+                return severity_mapping[proposed.lower()]
+
+        for field in ("severity", "impact_level", "impact"):
+            value = risk_item.get(field)
+            if isinstance(value, str):
+                severity = severity_mapping.get(value.strip().lower())
+                if severity is not None:
+                    return severity
+
+        return AlertSeverity.LOW
 
     def _should_group(self, rule_id: str, items: list[dict[str, Any]]) -> bool:
         return rule_id in SUMMARY_TEMPLATES and len(items) > 1
@@ -518,4 +602,3 @@ class AlertGenerator:
 
         cleaned = [label for label in labels if label]
         return ", ".join(cleaned) if cleaned else "sin ejemplos"
-

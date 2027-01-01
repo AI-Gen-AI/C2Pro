@@ -46,9 +46,9 @@ describe("TASK-FRT-175 staged upload integration", () => {
       },
     });
 
-    fireEvent.click(await screen.findByLabelText(/document type for schedule\.xlsx/i));
-    fireEvent.click(await screen.findByRole("option", { name: "Schedule" }));
-    fireEvent.click(screen.getByRole("button", { name: /upload 3 files/i }));
+    fireEvent.click(await screen.findByLabelText(/tipo de documento de schedule\.xlsx/i));
+    fireEvent.click(await screen.findByRole("option", { name: "Cronograma" }));
+    fireEvent.click(screen.getByRole("button", { name: /subir 3 archivos/i }));
 
     await waitFor(() => expect(uploadDocumentMock).toHaveBeenCalledTimes(3));
     expect(uploadDocumentMock.mock.calls.map((call) => call[2])).toEqual([

@@ -26,6 +26,8 @@ import structlog
 from pydantic import BaseModel
 
 from src.config import settings
+from src.core.ai.document_egress import has_document_egress_scope, require_document_egress_context
+from src.core.ai.document_egress_policy import EgressBlocked
 from src.core.ai.llm_client import LLMClient, LLMRequest
 from src.core.ai.model_router import AITaskType, ModelTier, get_model_router
 from src.core.ai.structured_output import parse_llm_json
@@ -79,6 +81,7 @@ class AIRequest:
     - use_cache: Habilitar caché de respuestas
     - cache_ttl: TTL personalizado para caché
     - bypass_anonymization: Omitir el proceso de anonimización (usar con precaución)
+    - tools/tool_choice: Herramientas Anthropic y selección forzada para salida estructurada
     """
 
     prompt: str
@@ -92,6 +95,8 @@ class AIRequest:
     max_tokens: int | None = None
     temperature: float = DEFAULT_TEMPERATURE
     force_model_tier: ModelTier | None = None
+    tools: list[dict[str, Any]] | None = None
+    tool_choice: dict[str, Any] | None = None
 
     # Tracking
     tenant_id: UUID | None = None
@@ -145,6 +150,7 @@ class AIResponse:
 
     # Raw response (opcional)
     raw_response: Any | None = None
+    continuations: int = 0
 
     @property
     def usage(self) -> dict[str, int]:
@@ -268,6 +274,7 @@ class AnthropicWrapper:
         """
         Genera respuesta del LLM con anonimización, routing, caché y retry.
         """
+        require_document_egress_context()
         start_time = time.perf_counter()
         self.total_requests += 1
 
@@ -322,9 +329,39 @@ class AnthropicWrapper:
             force_tier=request.force_model_tier,
         )
 
-        max_tokens = request.max_tokens or model_config.max_tokens
-        if self.max_tokens_limit is not None:
-            max_tokens = min(max_tokens, self.max_tokens_limit)
+        if (
+            request.metadata.get("n4_incremental_window") is True
+            and "n4_expected_model" in request.metadata
+            and model_config.name != request.metadata["n4_expected_model"]
+        ):
+            raise ValueError("N4 configured model changed before provider dispatch")
+
+        full_source = bool(request.metadata.get("full_source_analysis"))
+        if full_source:
+            from src.core.ai.model_capabilities import full_document_capacity
+
+            context_cap, provider_output_cap = full_document_capacity(model_config.name)
+            # Keep the provider-verified context capacity and ALL source text.
+            # A configured per-call output limit is not a document truncation:
+            # LLMClient continues a max_tokens response until end_turn and
+            # rejects partial/failed continuations instead of accepting them.
+            # Without this bound, the client uses SSE (>20k output tokens);
+            # controlled test governors intentionally refuse streaming.
+            max_tokens = min(
+                provider_output_cap,
+                self.max_tokens_limit if self.max_tokens_limit is not None else provider_output_cap,
+            )
+            logger.info(
+                "full_document_capacity_selected",
+                request_id=request.request_id,
+                model=model_config.name,
+                context_tokens=context_cap,
+                output_tokens=max_tokens,
+            )
+        else:
+            max_tokens = request.max_tokens or model_config.max_tokens
+            if self.max_tokens_limit is not None:
+                max_tokens = min(max_tokens, self.max_tokens_limit)
 
         logger.info(
             "model_selected",
@@ -341,7 +378,10 @@ class AnthropicWrapper:
 
         cache_key = None
         cache_allowed = (
-            request.use_cache
+            not has_document_egress_scope()
+            and request.use_cache
+            and request.tools is None
+            and request.tool_choice is None
             and self.cache_service is not None
             and request.tenant_id is not None
         )
@@ -409,15 +449,37 @@ class AnthropicWrapper:
             tenant_id=request.tenant_id,
             task_type=request.task_type.value,  # type: ignore[union-attr]
             metadata=request.metadata,
+            bypass_cache=full_source or not request.use_cache,
+            tools=request.tools,
+            tool_choice=request.tool_choice,
         )
 
         try:
             llm_response = await self.llm_client.generate(llm_request)
-        except Exception as e:
-            logger.error(
-                "anthropic_wrapper_api_call_failed", request_id=request.request_id, error=str(e)
-            )
+        except EgressBlocked:
             raise
+        except Exception as e:
+            logger.warning(
+                "anthropic_wrapper_primary_failed",
+                request_id=request.request_id,
+                error_type=type(e).__name__,
+            )
+            # An explicit N4 candidate no-fallback marker is restrictive only.
+            # Preserve the original exception, including any measured liability,
+            # even if a global legacy fallback flag is configured.
+            if (
+                request.metadata.get("n4_incremental_window") is True
+                and request.metadata.get("n4_disable_fallback") is True
+            ):
+                raise
+            # Existing PII, prompt and tenant boundaries stay authoritative.
+            # Fall back only after an explicit unbilled failure and only within
+            # an already persisted escrow; the transport owns no new budget.
+            from src.core.ai.direct_provider_fallback import fallback_after_unbilled_rejection
+
+            llm_response = await fallback_after_unbilled_rejection(llm_request, e)
+
+        fallback_used = llm_response.model != model_config.name
 
         # ===========================================
         # STEP 5: De-anonymize (Rehydrate) Response
@@ -433,14 +495,20 @@ class AnthropicWrapper:
         # STEP 6: Calculate Cost & Save to Cache
         # ===========================================
 
-        cost_usd = self.model_router.estimate_cost(
-            model=model_config,
-            input_tokens=llm_response.input_tokens,
-            output_tokens=llm_response.output_tokens,
+        cost_usd = (
+            llm_response.cost_usd
+            if fallback_used
+            else self.model_router.estimate_cost(
+                model=model_config,
+                input_tokens=llm_response.input_tokens,
+                output_tokens=llm_response.output_tokens,
+            )
         )
         self.total_cost_usd += cost_usd
 
-        if cache_allowed and cache_key:
+        # Never cache a fallback result under the primary Anthropic model key:
+        # a later cache hit must not silently misattribute provider/cost.
+        if cache_allowed and cache_key and not fallback_used:
             # IMPORTANT: Cache the ANONYMIZED content, not the rehydrated content.
             # Only positive per-request TTLs are valid. Non-positive overrides
             # fall back to the bounded task policy rather than becoming
@@ -476,7 +544,7 @@ class AnthropicWrapper:
 
         return AIResponse(
             content=rehydrated_content,  # Return the rehydrated content
-            model_used=model_config.name,
+            model_used=llm_response.model,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
             cost_usd=cost_usd,
@@ -486,6 +554,7 @@ class AnthropicWrapper:
             request_id=request.request_id,
             task_type=request.task_type.value,  # type: ignore[union-attr]
             raw_response=llm_response.raw_response,
+            continuations=llm_response.continuations,
         )
 
     async def generate_structured(self, request: AIRequest, schema: type[_T]) -> _T:

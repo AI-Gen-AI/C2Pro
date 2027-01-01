@@ -369,10 +369,9 @@ async def test_full_v1_to_v2_journey_on_persisted_state(journey: _Journey, db: A
     assert body["trust_state"] == "trusted" and body["is_current"] is True
     assert body["materialization"]["state"] == "materialized"
     assert body["materialization"]["scope"] == "governance_authorized_effects_applied"
-    assert set(body["materialization"]["qualifications"]) == {
-        "WBS_GOVERNANCE_REQUIRED",
-        "RISK_ALERT_RECONCILIATION_REQUIRED",
-    }
+    # Living alerts: RISK alerts are reconciled against V1, so only the WBS stays deferred.
+    assert set(body["materialization"]["qualifications"]) == {"WBS_GOVERNANCE_REQUIRED"}
+    assert body["materialization"]["alert_reconciliation"] is not None
     deferred = body["materialization"]["deferred_effects"]["wbs"]
     assert deferred["qualification"] == "WBS_GOVERNANCE_REQUIRED"
     assert deferred["proposed_nodes"] == len(PROPOSED_WBS)

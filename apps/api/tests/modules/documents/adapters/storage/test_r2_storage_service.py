@@ -17,10 +17,13 @@ from src.documents.adapters.storage.r2_storage_service import R2StorageService
 
 class _Body:
     def __init__(self, payload: bytes) -> None:
-        self._payload = payload
+        self._payload = io.BytesIO(payload)
 
-    async def read(self) -> bytes:
-        return self._payload
+    async def read(self, size: int = -1) -> bytes:
+        return self._payload.read(size)
+
+    async def close(self) -> None:
+        self._payload.close()
 
 
 @pytest.fixture

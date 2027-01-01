@@ -16,6 +16,8 @@ from src.analysis.adapters.persistence.models import Analysis
 from src.analysis.domain.enums import AnalysisStatus, AnalysisType
 from src.coherence.adapters.persistence.models import CoherenceResultORM
 from src.coherence.router import get_coherence_dashboard
+from src.documents.adapters.persistence.models import DocumentORM
+from src.documents.domain.models import DocumentStatus, DocumentType
 from src.projects.adapters.persistence.models import ProjectORM
 
 
@@ -58,6 +60,160 @@ async def test_dashboard_returns_unassessed_scores_when_no_persisted_coherence_s
         "LEGAL": None,
         "TIME": None,
     }
+
+
+@pytest.mark.asyncio
+async def test_dashboard_never_uses_legacy_project_score_without_an_eligible_snapshot(
+    db, test_tenant
+) -> None:
+    """A stored project value is not a current, displayable Score by itself."""
+    project = ProjectORM(
+        id=uuid4(),
+        tenant_id=test_tenant.id,
+        name="Legacy score without evaluation",
+        description=None,
+        code=f"COH-LEGACY-{uuid4().hex[:8]}",
+        project_type="construction",
+        status="active",
+        estimated_budget=1000.0,
+        currency="EUR",
+        start_date=None,
+        end_date=None,
+        coherence_score=90.0,
+        last_analysis_at=None,
+        metadata_json={},
+    )
+    db.add(project)
+    await db.commit()
+
+    response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
+
+    assert response.coherence_score is None
+    assert response.global_score is None
+    assert response.score_reason == "not_evaluated"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_preserves_zero_from_an_eligible_coherence_result(db, test_tenant) -> None:
+    """Zero is an accredited score value, never an unknown-value sentinel."""
+    project = ProjectORM(
+        id=uuid4(),
+        tenant_id=test_tenant.id,
+        name="Accredited zero",
+        description=None,
+        code=f"COH-ZERO-{uuid4().hex[:8]}",
+        project_type="construction",
+        status="active",
+        estimated_budget=1000.0,
+        currency="EUR",
+        start_date=None,
+        end_date=None,
+        coherence_score=90.0,
+        last_analysis_at=None,
+        metadata_json={},
+    )
+    db.add(project)
+    await db.flush()
+    db.add(
+        CoherenceResultORM(
+            project_id=project.id,
+            tenant_id=test_tenant.id,
+            global_score=0.0,
+            category_scores={"SCOPE": 0.0},
+            category_details=[],
+            alerts=[],
+            is_gaming_detected=False,
+            gaming_violations=[],
+            penalty_points=0,
+            calculated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    await db.commit()
+
+    response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
+
+    assert response.coherence_score == 0.0
+    assert response.global_score == 0.0
+
+
+@pytest.mark.asyncio
+async def test_s3_pending_contract_withholds_stale_score_and_keeps_existing_alerts(
+    db, test_tenant, monkeypatch
+) -> None:
+    """A pending first contract cannot inherit a number from an older dashboard generation.
+
+    The positive pending state is supplied by the authoritative current_revision SQL
+    helper; this test isolates the dashboard projection and its response contract.
+    """
+    project = ProjectORM(
+        id=uuid4(),
+        tenant_id=test_tenant.id,
+        name="S3 Contract Pending Review",
+        description=None,
+        code=f"S3-PENDING-{uuid4().hex[:8]}",
+        project_type="construction",
+        status="active",
+        estimated_budget=1000.0,
+        currency="EUR",
+        start_date=None,
+        end_date=None,
+        coherence_score=77,
+        last_analysis_at=None,
+        metadata_json={},
+    )
+    db.add(project)
+    await db.flush()
+    db.add(
+        DocumentORM(
+            id=uuid4(),
+            project_id=project.id,
+            tenant_id=test_tenant.id,
+            document_type=DocumentType.CONTRACT,
+            filename="contract-pending.docx",
+            upload_status=DocumentStatus.PARSING,
+        )
+    )
+    db.add(
+        CoherenceResultORM(
+            project_id=project.id,
+            tenant_id=test_tenant.id,
+            global_score=88,
+            category_scores={"BUDGET": 75, "SCOPE": 91},
+            category_details=[],
+            alerts=[
+                {
+                    "rule_id": "EARLIER-FINDING",
+                    "severity": "high",
+                    "category": "BUDGET",
+                    "message": "Prior alert remains visible",
+                }
+            ],
+            is_gaming_detected=False,
+            gaming_violations=[],
+            penalty_points=0,
+            calculated_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    await db.commit()
+
+    async def _pending(_db, _project_id, _tenant_id):
+        assert _project_id == project.id
+        assert _tenant_id == test_tenant.id
+        return True
+
+    monkeypatch.setattr("src.coherence.router._contracts_awaiting_approval", _pending)
+    response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
+
+    assert response.coherence_score is None
+    assert response.global_score is None
+    assert response.trusted_score is None
+    assert response.score_reason == "contract_pending_approval"
+    assert response.score_version is None
+    assert set(response.score_missing_dimensions or []) == {
+        "SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY"
+    }
+    assert all(score is None for score in response.sub_scores.values())
+    assert response.alert_count == 1, "pending approval must not erase prior alert evidence"
 
 
 @pytest.mark.asyncio
@@ -505,8 +661,8 @@ async def test_dashboard_baseline_score_is_not_labelled_by_a_rejected_evaluate(d
 
     response = await get_coherence_dashboard(project.id, _request_for_tenant(test_tenant.id), db=db)
 
-    assert response.coherence_score == 70
-    assert _score_metadata(response) == (None, None, None)
+    assert response.coherence_score is None
+    assert _score_metadata(response) == ("coherence-v1", "insufficient_evidence", ["TECHNICAL"])
 
 
 @pytest.mark.asyncio

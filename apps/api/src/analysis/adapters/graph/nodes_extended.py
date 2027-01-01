@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import inspect
+import os
 import traceback
 from typing import Any
 from uuid import UUID, uuid4
@@ -51,6 +52,7 @@ from src.analysis.application.parse_budget_use_case import (
     ParseBudgetCommand,
     ParseBudgetUseCase,
 )
+from src.analysis.domain.ai_source_text import llm_document_text
 from src.analysis.domain.contracts import BudgetItem, Citation
 from src.analysis.domain.document_classification import DocumentCategoryClassifier
 from src.analysis.domain.documentation_health import build_documentation_health_signal
@@ -170,12 +172,16 @@ async def _persist_node_error(state: ProjectState, result: NodeResult[object]) -
             )
             await session.flush()
     except Exception as exc:  # noqa: BLE001 - error-event persistence is best-effort.
-        logger.warning(
-            "node_error_persist_failed",
-            node=result.node,
-            error=str(exc),
-            exc_info=True,
-        )
+        if result.node == "risk_extractor" and os.getenv("C2PRO_N4_ENGINE") == "review_global_v1":
+            # A DB exception may include the failed SQL and sensitive parameters.
+            logger.warning("node_error_persist_failed", node=result.node, error_type=type(exc).__name__)
+        else:
+            logger.warning(
+                "node_error_persist_failed",
+                node=result.node,
+                error=str(exc),
+                exc_info=True,
+            )
 
 
 async def _is_feature_v3_coherence_llm_enabled(state: ProjectState) -> bool:
@@ -215,7 +221,7 @@ async def _is_feature_v3_coherence_llm_enabled(state: ProjectState) -> bool:
 async def document_ingestion_node(state: ProjectState) -> ProjectState:
     """N1 — Parse the document and classify its coherence category."""
     await asyncio.sleep(0)
-    text = state.get("anonymized_text") or state["document_text"]
+    text = llm_document_text(state)
     if not _has_extractable_text(text):
         state["document_parsed"] = False
         state["document_category"] = "insufficient_extractable_text"
@@ -276,6 +282,7 @@ async def pii_anonymizer_node(state: ProjectState) -> ProjectState:
     ]
 
     state["anonymized_text"] = anonymized
+    state["pii_anonymization_complete"] = True
     state["pii_redactions"] = redactions
     state["node_results"] = [
         *state.get("node_results", []),
@@ -408,6 +415,29 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
     Refers to Suite ID: TS-UA-ANA-UC-001.
     """
     project_id = state.get("project_id")
+    # Source rows are queried independently from score evaluation. An absent
+    # migration, missing tenant or unreadable source is NOT zero budget/schedule.
+    source_evidence: dict[str, Any] = {
+        "state": "UNASSESSED",
+        "reason": "source_identity_not_available",
+        "baseline_approved": False,
+    }
+    tenant_id = state.get("tenant_id")
+    if project_id and tenant_id:
+        try:
+            from src.analysis.application.project_source_evidence import (
+                read_project_source_evidence,
+            )
+            source_evidence = await read_project_source_evidence(
+                tenant_id=UUID(str(tenant_id)), project_id=UUID(str(project_id)),
+            )
+        except Exception:
+            logger.warning("node_coherence_project_source_read_unavailable", exc_info=True)
+            source_evidence = {
+                "state": "UNASSESSED",
+                "reason": "project_source_read_unavailable",
+                "baseline_approved": False,
+            }
 
     if not project_id:
         node_result: NodeResult[object] = NodeResult(
@@ -421,6 +451,7 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
             "coherence_breakdown": {},
             "coherence_reason": "missing_project_id",
             "coherence_missing_dimensions": ["schedule", "budget"],
+            "project_source_evidence": source_evidence,
             "node_results": [node_result],
             "messages": [AIMessage(content="N8 coherence_scorer: skipped (missing project_id)")],
         }
@@ -439,7 +470,7 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
                 extracted_wbs=state.get("extracted_wbs", []),
                 bom_items=state.get("bom_items", []),
                 confidence_score=state.get("confidence_score", 0.0),
-                document_text=state.get("document_text", ""),
+                document_text=llm_document_text(state),
             )
         )
 
@@ -463,7 +494,12 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
         # fabricate provenance, so the bridge keeps the document-level identifier even
         # when the evidence itself is clause-granular.
         clause_id = whole_document_clause_id(*_document_identity(state))
-        bridge_result = build_risk_signals(extracted_risks, clause_id=clause_id)
+        bridge_result = build_risk_signals(
+            extracted_risks,
+            clause_id=clause_id,
+            document_id=state.get("document_id"),
+            document_revision_id=state.get("document_revision_id"),
+        )
         logger.info(
             "node_coherence_scorer_bridge",
             extra={
@@ -488,6 +524,29 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
             seed_signals=list(bridge_result.signals),
             seed_coverage=bridge_result.coverage_seed,
         )
+        if bridge_result.dropped_count:
+            # Never count rejected N4 evidence. Independently assessed clauses
+            # may still yield a qualified score, explicitly flagged PARTIAL.
+            # N4's own seeded EXTRACTOR-RISK signals are NOT independent
+            # evidence. Never use one accepted N4 proposal to certify another
+            # rejected N4 proposal in the same run.
+            has_other_evidence = any(
+                signal.rule_id != "EXTRACTOR-RISK"
+                for signal in result.finding_signals
+            )
+            partial_score = result.overall_score if has_other_evidence else None
+            result = result.model_copy(update={
+                "overall_score": partial_score,
+                "score_reason": (
+                    "partial_withheld_risk_evidence"
+                    if partial_score is not None
+                    else "unassessed_unverified_risk_evidence"
+                ),
+                "score_missing_dimensions": list(dict.fromkeys([
+                    *(result.score_missing_dimensions or []),
+                    "risk_provenance",
+                ])),
+            })
         score = result.overall_score
         score_version = result.score_version
         breakdown: dict[str, Any] = {
@@ -515,6 +574,7 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
         result_missing_dimensions = result.score_missing_dimensions or missing_dimensions
         bridge_marker = (
             f" bridge[seeded={len(bridge_result.signals)},"
+            f"withheld={bridge_result.dropped_count},"
             f"cov={','.join(sorted(bridge_result.coverage_seed)) or '∅'}]"
         )
         node_result = _ok_node_result(
@@ -550,6 +610,7 @@ async def coherence_scorer_node(state: ProjectState) -> dict[str, Any]:
         "single_document_assessment": single_document_assessment,
         "coherence_reason": reason,
         "coherence_missing_dimensions": result_missing_dimensions,
+        "project_source_evidence": source_evidence,
         "node_results": [node_result],
         "messages": [
             AIMessage(
@@ -826,6 +887,7 @@ async def decision_intelligence_node(state: ProjectState) -> ProjectState:
             citations=state.get("citations", []),
             citation_validation_passed=state.get("citation_validation_passed", False),
             human_feedback=state.get("human_feedback", ""),
+            project_source_evidence=state.get("project_source_evidence") or {},
         )
     )
 
@@ -932,6 +994,7 @@ async def final_assembler_node(state: ProjectState) -> ProjectState:
             decision_package=state.get("decision_package", {}),
             human_approval_required=state.get("human_approval_required", False),
             human_feedback=state.get("human_feedback", ""),
+            project_source_evidence=state.get("project_source_evidence") or {},
         )
     )
 

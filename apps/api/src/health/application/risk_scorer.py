@@ -17,10 +17,12 @@ from src.health.domain.health_vector import (
     HealthSignal,
     band_for_score,
 )
+from src.project_state.domain.coverage import RiskCoverage, describe_coverage
 from src.project_state.domain.entities import ProjectRisk
 
 _QUALITY_FLOOR = 0.4
 _DEFAULT_CONFIDENCE = 0.7
+_UNASSESSED_CRITIQUE_CONFIDENCE_CAP = 0.3
 _CLEAN_ASSESSMENT_SCORE = 90.0
 _SEVERITY_WEIGHTS = {
     "LOW": 5.0,
@@ -35,8 +37,18 @@ def score_risk_dimension(
     *,
     assessment_ran: bool,
     extraction_quality: float | None = None,
+    withheld_risks: int = 0,
+    critique_assessed: bool = True,
+    coverage: RiskCoverage | None = None,
 ) -> HealthSignal:
-    """Score project risk health without treating missing assessment as green."""
+    """Score project risk health without treating missing assessment as green.
+
+    ``coverage`` (verified-subset projection, JV1): ``risks`` are then only the
+    verified, anchored subset. Excluded proposals are never read as absent
+    risk: zero verified risks is ``insufficient`` coverage (null score), and a
+    partial set is scored with an explicit ``missing_data`` note and a
+    confidence scaled by the verified share.
+    """
 
     confidence = _confidence_from_quality(extraction_quality)
     if not assessment_ran:
@@ -49,9 +61,42 @@ def score_risk_dimension(
             confidence=confidence,
             missing_data=["poor extraction quality"],
         )
+    if coverage is not None:
+        if coverage.included == 0 or not risks:
+            return _unknown_signal(
+                confidence=confidence, missing_data=[describe_coverage(coverage)]
+            )
+        if coverage.excluded > 0:
+            penalty = sum(_risk_penalty(risk) for risk in risks)
+            score = max(0.0, 95.0 - penalty)
+            share = coverage.included / max(coverage.extracted, coverage.included)
+            return _qualify(HealthSignal(
+                dimension=HealthDimension.RISK,
+                score=score,
+                band=band_for_score(score),
+                confidence=round(confidence * share, 4),
+                evidence=_risk_evidence(risks),
+                missing_data=[describe_coverage(coverage)],
+            ), critique_assessed)
+        withheld_risks = 0
+    if not risks and withheld_risks > 0:
+        # Proposals existed but none is source-verified: absence of trusted risks is
+        # NOT a clean assessment.
+        return _unknown_signal(
+            confidence=confidence,
+            missing_data=[f"{withheld_risks} risk proposal(s) withheld: evidence not verified"],
+        )
+    if not risks and not critique_assessed:
+        # A zero-risk *clean* assessment requires completed critique (N12).
+        # Keep established risks scored in other branches; an unfinished
+        # critique cannot manufacture VERIFIED clean evidence.
+        return _unknown_signal(
+            confidence=min(confidence, _UNASSESSED_CRITIQUE_CONFIDENCE_CAP),
+            missing_data=["critique not assessed", "clean risk assessment not established"],
+        )
     if not risks:
         score = _CLEAN_ASSESSMENT_SCORE
-        return HealthSignal(
+        return _qualify(HealthSignal(
             dimension=HealthDimension.RISK,
             score=score,
             band=band_for_score(score),
@@ -64,17 +109,31 @@ def score_risk_dimension(
                     locator="assessment",
                 )
             ],
-        )
+        ), critique_assessed)
 
     penalty = sum(_risk_penalty(risk) for risk in risks)
     score = max(0.0, 95.0 - penalty)
-    return HealthSignal(
+    return _qualify(HealthSignal(
         dimension=HealthDimension.RISK,
         score=score,
         band=band_for_score(score),
         confidence=confidence,
         evidence=_risk_evidence(risks),
-    )
+        missing_data=(
+            [f"{withheld_risks} risk proposal(s) withheld: evidence not verified"]
+            if withheld_risks > 0 else []
+        ),
+    ), critique_assessed)
+
+
+def _qualify(signal: HealthSignal, critique_assessed: bool) -> HealthSignal:
+    """Critique (N12) not assessed: keep the number but flag it and cap its confidence."""
+    if critique_assessed:
+        return signal
+    return signal.model_copy(update={
+        "confidence": min(signal.confidence, _UNASSESSED_CRITIQUE_CONFIDENCE_CAP),
+        "missing_data": [*signal.missing_data, "critique not assessed"],
+    })
 
 
 def _unknown_signal(*, confidence: float, missing_data: list[str]) -> HealthSignal:

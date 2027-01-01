@@ -574,9 +574,9 @@ async def test_22_budget_spent_is_not_cost_authority(db: AsyncSession) -> None:
                      {"p": s.project})
     await db.commit()
     budget = await GetBudgetUseCase(SQLAlchemyBudgetRepository(db)).execute(s.project, s.tenant)
-    assert budget.spent_amount == Decimal("160")  # compatibility value kept ...
+    assert budget.spent_amount is None
     assert budget.spent_amount_cost_authority is False  # ... and qualified
-    assert budget.spent_amount_source == "LEGACY_WBS_BUDGET_SPENT"
+    assert budget.spent_amount_source == "UNKNOWN_NO_COST_AUTHORITY"
     authority = (await _read(db, s))["authority"]
     assert authority["budget_cost_authority"] is False
     budget_section = project_budget(SourceOk(budget.model_copy(update={"items": [SimpleNamespace(

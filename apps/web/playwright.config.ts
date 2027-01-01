@@ -56,6 +56,19 @@ export default defineConfig({
         // directory may itself contain "pj01-".
         /(^|[\\/])pj01-[^\\/]*\.spec\.ts$/,
         /(^|[\\/])p0c-what-changed\.spec\.ts$/,
+        // Own project and Nightly step: a long journey that must not hide the rest of the suite.
+        /(^|[\\/])triplet-user-journey\.spec\.ts$/,
+        /(^|[\\/])s7-clerk-relogin\.spec\.ts$/,
+        // Opt-in integral S1-S8 UAT (own project, own workflow job).
+        /(^|[\\/])integral-s1-s8\.spec\.ts$/,
+        /(^|[\\/])integral-auth-preflight\.spec\.ts$/,
+        /(^|[\\/])integral-runner-panel-wait\.spec\.ts$/,
+        // Opt-in real-AI vertical (own project, manual job only: it spends a provider budget).
+        /(^|[\\/])real-ai-hitl-vertical\.spec\.ts$/,
+        /(^|[\\/])owner-session-plumbing\.spec\.ts$/,
+        /(^|[\\/])vs1-n4-partial-visibility\.spec\.ts$/,
+        // Pilot probe is opt-in and must never run in the default authenticated suite.
+        /(^|[\\/])pilot-clerk-readonly\.spec\.ts$/,
         /(^|[\\/])prod-acceptance[\\/].*\.spec\.ts$/,
         /pq-hitl-03\.1-revision-readonly\.spec\.ts$/,
         ...redBacklogSpecs,
@@ -88,6 +101,10 @@ export default defineConfig({
       testMatch: [
         /(^|[\\/])pj01-first-user-journey\.spec\.ts$/,
         /(^|[\\/])pj01-tenant-isolation\.spec\.ts$/,
+        // ACC-01 S5: UI rejection needs a reason. Same live Clerk login and production runtime as PJ-01.
+        /(^|[\\/])pj01-hitl-reject\.spec\.ts$/,
+        // ACC-01 S3: a contract awaiting approval is a stated state (not a 404, not a score). Same live Clerk login.
+        /(^|[\\/])pj01-contract-pending-approval\.spec\.ts$/,
       ],
       use: { ...devices["Desktop Chrome"] },
       dependencies: ["global-setup"],
@@ -97,6 +114,95 @@ export default defineConfig({
         priority: "p0",
         description: "PJ-01 first real user journey (Login → Create → Upload A → Processing → Health → Evidence → Revision B → What Changed → Current State)",
       },
+    },
+    {
+      // FG-1a explicitly selected by its isolated CI lane; not ordinary E2E.
+      name: "vs1-fg1a",
+      testMatch: [/(^|[\\/])vs1-n4-partial-visibility\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], trace: "off", screenshot: "off", video: "off" },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "C2PRO-VS1-FG1A",
+        type: "disposable-clerk-pg-browser",
+        priority: "p0",
+        description: "Read-only N4 partial visibility using real Clerk Development, web and PostgreSQL",
+      },
+    },
+    {
+      // S7 browser signout+fresh-context Clerk authentication. Run only by dedicated UAT.
+      name: "s7-clerk-uat",
+      testMatch: ["**/s7-clerk-relogin.spec.ts"],
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "ACC-01-S7-CLERK-UAT",
+        type: "e2e",
+        priority: "p0",
+        description: "Real Clerk logout and fresh browser login with three typed human-approved source-to-WBS links",
+      },
+    },
+    {
+      // Integral ACC-01 S1-S8 UAT: ONE project from the first login to the relogin, two Clerk tenants. Opt-in
+      // only (INTEGRAL_UAT=1, set by the integral job of acc01-s2-live-ai-uat.yml); never part of another suite.
+      name: "integral-s1-s8",
+      testMatch: [/(^|[\\/])integral-s1-s8\.spec\.ts$/],
+      // A UI action that cannot complete must fail the STAGE in a minute, not hang the whole run to its timeout.
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
+      // The scenario starts only if both identities authenticated against the local API (JWKS verified).
+      dependencies: ["global-setup", "integral-auth-preflight"],
+      metadata: {
+        suite: "TS-E2E-INTEGRAL-S1S8-001",
+        type: "e2e",
+        priority: "p0",
+        description: "One persisted project S1-S8, two Clerk Development tenants, fail-closed ledger",
+      },
+    },
+    {
+      // Second functional pilot: REAL AI + browser + human review + PostgreSQL on one project. Opt-in only (manual job of
+      // real-document-operability.yml, behind the AI call governor). Live Clerk sign-in like P0b: no stored session.
+      name: "real-ai-hitl",
+      testMatch: [/(^|[\\/])real-ai-hitl-vertical\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "TS-E2E-REAL-AI-HITL-001",
+        type: "e2e",
+        priority: "p0",
+        description: "Real provider + browser + per-finding human decisions + relogin, one project",
+      },
+    },
+    {
+      // Public-address plumbing of the owner's browser session (no identity, no AI). Opt-in: manual owner-session job only.
+      name: "owner-session-plumbing",
+      testMatch: [/(^|[\\/])owner-session-plumbing\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 120_000 },
+      dependencies: ["global-setup"],
+      metadata: { suite: "TS-E2E-OWNER-SESSION-PLUMBING-001", type: "e2e", priority: "p1" },
+    },
+    {
+      // G1 PILOT: read-only Clerk A/B against a deployed Railway API, no HITL writes.
+      // It is NOT part of an ordinary UI suite, isolated S7 fixture, or UAT sign-off.
+      name: "pilot-clerk-readonly",
+      testMatch: [/(^|[\\/])pilot-clerk-readonly\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], trace: "off", screenshot: "off", video: "off" },
+      dependencies: ["global-setup"],
+      metadata: { suite: "C2PRO-G1-PILOT-READONLY", type: "integration-probe" },
+    },
+    {
+      // Self-test of the integral runner's findings-panel wait: static pages only (no Clerk, no backend). Explicit-only.
+      name: "integral-runner-selftest",
+      testMatch: [/(^|[\\/])integral-runner-panel-wait\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"] },
+      metadata: { suite: "TS-E2E-INTEGRAL-RUNNER-SELFTEST", type: "unit", priority: "p0" },
+    },
+    {
+      // Authentication preflight of the integral UAT: both Clerk Development identities reach the local API with
+      // a real JWT. Read-only (GETs); opt-in (INTEGRAL_UAT=1) and run BEFORE the scenario.
+      name: "integral-auth-preflight",
+      testMatch: [/(^|[\\/])integral-auth-preflight\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["global-setup"],
+      metadata: { suite: "TS-E2E-INTEGRAL-AUTH-001", type: "e2e", priority: "p0" },
     },
     {
       // Explicit-only focused diagnostics.  They retain their environment
@@ -275,6 +381,25 @@ export default defineConfig({
         task: "TASK-021",
         type: "visual-regression",
         scope: "core-pages",
+      },
+    },
+    {
+      // TS-E2E-TRIPLET-001: project → contract → HITL → budget + schedule → coherence →
+      // alerts/health/evidence → persistence, on the real local backend. The AI is mocked in
+      // the Nightly (C2PRO_AI_MOCK=1); the spec records and declares it. Explicit-only.
+      name: "triplet-journey",
+      testMatch: /(^|[\\/])triplet-user-journey\.spec\.ts$/,
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: "playwright/.auth/user.json",
+      },
+      dependencies: ["setup"],
+      metadata: {
+        suite: "TS-E2E-TRIPLET-001",
+        type: "e2e",
+        priority: "p0",
+        ai: "mocked-in-nightly",
+        description: "Three-document journey; not PQ-HITL-09 S1-S8",
       },
     },
     {

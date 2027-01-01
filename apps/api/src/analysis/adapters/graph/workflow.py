@@ -14,6 +14,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph._node import StateNode
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Checkpointer
+from langsmith import tracing_context
 
 from src.analysis.adapters.graph.nodes import (
     budget_parser_node,
@@ -38,6 +39,7 @@ from src.analysis.adapters.graph.nodes_extended import (
 )
 from src.analysis.adapters.graph.schema import ProjectState
 from src.analysis.domain.critique_evaluation import CritiqueEvaluationService
+from src.analysis.domain.node_result import NodeResult, NodeStatus
 
 if TYPE_CHECKING:
     from psycopg import AsyncConnection
@@ -63,6 +65,28 @@ _graph_app: ProjectGraph | None = None
 
 # Stateless routing service — reused across all conditional-edge evaluations.
 _critique_evaluator = CritiqueEvaluationService()
+
+
+# Do not enter N12/HITL with a FAILED N4 provider. An empty successful
+# extraction (NO_FINDINGS_UNASSESSED) is different: it remains reviewable.
+def route_after_risk_extraction(state: ProjectState) -> Literal["terminated", "critique", "selective_review"]:
+    from src.analysis.domain.selective_review import applies
+
+    if state.get("workflow_terminated") is True:
+        return "terminated"
+    return "selective_review" if applies(state) else "critique"
+
+
+async def selective_review_node(state: ProjectState) -> ProjectState:
+    """ADR-034: completed N4 is a proposal, not a whole-graph trust decision."""
+    from src.analysis.application.selective_review import persist_provisional_run
+
+    try:
+        update = await persist_provisional_run(state)
+    except Exception as exc:
+        # Contract/provider/database exception messages must not reach logs.
+        raise RuntimeError(f"selective review persistence failed: {type(exc).__name__}") from None
+    return cast(ProjectState, update)
 
 
 # ── Conditional edge: route after critique ──────────────────────────────────
@@ -170,6 +194,54 @@ def enrichment_dispatch_node(_state: ProjectState) -> dict[str, Any]:
     return {}
 
 
+def unclassified_document_node(_state: ProjectState) -> dict[str, Any]:
+    """Stop when N3 has no reliable type; do not guess an extractor by keywords.
+
+    The caller may retry classification after a provider recovery or review,
+    but this run cannot be recorded as an analyzed/approved document.
+    """
+    return {
+        "workflow_terminated": True,
+        "termination_reason": "classification_unassessed",
+        "human_approval_required": False,
+        "confidence_score": None,
+        "extracted_risks": [],
+        "extracted_wbs": [],
+        "node_results": [
+            NodeResult(
+                node="unclassified_document",
+                status=NodeStatus.DEGRADED,
+                degradation_reason="classification_unassessed",
+            )
+        ],
+    }
+
+
+def unextractable_document_node(_state: ProjectState) -> dict[str, Any]:
+    """End an unreadable document without fabricated AI findings or approval.
+
+    N1 and N3 have already recorded the missing extractable text. This is a
+    blocked/precondition-failed path: it must not call an extractor, N12, or
+    HITL without evidence, nor silently count as a completed analysis.
+    The document processing layer remains responsible for OCR/retry status.
+    """
+    return {
+        "workflow_terminated": True,
+        "termination_reason": "insufficient_extractable_text",
+        "human_approval_required": False,
+        "confidence_score": None,
+        "extracted_risks": [],
+        "extracted_wbs": [],
+        "node_results": [
+            NodeResult(
+                node="unextractable_document",
+                status=NodeStatus.SKIPPED,
+                degradation_reason="insufficient_extractable_text",
+            )
+        ],
+    }
+
+
 # ── Graph builder ────────────────────────────────────────────────────────────
 
 
@@ -200,9 +272,9 @@ def build_workflow() -> ProjectWorkflow:
                               │                         │                         │
                               └────────────► N10 (knowledge_graph) ◄──────────────┘
                                                         │   (fan-in barrier)
-                                                  N17 (save_to_db)
-                                                        │
                                               N11 (decision_intelligence)
+                                                        │
+                                                  N17 (save_to_db)
                                                         │
                                                   N16 (final_assembler)
                                                         │
@@ -240,7 +312,10 @@ def build_workflow() -> ProjectWorkflow:
 
     # Classification & extraction
     workflow.add_node("router", router_node)                                # N3
+    workflow.add_node("unextractable_document", cast(StateNode[ProjectState, None], unextractable_document_node))
+    workflow.add_node("unclassified_document", cast(StateNode[ProjectState, None], unclassified_document_node))
     workflow.add_node("risk_extractor", risk_extractor_node)                # N4
+    workflow.add_node("selective_review", selective_review_node)             # ADR-034
     workflow.add_node("wbs_extractor", wbs_extractor_node)                  # N5
     workflow.add_node("budget_parser", budget_parser_node)                  # N9
 
@@ -287,11 +362,22 @@ def build_workflow() -> ProjectWorkflow:
             "specification": "wbs_extractor",
             "drawing": "wbs_extractor",
             "other": "risk_extractor",
+            "insufficient_extractable_text": "unextractable_document",
+            "classification_unassessed": "unclassified_document",
         },
     )
 
+    # Missing readable content is not a successful empty extraction.
+    workflow.add_edge("unextractable_document", END)
+    workflow.add_edge("unclassified_document", END)
+
     # ── Extraction → Critique (N12) ─────────────────────────────────────
-    workflow.add_edge("risk_extractor", "critique")
+    workflow.add_conditional_edges(
+        "risk_extractor",
+        route_after_risk_extraction,
+        {"terminated": END, "critique": "critique", "selective_review": "selective_review"},
+    )
+    workflow.add_edge("selective_review", END)
     workflow.add_edge("wbs_extractor", "critique")
     workflow.add_edge("budget_parser", "critique")
 
@@ -355,10 +441,12 @@ def build_workflow() -> ProjectWorkflow:
         "knowledge_graph",
     )
 
-    # ── Persistence & assembly: N10 → N17 → N11 → N16 → END ─────────────
-    workflow.add_edge("knowledge_graph", "save_to_db")
-    workflow.add_edge("save_to_db", "decision_intelligence")
-    workflow.add_edge("decision_intelligence", "final_assembler")
+    # ── Decisions before persistence: N10 → N11 → N17 → N16 → END ───────
+    # N11 must exist before N17 snapshots it to analyses.result_json.
+    # The N17 HITL gate remains unchanged; proposals never imply approval.
+    workflow.add_edge("knowledge_graph", "decision_intelligence")
+    workflow.add_edge("decision_intelligence", "save_to_db")
+    workflow.add_edge("save_to_db", "final_assembler")
     workflow.add_edge("final_assembler", END)
 
     return workflow
@@ -824,18 +912,16 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
     Returns:
         Dictionary containing the final state after workflow execution
 
-    Note:
-        Traces are automatically sent to LangSmith when LANGCHAIN_TRACING_V2=true
     """
     await ensure_checkpointer_ready()
     app = get_graph_app()
 
-    # Build run name from state for better LangSmith trace identification
+    # Build run name from state for checkpoint identification
     project_id = initial_state.get("project_id", "unknown")
     doc_type = initial_state.get("doc_type", "document")
     run_name = f"C2Pro_Orchestration_{doc_type}_{project_id[:8] if project_id != 'unknown' else 'new'}"
 
-    # Configure the thread for checkpointing + LangSmith tracing
+    # Configure the thread for checkpointing
     config: RunnableConfig = {
         "configurable": {
             "thread_id": thread_id
@@ -849,7 +935,17 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
     }
 
     # Invoke the graph with the initial state
-    result = await app.ainvoke(cast(ProjectState, initial_state), config)
+    # A budgeted N12 call is permitted only if its predecessor checkpoint
+    # has been COMMITTED before N12 executes. LangGraph's async durability
+    # mode can otherwise leave the N12 parent state not yet visible in PG.
+    # Graph state may contain original document text. Never export it to tracing.
+    with tracing_context(enabled=False, parent=False):
+        if os.getenv("C2PRO_N12_CHECKPOINT_ESCROW") == "1":
+            result = await app.ainvoke(
+                cast(ProjectState, initial_state), config, durability="sync"
+            )
+        else:
+            result = await app.ainvoke(cast(ProjectState, initial_state), config)
 
     logger.info(
         "orchestration_completed",
@@ -859,7 +955,7 @@ async def run_orchestration(initial_state: dict[str, Any], thread_id: str) -> di
         human_approval_required=result.get("human_approval_required", False),
     )
 
-    if result.get("human_approval_required"):
+    if result.get("human_approval_required") and not result.get("selective_review_completed"):
         await _persist_real_checkpoint_id(
             app,
             config,

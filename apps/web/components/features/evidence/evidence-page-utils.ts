@@ -15,7 +15,7 @@ export type PendingEvidenceAction =
       kind: "entity-approve";
       entityId: string;
       label: string;
-      confidence: number;
+      confidence: number | null;
     }
   | {
       kind: "entity-reject";
@@ -98,7 +98,31 @@ export function downloadBlob(filename: string, content: string, type: string) {
   URL.revokeObjectURL(url);
 }
 
-export function normalizeConfidence(value: number): number {
+/** Only a literal source code is displayed; never derive WBS or verification. */
+export function technicalSourcePresentation(
+  metadata?: Record<string, unknown>,
+): {
+  technicalSourceSection: string | null;
+  technicalSourceUnverified: boolean;
+} {
+  const raw = metadata?.technical_requirement;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { technicalSourceSection: null, technicalSourceUnverified: false };
+  }
+  const source = raw as Record<string, unknown>;
+  const candidate = source.source_section;
+  const validSection =
+    typeof candidate === "string" &&
+    /^\d{1,3}(?:\.\d{1,3}){0,6}$/.test(candidate);
+  return {
+    technicalSourceSection: validSection ? (candidate as string) : null,
+    technicalSourceUnverified:
+      validSection && source.verification_status === "unverified",
+  };
+}
+
+export function normalizeConfidence(value: number | null): number | null {
+  if (value === null) return null;
   if (value <= 1) {
     return Math.round(value * 100);
   }
@@ -121,7 +145,9 @@ export function formatEvidenceTimelineDate(value: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-export function mapHighlightColorToSeverity(color: string): PdfHighlight["severity"] {
+export function mapHighlightColorToSeverity(
+  color: string,
+): PdfHighlight["severity"] {
   switch (color) {
     case "red":
       return "critical";
@@ -152,11 +178,17 @@ export function extractAlertEvidenceLocation(alert: ProjectAlert): {
   bbox: [number, number, number, number];
   normalized?: boolean;
 } | null {
-  const evidence = (alert.evidence_json as { evidence_location?: {
-    page_number: number;
-    bbox: [number, number, number, number];
-    normalized?: boolean;
-  } } | undefined)?.evidence_location;
+  const evidence = (
+    alert.evidence_json as
+      | {
+          evidence_location?: {
+            page_number: number;
+            bbox: [number, number, number, number];
+            normalized?: boolean;
+          };
+        }
+      | undefined
+  )?.evidence_location;
 
   if (!evidence || !Array.isArray(evidence.bbox)) {
     return null;
@@ -193,5 +225,35 @@ export function buildDocumentDownloadUrl(
   revisionId?: string | null,
 ): string {
   const base = `${env.API_BASE_URL}/documents/${encodeURIComponent(documentId)}/download`;
-  return revisionId ? `${base}?revision_id=${encodeURIComponent(revisionId)}` : base;
+  return revisionId
+    ? `${base}?revision_id=${encodeURIComponent(revisionId)}`
+    : base;
+}
+
+const DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  contract: "Contract",
+  schedule: "Schedule",
+  budget: "Budget",
+  specification: "Specification",
+  technical_spec: "Technical specification",
+  drawing: "Drawing",
+  other: "Other",
+};
+
+/** User-facing label for a document type (never the raw enum value). */
+export function formatDocumentTypeLabel(type: string): string {
+  return DOCUMENT_TYPE_LABELS[type] ?? "Document";
+}
+
+/** Upload date in Spanish and Europe/Madrid; null if missing/invalid. */
+export function formatUploadDateEsES(
+  value: Date | string | undefined | null,
+): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("es-ES", {
+    dateStyle: "medium",
+    timeZone: "Europe/Madrid",
+  }).format(date);
 }

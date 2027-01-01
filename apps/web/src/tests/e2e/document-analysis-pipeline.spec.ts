@@ -32,7 +32,7 @@ function apiRoute(path: string): RegExp {
 }
 
 // The page also offers per-slot "Upload contract|schedule|budget" buttons.
-const UPLOAD_DOCUMENT_BUTTON = { name: /^upload document$/i } as const;
+const UPLOAD_DOCUMENT_BUTTON = { name: /^subir documento$/i } as const;
 
 /**
  * Navigate to the demo project's documents page.
@@ -43,8 +43,20 @@ async function goToProjectDocuments(page: Page) {
   await expect(page.getByTestId("documents-page")).toBeVisible({ timeout: 15_000 });
 }
 
+/**
+ * The alerts API is project-scoped and answers 404 for a project that does not
+ * exist, so the alerts tests target the deterministic FRT-192 wedge project
+ * (seeded with one alert by tests/e2e_seed/seed_wedge.py), not the fictional
+ * demo id above.
+ */
+const SEEDED_ALERTS_PROJECT_ID = "00000000-0000-0000-0000-00000000c303";
+// The alert tests/e2e_seed/seed_wedge.py creates (severity MEDIUM, status OPEN -> S2 labels "Media" / "Pendiente").
+const SEEDED_ALERT_TITLE = "Budget deviation has supporting evidence";
+const SEEDED_ALERT_SEVERITY = "Media";
+const SEEDED_ALERT_STATUS = "Pendiente";
+
 async function goToProjectAlerts(page: Page) {
-  await page.goto(`/projects/${DEMO_PROJECT_ID}/alerts`);
+  await page.goto(`/projects/${SEEDED_ALERTS_PROJECT_ID}/alerts`);
   // Wait for page to stabilize
   await page.waitForLoadState("networkidle");
 }
@@ -89,7 +101,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
 
     // Count documents before (may be 0 or pre-existing demo data). Only real
     // document rows: the loading and empty-state placeholders are table rows too.
-    await expect(page.getByText("Loading documents...")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("Cargando documentos...")).toHaveCount(0, { timeout: 15_000 });
     const initialRows = await page.locator("[data-testid^='document-row-']").count();
 
     // If there are existing documents, verify at least one shows a status badge
@@ -122,44 +134,30 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
 
     // One of these should be visible
     await expect(
-      heading.or(alertsList.first()).or(emptyState)
+      heading.or(alertsList.first()).or(emptyState).first()
     ).toBeVisible({ timeout: 10_000 });
   });
 
-  test("DAP-005: Alert detail shows severity and description", async ({ page }) => {
+  test("DAP-005: the seeded alert shows its title, severity and status in the alerts table", async ({
+    page,
+  }) => {
     await goToProjectAlerts(page);
-    await page.waitForLoadState("networkidle");
 
-    // Find alert rows or cards
-    const alertItems = page.locator(
-      "table tbody tr, [data-testid^='alert-'], [role='row']"
-    );
-    const count = await alertItems.count();
-
-    if (count === 0) {
-      test.skip(true, "TASK-QA-336: demo project has no seeded alerts");
-      return;
-    }
-
-    // Click first alert to view detail
-    await alertItems.first().click();
-
-    // Should show some detail view (dialog, drawer, or page)
-    const detailView = page.locator(
-      "[role='dialog'], [data-testid='alert-detail'], [data-testid='alert-drawer']"
-    );
-
-    // If the click opened a detail view, verify severity is shown
-    const detailCount = await detailView.count();
-    if (detailCount > 0) {
-      await expect(detailView.first()).toBeVisible();
-
-      // Severity should be displayed somewhere
-      const severityText = page.getByText(
-        /critical|high|medium|low|info/i
-      );
-      await expect(severityText.first()).toBeVisible();
-    }
+    // The review center presents an alert as a TABLE ROW (Title | Severity | Status | Clause |
+    // Evidence | Assignee | Actions); there is no detail view, and activating the row would open an
+    // action dialog, not a detail. Select the seeded alert by its title (tests/e2e_seed/seed_wedge.py)
+    // and check each column that carries a fact about it. A missing seeded alert is a failure:
+    // it must not be skipped as "no alerts".
+    const row = page.getByRole("row").filter({ hasText: SEEDED_ALERT_TITLE });
+    await expect(row, "the seeded alert is listed exactly once").toHaveCount(1, { timeout: 30_000 });
+    const cells = row.getByRole("cell");
+    await expect(cells.nth(0)).toHaveText(SEEDED_ALERT_TITLE);
+    await expect(cells.nth(1)).toHaveText(SEEDED_ALERT_SEVERITY);
+    await expect(cells.nth(2)).toHaveText(SEEDED_ALERT_STATUS);
+    // Clause and Evidence always render something: a link / text, or an explicit dash. An empty
+    // cell would be a rendering fault.
+    await expect(cells.nth(3)).not.toBeEmpty();
+    await expect(cells.nth(4)).not.toBeEmpty();
   });
 
   test("DAP-006: Alert approve/reject buttons are accessible", async ({ page }) => {
@@ -167,9 +165,9 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await page.waitForLoadState("networkidle");
 
     // Look for review action buttons
-    const approveBtn = page.getByRole("button", { name: /approve/i });
-    const rejectBtn = page.getByRole("button", { name: /reject/i });
-    const reviewBtn = page.getByRole("button", { name: /review/i });
+    const approveBtn = page.getByRole("button", { name: /aprobar/i });
+    const rejectBtn = page.getByRole("button", { name: /rechazar/i });
+    const reviewBtn = page.getByRole("button", { name: /revisar/i });
 
     // At least one review-related action should exist (approve, reject, or review)
     const hasApprove = (await approveBtn.count()) > 0;
@@ -218,7 +216,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await goToProjectDocuments(page);
 
     // Find delete buttons
-    const deleteBtn = page.getByRole("button", { name: /delete/i }).or(
+    const deleteBtn = page.getByRole("button", { name: /eliminar/i }).or(
       page.locator("[data-testid*='delete']").first()
     );
 
@@ -237,7 +235,7 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
     await expect(dialog.first()).toBeVisible({ timeout: 5_000 });
 
     // Should have cancel option
-    const cancelBtn = dialog.first().getByRole("button", { name: /cancel/i });
+    const cancelBtn = dialog.first().getByRole("button", { name: /cancelar/i });
     await expect(cancelBtn).toBeVisible();
 
     // Cancel to not actually delete
@@ -256,11 +254,10 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
 
     if ((await alertsTab.count()) > 0) {
       await alertsTab.first().click();
-      await page.waitForLoadState("networkidle");
-
-      // Should now be on alerts page
-      const url = page.url();
-      expect(url).toContain("alerts");
+      // The destination is the contract of this test; "networkidle" never settles on a page that
+      // keeps polling (it timed out the whole test in Nightly 123), so wait for the URL itself.
+      await page.waitForURL(/alerts/, { timeout: 30_000 });
+      expect(page.url()).toContain("alerts");
     }
 
     // Navigate back to documents
@@ -270,10 +267,8 @@ test.describe("TS-E2E-DAP-001: Document Analysis Pipeline", () => {
 
     if ((await docsTab.count()) > 0) {
       await docsTab.first().click();
-      await page.waitForLoadState("networkidle");
-
-      const url = page.url();
-      expect(url).toContain("documents");
+      await page.waitForURL(/documents/, { timeout: 30_000 });
+      expect(page.url()).toContain("documents");
     }
   });
 
@@ -315,7 +310,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
     await page.goto("/projects/proj_demo_001/alerts");
     await page.waitForLoadState("networkidle");
 
-    const approveBtn = page.getByRole("button", { name: /approve/i });
+    const approveBtn = page.getByRole("button", { name: /aprobar/i });
 
     if ((await approveBtn.count()) === 0) {
       test.skip(true, "TASK-QA-336: demo project has no seeded approvable review item");
@@ -337,7 +332,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
 
     // Close/cancel if dialog opened
     if (hasDialog) {
-      const cancelBtn = confirmDialog.first().getByRole("button", { name: /cancel/i });
+      const cancelBtn = confirmDialog.first().getByRole("button", { name: /cancelar/i });
       if ((await cancelBtn.count()) > 0) {
         await cancelBtn.click();
       } else {
@@ -350,7 +345,7 @@ test.describe("TS-E2E-DAP-002: HITL Review Flow", () => {
     await page.goto("/projects/proj_demo_001/alerts");
     await page.waitForLoadState("networkidle");
 
-    const rejectBtn = page.getByRole("button", { name: /reject/i });
+    const rejectBtn = page.getByRole("button", { name: /rechazar/i });
 
     if ((await rejectBtn.count()) === 0) {
       test.skip(true, "TASK-QA-336: demo project has no seeded rejectable review item");
@@ -444,7 +439,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Review required");
+    await expect(row).toContainText("Requiere revisión");
     await expect(row).not.toContainText(/not started/i);
     // Paused-for-review is not active processing -- no polling tracker.
     await expect(page.getByTestId("documents-page")).not.toContainText(
@@ -513,9 +508,9 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Retry needed");
+    await expect(row).toContainText("Análisis no completado");
     await expect(
-      page.getByRole("button", { name: /retry processing contract\.pdf/i }),
+      page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toBeVisible();
     await expect(page.getByTestId("documents-page")).not.toContainText(
       "Analysis progress",
@@ -535,9 +530,9 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
     await goToProjectDocuments(page);
 
     const row = page.getByTestId("document-row-doc-712-fixture");
-    await expect(row).toContainText("Needs changes");
+    await expect(row).toContainText("Requiere cambios");
     await expect(
-      page.getByRole("button", { name: /retry processing contract\.pdf/i }),
+      page.getByRole("button", { name: /reintentar el procesamiento de contract\.pdf/i }),
     ).toHaveCount(0);
     await expect(page.getByTestId("documents-page")).not.toContainText(
       "Analysis progress",
@@ -575,7 +570,7 @@ test.describe("TS-E2E-712: Truthful document / HITL lifecycle states", () => {
 
     const row = page.getByTestId("document-row-doc-712-fixture");
     await expect(row).toContainText("Analyzed");
-    await expect(row).not.toContainText("Review required");
+    await expect(row).not.toContainText("Requiere revisión");
     await expect(page.getByTestId("document-review-cta")).toHaveCount(0);
   });
 });

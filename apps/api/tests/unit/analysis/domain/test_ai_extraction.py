@@ -44,14 +44,14 @@ class TestFallbackDocType:
     @pytest.mark.parametrize(
         "text,expected",
         [
-            ("This contract has clauses and obligaciones", "contract"),
-            ("Capex breakdown and budget", "budget"),
-            ("Cronograma with hito milestones and gantt", "schedule"),
-            ("pure material spec sheet", "technical_spec"),
+            ("This contract has clauses and obligaciones", "classification_unassessed"),
+            ("Capex breakdown and budget", "classification_unassessed"),
+            ("Cronograma with hito milestones and gantt", "classification_unassessed"),
+            ("pure material spec sheet", "classification_unassessed"),
             ("", "insufficient_extractable_text"),
         ],
     )
-    def test_keyword_buckets(self, text: str, expected: str) -> None:
+    def test_no_keyword_buckets_when_model_cannot_classify(self, text: str, expected: str) -> None:
         assert _fallback_doc_type(text) == expected
 
 
@@ -70,19 +70,19 @@ class TestDocumentTypeClassificationService:
     async def test_unknown_ai_value_falls_back(self) -> None:
         svc = DocumentTypeClassificationService()
         ai = _FakeAI(payload={"doc_type": "no-such"})
-        assert await svc.classify(text="contract clauses", ai=ai) == "contract"
+        assert await svc.classify(text="contract clauses", ai=ai) == "classification_unassessed"
 
     @pytest.mark.asyncio
     async def test_non_dict_payload_falls_back(self) -> None:
         svc = DocumentTypeClassificationService()
         ai = _FakeAI(payload=["not", "a", "dict"])
-        assert await svc.classify(text="gantt schedule plazo", ai=ai) == "schedule"
+        assert await svc.classify(text="gantt schedule plazo", ai=ai) == "classification_unassessed"
 
     @pytest.mark.asyncio
     async def test_ai_exception_falls_back(self) -> None:
         svc = DocumentTypeClassificationService()
         ai = _FakeAI(raises=RuntimeError("boom"))
-        assert await svc.classify(text="capex total", ai=ai) == "budget"
+        assert await svc.classify(text="capex total", ai=ai) == "classification_unassessed"
 
 
 # ── CritiqueExtractionService ────────────────────────────────────────────────
@@ -93,38 +93,38 @@ class TestCritiqueExtractionService:
     async def test_returns_ok(self) -> None:
         svc = CritiqueExtractionService()
         ai = _FakeAI(payload={"status": "ok", "notes": " looks good "})
-        res = await svc.extract(items=[{"x": 1}], doc_type="contract", ai=ai)
+        res = await svc.extract(items=[{"x": 1}], doc_type="contract", ai=ai, source_text="EPC-01: Original scope and obligations.", source_complete=True)
         assert res == CritiqueResult(status="OK", notes="looks good")
 
     @pytest.mark.asyncio
-    async def test_returns_retry(self) -> None:
+    async def test_retry_without_source_is_unassessed(self) -> None:
         svc = CritiqueExtractionService()
         ai = _FakeAI(payload={"status": "RETRY", "notes": "redo"})
         res = await svc.extract(items=[], doc_type="budget", ai=ai)
-        assert res.status == "RETRY"
-        assert res.notes == "redo"
+        assert res.status == "UNASSESSED"
+        assert "source unavailable" in res.notes
 
     @pytest.mark.asyncio
     async def test_invalid_status_falls_back(self) -> None:
         svc = CritiqueExtractionService()
         ai = _FakeAI(payload={"status": "weird", "notes": ""})
-        res = await svc.extract(items=[], doc_type="x", ai=ai)
-        assert res.status == "RETRY"
-        assert "inconclusive" in res.notes.lower()
+        res = await svc.extract(items=[], doc_type="x", ai=ai, source_text="EPC-01: Original source text.", source_complete=True)
+        assert res.status == "UNASSESSED"
+        assert "unrecognized" in res.notes.lower()
 
     @pytest.mark.asyncio
     async def test_non_dict_falls_back(self) -> None:
         svc = CritiqueExtractionService()
         ai = _FakeAI(payload="nope")
         res = await svc.extract(items=[], doc_type="x", ai=ai)
-        assert res.status == "RETRY"
+        assert res.status == "UNASSESSED"
 
     @pytest.mark.asyncio
     async def test_exception_falls_back(self) -> None:
         svc = CritiqueExtractionService()
         ai = _FakeAI(raises=ValueError())
         res = await svc.extract(items=[], doc_type="x", ai=ai)
-        assert res.status == "RETRY"
+        assert res.status == "UNASSESSED"
 
 
 # ── RaciGenerationService ────────────────────────────────────────────────────

@@ -9,6 +9,8 @@ are typically called by load balancers without authentication.
 """
 
 import asyncio
+import os
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -20,11 +22,51 @@ from src.core.cache import get_cache_service
 from src.core.database import get_raw_session
 from src.core.resilience import CircuitBreakerRegistry
 from src.core.tasks.celery_app import celery_app
+from src.core.tasks.queues import (
+    QUEUE_ANALYSIS,
+    QUEUE_INGESTION,
+    QUEUE_LEGACY,
+    QUEUE_MAINTENANCE,
+)
 
 logger = structlog.get_logger()
 
 # Critical services that affect readiness
 CRITICAL_CIRCUIT_BREAKER_SERVICES = ["anthropic_llm", "openai_embeddings", "r2_storage"]
+
+# Platform variables that carry the commit a deployment was built from, most specific
+# first. Railway sets RAILWAY_GIT_COMMIT_SHA; the rest keep the answer useful on other
+# hosts and in local runs.
+_DEPLOY_COMMIT_ENV_VARS = (
+    "RAILWAY_GIT_COMMIT_SHA",
+    "GIT_COMMIT_SHA",
+    "SOURCE_VERSION",
+    "COMMIT_SHA",
+)
+
+DEPLOY_COMMIT_UNKNOWN = "unknown"
+
+
+def deployed_commit(environ: Mapping[str, str] | None = None) -> str:
+    """Commit this process was built from, or ``unknown`` when the host doesn't publish it.
+
+    It is published by ``/health`` so the deployed build can be accredited from outside,
+    without access to the hosting platform. Always a string, so the published health
+    contract does not change.
+
+    Read it as a claim by the platform, not as proof of the artifact: it says which commit
+    the host says it started, and it is only as trustworthy as the host. Proving that the
+    running code is that commit needs something outside this process, such as comparing a
+    served contract with the one in the repository.
+    """
+
+    source = os.environ if environ is None else environ
+    for name in _DEPLOY_COMMIT_ENV_VARS:
+        value = (source.get(name) or "").strip()
+        if value:
+            return value
+    return DEPLOY_COMMIT_UNKNOWN
+
 
 # ===========================================
 # ROUTER SETUP
@@ -37,7 +79,12 @@ router = APIRouter(
 
 # Timeout for dependency checks in seconds
 HEALTH_CHECK_TIMEOUT = 2
-DOCUMENT_PARSING_QUEUE = "document_parsing"
+# Healthy means the active consumers, across all workers, cover every queue the
+# app publishes to. The legacy ``document_parsing`` queue is not one of them:
+# a worker consuming only that (previous image / pinned CELERY_QUEUES) would
+# never run new ingestion, analysis or reconcilers, so it reads as degraded.
+DOCUMENT_PARSING_QUEUE = QUEUE_INGESTION
+_REQUIRED_QUEUES = (QUEUE_INGESTION, QUEUE_ANALYSIS, QUEUE_MAINTENANCE)
 
 # ===========================================
 # LIVENESS PROBE
@@ -210,7 +257,9 @@ async def circuit_breaker_status() -> dict[str, Any]:
     description="Simple uptime check. Returns {status: ok} for basic monitoring."
 )
 async def generic_health_check() -> dict[str, str]:
-    return {"status": "ok"}
+    # El commit viaja aquí porque /health es ruta pública: permite acreditar qué build
+    # responde desde fuera, sin acceso a la plataforma.
+    return {"status": "ok", "commit": deployed_commit()}
 
 
 @router.get(
@@ -226,11 +275,15 @@ async def worker_health_check() -> dict[str, Any]:
         queue_result = inspect.active_queues() or {}
 
         workers_online = sorted(ping_result.keys())
+        consumed_names = {
+            queue.get("name") for queues in queue_result.values() for queue in queues
+        }
         workers_consuming_queue = sorted(
             worker_name
             for worker_name, queues in queue_result.items()
-            if any(queue.get("name") == DOCUMENT_PARSING_QUEUE for queue in queues)
+            if any(q.get("name") in (*_REQUIRED_QUEUES, QUEUE_LEGACY) for q in queues)
         )
+        missing_queues = [name for name in _REQUIRED_QUEUES if name not in consumed_names]
     except Exception as exc:
         logger.error("health_check_worker_failed", error=str(exc))
         raise HTTPException(
@@ -244,14 +297,29 @@ async def worker_health_check() -> dict[str, Any]:
             },
         ) from exc
 
-    result = {
-        "status": "healthy" if workers_consuming_queue else "unhealthy",
+    if not workers_consuming_queue:
+        state, reason = "unhealthy", "no_worker_consuming_document_queues"
+    elif missing_queues:
+        legacy_only = not (consumed_names & set(_REQUIRED_QUEUES))
+        state = "degraded"
+        reason = (
+            "legacy_queue_only: workers consume only document_parsing"
+            if legacy_only
+            else "missing_queues: " + ",".join(missing_queues)
+        )
+    else:
+        state, reason = "healthy", None
+
+    result: dict[str, Any] = {
+        "status": state,
         "queue": DOCUMENT_PARSING_QUEUE,
         "workers_online": workers_online,
         "workers_consuming_queue": workers_consuming_queue,
+        "missing_queues": missing_queues,
+        "reason": reason,
     }
 
-    if not workers_consuming_queue:
+    if state != "healthy":
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=result,

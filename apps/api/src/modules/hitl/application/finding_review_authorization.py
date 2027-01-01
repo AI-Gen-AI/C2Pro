@@ -15,7 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.core.auth.models import UserRole
-from src.modules.hitl.domain.finding_decision import FindingDecisionAction
+from src.modules.hitl.domain.finding_decision import FindingClassification, FindingDecisionAction
 
 
 class FindingReviewerNotAuthorized(ValueError):
@@ -69,11 +69,14 @@ class FindingDecisionSubmission(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
     reason: str | None = None
     proposed_text: str | None = None
+    classification: FindingClassification | None = None
 
     @model_validator(mode="after")
     def enforce_provisional_action(self) -> FindingDecisionSubmission:
         if not self.source_item_id.strip() or not self.idempotency_key.strip():
             raise ValueError("stable source identity and replay key required")
+        if self.classification is not None and not (self.reason and self.reason.strip()):
+            raise ValueError("classification requires a reason")
         if self.action is FindingDecisionAction.CORRECTION_PROPOSED:
             if not (self.reason and self.reason.strip()):
                 raise ValueError("proposed correction requires a reason")

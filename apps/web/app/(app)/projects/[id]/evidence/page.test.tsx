@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@/src/tests/test-utils";
 
@@ -12,6 +13,18 @@ const useDocumentDetailMock = vi.fn();
 const reviewApprovalMutateAsyncMock = vi.fn();
 const reviewAlertMutateAsyncMock = vi.fn();
 const resolveAlertMutateAsyncMock = vi.fn();
+
+const useRequestedQuoteMock = vi.fn();
+const useDeadlineEvidenceMock = vi.fn();
+
+vi.mock("@/lib/alerts/deadline-evidence", () => ({
+  useDeadlineEvidence: (...args: unknown[]) => useDeadlineEvidenceMock(...args),
+}));
+
+vi.mock("@/lib/pilot-review/use-requested-quote", () => ({
+  useRequestedQuote: (...args: unknown[]) => useRequestedQuoteMock(...args),
+  QUOTE_UNAVAILABLE_MESSAGE: "Cita no disponible para esta versión del documento",
+}));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-1" }),
@@ -60,6 +73,18 @@ vi.mock("@/lib/api/generated/documents/documents", () => ({
 
 // The revision inspector has independent hook/authority tests; keep this
 // existing canonical-graph test focused on its trusted-current projection.
+vi.mock("@/components/features/evidence/StructuredSourceRowPanel", () => ({
+  StructuredSourceRowPanel: (props: { documentId: string; revisionId: string; locator: string; expectedBlobHash?: string | null }) => (
+    <div
+      data-testid="structured-source-row-mock"
+      data-document={props.documentId}
+      data-revision={props.revisionId}
+      data-locator={props.locator}
+      data-hash={props.expectedBlobHash ?? ""}
+    />
+  ),
+}));
+
 vi.mock("@/components/features/evidence/EvidenceRevisionHistoryPanel", () => ({
   EvidenceRevisionHistoryPanel: () => null,
 }));
@@ -85,6 +110,7 @@ vi.mock("@/components/features/evidence/LazyPdfEvidenceViewer", () => ({
     highlights,
     activeHighlightId,
     onHighlightClick,
+    quote,
   }: {
     fileUrl: string;
     highlights: Array<{
@@ -95,9 +121,11 @@ vi.mock("@/components/features/evidence/LazyPdfEvidenceViewer", () => ({
     }>;
     activeHighlightId: string | null;
     onHighlightClick: (id: string) => void;
+    quote?: {page: number | null; text: string} | null;
   }) => (
     <div>
       <div data-testid="viewer-file-url">{fileUrl}</div>
+      {quote ? <output aria-label="Cita mostrada">{quote.page}: {quote.text}</output> : null}
       <div data-testid="viewer-active-highlight">
         {activeHighlightId ?? "none"}
       </div>
@@ -134,26 +162,38 @@ vi.mock("@/components/evidence", () => ({
     entities: Array<{ id: string; text: string }>;
     onEntityClick?: (entity: { id: string; text: string }) => void;
     activeEntityId?: string | null;
-    onApprove: (entityId: string) => void;
-    onReject: (entityId: string, reason: string) => void;
-  }) => (
-    <div>
-      <div data-testid="active-entity-id">{activeEntityId ?? "none"}</div>
-      {entities.map((entity) => (
-        <div key={entity.id}>
-          <button type="button" onClick={() => onEntityClick?.(entity)}>
-            Entity {entity.id}
-          </button>
-          <button type="button" onClick={() => onApprove(entity.id)}>
-            Approve Entity {entity.id}
-          </button>
-          <button type="button" onClick={() => onReject(entity.id, "bad data")}>
-            Reject Entity {entity.id}
-          </button>
-        </div>
-      ))}
-    </div>
-  ),
+    onApprove: (entityId: string, note?: string) => void | Promise<void>;
+    onReject: (entityId: string, reason: string) => void | Promise<void>;
+  }) => {
+    const [decisionFailure, setDecisionFailure] = useState("");
+    const attempt = async (run: () => void | Promise<void>) => {
+      try {
+        await run();
+        setDecisionFailure("");
+      } catch (error) {
+        setDecisionFailure((error as Error).message);
+      }
+    };
+    return (
+      <div>
+        <div data-testid="active-entity-id">{activeEntityId ?? "none"}</div>
+        <div data-testid="mock-decision-failure">{decisionFailure}</div>
+        {entities.map((entity) => (
+          <div key={entity.id}>
+            <button type="button" onClick={() => onEntityClick?.(entity)}>
+              Entity {entity.id}
+            </button>
+            <button type="button" onClick={() => void attempt(() => onApprove(entity.id, "note"))}>
+              Approve Entity {entity.id}
+            </button>
+            <button type="button" onClick={() => void attempt(() => onReject(entity.id, "bad data"))}>
+              Reject Entity {entity.id}
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  },
 }));
 
 vi.mock("@/components/ui/tabs", () => ({
@@ -184,8 +224,21 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 
 import EvidencePage from "./page";
 
+vi.mock('@/lib/pilot-review/use-selective-run', () => ({
+  useSelectiveRun: () => ({ selective: false, isLoading: false, byDocument: new Map(), pendingDecisions: null }),
+}));
+vi.mock('@/lib/pilot-review/use-pilot-findings', () => ({
+  usePilotFindings: () => ({
+    report: null, isLoading: false, error: null, noAnalysis: true, documents: [], needsDocumentChoice: false, documentUnknown: false,
+  }),
+}));
+
 describe("EvidencePage highlight mapping", () => {
   beforeEach(() => {
+    useDeadlineEvidenceMock.mockReset();
+    useDeadlineEvidenceMock.mockReturnValue({ quote: null, unavailable: false });
+    useRequestedQuoteMock.mockReset();
+    useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: false });
     useSearchParamsMock.mockReset();
     useProjectDocumentsMock.mockReset();
     useProjectMock.mockReset();
@@ -294,6 +347,58 @@ describe("EvidencePage highlight mapping", () => {
     });
   });
 
+  it("S4 — a Budget/Schedule reference opens the verified original row with its exact locator and hash", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-b", revisionId: "rev-b", locator: "Presupuesto!3", expectedHash: "a".repeat(64),
+      } as Record<string, string>)[key] ?? null,
+    });
+    render(<EvidencePage />);
+    const panel = screen.getByTestId("structured-source-row-mock");
+    expect(panel).toHaveAttribute("data-document", "doc-b");
+    expect(panel).toHaveAttribute("data-revision", "rev-b");
+    expect(panel).toHaveAttribute("data-locator", "Presupuesto!3");
+    expect(panel).toHaveAttribute("data-hash", "a".repeat(64));
+  });
+
+  it("S4 — a locator without its revision opens no row (nothing is guessed from a partial reference)", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({ documentId: "doc-b", locator: "Presupuesto!3" } as Record<string, string>)[key] ?? null,
+    });
+    render(<EvidencePage />);
+    expect(screen.queryByTestId("structured-source-row-mock")).not.toBeInTheDocument();
+  });
+
+  it("S5 — returns from inspected source evidence to the exact review in the same project", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1",
+        returnReviewItemId: "review-source-42",
+      } as Record<string, string>)[key] ?? null,
+    });
+    render(<EvidencePage />);
+    expect(screen.getByTestId("evidence-return-to-review")).toHaveAttribute(
+      "href",
+      "/projects/proj-1/review?itemId=review-source-42",
+    );
+    expect(screen.getByRole("link", { name: /volver a la revisión/i })).toBeInTheDocument();
+  });
+
+  it("S5 — never accepts an external URL as a review return destination", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => key === "returnReviewItemId"
+        ? "https://outside.invalid/?jump=1"
+        : null,
+    });
+    render(<EvidencePage />);
+    const link = screen.getByTestId("evidence-return-to-review");
+    expect(link).toHaveAttribute(
+      "href",
+      "/projects/proj-1/review?itemId=https%3A%2F%2Foutside.invalid%2F%3Fjump%3D1",
+    );
+    expect(link.getAttribute("href")).not.toMatch(/^https?:/);
+  });
+
   it("blocks a stale A revision and never opens another/current PDF", () => {
     useSearchParamsMock.mockReturnValue({
       get: (key: string) => ({
@@ -308,8 +413,123 @@ describe("EvidencePage highlight mapping", () => {
     });
     render(<EvidencePage />);
     expect(screen.getByTestId("evidence-link-revision-unavailable")).toHaveTextContent(
-      /source revision cannot be verified/i,
+      /versión de la fuente no se puede comprobar/i,
     );
+    expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+  });
+
+  it("resolves the quote from the finding id in the link, never from text in the URL", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", page: "7", finding: "f-9", q: "1", quote: "TEXTO CONTRACTUAL EN URL",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", {
+      page: 7, findingId: "f-9", quoteIndex: 1, revisionId: null, documentId: "doc-1",
+    });
+  });
+
+  it("opens a deadline quote from the validated project response on the pinned PDF, never from the URL", async () => {
+    useSearchParamsMock.mockReturnValue(new URLSearchParams({
+      documentId:"doc-1", revisionId:"rev-b", highlightId:"clause-52", deadline:"deadline-1", page:"3", quote:"Texto no autorizado por el servidor",
+    }));
+    useDocumentDetailMock.mockReturnValue({data:{id:"doc-1",project_id:"proj-1",revision_id:"rev-b",clauses:[]},isLoading:false});
+    useDeadlineEvidenceMock.mockReturnValue({quote:{page:8,text:"Delivery is due on December 20."},unavailable:false});
+    render(<EvidencePage />);
+    expect(await screen.findByRole("status", {name:"Cita mostrada"})).toHaveTextContent("8: Delivery is due on December 20.");
+    expect(useDeadlineEvidenceMock).toHaveBeenCalledWith("proj-1", {deadlineId:"deadline-1",documentId:"doc-1",revisionId:"rev-b",clauseId:"clause-52"});
+    expect(useRequestedQuoteMock).toHaveBeenCalledWith("proj-1", null);
+    expect(screen.getByTestId("viewer-file-url").textContent).toContain("/documents/doc-1/download?revision_id=rev-b");
+  });
+
+  it("a finding link loads the PDF of the exact revision the finding was raised on", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({ documentId: "doc-1", page: "7", finding: "f-9", q: "0", findingRevision: "rev-77" } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({ data: { id: "doc-1", project_id: "proj-1", clauses: [] }, isLoading: false });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("viewer-file-url").textContent).toContain("/documents/doc-1/download?revision_id=rev-77");
+  });
+
+  it("says the quote is not available for this document version instead of showing another one", () => {
+    useRequestedQuoteMock.mockReturnValue({ quote: null, unavailable: true });
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({ documentId: "doc-1", page: "7", finding: "f-9", q: "9", findingRevision: "r-old" } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({ data: { id: "doc-1", project_id: "proj-1", clauses: [] }, isLoading: false });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-quote-unavailable")).toHaveTextContent(
+      "Cita no disponible para esta versión del documento",
+    );
+  });
+
+  it("opens a fresh Report source link without inventing a highlight", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-b",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(useDocumentDetailMock).toHaveBeenCalledWith(
+      "doc-1", { revision_id: "rev-b" }, expect.objectContaining({
+        query: { enabled: true },
+      }),
+    );
+    expect(screen.queryByTestId("evidence-link-revision-unavailable")).not.toBeInTheDocument();
+    expect(screen.getByTestId("viewer-file-url")).toHaveTextContent(
+      "/documents/doc-1/download?revision_id=rev-b",
+    );
+    expect(screen.queryByTestId("viewer-active-highlight")).not.toHaveTextContent("source-clause-");
+  });
+
+  it("blocks a stale Report source revision without a highlight", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-a",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "proj-1", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-link-revision-unavailable")).toBeInTheDocument();
+    expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+  });
+
+  it("blocks a Report source revision returned by another project", () => {
+    useSearchParamsMock.mockReturnValue({
+      get: (key: string) => ({
+        documentId: "doc-1", revisionId: "rev-b",
+      } as Record<string, string>)[key] ?? null,
+    });
+    useDocumentDetailMock.mockReturnValue({
+      data: { id: "doc-1", project_id: "wrong-project", revision_id: "rev-b", clauses: [] },
+      isLoading: false,
+    });
+
+    render(<EvidencePage />);
+
+    expect(screen.getByTestId("evidence-link-revision-unavailable")).toBeInTheDocument();
     expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
   });
 
@@ -332,10 +552,10 @@ describe("EvidencePage highlight mapping", () => {
     expect(screen.getByTestId("viewer-highlight-ids")).toHaveTextContent("source-clause-clause-52");
     expect(screen.getByTestId("viewer-highlight-ids")).not.toHaveTextContent("highlight-clause-1");
     expect(screen.getByTestId("historical-evidence-read-only")).toHaveTextContent(
-      /current-revision alerts/i,
+      /alertas, los datos extraídos/i,
     );
     expect(screen.queryByRole("button", { name: /approve entity clause-1/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^export$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^exportar$/i })).toBeDisabled();
     expect(useDocumentEntitiesMock).toHaveBeenCalledWith(null);
     expect(useDocumentAlertsMock).toHaveBeenCalledWith(null);
     expect(screen.getByTestId("viewer-file-url")).toHaveTextContent(
@@ -458,7 +678,7 @@ describe("EvidencePage highlight mapping", () => {
       const requestedDocuments = useDocumentEntitiesMock.mock.calls.map(([documentId]) => documentId);
       expect(requestedDocuments).not.toContain("doc-a");
       expect(requestedDocuments).not.toContain("doc-b");
-      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/linked document is not available/i);
+      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/documento enlazado no está disponible/i);
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
     });
 
@@ -467,7 +687,7 @@ describe("EvidencePage highlight mapping", () => {
 
       render(<EvidencePage />);
 
-      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/linked evidence was not found in this document/i);
+      expect(screen.getByTestId("evidence-link-unavailable")).toHaveTextContent(/no se encontró la evidencia enlazada en este documento/i);
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
       expect(useDocumentEntitiesMock.mock.calls.map(([documentId]) => documentId)).not.toContain("doc-a");
     });
@@ -523,12 +743,89 @@ describe("EvidencePage highlight mapping", () => {
         "source-clause-source-clause-b",
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /showing source clause 7\.1 on page 4/i,
+        /página 4 de la cláusula 7\.1/i,
       );
       expect(screen.getByTestId("evidence-link-source-clause")).toHaveTextContent(
-        /exact highlight unavailable/i,
+        /la posición exacta no está disponible/i,
       );
       expect(screen.queryByTestId("evidence-link-unavailable")).not.toBeInTheDocument();
+    });
+
+    it("S4 — Health opens a DOCX original, shows the exact source quote and never pretends it is a PDF", async () => {
+      linkTo({ documentId: "doc-b", highlightId: "clause-b", origin: "health" });
+      useProjectDocumentsMock.mockReturnValue({
+        documents: documents.map((doc) => ({
+          ...doc, name: doc.id === "doc-b" ? "Contract B.docx" : doc.name,
+          extension: doc.id === "doc-b" ? "docx" : "pdf",
+        })),
+        loading: false, error: null, refetch: vi.fn(),
+      });
+      useDocumentDetailMock.mockImplementation((documentId: string) => ({
+        data: documentId === "doc-b" ? {
+          id: "doc-b",
+          project_id: "proj-1",
+          clauses: [{
+            id: "clause-b",
+            clause_code: "7.1",
+            title: "Delay penalties",
+            full_text: "The contractor shall pay a delay penalty after seven days.",
+            text_start_offset: 12,
+            text_end_offset: 77,
+            extracted_entities: { evidence_location: { page_number: 4 } },
+          }],
+        } : { id: documentId, project_id: "proj-1", clauses: [] },
+        isLoading: false,
+      }));
+
+      render(<EvidencePage />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("evidence-source-excerpt")).toHaveTextContent(
+          "The contractor shall pay a delay penalty after seven days.",
+        );
+      });
+      expect(screen.getByTestId("evidence-source-document")).toHaveTextContent("Contract B.docx");
+      expect(screen.getByTestId("evidence-native-document")).toHaveTextContent(
+        "Documento original DOCX",
+      );
+      expect(screen.queryByTestId("viewer-file-url")).not.toBeInTheDocument();
+      expect(screen.getByTestId("active-entity-id")).toHaveTextContent("clause-b");
+      expect(screen.queryByTestId("evidence-link-unavailable")).not.toBeInTheDocument();
+    });
+
+    it("S4 — Health source must not resolve to a matching semantic alias without a persisted source clause", async () => {
+      linkTo({ documentId: "doc-b", highlightId: "clause-b", origin: "health" });
+      // The semantic sidebar contains a matching id, but source clause metadata
+      // could not be retrieved from this document. Fail closed.
+      render(<EvidencePage />);
+      await waitFor(() => {
+        expect(screen.getByTestId("evidence-link-unavailable")).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId("evidence-exact-source")).not.toBeInTheDocument();
+      expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
+    });
+
+    it("S4 — a source clause returned by an unrelated project never becomes Health evidence", async () => {
+      linkTo({ documentId: "doc-b", highlightId: "clause-b", origin: "health" });
+      useDocumentDetailMock.mockImplementation((documentId: string) => ({
+        data: {
+          id: documentId,
+          project_id: "unrelated-project",
+          clauses: [{
+            id: "clause-b",
+            clause_code: "1.1",
+            full_text: "Wrong tenant/project source",
+            extracted_entities: { evidence_location: { page_number: 1 } },
+          }],
+        },
+        isLoading: false,
+      }));
+      render(<EvidencePage />);
+      await waitFor(() => {
+        expect(screen.getByTestId("evidence-link-unavailable")).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId("evidence-source-excerpt")).not.toBeInTheDocument();
+      expect(screen.queryByText("Wrong tenant/project source")).not.toBeInTheDocument();
     });
 
     it("keeps the linked document selected with an explanation when a known source clause has no resolvable span", async () => {
@@ -570,7 +867,7 @@ describe("EvidencePage highlight mapping", () => {
 
       await waitFor(() => {
         expect(screen.getByTestId("evidence-link-document-fallback")).toHaveTextContent(
-          /exact highlight unavailable/i,
+          /no hay resaltado exacto/i,
         );
       });
       expect(screen.getByTestId("active-entity-id")).toHaveTextContent("none");
@@ -627,20 +924,19 @@ describe("EvidencePage highlight mapping", () => {
       "highlight-alert-1",
     );
     expect(
-      screen.getByRole("button", { name: /focus alert delay issue/i }),
+      screen.getByRole("button", { name: /ir a la alerta delay issue/i }),
     ).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("wires entity approval to the backend approval endpoint", async () => {
+  it("wires entity approval to the backend approval endpoint with ONE confirmation (the entity's own dialog)", async () => {
     render(<EvidencePage />);
 
     fireEvent.click(
       screen.getByRole("button", { name: /approve entity clause-1/i }),
     );
 
-    expect(screen.getByText("Confirm evidence action")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /confirm action/i }));
-
+    // No second page-level confirmation exists for entities any more.
+    expect(screen.queryByText("Confirmar la acción")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(reviewApprovalMutateAsyncMock).toHaveBeenCalledWith({
         resourceType: "stakeholders",
@@ -648,91 +944,51 @@ describe("EvidencePage highlight mapping", () => {
         data: {
           status: "APPROVED",
           correction_data: undefined,
-          feedback_comment: null,
+          feedback_comment: "note",
         },
       });
     });
+    expect(screen.getByTestId("mock-decision-failure")).toBeEmptyDOMElement();
   });
 
   it("shows the fetched project name instead of the raw route id in the evidence subtitle", () => {
     render(<EvidencePage />);
 
-    expect(screen.getByText("Project: Atlas Ridge")).toBeInTheDocument();
+    expect(screen.getByText("Proyecto: Atlas Ridge")).toBeInTheDocument();
     expect(screen.queryByText("Project: proj-1")).not.toBeInTheDocument();
   });
 
-  it("requires a validation note before approving entities below 90 percent confidence", async () => {
-    useDocumentEntitiesMock.mockReturnValue({
-      entities: [
-        {
-          id: "clause-2",
-          type: "stakeholder",
-          text: "Unverified scope note",
-          confidence: 88,
-          page: 4,
-        },
-      ],
-      highlights: [
-        {
-          id: "highlight-clause-2",
-          entityId: "clause-2",
-          page: 4,
-          color: "yellow",
-          label: "Unverified scope note",
-          rects: [],
-        },
-      ],
-      loading: false,
-      error: null,
-      refetch: vi.fn(),
-    });
-
+  it("never shows a decision as saved when the server did not persist it", async () => {
+    reviewApprovalMutateAsyncMock.mockResolvedValue({ status: "PENDING" });
     render(<EvidencePage />);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /approve entity clause-2/i }),
+    fireEvent.click(screen.getByRole("button", { name: /approve entity clause-1/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("mock-decision-failure")).toHaveTextContent(
+        /respondió «PENDING» en lugar de «APPROVED»/i,
+      ),
     );
 
-    expect(screen.getByText("Confirm evidence action")).toBeInTheDocument();
-    expect(
-      screen.getByText(/confidence below 90% requires a validation note/i),
-    ).toBeInTheDocument();
-
-    const confirmButton = screen.getByRole("button", {
-      name: /confirm action/i,
-    });
-    expect(confirmButton).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(/validation note/i), {
-      target: { value: "Reviewed against source context and accepted." },
-    });
-
-    expect(confirmButton).not.toBeDisabled();
-    fireEvent.click(confirmButton);
-
-    await waitFor(() => {
-      expect(reviewApprovalMutateAsyncMock).toHaveBeenCalledWith({
-        resourceType: "stakeholders",
-        resourceId: "clause-2",
-        data: {
-          status: "APPROVED",
-          correction_data: undefined,
-          feedback_comment: "Reviewed against source context and accepted.",
-        },
-      });
-    });
+    reviewApprovalMutateAsyncMock.mockRejectedValue(new Error("boom"));
+    fireEvent.click(screen.getByRole("button", { name: /reject entity clause-1/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("mock-decision-failure")).toHaveTextContent(
+        /No se pudo guardar la decisión/i,
+      ),
+    );
   });
 
   it("requires confirmation before approving or rejecting alerts", async () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
 
-    expect(screen.getByText("Confirm evidence action")).toBeInTheDocument();
-    expect(screen.getByText(/approve alert-1/i)).toBeInTheDocument();
+    expect(screen.getByText("Confirmar la acción")).toBeInTheDocument();
+    expect(screen.getByText(/aprobar alert-1/i)).toBeInTheDocument();
     expect(reviewAlertMutateAsyncMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /confirm action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^confirmar$/i }));
 
     await waitFor(() => {
       expect(reviewAlertMutateAsyncMock).toHaveBeenCalledWith({
@@ -744,9 +1000,9 @@ describe("EvidencePage highlight mapping", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /reject alert/i }));
-    expect(screen.getByText(/reject alert-1/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /cancel action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /rechazar alerta/i }));
+    expect(screen.getByText(/rechazar alert-1/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^cancelar$/i }));
 
     expect(reviewAlertMutateAsyncMock).toHaveBeenCalledTimes(1);
   });
@@ -754,14 +1010,14 @@ describe("EvidencePage highlight mapping", () => {
   it("wires alert resolution actions to backend endpoints", async () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /approve alert/i }));
-    fireEvent.click(screen.getByRole("button", { name: /confirm action/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^confirmar$/i }));
     await waitFor(() => {
       expect(
-        screen.queryByText("Confirm evidence action"),
+        screen.queryByText("Confirmar la acción"),
       ).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /resolve alert/i }));
+    fireEvent.click(screen.getByRole("button", { name: /resolver alerta/i }));
 
     await waitFor(() => {
       expect(reviewAlertMutateAsyncMock).toHaveBeenCalledWith({
@@ -776,7 +1032,7 @@ describe("EvidencePage highlight mapping", () => {
       expect(resolveAlertMutateAsyncMock).toHaveBeenCalledWith({
         alertId: "alert-1",
         data: {
-          resolution: "Resolved from evidence viewer",
+          resolution: "Resuelta desde el visor de evidencia",
           root_cause: "other",
         },
       });
@@ -809,15 +1065,15 @@ describe("EvidencePage highlight mapping", () => {
     render(<EvidencePage />);
 
     fireEvent.change(
-      screen.getByPlaceholderText(/search highlights in this document/i),
+      screen.getByPlaceholderText(/buscar pasajes resaltados en este documento/i),
       {
         target: { value: "delay" },
       },
     );
 
-    expect(screen.getByText(/2 matches/i)).toBeInTheDocument();
+    expect(screen.getByText(/2 coincidencias/i)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: /^delay issue alert-1 - page 2$/i }),
+      screen.getByRole("button", { name: /^delay issue pág\. 2$/i }),
     );
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
@@ -850,12 +1106,12 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    expect(screen.getByText(/relationship graph/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node alert-1/i })).toBeInTheDocument();
-    expect(screen.getByText(/1 linked alert/i)).toBeInTheDocument();
+    expect(screen.getByText(/mapa de relaciones/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo clause-1/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo alert-1/i })).toBeInTheDocument();
+    expect(screen.getByText(/1 alerta vinculada/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nodo del grafo clause-1/i }));
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
       "highlight-clause-1",
@@ -887,21 +1143,21 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /3d relationship view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista 3d de relaciones/i }));
 
-    expect(screen.getByText(/3d relationship viewer/i)).toBeInTheDocument();
-    expect(screen.getByText(/depth layers/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /graph node clause-1/i })).toBeInTheDocument();
+    expect(screen.getByText(/visor 3d de relaciones/i)).toBeInTheDocument();
+    expect(screen.getByText(/capas de profundidad/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nodo del grafo clause-1/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /graph node clause-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /nodo del grafo clause-1/i }));
 
     expect(screen.getByTestId("viewer-active-highlight")).toHaveTextContent(
       "highlight-clause-1",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /graph view/i }));
+    fireEvent.click(screen.getByRole("button", { name: /vista de mapa/i }));
 
-    expect(screen.getByText(/relationship graph/i)).toBeInTheDocument();
+    expect(screen.getByText(/mapa de relaciones/i)).toBeInTheDocument();
   });
 
   it("renders an evidence evolution timeline from persisted evidence history events", () => {
@@ -956,7 +1212,7 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    const timelineHeading = screen.getByText(/evidence evolution timeline/i);
+    const timelineHeading = screen.getByText(/cronología de la evidencia/i);
     expect(timelineHeading).toBeInTheDocument();
     expect(screen.getByText(/document uploaded/i)).toBeInTheDocument();
     expect(screen.getByText(/document parsed/i)).toBeInTheDocument();
@@ -1000,7 +1256,7 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    expect(screen.getByText(/ai relationship explanation/i)).toBeInTheDocument();
+    expect(screen.getByText(/explicación de relaciones/i)).toBeInTheDocument();
     expect(
       screen.getByText(/this document connects 2 extracted clauses to 2 active alerts/i),
     ).toBeInTheDocument();
@@ -1013,19 +1269,19 @@ describe("EvidencePage highlight mapping", () => {
     expect(
       screen.getByText(/most recent signal: notice gap/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/rule-based summary of currently visible evidence graph links/i)).toBeInTheDocument();
+    expect(screen.getByText(/resumen basado en reglas de los vínculos de evidencia visibles actualmente/i)).toBeInTheDocument();
     expect(screen.getByText(/cl-001 · delay penalty/i)).toBeInTheDocument();
-    expect(screen.getByText(/page 3 · linked to active alert/i)).toBeInTheDocument();
+    expect(screen.getByText(/pág\. 3 · linked to active alert/i)).toBeInTheDocument();
   });
 
   it("opens evidence templates and previews the selected review template", () => {
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /evidence templates/i }));
+    fireEvent.click(screen.getByRole("button", { name: /plantillas de revisión/i }));
 
-    expect(screen.getByText(/start from an evidence template/i)).toBeInTheDocument();
+    expect(screen.getByText(/empezar desde una plantilla de revisión/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/start from an evidence template/i).closest("[role='dialog']"),
+      screen.getByText(/empezar desde una plantilla de revisión/i).closest("[role='dialog']"),
     ).toHaveClass("bg-background/95", "shadow-2xl");
     expect(screen.getByRole("button", { name: /claims review/i })).toBeInTheDocument();
 
@@ -1039,19 +1295,19 @@ describe("EvidencePage highlight mapping", () => {
   it("uses surfaced toolbar controls and confirmation dialogs", () => {
     render(<EvidencePage />);
 
-    expect(screen.getByRole("button", { name: /refresh/i })).toHaveClass(
+    expect(screen.getByRole("button", { name: /actualizar/i })).toHaveClass(
       "bg-background/95",
       "shadow-sm",
     );
-    expect(screen.getByRole("button", { name: /evidence templates/i })).toHaveClass(
+    expect(screen.getByRole("button", { name: /plantillas de revisión/i })).toHaveClass(
       "bg-background/95",
       "shadow-sm",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /approve entity clause-1/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aprobar alerta/i }));
 
     expect(
-      screen.getByText("Confirm evidence action").closest("[role='dialog']"),
+      screen.getByText("Confirmar la acción").closest("[role='dialog']"),
     ).toHaveClass("bg-background/95", "shadow-2xl");
   });
 
@@ -1082,9 +1338,9 @@ describe("EvidencePage highlight mapping", () => {
 
     render(<EvidencePage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /export json/i }));
-    fireEvent.click(screen.getByRole("button", { name: /export csv/i }));
-    fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar json/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar csv/i }));
+    fireEvent.click(screen.getByRole("button", { name: /exportar pdf/i }));
 
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(2);
     expect(anchorClickSpy).toHaveBeenCalledTimes(2);

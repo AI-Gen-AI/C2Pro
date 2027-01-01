@@ -344,8 +344,9 @@ class TestBC3Parser:
 
     @pytest.mark.asyncio
     async def test_bc3_parser_parse_sample(self, tmp_path):
-        """Test BC3 parser with sample data."""
-        from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser
+        """BC3 without its real parser must fail rather than invent a budget."""
+        from src.documents.adapters.parsers import bc3_file_parser
+        from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser, BC3ParsingError
 
         parser = BC3FileParser()
 
@@ -360,8 +361,13 @@ A2;Second Item;200.00
         bc3_path = tmp_path / "sample.bc3"
         bc3_path.write_text(sample_bc3)
 
-        result = await parser.parse(bc3_path)
-        assert result is not None
+        original_parser = bc3_file_parser.pyfiebdc
+        bc3_file_parser.pyfiebdc = None
+        try:
+            with pytest.raises(BC3ParsingError, match="parser is unavailable"):
+                await parser.parse(bc3_path)
+        finally:
+            bc3_file_parser.pyfiebdc = original_parser
 
     @pytest.mark.asyncio
     async def test_bc3_parser_rejects_missing_file(self):
@@ -388,18 +394,23 @@ A2;Second Item;200.00
     @pytest.mark.asyncio
     async def test_bc3_parser_wraps_invalid_file_errors(self, tmp_path):
         """Test BC3 parser wraps library invalid-file exceptions."""
-        from src.documents.adapters.parsers.bc3_file_parser import (
-            BC3FileParser,
-            BC3ParsingError,
-            InvalidFileException,
-        )
+        from src.documents.adapters.parsers import bc3_file_parser
+        from src.documents.adapters.parsers.bc3_file_parser import BC3FileParser, BC3ParsingError
 
         bc3_path = tmp_path / "invalid.bc3"
         bc3_path.write_text("*")
 
         parser = BC3FileParser()
-        with patch("src.documents.adapters.parsers.bc3_file_parser.pyfiebdc.Fiebdc") as mock_fiebdc:
-            mock_fiebdc.return_value.parse.side_effect = InvalidFileException("bad bc3")
+        class LibraryInvalidFile(Exception):
+            pass
+
+        library = MagicMock()
+        library.Fiebdc.return_value.parse.side_effect = LibraryInvalidFile("bad bc3")
+        with (
+            patch.object(bc3_file_parser, "PYFIEBDC_AVAILABLE", True),
+            patch.object(bc3_file_parser, "pyfiebdc", library),
+            patch.object(bc3_file_parser, "InvalidFileException", LibraryInvalidFile),
+        ):
             with pytest.raises(BC3ParsingError, match="Invalid BC3 file format"):
                 await parser.parse(bc3_path)
 
@@ -823,7 +834,10 @@ class TestCompositeParser:
 
         result = await parser.parse_document_file(sample_document, Path("doc.pdf"))
 
-        assert result == {"file_format": ".pdf", "text_blocks": [{"text": "alpha"}]}
+        assert result["file_format"] == ".pdf"
+        assert result["text_blocks"] == [{"text": "alpha"}]
+        assert result["document_coverage"]["status"] == "UNVERIFIED"
+        assert "source_inventory_unavailable" in result["document_coverage"]["limitations"]
 
     @pytest.mark.asyncio
     async def test_composite_parser_routes_docx_text_documents(self, sample_document):
@@ -850,7 +864,10 @@ class TestCompositeParser:
 
         result = await parser.parse_document_file(document, Path("contract.docx"))
 
-        assert result == {"file_format": ".docx", "text_blocks": [{"text": "contract"}]}
+        assert result["file_format"] == ".docx"
+        assert result["text_blocks"] == [{"text": "contract"}]
+        assert result["document_coverage"]["status"] == "UNVERIFIED"
+        assert "source_inventory_unavailable" in result["document_coverage"]["limitations"]
         docx_parser.extract_text_and_offsets.assert_awaited_once_with(Path("contract.docx"))
 
     @pytest.mark.asyncio
@@ -860,6 +877,9 @@ class TestCompositeParser:
 
         excel_parser = MagicMock()
         excel_parser.parse_schedule = AsyncMock(return_value=[{"task": "Install"}])
+        excel_parser.inspect_coverage = AsyncMock(return_value={
+            "status": "UNVERIFIED", "origin": "excel_file_parser",
+        })
         parser = CompositeFileParser(MagicMock(), excel_parser, MagicMock())
         document = Document(
             id=sample_document.id,
@@ -873,7 +893,9 @@ class TestCompositeParser:
 
         result = await parser.parse_document_file(document, Path("schedule.xlsx"))
 
-        assert result == {"file_format": ".xlsx", "schedule": [{"task": "Install"}]}
+        assert result["file_format"] == ".xlsx"
+        assert result["schedule"] == [{"task": "Install"}]
+        assert "document_coverage" in result
 
     @pytest.mark.asyncio
     async def test_composite_parser_routes_excel_budget(self, sample_document):
@@ -882,6 +904,9 @@ class TestCompositeParser:
 
         excel_parser = MagicMock()
         excel_parser.parse_budget = AsyncMock(return_value=[{"item": "Steel"}])
+        excel_parser.inspect_coverage = AsyncMock(return_value={
+            "status": "UNVERIFIED", "origin": "excel_file_parser",
+        })
         parser = CompositeFileParser(MagicMock(), excel_parser, MagicMock())
         document = Document(
             id=sample_document.id,
@@ -895,7 +920,9 @@ class TestCompositeParser:
 
         result = await parser.parse_document_file(document, Path("budget.xlsx"))
 
-        assert result == {"file_format": ".xlsx", "budget": [{"item": "Steel"}]}
+        assert result["file_format"] == ".xlsx"
+        assert result["budget"] == [{"item": "Steel"}]
+        assert "document_coverage" in result
 
     @pytest.mark.asyncio
     async def test_composite_parser_rejects_docx_budget(self, sample_document):
@@ -945,7 +972,9 @@ class TestCompositeParser:
 
         result = await parser.parse_document_file(document, Path("budget.bc3"))
 
-        assert result == {"file_format": ".bc3", "budget": {"chapters": []}}
+        assert result["file_format"] == ".bc3"
+        assert result["budget"] == {"chapters": []}
+        assert result["document_coverage"]["status"] == "UNVERIFIED"
 
     @pytest.mark.asyncio
     async def test_composite_parser_rejects_unsupported_excel_document_type(self, sample_document):

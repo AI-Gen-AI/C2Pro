@@ -1,18 +1,20 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { AlertTriangle, Gauge, RadioTower, Wallet } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { AnalysisProgressTracker } from "@/components/features/analysis/AnalysisProgressTracker";
+import { ProjectSourceEvidenceCard } from "@/components/features/analysis/ProjectSourceEvidenceCard";
 import {
   SingleDocumentHealth,
   coherenceSubscoreIsIncorporated,
 } from "@/components/features/health/SingleDocumentHealth";
-import { deriveTripletChecklist } from "@/components/features/documents/TripletChecklist";
-import { useProjectCoherenceActions } from "@/hooks/useProjectCoherenceActions";
-import { useProjectDocuments } from "@/hooks/useProjectDocuments";
+import { selectiveStatusLabel } from "@/lib/pilot-review/selective-status";
+import { useSelectiveRun } from "@/lib/pilot-review/use-selective-run";
+import { dimensionList } from "@/lib/dimension-labels";
+import { alertSeverityPresentation } from "@/lib/alerts/alert-presentation";
 import { useListProjectAlertsApiV1AlertsProjectsProjectIdGet } from "@/lib/api/generated/alerts/alerts";
 import { useGetCoherenceDashboardApiCoherenceDashboardProjectIdGet } from "@/lib/api/generated/coherence-dashboard/coherence-dashboard";
 import { useGetProjectHealthApiV1ProjectsProjectIdHealthGet } from "@/lib/api/generated/project-health/project-health";
@@ -51,7 +53,7 @@ function errorMessage(
     return alertsError.message;
   }
 
-  return "Failed to load analysis summary";
+  return "No se pudo cargar el resumen del análisis";
 }
 
 /**
@@ -72,29 +74,52 @@ function errorMessage(
  * reason_if_unavailable) is a governed P1 follow-up; until it exists this stays
  * neutral rather than asserting more than the contract proves.
  */
-type CoherenceSuppressionReason = "loading" | "unverified" | "coherence_unavailable";
+type CoherenceSuppressionReason =
+  | "loading"
+  | "unverified"
+  | "coherence_unavailable"
+  | "contract_pending_approval"
+  | "contract_rejected"
+  | "insufficient_evidence"
+  | "not_evaluated";
 
 function resolveCoherenceSuppressionReason({
   loading,
   errored,
   hasVector,
+  scoreReason,
 }: {
   loading: boolean;
   errored: boolean;
   hasVector: boolean;
+  scoreReason?: string | null;
 }): CoherenceSuppressionReason {
   if (loading) return "loading";
+  // Only an exact backend reason licenses naming an approval blocker.
+  if (scoreReason === "contract_pending_approval") return "contract_pending_approval";
+  // S3: the persisted dashboard now carries WHY a Score is withheld; each reason has its own copy and none is a 0.
+  if (scoreReason === "contract_rejected") return "contract_rejected";
+  if (scoreReason === "not_evaluated") return "not_evaluated";
+  if (typeof scoreReason === "string" && scoreReason.startsWith("insufficient")) return "insufficient_evidence";
   if (!errored && hasVector) return "coherence_unavailable";
   return "unverified";
 }
 
 /** One copy string per reason, so the mapping stays exhaustive by type. */
 const COHERENCE_SUPPRESSION_COPY: Record<CoherenceSuppressionReason, string> = {
-  loading: "Checking whether Coherence is available for this project…",
-  unverified: "Coherence availability could not be verified.",
+  loading: "Comprobando si la coherencia está disponible para este proyecto…",
+  unverified: "No se pudo comprobar si la coherencia está disponible.",
   coherence_unavailable:
-    "Coherence is not available for this analysis yet. Availability depends on " +
-    "having enough reconcilable evidence to evaluate consistency.",
+    "La coherencia aún no está disponible para este análisis. Depende de que haya " +
+    "evidencia suficiente para contrastar los documentos entre sí.",
+  contract_pending_approval:
+    "Contrato pendiente de aprobación. No se ha evaluado la coherencia y no habrá índice hasta que se revise el contrato.",
+  contract_rejected:
+    "Se rechazó el contrato. No se ha evaluado la coherencia y no habrá índice hasta que se suba y apruebe uno nuevo.",
+  insufficient_evidence:
+    "Se evaluó la coherencia, pero la evidencia no basta para calcular un índice. No se muestra ninguno; no equivale a cero.",
+  not_evaluated:
+    "Aún no se ha evaluado la coherencia de este proyecto. No hay índice y no se supone ninguno.",
 };
 
 export default function AnalysisPage() {
@@ -114,26 +139,36 @@ export default function AnalysisPage() {
     data: healthVector,
     isLoading: healthLoading,
     isError: healthErrored,
-  } = useGetProjectHealthApiV1ProjectsProjectIdHealthGet(id);
-  const showCoherence = coherenceSubscoreIsIncorporated(healthVector);
+  } = useGetProjectHealthApiV1ProjectsProjectIdHealthGet(id, { query: { refetchOnMount: "always" } });
+  // A dashboard null must remain null, even if a previously loaded Health
+  // snapshot still carries a coherence evidence ref. Never convert null to 0.
+  const coherenceScore =
+    typeof dashboard?.coherence_score === "number" && Number.isFinite(dashboard.coherence_score)
+      ? dashboard.coherence_score
+      : null;
+  const contractPendingApproval =
+    dashboard?.score_reason === "contract_pending_approval" || dashboard?.score_reason === "contract_rejected";
+  const showCoherence =
+    coherenceScore !== null &&
+    !contractPendingApproval &&
+    coherenceSubscoreIsIncorporated(healthVector);
   const coherenceSuppressionReason = resolveCoherenceSuppressionReason({
     loading: healthLoading,
     errored: healthErrored,
     hasVector: healthVector != null,
+    scoreReason: dashboard?.score_reason,
   });
   const {
     data: alertsResponse,
     isLoading: alertsLoading,
     error: alertsError,
   } = useListProjectAlertsApiV1AlertsProjectsProjectIdGet(id, undefined);
-  const { documents } = useProjectDocuments(id);
-  const { rerunAnalysis, isRerunningAnalysis } = useProjectCoherenceActions(id);
-  const triplet = deriveTripletChecklist(documents);
+  const { selective, pendingDecisions } = useSelectiveRun(id);
 
   if (dashboardLoading || alertsLoading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading analysis summary...
+        Cargando el resumen del análisis...
       </div>
     );
   }
@@ -148,7 +183,6 @@ export default function AnalysisPage() {
 
   const alerts = alertsResponse?.items ?? [];
   const openAlerts = alerts.filter((alert: AlertResponse) => alert.status === "open");
-  const coherenceScore = numberValue(dashboard.coherence_score);
   const documentCount = numberValue(dashboard.document_count);
   const subScores = objectValue(dashboard.sub_scores);
   const dashboardExtras = dashboard as DashboardExtras;
@@ -160,12 +194,24 @@ export default function AnalysisPage() {
     dashboardExtras.score_missing_dimensions,
   );
   const budgetScore =
-    typeof subScores["BUDGET"] === "number" ? subScores["BUDGET"] : null;
+    !contractPendingApproval && typeof subScores["BUDGET"] === "number"
+      ? subScores["BUDGET"]
+      : null;
   const budgetValue = budgetScore === null ? "—" : String(budgetScore);
   const budgetTitle =
-    budgetScore === null ? "Requires budget document" : undefined;
+    contractPendingApproval
+      ? selective
+        ? "Añade el presupuesto y el cronograma para evaluar la coherencia"
+        : "A la espera de la aprobación del contrato para evaluar la coherencia"
+      : budgetScore === null
+        ? "Requiere un documento de presupuesto"
+        : undefined;
   const recentAlerts = openAlerts.slice(0, 3).map((alert: AlertResponse) => ({
-    severity: alert.severity,
+    severity: alertSeverityPresentation({
+      severity: alert.severity,
+      severityStatus: alert.severity_status,
+      severityProposed: alert.severity_proposed,
+    }).label,
     title: alert.message.split(" — ")[0],
   }));
   const formattedScoreVersion = scoreVersion?.replaceAll("_", " ");
@@ -174,7 +220,7 @@ export default function AnalysisPage() {
     ...(showCoherence
       ? [
           {
-            label: "Coherence Score",
+            label: "Índice de coherencia",
             value: String(coherenceScore),
             icon: Gauge,
             tone: "text-primary",
@@ -182,19 +228,19 @@ export default function AnalysisPage() {
         ]
       : []),
     {
-      label: "Open Alerts",
+      label: "Alertas abiertas",
       value: String(openAlerts.length),
       icon: AlertTriangle,
       tone: "text-warning",
     },
     {
-      label: "Documents",
+      label: "Documentos",
       value: String(documentCount),
       icon: RadioTower,
       tone: "text-chart-quality",
     },
     {
-      label: "Budget coherence",
+      label: "Coherencia del presupuesto",
       value: budgetValue,
       title: budgetTitle,
       icon: Wallet,
@@ -207,38 +253,19 @@ export default function AnalysisPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Analysis Summary
+            Resumen del análisis
           </h1>
           <p className="text-sm text-muted-foreground">
-            Live backend-backed view of coherence, alerts, and analysis entry
-            points for this project.
+            Vista actualizada de la coherencia, las alertas y los accesos al análisis de este proyecto.
           </p>
-        </div>
-        <div className="space-y-2">
-          <Button
-            type="button"
-            className="rounded-xl"
-            disabled={!triplet.complete || isRerunningAnalysis}
-            title={
-              triplet.complete
-                ? undefined
-                : "Upload contract, budget, and schedule before re-running analysis."
-            }
-            onClick={() => void rerunAnalysis()}
-          >
-            {isRerunningAnalysis ? "Re-running..." : "Re-run analysis"}
-          </Button>
-          {!triplet.complete ? (
-            <p className="max-w-xs text-xs text-muted-foreground">
-              Upload contract, budget, and schedule before re-running analysis.
-            </p>
-          ) : null}
         </div>
       </div>
 
       <AnalysisProgressTracker projectId={id} />
 
       <SingleDocumentHealth projectId={id} />
+
+      <ProjectSourceEvidenceCard projectId={id} />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {statCards.map((stat) => {
@@ -268,13 +295,13 @@ export default function AnalysisPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">
-              Analysis Posture
+              Situación del análisis
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
             {showCoherence ? (
               <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-                <span>Current coherence</span>
+                <span>Coherencia actual</span>
                 <span
                   data-testid="analysis-coherence-score"
                   className="font-mono font-semibold text-foreground"
@@ -288,24 +315,44 @@ export default function AnalysisPage() {
                 data-reason={coherenceSuppressionReason}
                 className="rounded-md border bg-muted/30 px-3 py-2 text-xs"
               >
-                {COHERENCE_SUPPRESSION_COPY[coherenceSuppressionReason]}
+                {selective && coherenceSuppressionReason === "contract_pending_approval"
+                  ? `${selectiveStatusLabel(pendingDecisions)}. No se ha evaluado la coherencia y no habrá índice hasta que se aporten el presupuesto y el cronograma.`
+                  : COHERENCE_SUPPRESSION_COPY[coherenceSuppressionReason]}
+                {coherenceSuppressionReason === "contract_rejected" ? (
+                  <Link
+                    className="ml-2 font-medium underline underline-offset-2"
+                    href={`/projects/${id}/documents`}
+                    data-testid="analysis-replace-contract-link"
+                  >
+                    Abrir los documentos del proyecto
+                  </Link>
+                ) : null}
+                {coherenceSuppressionReason === "contract_pending_approval" ? (
+                  <Link
+                    className="ml-2 font-medium underline underline-offset-2"
+                    href={`/projects/${id}/review`}
+                    data-testid="analysis-review-contract-link"
+                  >
+                    Abrir la cola de revisión del proyecto
+                  </Link>
+                ) : null}
               </p>
             )}
             <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-              <span>Open remediation items</span>
+              <span>Acciones correctivas abiertas</span>
               <span className="font-mono font-semibold text-foreground">
                 {openAlerts.length}
               </span>
             </div>
             <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-              <span>Document coverage</span>
+              <span>Documentos cargados</span>
               <span className="font-mono font-semibold text-foreground">
                 {documentCount}
               </span>
             </div>
             {formattedScoreVersion ? (
               <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2">
-                <span>Score version</span>
+                <span>Versión del índice</span>
                 <Badge variant="outline" className="capitalize">
                   {formattedScoreVersion}
                 </Badge>
@@ -313,7 +360,7 @@ export default function AnalysisPage() {
             ) : null}
             {missingDimensions.length > 0 ? (
               <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning-foreground">
-                Missing evidence: {missingDimensions.join(", ")}
+                Falta evidencia: {dimensionList(missingDimensions)}
               </p>
             ) : null}
           </CardContent>
@@ -322,7 +369,7 @@ export default function AnalysisPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">
-              Recent Alert Signals
+              Alertas recientes
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -340,7 +387,7 @@ export default function AnalysisPage() {
               ))
             ) : (
               <p className="text-sm text-muted-foreground">
-                No active alert signals for this project.
+                No hay alertas activas en este proyecto.
               </p>
             )}
           </CardContent>

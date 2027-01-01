@@ -4,18 +4,14 @@
  * Purpose: Coverage-improvement tests for backend runtime URL normalization.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "./route";
 import { normalizeAbsoluteApiBaseUrl, trimTrailingSlash } from "./utils";
 
-const ORIGINAL_BACKEND_URL = process.env.BACKEND_URL;
-const ORIGINAL_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL;
-
 describe("backend runtime URL route", () => {
   afterEach(() => {
-    process.env.BACKEND_URL = ORIGINAL_BACKEND_URL;
-    process.env.NEXT_PUBLIC_API_URL = ORIGINAL_PUBLIC_API_URL;
+    vi.unstubAllEnvs();
   });
 
   it("normalizes configured absolute backend URLs to the API v1 base", () => {
@@ -40,8 +36,8 @@ describe("backend runtime URL route", () => {
   });
 
   it("returns a no-store response using BACKEND_URL before public fallback", async () => {
-    process.env.BACKEND_URL = "https://backend.example.com";
-    process.env.NEXT_PUBLIC_API_URL = "https://public.example.com";
+    vi.stubEnv("BACKEND_URL", "https://backend.example.com");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://public.example.com");
 
     const response = await GET();
 
@@ -52,8 +48,8 @@ describe("backend runtime URL route", () => {
   });
 
   it("falls back to NEXT_PUBLIC_API_URL when BACKEND_URL is missing", async () => {
-    process.env.BACKEND_URL = "";
-    process.env.NEXT_PUBLIC_API_URL = "https://public.example.com/api";
+    vi.stubEnv("BACKEND_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://public.example.com/api");
 
     const response = await GET();
 

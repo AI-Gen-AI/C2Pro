@@ -105,6 +105,16 @@ class ReportSectionBase(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class DocumentRevisionRef(BaseModel):
+    """One immutable revision of a document, identified by its content hash."""
+
+    model_config = _CONTRACT
+
+    revision_id: UUID
+    rev_no: int = Field(description="Position in the document's revision history (1 = the first upload).")
+    blob_hash: str = Field(description="SHA-256 of the exact stored bytes of this revision.")
+
+
 class DocumentItem(BaseModel):
     model_config = _CONTRACT
 
@@ -124,6 +134,20 @@ class DocumentItem(BaseModel):
     version: int
     uploaded_at: datetime | None = None
     parsed_at: datetime | None = None
+    trusted_revision: DocumentRevisionRef | None = Field(
+        default=None,
+        description=(
+            "The revision a human approved and the project's trusted analysis (Health, Coherence) "
+            "rests on. Null until a revision has been approved."
+        ),
+    )
+    pending_revision: DocumentRevisionRef | None = Field(
+        default=None,
+        description=(
+            "A newer revision that has been analysed but not approved yet. Nothing in this report "
+            "is derived from it."
+        ),
+    )
 
 
 class DocumentsData(BaseModel):
@@ -331,9 +355,12 @@ class BudgetData(BaseModel):
 
     item_count: int
     total_budget: Decimal
-    spent_amount: Decimal
+    spent_amount: Decimal | None = Field(
+        default=None,
+        description="Null when real spend is UNKNOWN; it is never substituted with planned budget or zero.",
+    )
     spend_recorded: bool = Field(
-        description="False when no spend has been recorded, so a zero spent_amount is not a confirmed zero."
+        description="False while real spend is UNKNOWN; a zero value is never inferred."
     )
     remaining_budget: Decimal | None = Field(
         default=None,
@@ -344,10 +371,10 @@ class BudgetData(BaseModel):
     items: list[BudgetLineItem]
     truncated: bool = False
     spent_amount_source: str = Field(
-        default="LEGACY_WBS_BUDGET_SPENT", description="Spend is the sum of the WBS rows' legacy budget_spent field."
+        default="UNKNOWN_NO_COST_AUTHORITY", description="No Cost-authoritative spend source is available."
     )
     spent_amount_cost_authority: bool = Field(
-        default=False, description="Always false: WBS budget_spent is not Cost authority, even on an approved WBS."
+        default=False, description="Always false: no Cost-authoritative spend source is available."
     )
 
 
@@ -475,6 +502,109 @@ class RaciSection(ReportSectionBase):
     data: RaciData | None = None
 
 
+
+# ---------------------------------------------------------------------------
+# N11 — Proposed decisions (not an approved risk register or project baseline)
+# ---------------------------------------------------------------------------
+
+
+class DecisionProposalItem(BaseModel):
+    model_config = _CONTRACT
+
+    analysis_id: UUID
+    document_id: UUID
+    revision_id: UUID
+    source_document_id: UUID
+    source_revision_id: UUID
+    title: str
+    proposed_action: str
+    priority_proposal: str
+    risk_impact: str | None = None
+    clause_ref: str | None = None
+    source_quote: str | None = None
+    source_verification: Literal["REQUIRES_SOURCE_VALIDATION"] = "REQUIRES_SOURCE_VALIDATION"
+    status: Literal["PROPOSED_REQUIRES_HUMAN_REVIEW"] = "PROPOSED_REQUIRES_HUMAN_REVIEW"
+
+
+class DecisionProposalsData(BaseModel):
+    model_config = _CONTRACT
+
+    items: list[DecisionProposalItem]
+
+
+class DecisionProposalsSection(ReportSectionBase):
+    data: DecisionProposalsData | None = None
+
+
+def _unavailable_decisions() -> DecisionProposalsSection:
+    return DecisionProposalsSection(
+        status=SectionStatus.UNAVAILABLE,
+        status_reason="N11 decisions have not been read from trusted, current source revisions.",
+        source_domain="analysis",
+        evidence_tier=ReportEvidenceTier.UNAVAILABLE,
+    )
+
+
+# ---------------------------------------------------------------------------
+# ProjectGraph — provisional cross-document source discrepancies
+# ---------------------------------------------------------------------------
+
+
+class SourceDiscrepancyEvidence(BaseModel):
+    """One pinned source of a two-sided, unapproved cross-document comparison."""
+
+    model_config = _CONTRACT
+
+    role: Literal["verified_document_quote", "original_source_row"]
+    document_id: UUID
+    revision_id: UUID
+    source_locator: str = Field(min_length=1)
+    family: Literal["budget", "schedule"] | None = None
+    source_quote: str | None = None
+    source_quote_sha256: str | None = None
+    blob_sha256: str | None = None
+    unit_sha256: str | None = None
+
+
+class SourceDiscrepancyItem(BaseModel):
+    model_config = _CONTRACT
+
+    rule_id: str
+    summary: str
+    state: Literal["PROVISIONAL"]
+    scored: Literal[False]
+    requires_human_review: Literal[True]
+    compared_values: dict[str, str | float | int]
+    sources: tuple[SourceDiscrepancyEvidence, SourceDiscrepancyEvidence]
+
+    @model_validator(mode="after")
+    def _enforce_two_distinct_sources(self) -> SourceDiscrepancyItem:
+        if {source.role for source in self.sources} != {
+            "verified_document_quote", "original_source_row"
+        }:
+            raise ValueError("one verified quote and one original XLSX row are mandatory")
+        return self
+
+
+class SourceDiscrepanciesData(BaseModel):
+    model_config = _CONTRACT
+
+    items: list[SourceDiscrepancyItem]
+
+
+class SourceDiscrepanciesSection(ReportSectionBase):
+    data: SourceDiscrepanciesData | None = None
+
+
+def _unavailable_discrepancies() -> SourceDiscrepanciesSection:
+    return SourceDiscrepanciesSection(
+        status=SectionStatus.UNAVAILABLE,
+        status_reason="ProjectGraph has not produced a current, dual-source provisional comparison.",
+        source_domain="project_graph",
+        evidence_tier=ReportEvidenceTier.UNAVAILABLE,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Not-modeled domains
 # ---------------------------------------------------------------------------
@@ -568,6 +698,8 @@ class CurrentStateSections(BaseModel):
     risks: NotModeledSection
     obligations: NotModeledSection
     schedule: NotModeledSection
+    decision_proposals: DecisionProposalsSection = Field(default_factory=_unavailable_decisions)
+    source_discrepancies: SourceDiscrepanciesSection = Field(default_factory=_unavailable_discrepancies)
     evidence_quality: EvidenceQualitySection
 
 
@@ -629,6 +761,10 @@ __all__ = [
     "ReportEvidenceTier",
     "ReportSectionBase",
     "SectionStatus",
+    "SourceDiscrepanciesData",
+    "SourceDiscrepanciesSection",
+    "SourceDiscrepancyEvidence",
+    "SourceDiscrepancyItem",
     "StakeholderItem",
     "StakeholdersData",
     "StakeholdersSection",

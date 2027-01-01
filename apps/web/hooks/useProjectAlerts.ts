@@ -31,6 +31,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { apiClient } from "@/lib/api/client";
 import type { ReviewAlert } from "@/components/features/alerts/AlertReviewCenter";
+import { structuredSourcesOf, type StructuredSourceWire } from "@/lib/alerts/structured-sources";
 
 interface UseProjectAlertsResult {
   alerts: ReviewAlert[];
@@ -42,6 +43,7 @@ interface UseProjectAlertsResult {
 interface DetectionEvidenceResponse {
   source_clause_id?: string | null;
   source_document_id?: string | null;
+  structured_sources?: StructuredSourceWire[] | null;
 }
 
 interface AlertResponse {
@@ -54,6 +56,7 @@ interface AlertResponse {
   /** Real, persisted source clause -- never fabricated. */
   source_clause_id?: string | null;
   detection_evidence?: DetectionEvidenceResponse | null;
+  evidence_status?: "VERIFIED" | "NOT_VERIFIED" | null;
 }
 
 interface AlertListResponse {
@@ -96,9 +99,13 @@ function transformAlert(alert: AlertResponse): ReviewAlert {
     severity: SEVERITY_MAP[alert.severity] ?? "medium",
     status: STATUS_MAP[alert.status] ?? "pending",
     assignee: ASSIGNEE_MAP[alert.category] ?? "project.manager",
+    ...(alert.evidence_status ? { evidenceStatus: alert.evidence_status } : {}),
     ...(clauseId ? { clauseId } : {}),
     ...(persistedClauseId && sourceDocumentId
       ? { addressableClauseId: persistedClauseId, sourceDocumentId }
+      : {}),
+    ...(structuredSourcesOf(alert.detection_evidence?.structured_sources).length
+      ? { structuredSources: structuredSourcesOf(alert.detection_evidence?.structured_sources) }
       : {}),
   };
 }

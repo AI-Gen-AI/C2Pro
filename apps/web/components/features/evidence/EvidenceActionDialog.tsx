@@ -41,7 +41,7 @@ export function EvidenceActionDialog({
     >
       <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:rounded-2xl">
         <DialogHeader className="rounded-2xl border border-border/70 bg-muted/35 px-4 py-4">
-          <DialogTitle>Confirm evidence action</DialogTitle>
+          <DialogTitle>Confirmar la acción</DialogTitle>
           <DialogDescription>{pendingActionDescription}</DialogDescription>
         </DialogHeader>
         {requiresValidationNote ? (
@@ -49,12 +49,12 @@ export function EvidenceActionDialog({
             <p className="text-sm text-amber-700">
               Confidence below 90% requires a validation note before approval.
             </p>
-            <Label htmlFor="evidence-validation-note">Validation note</Label>
+            <Label htmlFor="evidence-validation-note">Nota de validación</Label>
             <Textarea
               id="evidence-validation-note"
               value={validationNote}
               onChange={(event) => onValidationNoteChange(event.target.value)}
-              placeholder="Document why this low-confidence extraction is still acceptable."
+              placeholder="Explica por qué este dato extraído, de baja confianza, sigue siendo aceptable."
               rows={3}
             />
           </div>
@@ -66,7 +66,7 @@ export function EvidenceActionDialog({
             className="rounded-xl bg-background/95 shadow-sm"
             onClick={onCancel}
           >
-            Cancel Action
+            Cancelar
           </Button>
           <Button
             type="button"
@@ -74,7 +74,7 @@ export function EvidenceActionDialog({
             onClick={onConfirm}
             disabled={requiresValidationNote && !validationNote.trim()}
           >
-            Confirm Action
+            Confirmar
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -124,6 +124,8 @@ class TestDocumentUpload:
         mock_upload_use_case.execute = AsyncMock(return_value=sample_document)
         created_revision_id = uuid4()
         mock_upload_use_case.created_revision_id = created_revision_id
+        mock_upload_use_case.reserve_processing_generation = AsyncMock(return_value=7)
+        mock_upload_use_case.mark_dispatch_unconfirmed = AsyncMock()
         app.dependency_overrides[get_upload_use_case] = lambda: mock_upload_use_case
 
         mock_task = MagicMock(id="task-123")
@@ -144,8 +146,10 @@ class TestDocumentUpload:
         assert "queued" in body["status_detail"].lower()
 
         task_delay.assert_called_once_with(
-            document_id=str(sample_document.id), revision_id=str(created_revision_id)
+            document_id=str(sample_document.id), revision_id=str(created_revision_id), generation=7
         )
+        mock_upload_use_case.reserve_processing_generation.assert_awaited_once()
+        mock_upload_use_case.mark_dispatch_unconfirmed.assert_not_awaited()
 
     def test_doc_http_000a_upload_rejects_oversized_file(self, client, sample_document):
         """
@@ -175,7 +179,7 @@ class TestDocumentUpload:
 
         response = client.post(f"/projects/{sample_document.project_id}/documents", files=files, data=data)
 
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert response.status_code == status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
         assert ".exe" in response.json()["detail"]
 
     def test_doc_http_000c_upload_rejects_budget_docx(self, client, app, sample_document):
@@ -460,6 +464,22 @@ class TestDocumentDownload:
         assert response.status_code == status.HTTP_200_OK
         assert response.headers["content-type"] == "application/pdf"
         assert "contract.pdf" in response.headers["content-disposition"]
+        assert download_path.exists()  # Stored/local objects are not owned by the response.
+
+    def test_owned_download_is_removed_after_response(self, client, app, tmp_path, sample_document):
+        from src.documents.adapters.http.router import get_download_use_case
+
+        path = tmp_path / "owned.pdf"
+        path.write_bytes(b"%PDF-1.4 synthetic payload")
+        use_case = MagicMock()
+        use_case.owns_downloaded_file = True
+        use_case.execute = AsyncMock(return_value=(path, "application/pdf"))
+        app.dependency_overrides[get_download_use_case] = lambda: use_case
+        response = client.get(f"/documents/{sample_document.id}/download")
+        assert response.status_code == status.HTTP_200_OK
+        assert response.content == b"%PDF-1.4 synthetic payload"
+        assert response.headers["cache-control"] == "private, no-store"
+        assert not path.exists()
 
     def test_revision_pinned_download_passes_exact_uuid_to_authorized_use_case(
         self, client, app, tmp_path, sample_document,
@@ -696,7 +716,7 @@ class TestDocumentHelpers:
         assert body[0]["metadata"]["evidence_location"]["normalized"] is False
         assert body[1]["text"] == "CLS-002"
         assert body[1]["page"] is None
-        assert body[1]["confidence"] == pytest.approx(1.0)
+        assert body[1]["confidence"] is None
         assert body[1]["metadata"]["clause_type"] is None
         assert body[1]["metadata"]["evidence_location"]["bbox"] is None
 

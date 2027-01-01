@@ -18,21 +18,21 @@ export function OnboardingEntry({
   const isFailed = initialState === "failed";
 
   return (
-    <section aria-label="Onboarding entry" className="space-y-4">
-      <h2 className="text-xl font-semibold">Get started fast</h2>
+    <section aria-label="Bienvenida" className="space-y-4">
+      <h2 className="text-xl font-semibold">Empieza en un minuto</h2>
       <div role="status" className="text-sm text-muted-foreground">
         {isFailed
-          ? "Sample workspace setup failed"
-          : "Ready to open a demo sample project workspace"}
+          ? "No se pudo preparar el espacio de ejemplo"
+          : "Listo para abrir un espacio de proyecto de ejemplo"}
       </div>
       <p className="text-sm text-muted-foreground">
-        This path opens a non-production sample workspace for evaluation only.
-        It does not provision a real customer project.
+        Este camino abre un espacio de ejemplo, sin datos reales, solo para
+        evaluar el producto. No crea un proyecto de cliente.
       </p>
-      <ul aria-label="Onboarding checklist" className="list-disc list-inside text-sm text-muted-foreground text-left max-w-sm mx-auto space-y-1">
-        <li>Open demo sample project workspace</li>
-        <li>Review sample alerts</li>
-        <li>Inspect sample stakeholders</li>
+      <ul aria-label="Lista de pasos" className="list-disc list-inside text-sm text-muted-foreground text-left max-w-sm mx-auto space-y-1">
+        <li>Abrir el espacio del proyecto de ejemplo</li>
+        <li>Revisar las alertas de ejemplo</li>
+        <li>Consultar las partes interesadas de ejemplo</li>
       </ul>
 
       <button
@@ -46,20 +46,20 @@ export function OnboardingEntry({
           }
         }}
       >
-        Start with sample project
+        Empezar con un proyecto de ejemplo
       </button>
 
       {isFailed ? (
         <div className="mt-4 space-y-2">
           <div role="alert" className="text-sm font-semibold text-destructive">
-            {errorMessage ?? "Sample workspace setup failed"}
+            {errorMessage ?? "No se pudo preparar el espacio de ejemplo"}
           </div>
           <button
             type="button"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background font-medium text-sm h-10 px-4 py-2 hover:bg-accent hover:text-accent-foreground transition-colors"
             onClick={onStartSampleProject}
           >
-            Retry setup
+            Reintentar
           </button>
         </div>
       ) : null}

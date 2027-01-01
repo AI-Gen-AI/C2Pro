@@ -5,25 +5,25 @@
  *
  *         **C2Pro - Contract Intelligence Platform**
  *
- *         Plataforma de inteligencia contractual para proyectos de construcciÃ³n e ingenierÃ­a.
+ *         Plataforma de inteligencia contractual para proyectos de construcción e ingeniería.
  *
- *         ## CaracterÃ­sticas
+ *         ## Características
  *
- *         - ðŸ” **AuditorÃ­a Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
- *         - ðŸ¤– **IA Especializada**: Claude 4 entrenado en documentos de construcciÃ³n
- *         - ðŸ“Š **Coherence Score**: Indicador 0-100 de alineaciÃ³n entre documentos
- *         - ðŸ‘¥ **Stakeholder Intelligence**: ExtracciÃ³n y mapeo automÃ¡tico de stakeholders
- *         - ðŸ“ˆ **Multi-tenant**: Aislamiento completo de datos por organizaciÃ³n
+ *         - 🔍 **Auditoría Tridimensional**: Detecta incoherencias entre contrato, cronograma y presupuesto
+ *         - 🤖 **IA Especializada**: Claude 4 entrenado en documentos de construcción
+ *         - 📊 **Coherence Score**: Indicador 0-100 de alineación entre documentos
+ *         - 👥 **Stakeholder Intelligence**: Extracción y mapeo automático de stakeholders
+ *         - 📈 **Multi-tenant**: Aislamiento completo de datos por organización
  *
- *         ## AutenticaciÃ³n
+ *         ## Autenticación
  *
- *         La API usa JWT (JSON Web Tokens) para autenticaciÃ³n.
+ *         La API usa JWT (JSON Web Tokens) para autenticación.
  *
  *         1. **Registro**: `POST /api/v1/auth/register`
  *         2. **Login**: `POST /api/v1/auth/login`
  *         3. **Usar Token**: Incluir en header `Authorization: Bearer <token>`
  *
- *         ## LÃ­mites de Uso
+ *         ## Límites de Uso
  *
  *         - **Rate Limit**: 60 requests/minuto
  *         - **AI Budget**: $50 USD/mes (plan free)
@@ -31,9 +31,9 @@
  *
  *         ## Soporte
  *
- *         - ðŸ“§ Email: support@c2pro.app
- *         - ðŸ“– Docs: https://docs.c2pro.app
- *         - ðŸ’¬ Discord: https://discord.gg/c2pro
+ *         - 📧 Email: support@c2pro.app
+ *         - 📖 Docs: https://docs.c2pro.app
+ *         - 💬 Discord: https://discord.gg/c2pro
  *
  * OpenAPI spec version: 1.0.0
  */
@@ -58,12 +58,12 @@ import type {
   BulkExportRequest,
   BulkUploadDocumentsApiV1ProjectsProjectIdDocumentsBulkPost202,
   ExportProjectDataApiV1ProjectsProjectIdExportPost202,
-  GetProjectBudgetApiV1ProjectsProjectIdBudgetGet200,
   GetProjectStatsApiV1ProjectsStatsGet200,
   HTTPValidationError,
   HealthCheckApiV1ProjectsHealthGet200,
   ListProjectsApiV1ProjectsGetParams,
   ProjectCreateRequest,
+  ProjectDetailResponse,
   ProjectListResponse,
   ProjectQuickViewSummaryResponse,
   ProjectResponse,
@@ -650,7 +650,7 @@ export const getProjectApiV1ProjectsProjectIdGet = (
   projectId: string,
   signal?: AbortSignal,
 ) => {
-  return orvalApiClient<ProjectResponse>({
+  return orvalApiClient<ProjectDetailResponse>({
     url: `/api/v1/projects/${projectId}`,
     method: "GET",
     signal,
@@ -1643,214 +1643,6 @@ export const useExportProjectDataApiV1ProjectsProjectIdExportPost = <
     queryClient,
   );
 };
-/**
- * Returns budget information for a project.
- *
- *     **For TS-E2E-J2-001 E2E tests.**
- *
- *     Returns:
- *     - Total budget
- *     - Spent amount
- *     - Utilization percentage
- *     - Budget variance status
- * @summary Get Project Budget
- */
-export const getProjectBudgetApiV1ProjectsProjectIdBudgetGet = (
-  projectId: string,
-  signal?: AbortSignal,
-) => {
-  return orvalApiClient<GetProjectBudgetApiV1ProjectsProjectIdBudgetGet200>({
-    url: `/api/v1/projects/${projectId}/budget`,
-    method: "GET",
-    signal,
-  });
-};
-
-export const getGetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryKey = (
-  projectId: string,
-) => {
-  return [`/api/v1/projects/${projectId}/budget`] as const;
-};
-
-export const getGetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryOptions = <
-  TData = Awaited<
-    ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-  >,
-  TError = HTTPValidationError,
->(
-  projectId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-        >,
-        TError,
-        TData
-      >
-    >;
-  },
-) => {
-  const { query: queryOptions } = options ?? {};
-
-  const queryKey =
-    queryOptions?.queryKey ??
-    getGetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryKey(projectId);
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>>
-  > = ({ signal }) =>
-    getProjectBudgetApiV1ProjectsProjectIdBudgetGet(projectId, signal);
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: projectId !== null && projectId !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<
-    Awaited<ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-};
-
-export type GetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryResult =
-  NonNullable<
-    Awaited<ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>>
-  >;
-export type GetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryError =
-  HTTPValidationError;
-
-export function useGetProjectBudgetApiV1ProjectsProjectIdBudgetGet<
-  TData = Awaited<
-    ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-  >,
-  TError = HTTPValidationError,
->(
-  projectId: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-        >,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<
-            ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-          >,
-          TError,
-          Awaited<
-            ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-          >
-        >,
-        "initialData"
-      >;
-  },
-  queryClient?: QueryClient,
-): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetProjectBudgetApiV1ProjectsProjectIdBudgetGet<
-  TData = Awaited<
-    ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-  >,
-  TError = HTTPValidationError,
->(
-  projectId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-        >,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<
-            ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-          >,
-          TError,
-          Awaited<
-            ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-          >
-        >,
-        "initialData"
-      >;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetProjectBudgetApiV1ProjectsProjectIdBudgetGet<
-  TData = Awaited<
-    ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-  >,
-  TError = HTTPValidationError,
->(
-  projectId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-        >,
-        TError,
-        TData
-      >
-    >;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-/**
- * @summary Get Project Budget
- */
-
-export function useGetProjectBudgetApiV1ProjectsProjectIdBudgetGet<
-  TData = Awaited<
-    ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-  >,
-  TError = HTTPValidationError,
->(
-  projectId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof getProjectBudgetApiV1ProjectsProjectIdBudgetGet>
-        >,
-        TError,
-        TData
-      >
-    >;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-} {
-  const queryOptions =
-    getGetProjectBudgetApiV1ProjectsProjectIdBudgetGetQueryOptions(
-      projectId,
-      options,
-    );
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
-    TData,
-    TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
 /**
  * Returns WBS (Work Breakdown Structure) tree for a project.
  *

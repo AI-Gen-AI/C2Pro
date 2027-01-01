@@ -54,8 +54,9 @@ Derived-state policy (C3b-1):
 
 from __future__ import annotations
 
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -115,31 +116,163 @@ class MaterializationContent:
     wbs: list[Any]
     coherence_score: int | float | None = None
     coherence_breakdown: Mapping[str, Any] = field(default_factory=dict)
+    coherence_reason: str | None = None
     assessment: Mapping[str, Any] = field(default_factory=dict)
+    decision_snapshot: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_state(cls, state: Mapping[str, Any]) -> MaterializationContent:
+        from src.analysis.domain.report_assembly import decision_snapshot_for_persistence
+
         return cls(
             document_id=_str_or_none(state.get("document_id")),
             risks=list(state.get("extracted_risks") or []),
             wbs=list(state.get("extracted_wbs") or []),
             coherence_score=state.get("coherence_score"),
             coherence_breakdown=state.get("coherence_breakdown") or {},
+            coherence_reason=_str_or_none(state.get("coherence_reason")),
             assessment=state.get("single_document_assessment") or {},
+            decision_snapshot=decision_snapshot_for_persistence(
+                state.get("decision_package"),
+                document_id=_str_or_none(state.get("document_id")),
+                revision_id=_str_or_none(state.get("document_revision_id")),
+            )
+            or {},
         )
 
     @classmethod
     def from_artifact(
-        cls, payload: Mapping[str, Any], scoring: Mapping[str, Any] | None
+        cls,
+        payload: Mapping[str, Any],
+        *,
+        resumed_state: Mapping[str, Any] | None = None,
+        expected_artifact_hash: str | None = None,
     ) -> MaterializationContent:
-        score = (scoring or {}).get("coherence_score")
-        return cls(
+        """Materialize immutable content, accepting N8 only when source-coupled.
+
+        ``document_artifacts.scoring`` is the candidate's provisional score:
+        it may describe a proposal that was corrected after the interrupted
+        graph checkpoint.  It is never read here and never becomes canonical;
+        only an explicit, keyword-only ``resumed_state`` can supply a score.
+
+        A resumed N8 result is published only when rebuilding its artifact
+        from the checkpoint equals the immutable payload AND the rebuilt
+        artifact's digest is exactly ``expected_artifact_hash`` (the approved
+        reference hash), and the score/breakdown are well-formed.
+
+        Limitation: that proves the *extracted document content* N8 scored,
+        not its other inputs (project clauses, cross-document evidence, BOM,
+        feature flags), which the artifact does not record.  Those are
+        unverified; the stored score is the resumed N8 output on that
+        content only.  Without a hash or on any mismatch the score stays null
+        (generic NOT_EVALUATED) until ProjectGraph re-evaluates.
+        """
+        from src.analysis.domain.report_assembly import decision_snapshot_for_persistence
+
+        content = cls(
             document_id=_str_or_none(payload.get("document_id")),
             risks=list(payload.get("extracted_risks") or []),
             wbs=list(payload.get("extracted_wbs") or []),
-            coherence_score=round(score) if isinstance(score, int | float) else None,
             coherence_breakdown={},
+            # No score reason is persisted when unverified: the dashboard only
+            # surfaces the generic NOT_EVALUATED state for a null score.
+            coherence_reason=None,
             assessment={},
+            decision_snapshot=decision_snapshot_for_persistence(
+                payload.get("decision_snapshot"),
+                document_id=_str_or_none(payload.get("document_id")),
+                revision_id=_str_or_none(payload.get("document_revision_id")),
+            )
+            or {},
+        )
+        if resumed_state is None or not expected_artifact_hash:
+            return content
+        try:
+            from src.analysis.adapters.graph.document_artifact_builder import (
+                build_document_artifact,
+            )
+            from src.analysis.domain.contracts import DocumentArtifact
+            from src.analysis.domain.trust import artifact_digest
+
+            approved = DocumentArtifact.model_validate(payload)
+            # Check the *stored immutable bytes* against the approved binding.
+            # The resumed state legitimately includes later N15 citations and
+            # N11 proposals; re-hashing those additions against the pre-HITL
+            # candidate would always fail even when source content is unchanged.
+            if artifact_digest(payload) != expected_artifact_hash:
+                return content
+            rebuilt = build_document_artifact(resumed_state)
+            source_fields = (
+                "document_id",
+                "document_revision_id",
+                "doc_type",
+                "document_category",
+                "extracted_risks",
+                "extracted_wbs",
+                "bom_items",
+                "confidence_score",
+                "pii_redaction_count",
+                "structured_source",
+            )
+            if any(getattr(rebuilt, key) != getattr(approved, key) for key in source_fields):
+                return content
+            # Post-HITL N8 may carry a versioned source-coupled observation.
+            # This does not approve additional N15 citations/N11 proposals, nor
+            # authorise an N8 coherence score derived with changed project inputs.
+            full_candidate_match = rebuilt == approved
+            resumed = cls.from_state(resumed_state)
+        except (TypeError, ValueError, AttributeError):
+            logger.warning("trusted_materialization_resume_score_unverifiable")
+            return content
+
+        # S3 / N8→N17: the approved artifact's exact identity/hash has now
+        # been verified. The six-category N8 assessment is a distinct,
+        # versioned observation; its presence does not imply a scored or
+        # approved baseline. Preserve it only when the resumed observation
+        # strictly decodes. Never reconstruct a missing assessment or accept
+        # an assessment from an unbound/stale checkpoint.
+        from src.health.domain.analysis_assessment import (
+            SINGLE_DOCUMENT_ASSESSMENT_KEY,
+            decode_single_document_assessment,
+        )
+
+        try:
+            decoded_assessment = decode_single_document_assessment(resumed.assessment)
+        except (TypeError, ValueError):
+            logger.warning("trusted_materialization_resume_assessment_unverifiable")
+            decoded_assessment = None
+        authorized_assessment = (
+            {SINGLE_DOCUMENT_ASSESSMENT_KEY: decoded_assessment.model_dump(mode="json")}
+            if decoded_assessment is not None
+            else {}
+        )
+        content = replace(content, assessment=authorized_assessment)
+        # A changed derived context is sufficient for an evaluated observation
+        # but insufficient to promote a numerical coherence score.
+        if not full_candidate_match:
+            return content
+        score = resumed.coherence_score
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, int | float)
+            or not math.isfinite(score)
+            or not 0 <= score <= 100
+        ):
+            return content
+        breakdown = resumed.coherence_breakdown
+        if not isinstance(breakdown, Mapping) or any(
+            isinstance(v, bool)
+            or not isinstance(v, int | float)
+            or not math.isfinite(v)
+            or not 0 <= v <= 100
+            for v in breakdown.values()
+        ):
+            return content
+        return replace(
+            content,
+            coherence_score=resumed.coherence_score,
+            coherence_breakdown=resumed.coherence_breakdown,
+            coherence_reason=resumed.coherence_reason,
         )
 
 
@@ -237,7 +370,10 @@ async def mark_obsolete(session: Any, ref: ArtifactRef, reason: str) -> None:
 
 
 def materialization_detail(
-    ref: ArtifactRef, content: MaterializationContent, qualifications: Sequence[str]
+    ref: ArtifactRef,
+    content: MaterializationContent,
+    qualifications: Sequence[str],
+    alert_reconciliation: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The durable meaning of ``materialized`` for this artifact.
 
@@ -258,12 +394,15 @@ def materialization_detail(
                 "path": "payload.extracted_wbs",
             },
         }
-    return {
+    detail: dict[str, Any] = {
         "scope": "governance_authorized_effects_applied",
         "qualifications": list(qualifications),
         "deferred_effects": deferred,
         "materializer_version": MATERIALIZER_VERSION,
     }
+    if alert_reconciliation is not None:
+        detail["alert_reconciliation"] = dict(alert_reconciliation)
+    return detail
 
 
 async def _mark_materialized(
@@ -333,6 +472,50 @@ async def verify_current_authority(session: Any, ref: ArtifactRef) -> str | None
     return None
 
 
+async def content_from_current_authority(
+    session: Any,
+    ref: ArtifactRef,
+    resumed_state: Mapping[str, Any] | None = None,
+) -> MaterializationContent:
+    """Load canonical content from the exact trusted-current artifact.
+
+    A resumed graph state is historical execution input, not authority after a
+    reviewer has approved a corrected candidate.  Recheck the same locked
+    candidate/revision guard used by materialization before reading its frozen
+    payload, then fail closed rather than falling back to caller-provided
+    state.
+    """
+    from src.analysis.adapters.persistence.models import DocumentArtifactORM
+    from src.analysis.domain.trust import StaleCandidateError, artifact_digest
+
+    reason = await verify_current_authority(session, ref)
+    if reason is not None:
+        raise StaleCandidateError(f"Candidate {ref.artifact_id} is not trusted-current ({reason})")
+    artifact = await session.scalar(
+        select(DocumentArtifactORM)
+        .where(
+            DocumentArtifactORM.artifact_id == ref.artifact_id,
+            DocumentArtifactORM.tenant_id == ref.tenant_id,
+            DocumentArtifactORM.project_id == ref.project_id,
+            DocumentArtifactORM.document_id == ref.document_id,
+            DocumentArtifactORM.artifact_version == ref.artifact_version,
+            DocumentArtifactORM.artifact_hash == ref.artifact_hash,
+        )
+        .with_for_update()
+    )
+    if artifact is None or not isinstance(artifact.payload, Mapping):
+        raise StaleCandidateError(f"Candidate {ref.artifact_id} has no exact immutable payload")
+    if artifact_digest(artifact.payload) != ref.artifact_hash:
+        raise StaleCandidateError(
+            f"Candidate {ref.artifact_id} immutable payload digest does not match its binding"
+        )
+    return MaterializationContent.from_artifact(
+        artifact.payload,
+        resumed_state=resumed_state,
+        expected_artifact_hash=ref.artifact_hash,
+    )
+
+
 # -- the materializer ----------------------------------------------------------
 
 
@@ -351,7 +534,7 @@ async def materialize_in_transaction(
     PROJECT locks (:func:`lock_document`, :func:`lock_project`). Nothing here
     commits; an exception rolls every effect back with the caller.
     """
-    from src.analysis.adapters.persistence.models import Analysis
+    from src.analysis.adapters.persistence.models import Analysis, DocumentArtifactORM
 
     reason = await verify_current_authority(session, ref)
     if reason is not None:
@@ -380,6 +563,34 @@ async def materialize_in_transaction(
         await _mark_materialized(session, ref, existing, None)
         return MaterializationOutcome(MaterializationStatus.ALREADY_MATERIALIZED, existing)
 
+    artifact = await session.scalar(
+        select(DocumentArtifactORM).where(
+            DocumentArtifactORM.artifact_id == ref.artifact_id,
+            DocumentArtifactORM.tenant_id == ref.tenant_id,
+            DocumentArtifactORM.project_id == ref.project_id,
+            DocumentArtifactORM.document_id == ref.document_id,
+        )
+    )
+    risks = await _bind_risk_alert_sources(
+        session=session,
+        tenant_id=ref.tenant_id,
+        project_id=ref.project_id,
+        document_id=ref.document_id,
+        revision_id=getattr(artifact, "document_revision_id", None),
+        risks=content.risks,
+    )
+    content = replace(content, risks=risks)
+
+    reconcile = None
+    if getattr(artifact, "document_revision_id", None) is not None:
+        from src.analysis.application.risk_alert_reconciliation import ReconcileContext
+
+        reconcile = ReconcileContext(
+            tenant_id=ref.tenant_id,
+            project_id=ref.project_id,
+            document_id=ref.document_id,
+            revision_id=artifact.document_revision_id,
+        )
     analysis_id, qualifications = await write_canonical_effects(
         session,
         tenant_id=ref.tenant_id,
@@ -388,7 +599,9 @@ async def materialize_in_transaction(
         source_artifact_id=ref.artifact_id,
         resume=resume,
         fault=fault,
+        reconcile=reconcile,
     )
+    alert_reconciliation = reconcile.result if reconcile is not None else None
 
     now = _utcnow()
     from src.temporal.adapters.persistence.models import ProjectEventORM
@@ -418,7 +631,7 @@ async def materialize_in_transaction(
                 "artifact_version": ref.artifact_version,
                 "artifact_hash": ref.artifact_hash,
                 "analysis_id": str(analysis_id),
-                **materialization_detail(ref, content, qualifications),
+                **materialization_detail(ref, content, qualifications, alert_reconciliation),
                 "resume_operation_id": str(resume.operation_id) if resume else None,
             },
             actor=actor,
@@ -430,7 +643,7 @@ async def materialize_in_transaction(
     )
     await session.flush()
     await _mark_materialized(
-        session, ref, analysis_id, materialization_detail(ref, content, qualifications)
+        session, ref, analysis_id, materialization_detail(ref, content, qualifications, alert_reconciliation)
     )
     logger.info(
         "trusted_materialization_created",
@@ -439,6 +652,66 @@ async def materialize_in_transaction(
         qualifications=list(qualifications),
     )
     return MaterializationOutcome(MaterializationStatus.CREATED, analysis_id, qualifications)
+
+
+async def _bind_risk_alert_sources(
+    *,
+    session: Any,
+    tenant_id: UUID,
+    project_id: UUID,
+    document_id: UUID,
+    revision_id: UUID | None,
+    risks: list[Any],
+) -> list[dict[str, Any]]:
+    """Materialization-side equivalent of N17's fail-closed source projection."""
+    from src.analysis.adapters.graph.review_source_references import (
+        bind_risk_alert_source_references,
+        grounded_review_source_references,
+        review_risk_clause_codes,
+    )
+    from src.documents.adapters.persistence.sqlalchemy_document_repository import (
+        SqlAlchemyDocumentRepository,
+    )
+
+    if revision_id is None:
+        return bind_risk_alert_source_references(risks, [])
+    try:
+        persisted = await SqlAlchemyDocumentRepository(session).list_clauses_bound_to_revision(
+            tenant_id, document_id, revision_id
+        )
+        refs = grounded_review_source_references(
+            tenant_id=tenant_id,
+            project_id=project_id,
+            document_id=document_id,
+            revision_id=revision_id,
+            clause_codes=review_risk_clause_codes(risks),
+            persisted_clauses=persisted,
+        )
+    except Exception as exc:  # noqa: BLE001 - preserve alerts with explicit unverified provenance.
+        logger.warning(
+            "trusted_materialization_risk_source_reference_unavailable",
+            artifact_document_id=str(document_id),
+            reason=type(exc).__name__,
+        )
+        refs = []
+    return bind_risk_alert_source_references(risks, refs)
+
+
+def unverified_resume_risk_sources(risks: list[Any]) -> list[dict[str, Any]]:
+    """Clear source locators when a legacy resume has no artifact authority.
+
+    Narrow pre-#714 blocker: this route has an approved HITL decision but no
+    candidate binding, artifact digest, or trusted-current revision to pass to
+    ``_bind_risk_alert_sources``. Reusing a document's current revision would
+    change that legacy decision's authority and could attach a clause from a
+    different revision. Keep the risk, but make every locator explicitly
+    ``NOT_VERIFIED`` until such a resume is bound to an exact artifact.
+    """
+    from src.analysis.adapters.graph.review_source_references import (
+        bind_risk_alert_source_references,
+    )
+
+    return bind_risk_alert_source_references(risks, [])
 
 
 async def write_canonical_effects(
@@ -450,6 +723,7 @@ async def write_canonical_effects(
     source_artifact_id: UUID | None,
     resume: ResumeLink | None,
     fault: Fault | None = None,
+    reconcile: Any = None,
 ) -> tuple[UUID, tuple[str, ...]]:
     """The extracted N17 persistence core: analysis + alerts; WBS is deferred.
 
@@ -477,7 +751,21 @@ async def write_canonical_effects(
             coherence_breakdown=dict(content.coherence_breakdown),
             alerts_count=len(content.risks),
             completed_at=_utcnow(),
-            result_json={"risks": content.risks, "wbs": content.wbs, **dict(content.assessment)},
+            result_json={
+                "risks": content.risks,
+                "wbs": content.wbs,
+                **dict(content.assessment),
+                **(
+                    {"coherence_score_reason": content.coherence_reason}
+                    if content.coherence_reason
+                    else {}
+                ),
+                **(
+                    {"decision_snapshot": dict(content.decision_snapshot)}
+                    if content.decision_snapshot
+                    else {}
+                ),
+            },
             resume_operation_id=resume.operation_id if resume else None,
             resume_attempt_id=resume.attempt_id if resume else None,
             fencing_token=resume.fencing_token if resume else None,
@@ -490,8 +778,16 @@ async def write_canonical_effects(
     if fault is not None:
         await fault("after_analysis")
 
-    if content.risks:
-        generator = AlertGenerator(project_id=project_id, analysis_id=analysis_id)
+    generator = AlertGenerator(project_id=project_id, analysis_id=analysis_id)
+    dtos = generator.generate_risk_alerts(content.risks) if content.risks else []
+    create_indexes = list(range(len(dtos)))
+    if reconcile is not None:
+        # Living alerts: alerts of EARLIER revisions of this document are re-evaluated
+        # against this revision; only findings that match none of them become new alerts.
+        from src.analysis.application.risk_alert_reconciliation import reconcile_risk_alerts
+
+        create_indexes = await reconcile_risk_alerts(session, reconcile, content.risks, dtos)
+    if create_indexes:
         await repo.add_alerts(
             [
                 AlertWrite(
@@ -512,12 +808,13 @@ async def write_canonical_effects(
                     affected_entities=dto.affected_entities,
                     recommendation=dto.recommendation,
                 )
-                for dto in generator.generate_risk_alerts(content.risks)
+                for dto in (dtos[i] for i in create_indexes)
             ],
             tenant_id=tenant_id,
         )
         await repo.flush()
-        # No canonical identity exists for RISK findings (see module docstring).
+    if reconcile is None and dtos:
+        # No revision pin (pre-#714 path): no canonical identity, so no cross-revision reconciliation.
         qualifications.append(MaterializationQualification.RISK_ALERT_RECONCILIATION_REQUIRED)
     if fault is not None:
         await fault("after_alerts")
@@ -563,9 +860,11 @@ __all__ = [
     "ResumeLink",
     "lock_document",
     "lock_project",
+    "content_from_current_authority",
     "materialization_detail",
     "mark_obsolete",
     "materialize_in_transaction",
+    "unverified_resume_risk_sources",
     "verify_current_authority",
     "write_canonical_effects",
 ]

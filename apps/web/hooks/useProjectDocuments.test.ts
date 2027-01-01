@@ -113,6 +113,43 @@ describe("useProjectDocuments", () => {
     );
   });
 
+  it("shows a persisted Technical Specification as the fourth typed document, including BC3 format", async () => {
+    getProjectDocumentsMock.mockResolvedValueOnce([
+      {
+        id: "doc-technical",
+        filename: "Technical-Specification.docx",
+        document_type: "technical_spec",
+        status: "parsed",
+        uploaded_at: "2026-10-29T09:00:00Z",
+        file_size_bytes: 1024,
+      },
+      {
+        id: "doc-budget-bc3",
+        filename: "CostPlan.bc3",
+        document_type: "budget",
+        status: "parsed",
+        uploaded_at: "2026-10-29T09:00:00Z",
+        file_size_bytes: 768,
+      },
+    ]);
+
+    const { result } = renderHook(() => useProjectDocuments("proj-four-inputs"), {
+      wrapper: createTestWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.documents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "doc-technical", type: "technical_spec", extension: "docx",
+        }),
+        expect.objectContaining({
+          id: "doc-budget-bc3", type: "budget", extension: "bc3",
+        }),
+      ]),
+    );
+  });
+
   it("falls back unknown types and extensions to safe defaults", async () => {
     getProjectDocumentsMock.mockResolvedValueOnce([
       {
@@ -230,6 +267,35 @@ describe("useProjectDocuments", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
+    expect(getProjectDocumentsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not poll a stored Schedule CSV while it awaits a version decision", async () => {
+    vi.useFakeTimers();
+    getProjectDocumentsMock.mockResolvedValue([{
+      id: "doc-csv", filename: "Plan.CSV", document_type: "schedule",
+      status: "stored_for_review", lifecycle_status: "uploaded", retryable: false,
+    }]);
+    const { result } = renderHook(() => useProjectDocuments("proj-source-csv"), {
+      wrapper: createTestWrapper(),
+    });
+    await vi.waitFor(() => expect(result.current.documents[0]?.extension).toBe("csv"));
+    for (let tick = 0; tick < 3; tick++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(getProjectDocumentsMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("still polls a queued XLSX in the same list until it is terminal", async () => {
+    vi.useFakeTimers();
+    const csv = { id: "doc-csv", filename: "Plan.CSV", document_type: "schedule", status: "stored_for_review", lifecycle_status: "uploaded" };
+    const workbook = { id: "doc-xlsx", filename: "Normal.xlsx", document_type: "schedule", status: "queued", lifecycle_status: "uploaded" };
+    getProjectDocumentsMock.mockResolvedValueOnce([csv, workbook]).mockResolvedValue([csv, { ...workbook, status: "parsed", lifecycle_status: "analyzed" }]);
+    const { result } = renderHook(() => useProjectDocuments("proj-mixed"), { wrapper: createTestWrapper() });
+    await vi.waitFor(() => expect(result.current.documents[1]?.status).toBe("queued"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await vi.waitFor(() => expect(result.current.documents[1]?.lifecycleStatus).toBe("analyzed"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
     expect(getProjectDocumentsMock).toHaveBeenCalledTimes(2);
   });
 

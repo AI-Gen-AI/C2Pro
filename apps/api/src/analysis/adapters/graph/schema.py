@@ -22,9 +22,35 @@ class ProjectState(TypedDict):
     project_id: str
     document_id: str
     document_text: str
+    # Server-issued per-document, per-generation UAT authorization. Never a
+    # client flag; only the dedicated N4-only worker may populate this field.
+    n4_only_pilot: dict[str, Any] | None
     doc_type: str
     messages: Annotated[list[BaseMessage], add_messages]
     extracted_risks: list[Risk]
+    # Internal, bounded exception class from N4 ToolResult failure. Never
+    # include model/provider error text or credentials in persisted lineage.
+    risk_extraction_error_type: str | None
+    # WBS 1.2: zero valid candidates are not a provider failure or an
+    # independently established absence of contract risk.
+    risk_extraction_outcome: str | None
+    analysis_blocker_code: str | None  # safe machine code, never raw model data
+    # N4 V4 opt-in: input-window coverage and proposed source evidence, never
+    # an original-PDF citation or semantic completeness certificate.
+    n4_incremental_run_id: str | None
+    n4_incremental_source_sha256: str | None
+    n4_incremental_window_coverage: dict[str, Any] | None
+    # JV1-A7: N4Coverage (n4-coverage-v1) incl. open gaps, and the literal
+    # cross-reference register. Proposals for human review, never certificates.
+    n4_coverage: dict[str, Any] | None
+    n4_reference_register: list[dict[str, Any]]
+    n4_candidate_provenance: list[dict[str, Any]]
+    n4_review_diagnostics: dict[str, Any] | None  # private, run-pinned WP3b result
+    selective_review_completed: bool  # ADR-034 proposal and alert transaction committed
+    # Pre-HITL literal source matching in the N2 analysis projection, not
+    # original PDF authenticity or legal-semantic validation.
+    risk_pre_hitl_evidence_passed: bool | None
+    risk_pre_hitl_evidence_rows: list[dict[str, Any]]
     extracted_wbs: list[Task]
     confidence_score: float | None
     critique_notes: str
@@ -43,6 +69,12 @@ class ProjectState(TypedDict):
     # #711 processing authority). Binds the #714 artifact to its revision and
     # lets N12 consult the temporal-review seam. None when no authority pins it.
     document_revision_id: str | None
+    # Server-minted parser coverage and exact-text lineage for the pinned
+    # revision; absent for previews, older ingestion, and unverified parsers.
+    n12_source_attestation: dict[str, str] | None
+    # N4 can analyze revision-pinned stored parser text provisionally even
+    # when N12 full-original-source coverage is expressly UNVERIFIED.
+    n4_source_identity: dict[str, Any] | None
     # Why the temporal-review seam did or did not require approval (N12).
     temporal_review_reason: str
     human_approval_required: bool
@@ -72,6 +104,7 @@ class ProjectState(TypedDict):
 
     # ── N2: PII Anonymizer ──
     anonymized_text: str
+    pii_anonymization_complete: bool
     pii_redactions: list[dict[str, Any]]
 
     # ── N6: Stakeholder Extractor ──
@@ -86,6 +119,8 @@ class ProjectState(TypedDict):
     coherence_reason: str | None
     coherence_missing_dimensions: list[str]
     coherence_breakdown: CoherenceBreakdown
+    # Canonical XLSX observations, NOT approved budget/schedule baseline.
+    project_source_evidence: dict[str, Any]
 
     # ── N8b: Single-document assessment (ADR-024 / P0b L4-3) ──
     # Versioned artifact produced ONCE at N8 (where canonical Clause[] + FindingSignal[]

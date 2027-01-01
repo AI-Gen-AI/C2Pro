@@ -2,7 +2,8 @@
  * Test Suite ID: TASK-021
  * Service Coverage: shared fetch helper mirrors browser auth headers and auth-failure handling.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setAuthTokenRefresher } from "@/lib/api/auth-refresh";
 
 const handleAuthErrorStatus = vi.fn();
 const getState = vi.fn();
@@ -50,6 +51,7 @@ describe("fetchApiJson", () => {
         authorization: "Bearer token-123",
         "x-tenant-id": "tenant-uuid-1",
       },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -95,7 +97,7 @@ describe("fetchApiJson", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://localhost:8000/api/v1/projects",
-      {},
+      { signal: expect.any(AbortSignal) },
     );
   });
 
@@ -118,7 +120,77 @@ describe("fetchApiJson", () => {
       "http://localhost:8000/api/v1/projects",
       {
         headers: { Authorization: "Bearer clerk-server-token" },
+        signal: expect.any(AbortSignal),
       },
     );
+  });
+
+  describe("session refresh and timeout", () => {
+    afterEach(() => {
+      setAuthTokenRefresher(null);
+      vi.useRealTimers();
+    });
+
+    it("refreshes the token and replays the request once on 401", async () => {
+      getState.mockReturnValue({ token: "stale", tenantId: null });
+      const refresher = vi.fn().mockImplementation(async () => {
+        getState.mockReturnValue({ token: "fresh", tenantId: null });
+        return "fresh";
+      });
+      setAuthTokenRefresher(refresher);
+      fetchMock
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        );
+
+      const { fetchApiJson } = await import("@/lib/api/services/http");
+
+      await expect(fetchApiJson("projects")).resolves.toEqual({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1][1].headers).toMatchObject({
+        authorization: "Bearer fresh",
+      });
+      expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+    });
+
+    it("routes to the auth-failure handler only when the retry is also 401", async () => {
+      setAuthTokenRefresher(vi.fn().mockResolvedValue("fresh"));
+      fetchMock
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }))
+        .mockResolvedValueOnce(new Response("{}", { status: 401 }));
+
+      const { fetchApiJson } = await import("@/lib/api/services/http");
+
+      await expect(fetchApiJson("projects")).rejects.toThrow();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(handleAuthErrorStatus).toHaveBeenCalledWith(401);
+    });
+
+    it("aborts a hung request after 30 s with the Spanish timeout message", async () => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+
+      const { fetchApiJson } = await import("@/lib/api/services/http");
+
+      const pending = fetchApiJson("projects");
+      const assertion = expect(pending).rejects.toMatchObject({
+        name: "RequestTimeoutError",
+        message: "El servidor tarda en responder; inténtalo de nuevo.",
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      expect(handleAuthErrorStatus).not.toHaveBeenCalled();
+    });
   });
 });

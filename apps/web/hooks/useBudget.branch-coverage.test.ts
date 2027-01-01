@@ -1,303 +1,195 @@
-/**
- * Test Suite ID: TS-QA-337-USE-BUDGET-BRANCH-COV
- * Branch coverage tests for useBudget hook
- */
-import { renderHook, act, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { createTestWrapper } from "@/src/tests/test-utils";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  useBudget,
-  calculateCategoryBreakdown,
-  calculateVarianceData,
-} from "./useBudget";
+  createTestQueryClient,
+  createTestWrapper,
+} from "@/src/tests/test-utils";
+import { budgetQueryKey, useBudget } from "./useBudget";
 
-const { apiClientMock } = vi.hoisted(() => ({
+const { apiClientMock, auth } = vi.hoisted(() => ({
   apiClientMock: {
     get: vi.fn(),
     post: vi.fn(),
     patch: vi.fn(),
     delete: vi.fn(),
   },
+  auth: {
+    orgId: "org-1" as string | null,
+    userId: "user-1" as string | null,
+    isLoaded: true,
+  },
 }));
 
-vi.mock("@/lib/api/client", () => ({
-  apiClient: apiClientMock,
-}));
+vi.mock("@/lib/api/client", () => ({ apiClient: apiClientMock }));
+vi.mock("@clerk/nextjs", () => ({ useAuth: () => auth }));
 
-describe("useBudget branch coverage", () => {
+describe("useBudget canonical contract", () => {
   beforeEach(() => {
-    apiClientMock.get.mockReset();
-    apiClientMock.post.mockReset();
-    apiClientMock.patch.mockReset();
-    apiClientMock.delete.mockReset();
+    vi.clearAllMocks();
+    auth.orgId = "org-1";
+    auth.userId = "user-1";
+    auth.isLoaded = true;
+    apiClientMock.get.mockResolvedValue({ data: null });
   });
 
-  it("fetches budget data and returns BudgetSummary", async () => {
+  it("keys the request by organization, user, and project", () => {
+    expect(budgetQueryKey("org-1", "user-1", "project-1")).toEqual([
+      "budget",
+      "org-1",
+      "user-1",
+      "project-1",
+    ]);
+    expect(budgetQueryKey(null, "user-1", "project-1")).toEqual([
+      "budget",
+      null,
+      "user-1",
+      "project-1",
+    ]);
+  });
+
+  it("does not fetch before a signed-in session is loaded", () => {
+    auth.isLoaded = false;
+    renderHook(() => useBudget({ projectId: "project-1" }), {
+      wrapper: createTestWrapper(),
+    });
+    expect(apiClientMock.get).not.toHaveBeenCalled();
+  });
+
+  it("returns the canonical response without fabricating actual spend fields", async () => {
     apiClientMock.get.mockResolvedValue({
       data: {
-        total_budget: 100000,
-        spent_amount: 40000,
-        remaining_budget: 60000,
-        utilization_percentage: 40,
-        variance_status: "On Track",
-        currency: "EUR",
+        project_id: "project-1",
         items: [],
+        source_line_items: [],
+        declared_totals: [],
+        total_budget: "100000.00",
+        spent_amount: null,
+        remaining_budget: null,
+        spent_amount_status: "UNKNOWN",
+        spent_amount_cost_authority: false,
+        currency: "EUR",
       },
     });
 
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+    const { result } = renderHook(() => useBudget({ projectId: "project-1" }), {
+      wrapper: createTestWrapper(),
     });
 
-    expect(result.current.budget).toEqual(
-      expect.objectContaining({ total_budget: 100000 }),
-    );
-    expect(result.current.isError).toBe(false);
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.budget).toMatchObject({
+      total_budget: "100000.00",
+      spent_amount: null,
+      remaining_budget: null,
+    });
   });
 
-  it("returns null budget when query returns no data", async () => {
-    apiClientMock.get.mockResolvedValue({ data: null });
-
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.budget).toBeNull();
-  });
-
-  it("createItem returns the created item on success", async () => {
-    apiClientMock.get.mockResolvedValue({ data: null });
-    apiClientMock.post.mockResolvedValue({
-      data: {
-        id: "new-item",
-        name: "Concrete",
-        category: "materials",
-        amount: 5000,
-        status: "planned",
-      },
-    });
-
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const item = await result.current.createItem({
-      name: "Concrete",
-      amount: 5000,
-    });
-    expect(item).toEqual(expect.objectContaining({ id: "new-item" }));
-  });
-
-  it("updateItem returns the updated item on success", async () => {
-    apiClientMock.get.mockResolvedValue({ data: null });
-    apiClientMock.patch.mockResolvedValue({
-      data: {
-        id: "item-1",
-        name: "Updated Concrete",
-        amount: 6000,
-      },
-    });
-
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const item = await result.current.updateItem("item-1", {
-      name: "Updated Concrete",
-    });
-    expect(item).toEqual(expect.objectContaining({ id: "item-1" }));
-  });
-
-  it("deleteItem clears selectedItem when IDs match", async () => {
-    apiClientMock.get.mockResolvedValue({ data: null });
+  it("keeps a different selected item after deleting another item", async () => {
     apiClientMock.delete.mockResolvedValue({});
-
     const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
+      () => useBudget({ projectId: "project-1", enabled: false }),
+      {
+        wrapper: createTestWrapper(),
+      },
     );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    act(() => {
-      result.current.setSelectedItem({
-        id: "item-del",
-        name: "To Delete",
-        category: "other",
-        amount: 100,
-        status: "planned",
-      });
-    });
-
-    await act(async () => {
-      const deleted = await result.current.deleteItem("item-del");
-      expect(deleted).toBe(true);
-    });
-
-    expect(result.current.selectedItem).toBeNull();
-  });
-
-  it("deleteItem does not clear selectedItem when IDs differ", async () => {
-    apiClientMock.get.mockResolvedValue({ data: null });
-    apiClientMock.delete.mockResolvedValue({});
-
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
 
     act(() => {
       result.current.setSelectedItem({
         id: "item-other",
+        project_id: "project-1",
         name: "Other",
-        category: "other",
-        amount: 100,
-        status: "planned",
+        code: "MAN-OTHER",
+        amount: "100.00",
       });
     });
-
     await act(async () => {
-      await result.current.deleteItem("item-del");
+      await result.current.deleteItem("item-deleted");
     });
 
     expect(result.current.selectedItem?.id).toBe("item-other");
   });
 
-  it("returns isError and error on fetch failure", async () => {
-    apiClientMock.get.mockRejectedValue(new Error("Network error"));
-
-    const { result } = renderHook(
-      () => useBudget({ projectId: "proj-budget" }),
-      { wrapper: createTestWrapper() },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
+  it("surfaces fetch failures", async () => {
+    apiClientMock.get.mockRejectedValueOnce(new Error("Network error"));
+    const { result } = renderHook(() => useBudget({ projectId: "project-1" }), {
+      wrapper: createTestWrapper(),
     });
 
+    await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error).toBeInstanceOf(Error);
   });
-});
 
-describe("calculateCategoryBreakdown", () => {
-  it("groups items by category using actualAmount fallback", () => {
-    const items = [
-      {
-        id: "1",
-        name: "Concrete",
-        category: "materials",
-        amount: 50000,
-        actualAmount: 45000,
-        status: "approved",
+  it("PATCHes a canonical item and invalidates the active actor cache key", async () => {
+    apiClientMock.patch.mockResolvedValue({
+      data: {
+        id: "item-1",
+        project_id: "project-1",
+        name: "Reserva",
+        code: "MAN-002",
+        amount: "275.50",
       },
-      {
-        id: "2",
-        name: "Steel",
-        category: "materials",
-        amount: 30000,
-        actualAmount: undefined,
-        status: "approved",
-      },
-      {
-        id: "3",
-        name: "Labor",
-        category: "labor",
-        amount: 20000,
-        actualAmount: 20000,
-        status: "approved",
-      },
-    ];
+    });
+    const queryClient = createTestQueryClient();
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(
+      () => useBudget({ projectId: "project-1", enabled: false }),
+      { wrapper: createTestWrapper({ queryClient }) },
+    );
 
-    const breakdown = calculateCategoryBreakdown(items);
-    expect(breakdown).toHaveLength(2);
+    await act(async () => {
+      await result.current.updateItem("item-1", {
+        code: "MAN-002",
+        amount: 275.5,
+      });
+    });
 
-    const materials = breakdown.find((b) => b.name === "materials");
-    expect(materials?.planned).toBe(80000);
-    expect(materials?.actual).toBe(75000);
-    expect(materials?.variance).toBe(5000);
-
-    const labor = breakdown.find((b) => b.name === "labor");
-    expect(labor?.planned).toBe(20000);
-    expect(labor?.actual).toBe(20000);
-    expect(labor?.variance).toBe(0);
+    expect(apiClientMock.patch).toHaveBeenCalledWith("/budget/items/item-1", {
+      code: "MAN-002",
+      amount: 275.5,
+    });
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: budgetQueryKey("org-1", "user-1", "project-1"),
+    });
   });
 
-  it("returns empty array for empty items", () => {
-    expect(calculateCategoryBreakdown([])).toEqual([]);
-  });
-});
-
-describe("calculateVarianceData", () => {
-  it("calculates variance using actualAmount fallback", () => {
-    const items = [
-      {
-        id: "1",
-        name: "Concrete",
-        category: "materials",
-        amount: 50000,
-        actualAmount: 45000,
-        status: "approved",
+  it("sends the canonical manual item payload and clears selection after deletion", async () => {
+    apiClientMock.post.mockResolvedValue({
+      data: {
+        id: "item-1",
+        project_id: "project-1",
+        name: "Reserva",
+        code: "MAN-001",
+        amount: "250.00",
       },
-      {
-        id: "2",
-        name: "Steel",
-        category: "materials",
-        amount: 30000,
-        actualAmount: undefined,
-        status: "approved",
-      },
-    ];
+    });
+    apiClientMock.delete.mockResolvedValue({});
+    const { result } = renderHook(() => useBudget({ projectId: "project-1" }), {
+      wrapper: createTestWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const variance = calculateVarianceData(items);
-    expect(variance).toHaveLength(2);
-    expect(variance[0].variance).toBe(5000);
-    expect(variance[1].variance).toBe(0);
-  });
-
-  it("uses explicit variance when provided", () => {
-    const items = [
-      {
-        id: "1",
-        name: "Concrete",
-        category: "materials",
-        amount: 50000,
-        actualAmount: 45000,
-        variance: 8000,
-        status: "approved",
-      },
-    ];
-
-    const variance = calculateVarianceData(items);
-    expect(variance[0].variance).toBe(8000);
-  });
-
-  it("returns empty array for empty items", () => {
-    expect(calculateVarianceData([])).toEqual([]);
+    await act(async () => {
+      await result.current.createItem({
+        name: "Reserva",
+        code: "MAN-001",
+        amount: 250,
+      });
+    });
+    expect(apiClientMock.post).toHaveBeenCalledWith(
+      "/projects/project-1/budget/items",
+      { name: "Reserva", code: "MAN-001", amount: 250 },
+    );
+    act(() =>
+      result.current.setSelectedItem({
+        id: "item-1",
+        project_id: "project-1",
+        name: "Reserva",
+        code: "MAN-001",
+        amount: "250.00",
+      }),
+    );
+    await act(async () => {
+      await result.current.deleteItem("item-1");
+    });
+    expect(result.current.selectedItem).toBeNull();
   });
 });

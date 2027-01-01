@@ -11,9 +11,23 @@ from fastapi import HTTPException, status
 from src.core.json_types import JsonDict
 from src.core.tenants.types import require_tenant_id
 from src.documents.application.budget_stated_total import record_revision_stated_total
-from src.documents.application.document_source import fetch_source_file, resolve_source_revision
+from src.documents.application.document_coverage import (
+    record_revision_document_coverage,
+    record_revision_parsed_text_digest,
+)
+from src.documents.application.document_source import (
+    fetch_source_file,
+    parse_rag_source,
+    rag_source_proof,
+    resolve_source_revision,
+)
+from src.documents.application.page_span_lineage import record_revision_page_spans
 from src.documents.domain.models import DocumentStatus, DocumentType
-from src.documents.domain.upload_policy import WBS_ANALYSIS_EXCLUDED_DETAIL, is_analysis_excluded
+from src.documents.domain.upload_policy import (
+    WBS_ANALYSIS_EXCLUDED_DETAIL,
+    is_analysis_excluded,
+    is_health_schedule_csv,
+)
 from src.documents.ports.document_repository import IDocumentRepository
 from src.documents.ports.entity_extraction_service import IEntityExtractionService
 from src.documents.ports.file_parser_service import IFileParserService
@@ -117,6 +131,12 @@ def _extract_budget_stated_total(parsed_payload: JsonDict) -> float | int | None
     return None
 
 
+def _extract_budget_stated_total_locator(parsed_payload: JsonDict) -> str | None:
+    """S4: the ``Sheet!row`` the parser observed the declared total at, or None."""
+    locator = getattr(parsed_payload.get("budget"), "stated_total_locator", None)
+    return locator if isinstance(locator, str) and locator else None
+
+
 def _extract_budget_currencies(parsed_payload: JsonDict) -> list[str]:
     """Denominations the budget source states, so its total keeps its currency."""
     currencies = getattr(parsed_payload.get("budget"), "currencies", None)
@@ -148,6 +168,8 @@ class ParseDocumentUseCase:
         document = await self.document_repository.get_by_id(scoped_tenant_id, document_id)
         if not document:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or access denied.")
+        if is_health_schedule_csv(document.document_type, getattr(document, "filename", None)):
+            raise HTTPException(status_code=409, detail="Schedule CSV uses the version review flow.")
         if is_analysis_excluded(document.document_type):
             # PC-2b.3: a WBS source is parsed only by the deterministic WBS importer.
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=WBS_ANALYSIS_EXCLUDED_DETAIL)
@@ -176,7 +198,9 @@ class ParseDocumentUseCase:
             )
 
             # 4. Parse the document file
-            parsed_payload = await self.file_parser_service.parse_document_file(document, file_path)
+            parsed_payload, corpus_snapshot = await parse_rag_source(
+                parser=self.file_parser_service, document=document, file_path=file_path, revision=revision,
+            )
 
             # 5. Extract entities (Stakeholders, WBS, BOM)
             await self.entity_extraction_service.extract_entities_from_document(
@@ -193,14 +217,32 @@ class ParseDocumentUseCase:
                 # Lane C / C3a: stamped with the revision just parsed, so this
                 # replaces only that revision's chunks and readers can scope them.
                 revision_id=revision.revision_id if revision is not None else None,
+                **rag_source_proof(revision, corpus_snapshot),
             )
 
             # 7. Extract parsed_text and store in document_metadata
             # This enables the analysis endpoint to find and use the document text.
             parsed_text = _extract_parsed_text(parsed_payload)
             metadata = dict(document.document_metadata or {})
+            record_revision_document_coverage(
+                metadata,
+                parsed_payload=parsed_payload,
+                revision_id=revision.revision_id if revision is not None else None,
+                blob_hash=revision.blob_hash if revision is not None else None,
+            )
+            record_revision_page_spans(
+                metadata, parsed_payload=parsed_payload,
+                parsed_text=parsed_text,
+                revision_id=revision.revision_id if revision is not None else None,
+                blob_hash=revision.blob_hash if revision is not None else None,
+            )
             if parsed_text:
                 metadata["parsed_text"] = parsed_text
+                record_revision_parsed_text_digest(
+                    metadata,
+                    parsed_text=parsed_text,
+                    revision_id=revision.revision_id if revision is not None else None,
+                )
                 if revision is not None:
                     metadata["parsed_text_revision_id"] = str(revision.revision_id)
                 else:
@@ -217,6 +259,7 @@ class ParseDocumentUseCase:
                         if stated_total is not None
                         else None
                     ),
+                    source_locator=_extract_budget_stated_total_locator(parsed_payload),
                 )
             await self.document_repository.update_metadata(
                 scoped_tenant_id, document_id, metadata

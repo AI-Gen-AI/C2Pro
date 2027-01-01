@@ -6,7 +6,7 @@ Refers to Test Suite ID: TASK-OPS-DOCFLOW-009.
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -23,14 +23,28 @@ from src.analysis.adapters.persistence.models import Analysis
 from src.analysis.application.dtos import AlertCreate
 from src.analysis.domain.enums import AlertSeverity, AlertStatus, AlertType, AnalysisStatus
 from src.coherence.adapters.persistence.models import CoherenceResultORM
+from src.coherence.adapters.persistence.withheld_evaluation import (
+    latest_withheld_evaluation,
+    record_withheld_evaluation,
+)
 from src.coherence.application.disposition_review import build_scoring_snapshot
+from src.coherence.domain.score_reasons import (
+    CONTRACT_PENDING_APPROVAL,
+    CONTRACT_REJECTED,
+    NOT_EVALUATED,
+)
 from src.coherence.feature_flags import (
     coherence_canonical_canary_enabled_for_tenant,
     coherence_llm_crosscheck_enabled_for_tenant,
     coherence_v2_enabled_for_tenant,
 )
 from src.coherence.graph.nodes import v1_unassessed_reasons
+from src.coherence.models import structured_source_refs
 from src.coherence.services.alerts.generator import AlertGeneratorService
+from src.coherence.structured_source_binding import (
+    annotate_related_economic_alerts,
+    resolve_alert_original_rows,
+)
 from src.core.auth.dependencies import get_current_user
 from src.core.auth.models import User
 from src.core.database import get_session
@@ -42,6 +56,7 @@ from src.projects.adapters.persistence.models import ProjectORM
 from src.temporal.adapters.persistence.current_revision_sql import (
     chunk_in_current_scope,
     clause_in_current_scope,
+    contract_input_in_current_scope,
     current_chunk_join,
     current_revision_lateral,
     parsed_text_in_current_scope,
@@ -243,6 +258,12 @@ def _convert_enriched_to_coherence_result(enriched: EnrichedCoherenceResult) -> 
         alerts=enriched.alerts,
         category_breakdown=enriched.category_breakdown,
         calculated_at=enriched.calculated_at,
+        # S3: Health must disclose why a dimension remains unassessed even
+        # through the default public endpoint (include_diagnostics=False).
+        # Dropping these nullable canonical fields turned a legitimate NULL
+        # score into an unexplained result with missingDimensions=[] in UI.
+        score_reason=enriched.score_reason,
+        score_missing_dimensions=enriched.score_missing_dimensions,
     )
 
 
@@ -264,7 +285,12 @@ _CLAUSES_PER_CATEGORY = 10
 _CURRENT_CLAUSE_JOIN = (
     f"CROSS JOIN LATERAL {current_revision_lateral('c.document_id', 'c.tenant_id')} AS cur"
 )
-_CLAUSE_IN_CURRENT_SCOPE = clause_in_current_scope("c", "cur")
+# A contract that still awaits approval (a PROPOSED artifact pending) is not canonical input: its clauses
+# feed neither the rules nor the completion-deadline comparison (#1133). Other document types keep the
+# plain current-revision scope.
+_CLAUSE_IN_CURRENT_SCOPE = (
+    f"{clause_in_current_scope('c', 'cur')} AND {contract_input_in_current_scope('d', 'cur')}"
+)
 _CURRENT_DOCUMENT_JOIN = (
     f"CROSS JOIN LATERAL {current_revision_lateral('d.id', 'd.tenant_id')} AS cur"
 )
@@ -280,20 +306,50 @@ def _build_clause(row: Sequence[object]) -> Clause | None:
         return None
     extracted_dict = extracted if isinstance(extracted, dict) else {}
     affected_categories = extracted_dict.get("affected_categories")
+    # A technical specification is a document family, not a seventh Coherence
+    # dimension. Preserve its exact source family for evidence deep links while
+    # routing its numbered requirements into the canonical TECHNICAL category.
+    canonical_family_category = (
+        "TECHNICAL" if doc_type in {"technical_spec", "specification"} else doc_type.upper()
+    )
     if not isinstance(affected_categories, list) or not affected_categories:
-        fallback_category = extracted_dict.get("category", doc_type)
-        affected_categories = [str(fallback_category).upper()]
+        fallback_category = extracted_dict.get("category", canonical_family_category)
+        category = str(fallback_category).upper()
+        affected_categories = [
+            "TECHNICAL" if category in {"TECHNICAL_SPEC", "SPECIFICATION"} else category
+        ]
+    clause_data = {
+        "document_id": doc_id,
+        "source": "persisted_clause",
+        "source_document_type": doc_type,
+        "category": affected_categories[0],
+        "affected_categories": affected_categories,
+        **extracted_dict,
+    }
+    if doc_type in {"technical_spec", "specification"}:
+        # Metadata for N8 CategoryRouter is intentionally technical-only:
+        # do NOT reclassify any contract, budget, or schedule in this S3 PR.
+        clause_data["document_type"] = doc_type
+    if (
+        doc_type in {"technical_spec", "specification"}
+        and isinstance(extracted_dict.get("technical_requirement"), dict)
+    ):
+        # An approved SOURCE allows citation but does not prove the building
+        # meets that requirement. The deterministic extraction records only
+        # unverified obligations, even when the source artifact is trusted.
+        # The graph may show the exact evidence and findings, but TECHNICAL
+        # must remain unassessed (NULL) until an independent compliance
+        # assessment has its own authority. Never synthesize that authority
+        # from the section text or the source's HITL approval.
+        clause_data["category"] = "TECHNICAL"
+        clause_data["affected_categories"] = ["TECHNICAL"]
+        clause_data["assessment_unavailable"] = {
+            "TECHNICAL": "TECHNICAL_SOURCE_ONLY_COMPLIANCE_UNVERIFIED"
+        }
     return Clause(
         id=clause_id,
         text=text_value,
-        data={
-            "document_id": doc_id,
-            "source": "persisted_clause",
-            "source_document_type": doc_type,
-            "category": affected_categories[0],
-            "affected_categories": affected_categories,
-            **extracted_dict,
-        },
+        data=clause_data,
     )
 
 
@@ -405,6 +461,8 @@ async def _get_persisted_clause_candidates(
         WHERE d.project_id = CAST(:project_id AS uuid)
           AND p.tenant_id = CAST(:tenant_id AS uuid)
           AND {_CLAUSE_IN_CURRENT_SCOPE}
+          -- A lone PROPOSED technical revision can be 'resolved' but untrusted.
+          AND (d.document_type::text NOT IN ('technical_spec', 'specification') OR cur.trusted)
           AND LOWER(c.full_text) LIKE ANY(CAST(:keyword_patterns AS text[]))
         ORDER BY c.created_at ASC
         LIMIT :limit
@@ -463,6 +521,7 @@ async def _load_fallback_clause_candidates(
         WHERE d.project_id = CAST(:project_id AS uuid)
           AND p.tenant_id = CAST(:tenant_id AS uuid)
           AND {_CLAUSE_IN_CURRENT_SCOPE}
+          AND (d.document_type::text NOT IN ('technical_spec', 'specification') OR cur.trusted)
         ORDER BY c.created_at ASC
         LIMIT :limit
     """)
@@ -492,10 +551,13 @@ async def _get_rag_chunk_clauses(
         SELECT dc.content, dc.metadata, dc.document_id
         FROM document_chunks dc
         JOIN projects p ON dc.project_id = p.id
+        JOIN documents d ON d.id = dc.document_id AND d.tenant_id = dc.tenant_id
         {current_chunk_join("dc")}
         WHERE dc.project_id = CAST(:project_id AS uuid)
           AND p.tenant_id = CAST(:tenant_id AS uuid)
           AND {chunk_in_current_scope("dc", "cur")}
+          AND (d.document_type::text NOT IN ('technical_spec', 'specification') OR cur.trusted)
+          AND {contract_input_in_current_scope("d", "cur")}
         ORDER BY dc.created_at DESC
         LIMIT :limit
     """)
@@ -540,6 +602,8 @@ async def _get_parsed_text_fallback_clauses(
         WHERE d.project_id = CAST(:project_id AS uuid)
           AND p.tenant_id = CAST(:tenant_id AS uuid)
           AND {parsed_text_in_current_scope("d", "cur")}
+          AND (d.document_type::text NOT IN ('technical_spec', 'specification') OR cur.trusted)
+          AND {contract_input_in_current_scope("d", "cur")}
           AND d.upload_status IN ('parsed', 'parsed_pending_analysis', 'analyzed')
         ORDER BY d.created_at DESC
     """)
@@ -650,16 +714,32 @@ def _coherence_alert_to_create(
     # document association. A stale, external or synthetic locator must not
     # promote caller-supplied clause.data["document_id"] into alert provenance.
     source_document_id = verified_document_ids[0] if verified_document_ids else None
-    detection_evidence = (
-        {
+    detection_evidence: dict[str, Any] | None = None
+    if evidence is not None:
+        detection_evidence = {
             "source_clause_id": source_locator or None,
             "source_document_id": source_document_id,
             "claim": str(getattr(evidence, "claim", "") or ""),
             "quote": str(getattr(evidence, "quote", "") or ""),
         }
-        if evidence is not None
-        else None
-    )
+        # S4: pointers to the original Budget rows / Schedule activities the finding rests on; they come from the
+        # parser's own observation, and every reader re-verifies them (tenant, bytes, authority) before showing a cell.
+        pointers = [
+            ref.model_dump(mode="json")
+            for ref in structured_source_refs(
+                [
+                    s.model_dump(mode="json") if hasattr(s, "model_dump") else s
+                    for s in (getattr(evidence, "structured_sources", None) or [])
+                ]
+            )
+        ]
+        if pointers:
+            detection_evidence["structured_sources"] = pointers
+        # The contract side is separately sourced. Original identity is
+        # checked against canonical current clause+revision before COMMIT.
+        contract_source = getattr(evidence, "contract_source", None)
+        if isinstance(contract_source, dict):
+            detection_evidence["contract_source"] = dict(contract_source)
     affected_entities: dict[str, Any] = {}
     if verified_document_ids:
         affected_entities["documents"] = verified_document_ids
@@ -687,6 +767,14 @@ def _coherence_alert_to_create(
         alert_metadata={
             "source": "coherence_evaluate",
             "detection_evidence": detection_evidence,
+            **({"coherence_facts": dict(evidence.facts)}
+               if evidence is not None and isinstance(getattr(evidence, "facts", None), dict) else {}),
+            **({"assessment_state": "PROVISIONAL", "scoring_eligible": False}
+               if str(getattr(alert, "rule_id", "")).startswith("ADV-")
+               and str(getattr(alert, "rule_id", "")).endswith("-PROVISIONAL") else {}),
+            **({"economic_discrepancy_key": evidence.economic_discrepancy_key,
+                "severity_qualification": "NUMERIC_MATERIALITY_NOT_VERIFIED_CONTRACTUAL_LOSS"}
+               if evidence is not None and evidence.economic_discrepancy_key else {}),
         },
     )
 
@@ -759,6 +847,196 @@ async def _verified_persisted_clause_documents(
     return {row.id: row.document_id for row in rows}
 
 
+# A document the evaluation does not read -- it has no usable current revision (unresolved: several revisions
+# and none approved, with or without a pending proposal), or it is a contract/budget that is not canonical
+# input -- is NOT evaluated. "Not evaluated" is never "resolved": while one exists the evaluation is
+# incomplete and must not auto-resolve alerts (B1 spec 7.4, #1133). A WBS source is never analysed, so a second
+# revision of it can never be approved and is not counted. Coarse on purpose: it blocks resolving
+# for the whole project, which fails closed (an alert stays open until the revision question is settled).
+_DOCUMENTS_EXCLUDED_FROM_EVALUATION_SQL = text(f"""
+    SELECT count(*)
+    FROM documents d
+    CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
+    WHERE d.project_id = CAST(:project_id AS uuid)
+      AND d.tenant_id = CAST(:tenant_id AS uuid)
+      AND ((NOT cur.resolved AND d.document_type::text <> 'wbs')
+           OR (d.document_type::text IN ('contract', 'budget') AND NOT cur.canonical))
+""")
+
+
+async def _documents_excluded_from_evaluation(db: AsyncSession, project_id: UUID, tenant_id: UUID) -> bool:
+    count = await db.scalar(
+        _DOCUMENTS_EXCLUDED_FROM_EVALUATION_SQL, {"project_id": str(project_id), "tenant_id": str(tenant_id)}
+    )
+    return bool(count)
+
+
+
+# Contract documents that are not canonical input: awaiting a human decision (or without a usable
+# current revision). Only the contract is asked for; other types keep their own rules.
+_CONTRACTS_AWAITING_APPROVAL_SQL = text(f"""
+    SELECT count(*)
+    FROM documents d
+    CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
+    WHERE d.project_id = CAST(:project_id AS uuid)
+      AND d.tenant_id = CAST(:tenant_id AS uuid)
+      AND d.document_type::text = 'contract'
+      AND NOT (CASE WHEN :selective THEN cur.trusted ELSE cur.canonical END)
+""")
+
+
+async def _contracts_awaiting_approval(db: AsyncSession, project_id: UUID, tenant_id: UUID) -> bool:
+    from src.analysis.domain.selective_review import enabled
+
+    # No legacy single-revision fallback before a B1 candidate exists.
+    count = await db.scalar(
+        _CONTRACTS_AWAITING_APPROVAL_SQL,
+        {"project_id": str(project_id), "tenant_id": str(tenant_id), "selective": enabled()},
+    )
+    return bool(count)
+
+
+# Every contract that is not canonical input was REJECTED by a human (it has a rejected candidate and no proposed or
+# trusted one): that is a different state from "awaiting a decision" and is reported as such.
+_CONTRACTS_ALL_REJECTED_SQL = text(f"""
+    SELECT coalesce(bool_and(
+        EXISTS (SELECT 1 FROM document_artifacts a
+                WHERE a.document_id = d.id AND a.tenant_id = d.tenant_id AND a.trust_state = 'rejected')
+        AND NOT EXISTS (SELECT 1 FROM document_artifacts a
+                WHERE a.document_id = d.id AND a.tenant_id = d.tenant_id
+                  AND a.trust_state IN ('proposed', 'trusted'))
+    ), false)
+    FROM documents d
+    CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
+    WHERE d.project_id = CAST(:project_id AS uuid)
+      AND d.tenant_id = CAST(:tenant_id AS uuid)
+      AND d.document_type::text = 'contract'
+      AND NOT cur.canonical
+""")
+
+
+async def _contract_withheld_reason(db: AsyncSession | None, project_id: UUID, tenant_id: UUID) -> str:
+    """Given that the contract blocks a Score: REJECTED by a human, or still awaiting a decision.
+
+    Called only after ``_contracts_awaiting_approval`` answered True. Without a session the state cannot be
+    refined and stays "awaiting a decision" (the conservative reading).
+    """
+    if db is None:
+        return CONTRACT_PENDING_APPROVAL
+    rejected = await db.scalar(
+        _CONTRACTS_ALL_REJECTED_SQL, {"project_id": str(project_id), "tenant_id": str(tenant_id)}
+    )
+    return CONTRACT_REJECTED if rejected is True else CONTRACT_PENDING_APPROVAL
+
+
+def _contract_pending_approval_result(
+    include_diagnostics: bool,
+    reason: str = CONTRACT_PENDING_APPROVAL,
+) -> CoherenceResult | EnrichedCoherenceResult:
+    """Explicit state for a project whose contract is awaiting a decision (or was rejected): nothing is evaluated."""
+    missing = sorted(_CATEGORY_KEYWORDS)
+    limitation = {
+        "CONTRACT": "The contract source was rejected; nothing was evaluated."
+        if reason == CONTRACT_REJECTED
+        else "The contract is awaiting approval; nothing was evaluated."
+    }
+    if include_diagnostics:
+        return EnrichedCoherenceResult(
+            overall_score=None,
+            score_reason=reason,
+            score_missing_dimensions=missing,
+            evidence_limitations=limitation,
+        )
+    return CoherenceResult(
+        overall_score=None,
+        alerts=[],
+        score_reason=reason,
+        score_missing_dimensions=missing,
+    )
+
+
+# An absent advisory is not proof of correction: contract selection is bounded.
+# A specific old deadline advisory can be resolved on positive evidence from a
+# different, trusted revision of the same contract and a sourced schedule finish.
+# Read all persisted completion-date declarations of that revision, not the
+# bounded clause selection. Never infer authority from a detector's message.
+_APPROVED_DEADLINE_CORRECTION_SQL = text(f"""
+    SELECT a.id AS alert_id, c.extracted_entities->'completion_deadline' AS deadline
+    FROM alerts a
+    JOIN clauses prior ON prior.tenant_id = a.tenant_id
+      AND prior.id::text = coalesce(
+          a.source_clause_id::text,
+          split_part(a.alert_metadata->'detection_evidence'->>'source_clause_id', '|', 1)
+      )
+    JOIN documents d ON d.id = prior.document_id AND d.tenant_id = a.tenant_id
+    CROSS JOIN LATERAL {current_revision_lateral("d.id", "d.tenant_id")} AS cur
+    JOIN clauses c ON c.document_id = d.id AND c.tenant_id = d.tenant_id
+      AND c.revision_id = cur.revision_id
+    WHERE a.project_id = CAST(:project_id AS uuid)
+      AND a.tenant_id = CAST(:tenant_id AS uuid)
+      AND d.project_id = a.project_id
+      AND d.document_type::text = 'contract'
+      AND a.alert_type::text = 'coherence'
+      AND a.rule_id = 'ADV-SCHDEAD-PROVISIONAL'
+      AND a.status::text = 'open'
+      AND a.alert_metadata->>'source' = 'coherence_evaluate'
+      AND cur.trusted AND prior.revision_id <> cur.revision_id
+      AND c.extracted_entities->'completion_deadline' IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM documents other
+          WHERE other.project_id = d.project_id AND other.tenant_id = d.tenant_id
+            AND other.document_type::text = 'contract' AND other.id <> d.id
+      )
+""")
+
+
+def _exact_calendar_date(value: object) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == value else None
+
+
+async def _approved_deadline_corrections(
+    db: AsyncSession,
+    project_id: UUID,
+    tenant_id: UUID,
+    schedule: dict[str, Any] | None,
+) -> frozenset[UUID]:
+    if not isinstance(schedule, dict) or schedule.get("reason") or schedule.get("unassessed_rows", 0):
+        return frozenset()
+    if not all(schedule.get(key) for key in ("document_id", "revision_id", "source_locator")):
+        return frozenset()
+    finish = _exact_calendar_date(schedule.get("date"))
+    if finish is None:
+        return frozenset()
+    rows = (await db.execute(
+        _APPROVED_DEADLINE_CORRECTION_SQL,
+        {"project_id": str(project_id), "tenant_id": str(tenant_id)},
+    )).all()
+    deadlines: dict[UUID, set[date | None]] = {}
+    for alert_id, declaration in rows:
+        deadline = None
+        if (
+            isinstance(declaration, dict)
+            and declaration.get("kind") == "CONTRACT_COMPLETION_DEADLINE"
+            and declaration.get("basis") == "stated_in_clause_text"
+            and not declaration.get("ambiguous")
+        ):
+            deadline = _exact_calendar_date(declaration.get("date"))
+        deadlines.setdefault(alert_id, set()).add(deadline)
+    resolved: set[UUID] = set()
+    for alert_id, dates in deadlines.items():
+        if len(dates) == 1:
+            deadline = next(iter(dates))
+            if deadline is not None and finish <= deadline:
+                resolved.add(alert_id)
+    return frozenset(resolved)
+
+
 async def _mirror_coherence_alerts_to_alerts_table(
     *,
     db: AsyncSession,
@@ -766,6 +1044,9 @@ async def _mirror_coherence_alerts_to_alerts_table(
     tenant_id: UUID,
     alerts: Sequence[Any],
     clauses: Sequence[Clause] = (),
+    auto_resolve: bool = True,
+    evaluation_complete: bool = True,
+    schedule_planned_finish: dict[str, Any] | None = None,
 ) -> _CoherenceAlertReconciliation:
     """Reconcile findings and return the durable disposition truth for this transaction.
 
@@ -792,13 +1073,31 @@ async def _mirror_coherence_alerts_to_alerts_table(
         )
         for alert in alerts
     ]
+    # Resolve original XLSX rows against CURRENT tenant-scoped revisions.
+    # This is source navigation only: never grants clause/HITL approval.
+    await resolve_alert_original_rows(
+        db, tenant_id=tenant_id, project_id=project_id, payloads=payloads,
+    )
+    annotate_related_economic_alerts(payloads)
     service = AlertGeneratorService(SqlAlchemyAlertRepository(db))
+    may_resolve = (
+        auto_resolve and evaluation_complete
+        and not await _documents_excluded_from_evaluation(db, project_id, tenant_id)
+    )
+    resolved_deadline_alert_ids: frozenset[UUID] = frozenset()
+    if may_resolve and not any(
+        item.rule_id in {"ADV-SCHDEAD-PROVISIONAL", "DET-CRS-SCHDEAD"} for item in payloads
+    ):
+        resolved_deadline_alert_ids = await _approved_deadline_corrections(
+            db, project_id, tenant_id, schedule_planned_finish
+        )
     records = await service.process_violations(
         project_id=project_id,
         tenant_id=tenant_id,
         violations=payloads,
-        auto_resolve=True,
+        auto_resolve=may_resolve,
         commit=False,
+        resolved_deadline_alert_ids=resolved_deadline_alert_ids,
     )
     finding_keys = tuple(service.finding_key(payload) for payload in payloads)
     records_by_finding_key: dict[str, Any] = {}
@@ -1015,10 +1314,45 @@ async def evaluate_project_coherence(
 
     Returns the evaluation result, including alerts and a granular score (5-97 range).
     """
+    return await _evaluate_project_coherence(
+        payload, include_diagnostics=include_diagnostics, db=db,
+        current_user=current_user, flags_service=flags_service,
+    )
+
+
+async def _evaluate_project_coherence(
+    payload: CoherenceEvaluateRequest, *, include_diagnostics: bool,
+    db: AsyncSession, current_user: Any, flags_service: TenantFlagsService | None,
+    approval_metadata: dict[str, Any] | None = None,
+) -> CoherenceResult | EnrichedCoherenceResult:
+    """Same evaluator; the A17 worker owns the transaction and disables shadow/LLM."""
+    from src.analysis.domain.selective_review import enabled as selective_enabled
+
+    # A caller-supplied clause list must never bypass B1 source authority in a project.
+    if selective_enabled() and payload.project_id and payload.clauses:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Project coherence requires canonical project sources in selective review mode.",
+        )
     # Determine clauses source
     if payload.clauses:
         clauses = payload.clauses
     elif payload.project_id:
+        # S3: a contract that has no canonical/approved current input blocks any
+        # relational Coherence Score, even if Budget/Schedule clauses are already
+        # searchable. The old check only ran when *no* RAG clauses existed, so it
+        # could score unrelated documents before a human approved the contract.
+        # A trusted revision A with proposed revision B remains canonical via
+        # current_revision_lateral, so normal S6 revision continuity is preserved.
+        if await _contracts_awaiting_approval(
+            db, payload.project_id, current_user.tenant_id
+        ):
+            # Pending (or rejected) is not an evaluation result: do not persist a Score or
+            # change the alert register before this human authority decision.
+            return _contract_pending_approval_result(
+                include_diagnostics,
+                await _contract_withheld_reason(db, payload.project_id, current_user.tenant_id),
+            )
         clauses = await get_clauses_from_rag(
             db, payload.project_id, current_user.tenant_id, payload.max_chunks
         )
@@ -1065,6 +1399,7 @@ async def evaluate_project_coherence(
     # The schedule's observed planned finish (with its document/revision/row identity) for the
     # contract-completion comparator. Best-effort: a failure leaves the comparison absent.
     schedule_planned_finish: dict[str, Any] | None = None
+    schedule_assessable = True
     if payload.project_id:
         try:
             schedule_planned_finish = await load_schedule_planned_finish(
@@ -1072,7 +1407,19 @@ async def evaluate_project_coherence(
             )
         except Exception:
             logger.warning("coherence_schedule_planned_finish_load_failed", exc_info=True)
+            schedule_assessable = False
+        # A schedule the comparison could not read (stale revision stamp, several schedules, malformed
+        # observation) was not evaluated: that is not "fixed", so nothing may be auto-resolved.
+        if isinstance(schedule_planned_finish, dict) and "reason" in schedule_planned_finish:
+            schedule_assessable = False
 
+    triad_source_rows: dict[str, list[dict[str, Any]]] = {}
+    triad_assessable = True
+    if selective_enabled() and payload.project_id and not payload.clauses:
+        from src.coherence.cross_document.triad import load_triad_sources, triad_sources_complete
+
+        triad_source_rows = await load_triad_sources(db, payload.project_id, current_user.tenant_id)
+        triad_assessable = triad_sources_complete(clauses, triad_source_rows)
     # Create evaluation config
     config = EvaluationConfig(
         low_budget_mode=payload.low_budget_mode,
@@ -1082,6 +1429,7 @@ async def evaluate_project_coherence(
         project_id=str(payload.project_id) if payload.project_id else None,
         project_name=project_name,
         schedule_planned_finish=schedule_planned_finish,
+        triad_source_rows=triad_source_rows,
     )
 
     # Evaluate using LangGraph subgraph
@@ -1102,15 +1450,25 @@ async def evaluate_project_coherence(
     # B1-09: durable human disposition is part of the scoring input authority.
     # Reconcile first (same transaction), then re-score the complete FindingSignals.
     # A validated false positive is excluded; ACKNOWLEDGED/accepted variance remains.
-    if payload.project_id and enriched_result.overall_score is not None:
+    # An incomplete audit may still surface evidence-backed findings. Preserve those
+    # in the Alert ledger without inventing a score or auto-resolving older findings
+    # that cannot be reassessed from the incomplete evidence.
+    if payload.project_id and (
+        enriched_result.overall_score is not None or enriched_result.alerts
+    ):
         reconciliation = await _mirror_coherence_alerts_to_alerts_table(
             db=db,
             project_id=payload.project_id,
             tenant_id=current_user.tenant_id,
             alerts=enriched_result.alerts,
             clauses=clauses,
+            auto_resolve=enriched_result.overall_score is not None,
+            evaluation_complete=schedule_assessable and triad_assessable,
+            schedule_planned_finish=schedule_planned_finish if not payload.clauses else None,
         )
-        if isinstance(reconciliation, _CoherenceAlertReconciliation):
+        if enriched_result.overall_score is not None and isinstance(
+            reconciliation, _CoherenceAlertReconciliation
+        ):
             enriched_result = _apply_disposition_aware_rescore(
                 enriched_result,
                 reconciliation,
@@ -1151,6 +1509,8 @@ async def evaluate_project_coherence(
                 config=config,
                 score_version=enriched_result.score_version or SCORE_VERSION_V1,
             )
+        if approval_metadata is not None:
+            scoring_snapshot = {**(scoring_snapshot or {}), **approval_metadata}
         # Normalize legacy "SCHEDULE"→"TIME" so dashboard sub_scores keys match COHERENCE_CATEGORIES
         _CAT_ALIAS = {"SCHEDULE": "TIME", "FINANCIAL": "BUDGET", "GENERAL": "SCOPE"}
 
@@ -1206,13 +1566,31 @@ async def evaluate_project_coherence(
         )
         # Alert lifecycle was reconciled before scoring with commit=False.
         # This one commit makes the disposition-aware score and Alert state durable together.
+        if approval_metadata is None:
+            await db.commit()
+    elif approval_metadata is None and payload.project_id and (reconciliation is not None or enriched_result.score_reason):
+        # A scoreless evaluation can still contain actionable findings. Persist the
+        # alert ledger without creating a fake CoherenceResult or changing trusted
+        # score authority. auto_resolve=False preserves older human dispositions.
+        # S3: its REASON is kept as an append-only withheld-evaluation event so the persisted
+        # dashboard can repeat it after a reload or a new login (never a number in its place).
+        await record_withheld_evaluation(
+            db,
+            project_id=payload.project_id,
+            tenant_id=current_user.tenant_id,
+            actor_user_id=getattr(current_user, "id", None),
+            reason=enriched_result.score_reason,
+            missing_dimensions=list(enriched_result.score_missing_dimensions or []),
+            score_version=enriched_result.score_version,
+            alert_count=len(enriched_result.alerts),
+        )
         await db.commit()
 
     # V2 shadow: run real CoherenceV2Orchestrator and emit delta event.
     # Guard mirrors _maybe_add_v2_dashboard: only fires when both flags are True.
     # Never raises — failures are caught so the V1 response is unaffected.
     # TASK-COH-V2-WIRE-ORCHESTRATOR
-    if payload.project_id:
+    if payload.project_id and approval_metadata is None:
         from src.config import get_settings  # local import — avoids circular dep
         _settings = get_settings()
         if (
@@ -1529,6 +1907,7 @@ async def get_coherence_dashboard(
         select(
             Analysis.coherence_score,
             Analysis.coherence_breakdown,
+            Analysis.source_artifact_id,
             Analysis.alerts_count,
             Analysis.completed_at,
             Analysis.updated_at,
@@ -1536,6 +1915,8 @@ async def get_coherence_dashboard(
         .where(
             Analysis.project_id == project_id,
             cast(Analysis.status, String).ilike(AnalysisStatus.COMPLETED.value),
+            # ADR-034 run receipt is not a trusted score snapshot.
+            Analysis.result_json["selective_review"]["kind"].astext.is_distinct_from("provisional_run"),
         )
         .order_by(Analysis.completed_at.desc().nullslast(), Analysis.created_at.desc())
         .limit(1)
@@ -1610,8 +1991,6 @@ async def get_coherence_dashboard(
     elif snapshot == "result" and coherence_result is not None:
         global_score = coherence_result.global_score
         sub_scores = _normalized_sub_scores(coherence_result.category_scores)
-    elif project.coherence_score is not None:
-        global_score = float(project.coherence_score)
 
     # Counts are never read as zero when unknown: an Analysis count is a stored integer, a result's
     # count is its alert list; an /evaluate with insufficient evidence that reported no alerts says
@@ -1665,6 +2044,15 @@ async def get_coherence_dashboard(
         if snapshot == "result" or (snapshot is None and global_score is None)
         else None
     )
+    withheld = None
+    if snapshot is None and global_score is None:
+        # No Score is shown. A scoreless /evaluate persists no CoherenceResult, so its reason is read from the
+        # withheld-evaluation record when that evaluation is the newest knowledge about this project.
+        withheld = await latest_withheld_evaluation(db, project_id=project_id, tenant_id=tenant_id)
+        if withheld is not None and result_at is not None:
+            withheld_at = _normalize_utc_datetime(withheld.evaluated_at)
+            if withheld_at is not None and withheld_at <= result_at:
+                withheld = None  # a newer persisted result already speaks for the project
 
     summary = DashboardSummary(
         project_id=str(project_id),
@@ -1676,21 +2064,144 @@ async def get_coherence_dashboard(
         alert_count=alert_count,
         document_count=document_count,
         methodology_version="3.0",
-        score_version=metadata_source.score_version if metadata_source else None,
-        score_reason=metadata_source.score_reason if metadata_source else None,
+        score_version=(
+            withheld.score_version if withheld else (metadata_source.score_version if metadata_source else None)
+        ),
+        score_reason=(
+            withheld.reason if withheld else (metadata_source.score_reason if metadata_source else None)
+        ),
         score_missing_dimensions=(
-            metadata_source.score_missing_dimensions if metadata_source else None
+            withheld.missing_dimensions
+            if withheld
+            else (metadata_source.score_missing_dimensions if metadata_source else None)
         ),
         last_updated=last_updated,
         categories_v2=None,
     )
 
+    # S3: the early /coherence/evaluate guard returns contract_pending_approval
+    # without persisting a scored CoherenceResult. The dashboard is a separate
+    # GET and must independently derive the same trust state. Otherwise an old
+    # Analysis or project baseline can present a numeric Score to a user whose
+    # only current contract is not approved. The current_revision_lateral query
+    # distinguishes an unapproved first revision from an already trusted A with
+    # a proposed B: the latter retains A's canonical authority.
+    contract_reason = (
+        await _contract_withheld_reason(db, project_id, tenant_id)
+        if document_count and await _contracts_awaiting_approval(db, project_id, tenant_id)
+        else None
+    )
+    if contract_reason is not None:
+        summary = summary.model_copy(
+            update={
+                "global_score": None,
+                "coherence_score": None,
+                "sub_scores": _empty_sub_scores(),
+                "score_version": None,
+                "score_reason": contract_reason,
+                "score_missing_dimensions": sorted(_CATEGORY_KEYWORDS),
+            }
+        )
+    elif await _b1_triad_incomplete(db, project_id):
+        # JV1 B1: Coherence relates contract, budget and schedule. Without the triad it is
+        # unavailable (null), never a number and never 0; Exposure is a separate signal.
+        summary = summary.model_copy(update={
+            "global_score": None, "coherence_score": None, "sub_scores": _empty_sub_scores(),
+            "score_version": None, "score_reason": "triad_incomplete",
+            "score_missing_dimensions": sorted(_CATEGORY_KEYWORDS),
+        })
+    elif summary.global_score is None and not summary.score_reason:
+        # Nothing was ever evaluated (no snapshot, no withheld evaluation): say so instead of staying silent,
+        # and never let that silence read as "evaluated, and zero".
+        summary = summary.model_copy(update={"score_reason": NOT_EVALUATED})
+
+    # For A17, only a persisted outcome of the exact approved revision can
+    # speak for the current Score. GET never runs the A17 evaluator.
+    from src.coherence.application.approved_evaluation import dashboard_evaluation
+    from src.coherence.application.project_exposure import MEMBER, attach_exposure
+
+    approval, evaluated, withheld_approval = await dashboard_evaluation(db, project_id, tenant_id)
+    if approval is not None:
+        stale = evaluated is None and withheld_approval is None
+        score = evaluated.global_score if evaluated is not None and contract_reason is None else None
+        summary = summary.model_copy(update={
+            "evaluation_is_stale": stale,
+            "global_score": score, "coherence_score": score, "trusted_score": score,
+            "sub_scores": _normalized_sub_scores(evaluated.category_scores)
+            if score is not None and evaluated is not None else _empty_sub_scores(),
+            "score_version": evaluated.score_version if score is not None and evaluated is not None
+            else (withheld_approval.score_version if withheld_approval else None),
+            "score_reason": contract_reason or (
+                evaluated.score_reason if evaluated is not None else
+                (withheld_approval.reason if withheld_approval else NOT_EVALUATED)
+            ),
+            "score_missing_dimensions": evaluated.score_missing_dimensions
+            if score is not None and evaluated is not None
+            else (withheld_approval.missing_dimensions if withheld_approval else sorted(_CATEGORY_KEYWORDS)),
+            "alert_count": len(evaluated.alerts) if score is not None and evaluated is not None else summary.alert_count,
+        })
+        stored = (evaluated.scoring_snapshot or {}).get(MEMBER) if evaluated is not None else (
+            withheld_approval.exposure if withheld_approval else None
+        )
+        summary = await attach_exposure(summary, db, project_id, tenant_id, stored=stored, approved=True)
+        # A17 never calculates a score or projection inside this GET.
+        return await _with_auto_accept_label(
+            await _attach_trusted_projection(summary, project_id, tenant_id, db, evaluate_pending=False),
+            project_id, tenant_id, db,
+        )
+
+    summary = await attach_exposure(summary, db, project_id, tenant_id)
+    # Existing projection for projects without an A17 approval.
     summary = await _attach_trusted_projection(summary, project_id, tenant_id, db)
 
     v2_enabled = await _v2_enabled_for(tenant_id, flags_service)
-    return await _maybe_add_v2_dashboard(
-        summary, project_id, last_updated, v2_enabled=v2_enabled, db=db
+    return await _with_auto_accept_label(
+        await _maybe_add_v2_dashboard(summary, project_id, last_updated, v2_enabled=v2_enabled, db=db),
+        project_id, tenant_id, db,
     )
+
+
+
+async def _b1_triad_incomplete(db: AsyncSession, project_id: UUID) -> bool:
+    """True for a B1 (selective review) project that lacks contract, budget or schedule."""
+    from src.analysis.domain.selective_review import enabled
+
+    if not enabled():
+        return False
+    present = {
+        getattr(kind, "value", kind)
+        for kind in (await db.execute(
+            select(DocumentORM.document_type).where(DocumentORM.project_id == project_id).distinct()
+        )).scalars().all()
+    }
+    return not {"contract", "budget", "schedule"} <= present
+
+
+async def _with_auto_accept_label(
+    summary: DashboardSummary, project_id: UUID, tenant_id: UUID, db: AsyncSession,
+) -> DashboardSummary:
+    """ADR-034 Enmienda 1: Coherence/Health reading C2Pro-accepted findings must say so.
+
+    Additive and read-only; a failed read degrades to the unlabeled summary.
+    """
+    from src.analysis.domain.selective_review import AUTO_ACCEPT_LABEL, enabled
+
+    if not enabled():
+        return summary
+    try:
+        from src.analysis.application.selective_review_adapters import (
+            count_auto_accepted_in_trusted,
+        )
+
+        async with db.begin_nested():
+            count = await count_auto_accepted_in_trusted(db, tenant=tenant_id, project=project_id)
+    except Exception:
+        return summary
+    if count <= 0:
+        return summary
+    return summary.model_copy(update={
+        "includes_auto_accepted": True, "includes_auto_accepted_label": AUTO_ACCEPT_LABEL,
+    })
 
 
 _PROJECTABLE_SCORE_VERSIONS = {"coherence-v1", "coherence-v2"}
@@ -1701,6 +2212,7 @@ async def _attach_trusted_projection(
     project_id: UUID,
     tenant_id: UUID,
     db: AsyncSession,
+    *, evaluate_pending: bool = True,
 ) -> DashboardSummary:
     """#714: add the provisional pending-review projection (additive only).
 
@@ -1717,6 +2229,9 @@ async def _attach_trusted_projection(
     from src.analysis.adapters.persistence.document_artifact_repository import (
         SqlAlchemyDocumentArtifactRepository,
     )
+    from src.analysis.adapters.persistence.risk_source_clause_binding import (
+        load_trusted_risk_source_clause_ids,
+    )
     from src.coherence.application.trusted_projection import project_pending_coherence
     from src.core.tenants.types import require_tenant_id
 
@@ -1728,6 +2243,10 @@ async def _attach_trusted_projection(
         # that the remaining dashboard reads still use.
         async with db.begin_nested():
             pending = await repo.list_pending_candidates(project_id=project_id, tenant_id=scoped)
+            if not evaluate_pending:
+                return _copy(base, {"pending_review_count": len(pending),
+                                    "projection_status": "unavailable" if pending else "none",
+                                    "projection_reason": "evaluation_pending" if pending else None})
             trusted = (
                 await repo.list_trusted_for_project(project_id=project_id, tenant_id=scoped)
                 if pending
@@ -1736,8 +2255,16 @@ async def _attach_trusted_projection(
         llm_on = await is_coherence_llm_enabled(scoped) if pending else False
 
         async def _evaluate(artifacts: list[Any]) -> Any:
+            # Use exactly the production revision-bound, tenant-scoped resolver.
+            # An empty/error binding never grants scoring authority to proposals.
+            binding = await load_trusted_risk_source_clause_ids(
+                db, tenant_id=scoped, project_id=project_id,
+                artifacts=artifacts, strict_on_error=True,
+            )
             return await evaluate_artifact_set(
-                artifacts, project_id=project_id, tenant_id=scoped, llm_on=llm_on
+                artifacts, project_id=project_id, tenant_id=scoped, llm_on=llm_on,
+                risk_source_clause_ids=binding,
+                risk_source_binding_status="AVAILABLE" if binding else "EMPTY",
             )
 
         projection = await project_pending_coherence(

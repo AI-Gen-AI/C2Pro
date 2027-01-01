@@ -68,7 +68,7 @@ class CritiqueEvaluationService:
         """Evaluate critique result and determine HITL requirement.
 
         Args:
-            critique_status: "OK" or "RETRY"
+            critique_status: "OK", "RETRY", or "UNASSESSED"
             critique_notes: Reviewer notes
             confidence: Confidence score (0.0-1.0)
             retry_count: Current retry count
@@ -80,15 +80,26 @@ class CritiqueEvaluationService:
         if normalized_status == "RETRY":
             new_retry_count = retry_count + 1
             cleared_notes = critique_notes
-        # OK clears notes
+        elif normalized_status == "UNASSESSED":
+            # Preserve the explicit lack of evidence for audit/UI consumers,
+            # but do not treat it as a verified defect or consume a retry.
+            cleared_notes = critique_notes
+        # OK clears notes.
 
-        human_approval_required = False if skip_hitl else (
-            confidence is None or confidence < self.confidence_threshold
-            or (normalized_status == "RETRY" and new_retry_count >= self.max_retries)
-        )
+        # UNASSESSED is an evidence failure, not a low-confidence model
+        # verdict. Never inherit N4's score or bypass HITL in mock mode.
+        if normalized_status == "UNASSESSED":
+            assessed_confidence = None
+            human_approval_required = True
+        else:
+            assessed_confidence = confidence
+            human_approval_required = False if skip_hitl else (
+                confidence is None or confidence < self.confidence_threshold
+                or (normalized_status == "RETRY" and new_retry_count >= self.max_retries)
+            )
 
         return CritiqueEvaluationResult(
-            confidence=confidence,
+            confidence=assessed_confidence,
             retry_count=new_retry_count,
             human_approval_required=human_approval_required,
             critique_notes=cleared_notes,

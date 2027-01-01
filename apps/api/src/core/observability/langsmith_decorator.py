@@ -10,6 +10,7 @@ from contextvars import ContextVar
 from typing import Any, ParamSpec, Protocol, TypeVar
 from uuid import uuid4
 
+from src.core.ai.document_egress import has_document_egress_scope
 from src.core.ai.langsmith_client import LangSmithClient
 from src.core.ai.usage_logger import AIUsageLogRecord
 
@@ -136,7 +137,6 @@ def _extract_usage_metrics(result: Any) -> dict[str, Any]:
     # Handle LLMResponse dataclass (primary production path)
     if hasattr(result, "input_tokens") and hasattr(result, "output_tokens"):
         return {
-            "output": getattr(result, "content", None),
             "tokens_input": int(getattr(result, "input_tokens", 0)),
             "tokens_output": int(getattr(result, "output_tokens", 0)),
             "tokens_total": int(getattr(result, "input_tokens", 0))
@@ -153,11 +153,21 @@ def _extract_usage_metrics(result: Any) -> dict[str, Any]:
     if not isinstance(usage, dict):
         usage = {}
 
+    input_count = usage.get("prompt_tokens", 0)
+    output_count = usage.get("completion_tokens", 0)
+    total_count = usage.get("total_tokens")
+    # Record bounded numeric usage, never provider text or other usage fields.
+    tokens_input = input_count if type(input_count) is int and input_count >= 0 else 0
+    tokens_output = output_count if type(output_count) is int and output_count >= 0 else 0
+    tokens_total = (
+        total_count
+        if type(total_count) is int and total_count >= 0
+        else tokens_input + tokens_output
+    )
     return {
-        "output": result.get("output") or result.get("completion") or result.get("text"),
-        "tokens_input": usage.get("prompt_tokens", 0),
-        "tokens_output": usage.get("completion_tokens", 0),
-        "tokens_total": usage.get("total_tokens", 0),
+        "tokens_input": tokens_input,
+        "tokens_output": tokens_output,
+        "tokens_total": tokens_total,
         "cost_usd": result.get("cost_usd", 0.0),
         "operation": result.get("operation_type") or result.get("task_type"),
         "cached": bool(result.get("cached", False)),
@@ -204,7 +214,6 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
             usage_logger = _extract_usage_logger(args, kwargs)
             request_id = _extract_request_id(kwargs, request=request_obj)
             tenant_id = _extract_tenant_id(kwargs, request=request_obj)
-            prompt = _extract_prompt(kwargs, request=request_obj)
             model_name = _extract_model_name(kwargs, request=request_obj)
             model_params = _extract_model_params(kwargs, request=request_obj)
             span = None
@@ -212,7 +221,7 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
             started_at = time.perf_counter()
             token = _TRACE_CONTEXT.set(None)
 
-            if resolved_client.enabled and span_client is not None:
+            if not has_document_egress_scope() and resolved_client.enabled and span_client is not None:
                 tags = resolved_client.build_tags(
                     task_type=task_type,
                     tenant_id=tenant_id,
@@ -229,7 +238,6 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
                     inputs={
                         "args_count": len(args),
                         "kwargs": list(kwargs.keys()),
-                        "prompt": prompt,
                         "model_name": model_name,
                         "model_params": model_params,
                     },
@@ -249,7 +257,7 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
                             span,
                             outputs={
                                 "status": "error",
-                                "error": str(exc),
+                                "error_type": type(exc).__name__,
                                 "latency_ms": latency_ms,
                             },
                         )
@@ -306,14 +314,13 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
             span_client = _extract_span_client(args, kwargs)
             request_id = _extract_request_id(kwargs, request=request_obj)
             tenant_id = _extract_tenant_id(kwargs, request=request_obj)
-            prompt = _extract_prompt(kwargs, request=request_obj)
             model_name = _extract_model_name(kwargs, request=request_obj)
             model_params = _extract_model_params(kwargs, request=request_obj)
             span = None
             started_at = time.perf_counter()
             token = _TRACE_CONTEXT.set(None)
 
-            if resolved_client.enabled and span_client is not None:
+            if not has_document_egress_scope() and resolved_client.enabled and span_client is not None:
                 tags = resolved_client.build_tags(
                     task_type=task_type,
                     tenant_id=tenant_id,
@@ -330,7 +337,6 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
                     inputs={
                         "args_count": len(args),
                         "kwargs": list(kwargs.keys()),
-                        "prompt": prompt,
                         "model_name": model_name,
                         "model_params": model_params,
                     },
@@ -349,7 +355,7 @@ def traced_llm_call(  # NOSONAR - legacy decorator intentionally wraps sync and 
                             span,
                             outputs={
                                 "status": "error",
-                                "error": str(exc),
+                                "error_type": type(exc).__name__,
                                 "latency_ms": latency_ms,
                             },
                         )
