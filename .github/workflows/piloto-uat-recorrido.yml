@@ -71,6 +71,11 @@ jobs:
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium
 
+      # Sin escribir nada: id de Clerk y UUID interno del usuario de prueba en el piloto.
+      - name: Identidad del usuario de prueba
+        working-directory: apps/web
+        run: ./node_modules/.bin/playwright test --project=piloto-identidad --workers=1 --reporter=list
+
       - name: Recorrido M-5b contra el piloto
         id: recorrido
         working-directory: apps/web

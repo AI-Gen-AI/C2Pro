@@ -219,6 +219,24 @@ export default defineConfig({
       },
     },
     {
+      // Solo lectura: identidad de Clerk y UUID interno del usuario de prueba en el piloto.
+      name: "piloto-identidad",
+      testMatch: [/(^|[\\/])piloto-identidad\.spec\.ts$/],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.PILOT_VERCEL_BYPASS_SECRET
+          ? {
+              extraHTTPHeaders: {
+                "x-vercel-protection-bypass": process.env.PILOT_VERCEL_BYPASS_SECRET,
+                "x-vercel-set-bypass-cookie": "true",
+              },
+            }
+          : {}),
+      },
+      dependencies: ["global-setup"],
+      metadata: { suite: "PILOTO-UAT-IDENTIDAD", type: "pilot-evidence" },
+    },
+    {
       // PILOTO UAT: el mismo recorrido M-5b contra la deployment real. Sin webServer
       // (PLAYWRIGHT_SKIP_WEBSERVER=1), con la cabecera de bypass de Vercel y con la identidad de
       // Clerk resuelta por la API (en el piloto el formulario tiene CAPTCHA y no se puede usar).
