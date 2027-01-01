@@ -85,7 +85,9 @@ function formatUploadFailureMessage(error: unknown): string {
   }
 
   const rawMessage = error instanceof Error ? error.message : "";
-  const statusMatch = rawMessage.match(/(\d{3})$/);
+  // El mensaje del API termina en punto («La subida falló con el código 409.»), así que el
+  // código se busca al final con punto opcional.
+  const statusMatch = rawMessage.match(/(\d{3})\.?$/);
 
   if (statusMatch) {
     return [
@@ -101,7 +103,7 @@ function formatUploadFailureMessage(error: unknown): string {
 
   return [
     "No se pudo completar la subida en este momento.",
-    "No se ha podido confirmar con el servidor y el archivo no aparece en el registro del proyecto.",
+    "No se ha podido confirmar con el servidor.",
     "Inténtalo de nuevo en unos instantes.",
   ].join(" ");
 }

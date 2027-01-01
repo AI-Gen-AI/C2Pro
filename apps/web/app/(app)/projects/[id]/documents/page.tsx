@@ -273,26 +273,34 @@ export default function ProjectDocumentsPage() {
       const formData = new FormData();
       formData.append('file', versionFile);
       await apiClient.patch(`/documents/${versionTarget.id}/file`, formData);
-      setVersionTarget(null);
-      setVersionFile(null);
-      await refetch();
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo subir la nueva versión.'));
+      return;
     } finally {
       setIsUploadingVersion(false);
     }
+    // La versión ya está subida: si el refresco falla se dice que no se pudo leer la lista, no que
+    // no se pudo subir. Un «no se pudo subir» aquí invita a repetir y duplica la revisión.
+    setVersionTarget(null);
+    setVersionFile(null);
+    await refetch().catch(() => {
+      showToast('La nueva versión se subió, pero no se pudo actualizar la lista. Recarga la página.');
+    });
   };
 
   const handleRetryProcessing = async (docId: string) => {
     setRetryingDocumentId(docId);
     try {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
-      await refetch();
+      await refetch().catch(() => {
+        showToast('El reintento se pidió, pero no se pudo actualizar la lista. Recarga la página.');
+      });
     } catch (error) {
       const status = (error as { response?: { status?: number } } | null)?.response?.status;
       if (status === 409) {
         showToast('Este documento ya no admite el reintento. Revisa su estado.');
-        await refetch();
+        // El aviso útil ya está dado: un refresco que falle no añade otro encima.
+        await refetch().catch(() => undefined);
       } else {
         showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
       }
@@ -422,6 +430,8 @@ export default function ProjectDocumentsPage() {
     setRetryingList(true);
     try {
       await refetch();
+    } catch {
+      // El hook ya deja el motivo en `error`: aquí solo se evita que el rechazo se escape.
     } finally {
       setRetryingList(false);
     }

@@ -380,11 +380,6 @@ describe("auth context: uploadDocument", () => {
       if (target.includes("backend-url")) {
         return Promise.resolve(json(200, { apiBaseUrl: "https://api.test/api/v1" }));
       }
-      // La foto del registro que se toma antes de cada subida: responde vacía y no consume
-      // ninguna de las respuestas preparadas para la subida.
-      if (target.includes("/documents?skip=")) {
-        return Promise.resolve(json(200, { items: [] }));
-      }
       return Promise.resolve(docResponses.shift()!());
     });
     vi.stubGlobal("fetch", fetchMock);

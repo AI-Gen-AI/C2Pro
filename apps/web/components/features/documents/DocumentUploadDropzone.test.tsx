@@ -402,7 +402,8 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   });
 
   it("explains server upload failures in plain language", async () => {
-    uploadDocumentMock.mockRejectedValue(new Error("Upload failed: 409"));
+    // El mensaje real del API termina en punto: el código se lee igual.
+    uploadDocumentMock.mockRejectedValue(new Error("La subida falló con el código 409."));
     getTokenMock.mockResolvedValue("fresh-token-123");
 
     render(<DocumentUploadDropzone projectId="proj_live_003" />);
