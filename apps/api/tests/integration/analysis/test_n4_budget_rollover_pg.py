@@ -141,3 +141,59 @@ async def test_rollover_sets_the_tenant_so_the_force_rls_table_is_readable() -> 
     finally:
         await engine.dispose()
         await _cleanup(tenant)
+
+
+async def test_the_rollover_marker_is_invisible_outside_its_tenant() -> None:
+    """FORCE RLS en la marca: sin `app.current_tenant` no hay fila, y con un tenant
+    solo se ve la suya. Se comprueba con un rol sin privilegios, porque el dueño de
+    la tabla y un superusuario se saltan RLS y no probarían nada.
+    """
+
+    tenant = uuid4()
+    other = uuid4()
+    await _seed_tenant_and_previous_cap(tenant)
+    await _seed_tenant_and_previous_cap(other)
+    engine = create_async_engine(
+        _DSN.replace("postgresql://", "postgresql+asyncpg://", 1), pool_pre_ping=True
+    )
+    conn = await asyncpg.connect(_DSN)
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            assert (await provision_period(session, tenant_id=tenant, current_period=CURRENT))[
+                "status"
+            ] == "ok"
+            assert (await provision_period(session, tenant_id=other, current_period=CURRENT))[
+                "status"
+            ] == "ok"
+            await session.commit()
+
+        if not await conn.fetchval("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"):
+            pytest.skip("needs a superuser scratch DSN to switch to a non-privileged role")
+        await conn.execute(
+            """
+            DO $do$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'n4_rls_probe') THEN
+                    CREATE ROLE n4_rls_probe NOLOGIN;
+                END IF;
+            END $do$
+            """
+        )
+        await conn.execute("GRANT SELECT ON public.n4_budget_rollovers TO n4_rls_probe")
+        await conn.execute("SET ROLE n4_rls_probe")
+
+        await conn.execute("SELECT set_config('app.current_tenant', '', false)")
+        assert await conn.fetchval("SELECT count(*) FROM public.n4_budget_rollovers") == 0
+
+        await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant))
+        visible = [
+            row["tenant_id"]
+            for row in await conn.fetch("SELECT tenant_id FROM public.n4_budget_rollovers")
+        ]
+        assert visible == [tenant], visible
+    finally:
+        await conn.execute("RESET ROLE")
+        await conn.close()
+        await engine.dispose()
+        await _cleanup(tenant)
+        await _cleanup(other)

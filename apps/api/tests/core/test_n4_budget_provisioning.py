@@ -71,9 +71,10 @@ class _Session:
 
 
 def test_previous_period_key_takes_the_newest_earlier_period() -> None:
-    assert rollover.previous_period_key(
-        ["2026-11", "2026-12", "2027-01", "2027-02"], "2027-01"
-    ) == "2026-12"
+    assert (
+        rollover.previous_period_key(["2026-11", "2026-12", "2027-01", "2027-02"], "2027-01")
+        == "2026-12"
+    )
 
 
 def test_previous_period_key_ignores_invalid_and_future_periods() -> None:
@@ -123,7 +124,11 @@ async def test_provision_sets_the_tenant_before_touching_the_rls_table() -> None
 async def test_provision_copies_the_previous_period_caps_and_marks_the_period() -> None:
     session = _Session(
         periods=["2026-12"],
-        insert_rows=[{"scope_kind": "TENANT"}, {"scope_kind": "PROJECT"}, {"scope_kind": "PROJECT"}],
+        insert_rows=[
+            {"scope_kind": "TENANT"},
+            {"scope_kind": "PROJECT"},
+            {"scope_kind": "PROJECT"},
+        ],
     )
 
     outcome = await rollover.provision_period(session, tenant_id=TENANT)
@@ -169,7 +174,9 @@ async def test_provision_never_carries_the_run_scope_over() -> None:
 
     await rollover.provision_period(session, tenant_id=TENANT)
 
-    _, params = [call for call in session.calls if "INSERT INTO public.n4_budget_buckets" in call[0]][0]
+    _, params = [
+        call for call in session.calls if "INSERT INTO public.n4_budget_buckets" in call[0]
+    ][0]
     assert params["kinds"] == ["TENANT", "PROJECT", "DOCUMENT"]
 
 
@@ -211,3 +218,64 @@ async def test_provision_all_tenants_runs_each_tenant_and_counts() -> None:
 
     assert outcome == {"status": "ok", "period": "2027-01", "tenants": 2, "copied": 2, "skipped": 0}
 
+
+def _rollover_migration() -> Any:
+    """La migración, importada como módulo suelto: no importa `alembic.op` en runtime."""
+
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    if "alembic" not in sys.modules:
+        stub = types.ModuleType("alembic")
+        stub.op = types.SimpleNamespace()  # type: ignore[attr-defined]
+        sys.modules["alembic"] = stub
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "alembic"
+        / "versions"
+        / "20270101_0001_n4_budget_rollovers.py"
+    )
+    spec = importlib.util.spec_from_file_location("n4_budget_rollovers_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_rollover_table_forces_rls_like_the_rest_of_the_n4_ledger() -> None:
+    """La marca de un tenant no puede verse desde otro ni desde fuera de la app."""
+
+    statements = "\n".join(_rollover_migration().UPGRADE_STATEMENTS)
+
+    assert "ALTER TABLE public.n4_budget_rollovers ENABLE ROW LEVEL SECURITY" in statements
+    assert "ALTER TABLE public.n4_budget_rollovers FORCE ROW LEVEL SECURITY" in statements
+    assert "REVOKE ALL ON TABLE public.n4_budget_rollovers FROM PUBLIC" in statements
+
+
+def test_the_rollover_policies_fail_closed_without_a_tenant() -> None:
+    """Sin `app.current_tenant` la condición es NULL: ninguna fila, no todas."""
+
+    statements = "\n".join(_rollover_migration().UPGRADE_STATEMENTS)
+    condition = "tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid"
+
+    assert (
+        "CREATE POLICY n4_budget_rollovers_select ON public.n4_budget_rollovers "
+        f"FOR SELECT USING ({condition})" in statements
+    )
+    assert (
+        "CREATE POLICY n4_budget_rollovers_insert ON public.n4_budget_rollovers "
+        f"FOR INSERT WITH CHECK ({condition})" in statements
+    )
+
+
+def test_the_supabase_mirror_repeats_the_migration_exactly() -> None:
+    from pathlib import Path
+
+    migration = _rollover_migration()
+    mirror = (
+        Path(__file__).resolve().parents[3] / "supabase" / "migrations" / migration.SUPABASE_MIRROR
+    )
+
+    assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()

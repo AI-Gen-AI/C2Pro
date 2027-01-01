@@ -13,3 +13,23 @@ CREATE TABLE public.n4_budget_rollovers (
 
 COMMENT ON TABLE public.n4_budget_rollovers IS
     'Periodos de presupuesto N4 ya provisionados: evita recrear un tope que se borró a propósito';
+
+ALTER TABLE public.n4_budget_rollovers ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.n4_budget_rollovers FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY n4_budget_rollovers_select ON public.n4_budget_rollovers FOR SELECT USING (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
+CREATE POLICY n4_budget_rollovers_insert ON public.n4_budget_rollovers FOR INSERT WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid);
+
+REVOKE ALL ON TABLE public.n4_budget_rollovers FROM PUBLIC;
+
+DO $do$
+DECLARE r text;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE 'REVOKE ALL ON TABLE public.n4_budget_rollovers FROM ' || quote_ident(r);
+        END IF;
+    END LOOP;
+END $do$;

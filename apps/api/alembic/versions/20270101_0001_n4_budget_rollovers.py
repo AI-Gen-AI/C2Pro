@@ -6,8 +6,12 @@ mantenimiento copia los topes del periodo anterior, pero necesita saber si un pe
 ya se provisionó: sin esa marca no puede distinguir «mes nuevo» de «un operador borró
 los topes para frenar el gasto», y volvería a crearlos.
 
-Tabla de solo dos claves más contadores: no guarda importes ni contenido, y no lleva
-RLS porque la tarea que la escribe recorre todos los tenants a propósito.
+Tabla de solo dos claves más contadores: no guarda importes ni contenido. Lleva
+FORCE RLS como el resto del libro N4: la marca de un tenant no se ve desde otro.
+La tarea fija `app.current_tenant` antes de cada lectura o escritura, así que el
+barrido entre tenants sigue funcionando; sin contexto de tenant la marca queda
+invisible (falla cerrado: como mucho repetiría la copia, que es
+`ON CONFLICT DO NOTHING` en los topes y en la propia marca).
 """
 
 from alembic import op
@@ -19,7 +23,10 @@ depends_on = None
 
 SUPABASE_MIRROR = "20270101000100_n4_budget_rollovers.sql"
 
-UPGRADE_STATEMENTS = (
+#: Misma condición que el resto del libro N4: sin `app.current_tenant` no hay fila.
+_TENANT = "tenant_id = NULLIF(current_setting('app.current_tenant', true), '')::uuid"
+
+_UPGRADE_TABLES = (
     """CREATE TABLE public.n4_budget_rollovers (
     tenant_id uuid NOT NULL,
     period_key varchar(16) NOT NULL,
@@ -34,6 +41,32 @@ UPGRADE_STATEMENTS = (
     """COMMENT ON TABLE public.n4_budget_rollovers IS
     'Periodos de presupuesto N4 ya provisionados: evita recrear un tope que se borró a propósito'""",
 )
+
+#: La marca se inserta y se lee; nunca se actualiza ni se borra desde la app.
+_UPGRADE_RLS = (
+    "ALTER TABLE public.n4_budget_rollovers ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE public.n4_budget_rollovers FORCE ROW LEVEL SECURITY",
+    (
+        "CREATE POLICY n4_budget_rollovers_select ON public.n4_budget_rollovers "
+        f"FOR SELECT USING ({_TENANT})"
+    ),
+    (
+        "CREATE POLICY n4_budget_rollovers_insert ON public.n4_budget_rollovers "
+        f"FOR INSERT WITH CHECK ({_TENANT})"
+    ),
+    "REVOKE ALL ON TABLE public.n4_budget_rollovers FROM PUBLIC",
+    """DO $do$
+DECLARE r text;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE 'REVOKE ALL ON TABLE public.n4_budget_rollovers FROM ' || quote_ident(r);
+        END IF;
+    END LOOP;
+END $do$""",
+)
+
+UPGRADE_STATEMENTS = _UPGRADE_TABLES + _UPGRADE_RLS
 
 DOWNGRADE_STATEMENTS = ("DROP TABLE IF EXISTS public.n4_budget_rollovers",)
 
@@ -51,5 +84,6 @@ def downgrade() -> None:
 def supabase_sql() -> str:
     return (
         "-- Mirror of 20270101_0001_n4_budget_rollovers.py\n"
-        + "\n\n".join(statement.strip() + ";" for statement in UPGRADE_STATEMENTS) + "\n"
+        + "\n\n".join(statement.strip() + ";" for statement in UPGRADE_STATEMENTS)
+        + "\n"
     )
