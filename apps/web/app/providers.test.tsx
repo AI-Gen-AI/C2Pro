@@ -3,10 +3,13 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const startMock = vi.fn().mockResolvedValue(undefined);
+const clerkProviderMock = vi.hoisted(() =>
+  vi.fn(({ children }: { children: ReactNode }) => <>{children}</>),
+);
 const pathnameState = { value: "/projects" };
 
 vi.mock("@clerk/nextjs", () => ({
-  ClerkProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  ClerkProvider: clerkProviderMock,
   useAuth: () => ({
     isSignedIn: true,
     isLoaded: true,
@@ -72,6 +75,7 @@ describe("Providers demo boot boundary", () => {
   beforeEach(() => {
     vi.resetModules();
     startMock.mockClear();
+    clerkProviderMock.mockClear();
   });
 
   afterEach(() => {
@@ -118,6 +122,40 @@ describe("Providers demo boot boundary", () => {
     expect(
       screen.queryByText("Initializing demo environment..."),
     ).not.toBeInTheDocument();
+  });
+
+  it("sirve la portada sin montar Clerk", async () => {
+    pathnameState.value = "/";
+
+    const { Providers } = await import("./providers");
+
+    render(
+      <Providers>
+        <div>Portada</div>
+      </Providers>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Portada")).toBeInTheDocument();
+    });
+    expect(clerkProviderMock).not.toHaveBeenCalled();
+  });
+
+  it("monta Clerk fuera de las rutas de marketing", async () => {
+    pathnameState.value = "/projects";
+
+    const { Providers } = await import("./providers");
+
+    render(
+      <Providers>
+        <div>App</div>
+      </Providers>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("App")).toBeInTheDocument();
+    });
+    expect(clerkProviderMock).toHaveBeenCalled();
   });
 
   it("boots MSW only for explicit /demo routes when demo env is enabled", async () => {
