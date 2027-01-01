@@ -58,6 +58,8 @@ export default defineConfig({
         /(^|[\\/])p0c-what-changed\.spec\.ts$/,
         // Own project and Nightly step: a long journey that must not hide the rest of the suite.
         /(^|[\\/])triplet-user-journey\.spec\.ts$/,
+        // Evidencia de la primera sesión: crea sus propios proyectos y capturas; paso propio de CI.
+        /(^|[\\/])first-session-captures\.spec\.ts$/,
         /(^|[\\/])s7-clerk-relogin\.spec\.ts$/,
         // Opt-in integral S1-S8 UAT (own project, own workflow job).
         /(^|[\\/])integral-s1-s8\.spec\.ts$/,
@@ -335,6 +337,20 @@ export default defineConfig({
         manualOnly: true,
         description:
           "Real Clerk production auth -> accepted P0b document -> revision B -> What Changed -> relogin durability",
+      },
+    },
+    {
+      // JAN-FS-EVIDENCIA: las seis capturas de la primera sesión. Crea sus proyectos por la
+      // interfaz y usa un perfil limpio por viewport; no comparte estado con ninguna otra suite.
+      name: "capturas-primera-sesion",
+      testMatch: [/(^|[\\/])first-session-captures\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"], actionTimeout: 90_000, navigationTimeout: 90_000 },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "JAN-FS-EVIDENCIA",
+        type: "evidence",
+        priority: "p1",
+        description: "Six screenshots of the buyer first-session guide in its three states, desktop and mobile",
       },
     },
     {

@@ -1,0 +1,180 @@
+name: E2E aislado · capturas primera sesión
+
+# Evidencia visual de la guía de la primera sesión: los tres estados, escritorio y móvil, con el
+# producto real en un runner desechable (PostgreSQL, backend, worker y Next en localhost). No toca
+# ningún despliegue ni preview: nada de Vercel.
+#
+# Se dispara con el empuje a `test/jan-fs-*` porque GitHub solo admite `workflow_dispatch` para
+# ficheros que ya están en la rama por defecto.
+
+on:
+  push:
+    branches:
+      - "test/jan-fs-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: e2e-capturas-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capturas:
+    name: Seis capturas de la primera sesión
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      ENVIRONMENT: test
+      JWT_SECRET_KEY: test-secret-key-min-32-chars-required-for-testing-purposes-only
+      AUTH_BOOTSTRAP_ALLOW_FALLBACK_EMERGENCY: "true"
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_PER_MINUTE: "1000"
+      REDIS_URL: redis://localhost:6379/0
+      NEXT_PUBLIC_API_URL: /api
+      NEXT_PUBLIC_BACKEND_URL: http://localhost:8000
+      BACKEND_URL: http://localhost:8000
+      C2PRO_AI_MOCK: "1"
+      C2PRO_EMBEDDINGS_MOCK: "1"
+      C2PRO_NIGHTLY_SYNTHETIC_N4_FIXTURE: "1"
+      STORAGE_PROVIDER: local
+      LOCAL_STORAGE_PATH: /tmp/c2pro-storage
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: [6379:6379]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup backend environment
+        uses: ./.github/actions/setup-python-backend
+
+      - name: Bootstrap disposable PostgreSQL and Redis
+        run: C2PRO_REDIS_TEST_PORT=6379 python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db
+
+      - name: Resolve the Clerk E2E identity
+        run: |
+          CLERK_E2E_USER_ID=$(curl -fsS "https://api.clerk.com/v1/users?email_address=testuser@c2pro.com" \
+            -H "Authorization: Bearer ${CLERK_SECRET_KEY}" | jq -r '.[0].id')
+          test -n "$CLERK_E2E_USER_ID" && test "$CLERK_E2E_USER_ID" != "null"
+          echo "CLERK_E2E_USER_ID=$CLERK_E2E_USER_ID" >> "$GITHUB_ENV"
+
+      - name: Reconcile the dedicated Clerk E2E Organization
+        run: python apps/api/scripts/provision_clerk_e2e_fixture.py
+
+      - name: Seed the synthetic E2E tenant and user
+        working-directory: apps/api
+        run: |
+          python - <<'PY'
+          import asyncio
+
+          from src.core.auth.models import Tenant, User
+          from src.core.database import close_db, get_raw_session, init_db
+          from tests.e2e_seed.seed_wedge import TENANT_ID, USER_ID, seed_wedge_e2e
+
+
+          async def main() -> None:
+              await init_db()
+              try:
+                  async with get_raw_session() as db:
+                      await seed_wedge_e2e(db)
+                      user = await db.get(User, USER_ID)
+                      tenant = await db.get(Tenant, TENANT_ID)
+                      if user is None or tenant is None:
+                          raise RuntimeError("the synthetic E2E tenant or user was not created")
+                      tenant.name = f"Personal-{user.clerk_user_id}"
+                      settings = dict(tenant.settings or {})
+                      governance = dict(settings.get("wbs_governance") or {})
+                      governance["require_distinct_approver"] = False
+                      settings["wbs_governance"] = governance
+                      tenant.settings = settings
+                      await db.commit()
+                      print("tenant sintético listo")
+              finally:
+                  await close_db()
+
+
+          asyncio.run(main())
+          PY
+
+      - name: Start the E2E backend
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP" \
+            > "$RUNNER_TEMP/c2pro-e2e-jwks.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-jwks.pid"
+          curl -fsS "https://api.clerk.com/v1/jwks" \
+            -H "Authorization: Bearer ${CLERK_SECRET_KEY}" \
+            -o "$RUNNER_TEMP/clerk-jwks.json"
+          (
+            cd apps/api
+            CLERK_JWKS_URL=http://127.0.0.1:8765/clerk-jwks.json \
+              python -m uvicorn src.main:app --host 127.0.0.1 --port 8000
+          ) > "$RUNNER_TEMP/c2pro-e2e-api.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-api.pid"
+          for _ in {1..30}; do
+            if curl --fail --silent --show-error http://127.0.0.1:8000/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/c2pro-e2e-api.log"
+          exit 1
+
+      - name: Start Celery worker
+        working-directory: apps/api
+        run: |
+          python -m celery -A src.core.tasks.celery_app worker \
+            --loglevel=info --queues=document_ingestion,document_analysis,maintenance,document_parsing --concurrency=2 \
+            > "$RUNNER_TEMP/c2pro-e2e-worker.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/c2pro-e2e-worker.pid"
+          sleep 10
+          if ! kill -0 "$(cat "$RUNNER_TEMP/c2pro-e2e-worker.pid")"; then
+            cat "$RUNNER_TEMP/c2pro-e2e-worker.log"
+            echo "::error::El worker de Celery no arrancó."
+            exit 1
+          fi
+
+      - name: Setup web environment
+        uses: ./.github/actions/setup-node-web
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build the frontend
+        working-directory: apps/web
+        run: pnpm build
+
+      - name: Las seis capturas
+        id: capturas
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_WEBSERVER_MODE: production
+        run: ./node_modules/.bin/playwright test --project=capturas-primera-sesion --workers=1
+
+      - name: Log del backend (siempre)
+        if: always()
+        run: |
+          echo "===== backend"; tail -n 300 "$RUNNER_TEMP/c2pro-e2e-api.log" 2>/dev/null || true
+          echo "===== worker"; tail -n 200 "$RUNNER_TEMP/c2pro-e2e-worker.log" 2>/dev/null || true
+
+      - name: Publicar las capturas
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: capturas-primera-sesion-${{ github.run_id }}
+          path: |
+            apps/web/capturas-primera-sesion
+            apps/web/test-results
+          if-no-files-found: warn
+          retention-days: 14
