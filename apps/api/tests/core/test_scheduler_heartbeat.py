@@ -49,8 +49,48 @@ async def test_write_heartbeat_stores_the_payload_with_a_ttl(monkeypatch) -> Non
 
 
 @pytest.mark.asyncio
-async def test_write_heartbeat_is_a_no_op_without_cache(monkeypatch) -> None:
+async def test_write_heartbeat_initialises_the_cache_in_a_worker(monkeypatch) -> None:
+    cache = _FakeCache()
+    initialised: list[bool] = []
+
+    async def fake_init_cache() -> _FakeCache:
+        initialised.append(True)
+        return cache
+
     monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", fake_init_cache)
+    payload = {"at": "2027-01-01T09:00:00+00:00", "host": "scheduler-1"}
+
+    assert await ops_heartbeat.write_heartbeat(payload) is True
+    assert initialised == [True]
+    assert cache.written == [
+        (ops_heartbeat.HEARTBEAT_CACHE_KEY, payload, ops_heartbeat.HEARTBEAT_TTL_SECONDS)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_keeps_an_existing_cache(monkeypatch) -> None:
+    cache = _FakeCache()
+    initialised: list[bool] = []
+
+    async def fake_init_cache() -> _FakeCache:
+        initialised.append(True)
+        return cache
+
+    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: cache)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", fake_init_cache)
+
+    assert await ops_heartbeat.write_heartbeat() is True
+    assert initialised == []
+
+
+@pytest.mark.asyncio
+async def test_write_heartbeat_reports_false_when_the_cache_cannot_be_reached(monkeypatch) -> None:
+    async def failing_init_cache() -> _FakeCache:
+        raise OSError("redis unreachable")
+
+    monkeypatch.setattr(ops_heartbeat, "get_cache_service", lambda: None)
+    monkeypatch.setattr(ops_heartbeat, "init_cache", failing_init_cache)
 
     assert await ops_heartbeat.write_heartbeat() is False
 
