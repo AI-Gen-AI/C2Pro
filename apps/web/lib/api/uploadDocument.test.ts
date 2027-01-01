@@ -457,18 +457,54 @@ describe("uploadDocument", () => {
     expect(posts).toBe(1);
   });
 
-  it("un 500 que sí llega con CORS se informa con su código: no es un estado desconocido", async () => {
-    // Contrato con el arreglo del backend (#1574): cuando el 500 sale con cabeceras CORS el
-    // navegador sí lee la respuesta, así que la persona ve el código y no «no sabemos».
-    const { uploadDocument, UPLOAD_UNKNOWN_STATE_MESSAGE } = await import("./index");
+  it("un 500 que sí llega con CORS se trata como estado incierto: el servidor pudo guardar antes de fallar", async () => {
+    // Con el arreglo del backend (#1574) el navegador ya lee el 500. Ese 500 no dice si el archivo
+    // se guardó antes de fallar, así que se trata como la respuesta perdida: mensaje de estado
+    // desconocido, sin invitar a reintentar y con la lista para comprobar.
+    const { uploadDocument } = await import("./index");
 
+    let posts = 0;
+    const lecturasDelRegistro: string[] = [];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+      const metodo = (init?.method ?? "GET").toUpperCase();
+      if (metodo === "POST") {
+        posts += 1;
         return Promise.resolve({
           ok: false,
           status: 500,
           headers: new Headers({ "access-control-allow-origin": "https://c2pro.io" }),
           json: vi.fn().mockResolvedValue({ error_code: "INTERNAL_SERVER_ERROR" }),
+        });
+      }
+      if (String(url).includes("/documents")) {
+        lecturasDelRegistro.push(String(url));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: vi.fn().mockResolvedValue({ apiBaseUrl: "https://backend.example/api/v1" }),
+      });
+    });
+
+    const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
+    const error = await uploadDocument("proj_live_001", file, "contract").catch((e: Error) => e);
+
+    expect((error as Error).name).toBe("UploadUnknownStateError");
+    expect((error as Error).message).toMatch(/no sabemos si la subida llegó/i);
+    expect((error as Error).message).toContain("500");
+    // Sin reintento a ciegas y sin lectura del registro para deducir qué pasó.
+    expect(posts).toBe(1);
+    expect(lecturasDelRegistro).toHaveLength(0);
+  });
+
+  it("un 4xx sí se informa con su código: ahí el servidor rechazó la subida", async () => {
+    const { uploadDocument } = await import("./index");
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET").toUpperCase() === "POST") {
+        return Promise.resolve({
+          ok: false,
+          status: 422,
+          json: vi.fn().mockResolvedValue({ detail: "El tipo de documento no es válido." }),
         });
       }
       return Promise.resolve({
@@ -480,9 +516,7 @@ describe("uploadDocument", () => {
     const file = new File(["contract"], "contract.pdf", { type: "application/pdf" });
     const error = await uploadDocument("proj_live_001", file, "contract").catch((e: Error) => e);
 
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toContain("500");
-    expect((error as Error).message).not.toBe(UPLOAD_UNKNOWN_STATE_MESSAGE);
+    expect((error as Error).message).toBe("El tipo de documento no es válido.");
     expect((error as Error).name).not.toBe("UploadUnknownStateError");
   });
 });

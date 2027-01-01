@@ -402,7 +402,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   });
 
   it("explains server upload failures in plain language", async () => {
-    uploadDocumentMock.mockRejectedValue(new Error("Upload failed: 500"));
+    uploadDocumentMock.mockRejectedValue(new Error("Upload failed: 409"));
     getTokenMock.mockResolvedValue("fresh-token-123");
 
     render(<DocumentUploadDropzone projectId="proj_live_003" />);
@@ -419,7 +419,7 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       await screen.findByText(/no se pudo completar la subida en este momento/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/el servidor devolvió el código 500 antes de poder poner el archivo en cola/i),
+      screen.getByText(/el servidor devolvió el código 409 antes de poder poner el archivo en cola/i),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/inténtalo de nuevo en unos instantes\. si sigue ocurriendo, contacta con soporte\./i),
@@ -597,6 +597,44 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(screen.getByText(/no se pudo refrescar la lista/i)).toBeInTheDocument();
     // El archivo sigue preparado y no se ha reintentado solo.
     expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 500 del servidor se trata como estado incierto: refresca la lista y no invita a reintentar", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "No sabemos si la subida llegó: el servidor falló con el código 500. Revisa la lista de documentos antes de volver a subir el archivo.",
+        ),
+        { name: "UploadUnknownStateError" },
+      ),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_500"
+        onUploadComplete={onUploadComplete}
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("contrato.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(await screen.findByText(/el servidor falló con el código 500/i)).toBeInTheDocument();
+    expect(screen.getByText(/revisa la lista de documentos antes de volver a subir/i)).toBeInTheDocument();
+    // Ni «no se pudo completar» ni «inténtalo de nuevo»: no se invita a repetir a ciegas.
+    expect(screen.queryByText(/no se pudo completar la subida/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/inténtalo de nuevo en unos instantes/i)).not.toBeInTheDocument();
+    // El registro se refresca y el archivo sigue preparado, sin reenvío automático.
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).not.toHaveBeenCalled();
+    expect(screen.getByText("contrato.pdf")).toBeInTheDocument();
     expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
   });
 });

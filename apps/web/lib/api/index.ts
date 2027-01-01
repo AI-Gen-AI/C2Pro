@@ -252,6 +252,10 @@ async function resolveUploadBaseUrl(): Promise<string> {
  * archivo, reintentar puede crear un documento duplicado y dar por buena la subida podría atribuirse
  * el documento de otra operación con el mismo nombre. Se pide revisar la lista, que se refresca.
  */
+/** Un 5xx dice que el servidor falló, no si el archivo llegó a guardarse antes de fallar. */
+export const uploadUnknownStateAfterServerError = (status: number): string =>
+  `No sabemos si la subida llegó: el servidor falló con el código ${status}. Revisa la lista de documentos antes de volver a subir el archivo.`;
+
 export const UPLOAD_UNKNOWN_STATE_MESSAGE =
   "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.";
 
@@ -275,8 +279,8 @@ export class UploadAcceptedWithoutDetailsError extends Error {
 }
 
 export class UploadUnknownStateError extends Error {
-  constructor(cause?: unknown) {
-    super(UPLOAD_UNKNOWN_STATE_MESSAGE, { cause });
+  constructor(cause?: unknown, message: string = UPLOAD_UNKNOWN_STATE_MESSAGE) {
+    super(message, { cause });
     this.name = "UploadUnknownStateError";
   }
 }
@@ -302,6 +306,15 @@ async function throwUploadFailure(
   if (response.status === 413) {
     throw new Error(
       "El archivo es demasiado grande para subirlo (413). Usa un archivo más pequeño.",
+    );
+  }
+  // Un 5xx no dice si el archivo llegó a guardarse antes de que el servidor fallara. Se trata como
+  // el estado incierto de una respuesta perdida: mismo camino, mensaje propio y sin invitar a
+  // reintentar, porque repetir puede duplicar un documento que ya está guardado.
+  if (response.status >= 500) {
+    throw new UploadUnknownStateError(
+      new Error(`La subida falló con el código ${response.status}.`),
+      uploadUnknownStateAfterServerError(response.status),
     );
   }
   const errorData = await response
