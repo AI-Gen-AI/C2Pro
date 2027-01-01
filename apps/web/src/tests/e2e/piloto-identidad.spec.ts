@@ -7,17 +7,12 @@
  * del piloto. No imprime tokens ni contraseñas: solo identificadores.
  */
 import { expect, test } from "@playwright/test";
-import { clerk } from "@clerk/testing/playwright";
+import { signInWithClerk } from "./support/p0b-auth";
 
 test("identidad del usuario de prueba en el piloto", async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto("/");
-  await clerk.loaded({ page });
-  await clerk.signIn({
-    page,
-    emailAddress: process.env.E2E_CLERK_USER_EMAIL ?? "testuser@c2pro.com",
-  });
-  await page.waitForFunction(() => Boolean(window.Clerk?.session), undefined, { timeout: 90_000 });
+  // El mismo preámbulo que usa el recorrido: token de pruebas + ticket de Clerk por API.
+  await signInWithClerk(page);
 
   const clerkUserId = await page.evaluate(() => window.Clerk?.user?.id ?? "");
   const email = await page.evaluate(
