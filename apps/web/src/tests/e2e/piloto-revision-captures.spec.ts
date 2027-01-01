@@ -61,6 +61,49 @@ async function expectDocumentState(page: Page, filename: string, state: RegExp):
     .toBe(true);
 }
 
+/**
+ * Estado real de la autorización de IA del proyecto, leído de la API (no de una promesa).
+ * Sin `granted`, los documentos nacen bloqueados y la pasada no sirve: se aborta antes de subir.
+ */
+async function readAiAuthorization(page: Page, projectId: string) {
+  return page.evaluate(async (id) => {
+    const token = await window.Clerk?.session?.getToken();
+    const response = await fetch(`/api/v1/projects/${id}/document-ai-authorization`, {
+      headers: { Authorization: `Bearer ${token ?? ""}` },
+    });
+    const body: any = await response.json().catch(() => null);
+    return {
+      status: response.status,
+      effective: body?.effective ?? null,
+      ultimaDecision: body?.last_decision_kind ?? null,
+      ultimaDecisionAt: body?.last_decision_at ?? null,
+      referencia: body?.last_decision_authorization_ref ?? null,
+      admins: body?.assigned_admins ?? null,
+    };
+  }, projectId);
+}
+
+/** Resumen de lo que publica la API de alertas: revisiones selectivas y alertas. */
+async function readAlertsSummary(page: Page, projectId: string) {
+  return page.evaluate(async (id) => {
+    const token = await window.Clerk?.session?.getToken();
+    const response = await fetch(`/api/v1/alerts/projects/${id}`, {
+      headers: { Authorization: `Bearer ${token ?? ""}` },
+    });
+    const body: any = await response.json().catch(() => null);
+    const reviews = Array.isArray(body?.selective_reviews) ? body.selective_reviews : [];
+    return {
+      status: response.status,
+      alertas: Array.isArray(body?.items) ? body.items.length : null,
+      revisionesSelectivas: reviews.length,
+      hallazgosPorRevision: reviews.map((review: any) => ({
+        documento: review?.document_id ?? null,
+        hallazgos: review?.finding_count ?? null,
+      })),
+    };
+  }, projectId);
+}
+
 async function createProject(page: Page, kind: string): Promise<string> {
   const name = projectName(kind);
   await openProjects(page);
@@ -162,6 +205,15 @@ async function evaluateCoherence(page: Page, projectId: string): Promise<string[
 
 /** Aprueba en la cola de revisión los hallazgos pendientes de un contrato. */
 async function decideFindings(page: Page, projectId: string, filename: string): Promise<boolean> {
+  // El aprobador sintético exige C2PRO_AI_MOCK=1 y una fila de revisión canónica de la generación
+  // esperada. En el piloto la IA es real: la decisión la toma el comprador en la cola de revisión y
+  // el recorrido se fotografía con los hallazgos pendientes, que es el estado «Paso 4 de 6».
+  if (process.env.C2PRO_AI_MOCK !== "1") {
+    console.log(
+      `capturas-piloto: hallazgos de ${filename} sin decidir de forma automática (IA real); el paso 4 queda pendiente, que es lo que se fotografía`,
+    );
+    return false;
+  }
   await openSection(page, projectId, "documents");
   const row = documentRow(page, filename);
   const cta = row.getByTestId("document-review-cta");
@@ -273,6 +325,16 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     const existingProject = process.env.PILOT_CAPTURE_PROJECT_ID?.trim();
     const projectId = existingProject ? existingProject : await createProject(page, "piloto");
     console.log(`capturas-piloto: proyecto ${projectId}${existingProject ? " (existente)" : " (nuevo)"}`);
+
+    // Autorización de IA del proyecto: se mide en la API antes de subir nada. Sin «granted» no se
+    // sube ni un documento (nacerían bloqueados y cada intento gasta presupuesto del piloto).
+    const autorizacion = await readAiAuthorization(page, projectId);
+    console.log(`PILOTO_AUTORIZACION_IA ${JSON.stringify(autorizacion)}`);
+    if (autorizacion.effective !== "granted") {
+      throw new Error(
+        `PILOTO_SIN_AUTORIZACION_IA: el proyecto ${projectId} dice «${autorizacion.effective ?? autorizacion.status}»; no se sube nada`,
+      );
+    }
     console.log(`capturas-piloto: tras firmar, URL=${page.url()} título=${await page.title()}`);
 
     // ¿El proyecto es visible para esta sesión? Es la diferencia entre «no está en el tenant» y
@@ -309,12 +371,16 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     )
       ? ({} as Record<string, string>)
       : await uploadTriplet(page, projectId);
+    const alertasTrasAnalisis = await readAlertsSummary(page, projectId);
+    console.log(`PILOTO_ALERTAS_TRAS_ANALISIS ${JSON.stringify(alertasTrasAnalisis)}`);
     const contratos = CONTRACTS.filter((name) => documentsToUpload().some((d) => path.basename(d.file) === name));
     for (const name of contratos) {
       const decided = await decideFindings(page, projectId, name);
       console.log(`capturas-piloto: revisión de ${name} decidida=${decided ? "sí" : "no había"}`);
     }
     const rules = await evaluateCoherence(page, projectId);
+    const alertasTrasCoherencia = await readAlertsSummary(page, projectId);
+    console.log(`PILOTO_ALERTAS_TRAS_COHERENCIA ${JSON.stringify(alertasTrasCoherencia)}`);
     await openSection(page, projectId, "documents");
     await expect(page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
     const progress = (await page.getByTestId("first-session-progress").innerText()).trim();
