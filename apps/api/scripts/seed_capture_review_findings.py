@@ -24,6 +24,7 @@ import asyncpg
 FINDINGS = [
     {
         "rule_id": "CAPTURA-SEMBRADO-PLAZO",
+        "control": "EPC-04",
         "title": "El plazo de ejecución del contrato no coincide con el del cronograma",
         "description": (
             "El contrato fija 12 meses desde la firma y el cronograma termina dos meses antes. "
@@ -32,6 +33,7 @@ FINDINGS = [
     },
     {
         "rule_id": "CAPTURA-SEMBRADO-IMPORTE",
+        "control": "EPC-05",
         "title": "El importe del contrato supera el presupuesto disponible",
         "description": (
             "El importe contratado supera en un 8 % la partida presupuestaria equivalente. "
@@ -64,6 +66,12 @@ async def seed(project_id: str, document_id: str) -> int:
         inserted = 0
         for finding in FINDINGS:
             metadata = {
+                # Claves que el contrato B1 exige para que el aviso cuente como hallazgo del
+                # informe: sin `finding_type` o `epc_control_id` el aviso se descarta y la guía
+                # no ve ninguna decisión pendiente (apps/web/lib/pilot-review/alert-contract.ts).
+                "finding_type": "INCOHERENCIA",
+                "epc_control_id": finding["control"],
+                "severity_proposed": "critical",
                 "document_revision_id": revision_id,
                 "seeded_for_captures": True,
                 "seeded_reason": (
