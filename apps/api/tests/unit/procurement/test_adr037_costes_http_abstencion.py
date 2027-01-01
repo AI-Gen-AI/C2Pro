@@ -62,6 +62,26 @@ async def test_leer_importes_de_un_paquete_sin_moneda_no_supone_eur():
 
 
 @pytest.mark.asyncio
+async def test_una_partida_contratada_negativa_deja_los_importes_sin_dato_y_no_rompe_la_ficha():
+    package_id = uuid4()
+    row = {
+        "amount": D("90.00"),
+        "currency": "EUR",
+        "rows": [
+            ("contracted", "3.2", D("1000.00"), None, "EUR"),
+            ("contracted", "3.3", D("-200.00"), None, "EUR"),
+            ("cost_baseline", "3.2.1", D("70.00"), "3.2", "EUR"),
+        ],
+    }
+    detail = await plan.read_package_costs(package_id=package_id, repo=_repo(rows={package_id: row}))
+    assert detail.currency == "EUR"
+    assert detail.contracted is None and detail.forecast is None
+    assert detail.purchased is None and detail.margin_vs_contracted is None
+    # La línea de coste se sigue viendo: lo que no se puede es sumar la partida.
+    assert [line.item_code for line in detail.lines] == ["3.2.1"]
+
+
+@pytest.mark.asyncio
 async def test_fijar_importe_sin_paquete_da_404_y_no_confirma():
     repo = _repo(set_amount=None)
     with pytest.raises(HTTPException) as exc:

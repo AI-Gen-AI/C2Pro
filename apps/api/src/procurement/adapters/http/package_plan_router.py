@@ -41,6 +41,7 @@ from src.procurement.adapters.persistence.approved_need_date import (
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
 from src.procurement.domain.package_cost_summary import (
     COST_BASELINE,
+    CostLineError,
     PackageCosts,
     from_budget_rows,
     rollup_by_node,
@@ -683,7 +684,12 @@ def _costs_detail(entry: Mapping[str, Any] | None) -> PackageCostsDetail:
     data = entry or {"amount": None, "currency": None, "rows": []}
     # La moneda del paquete se acredita o no se pone: nada de suponer EUR.
     currency = data["currency"] or ""
-    summary = from_budget_rows(purchased=data["amount"], rows=data["rows"], currency=currency)
+    try:
+        summary = from_budget_rows(purchased=data["amount"], rows=data["rows"], currency=currency)
+    except CostLineError:
+        # Una partida que el dominio no puede leer (una contratada negativa, que el importador
+        # sí deja) deja los importes sin dato en vez de tumbar la ficha entera con un 500.
+        summary = PackageCosts(purchased=None)
     return PackageCostsDetail(
         currency=currency,
         contracted=summary.contracted, forecast=summary.forecast, purchased=summary.purchased,
