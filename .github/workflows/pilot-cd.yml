@@ -60,10 +60,14 @@
 #                                      Project-Access-Token).
 #     VERCEL_TOKEN                     Vercel access token with deploy rights on
 #                                      the pilot web project.
-#     PILOT_CLERK_SECRET_KEY           Pilot Clerk *development* instance secret
-#                                      (sk_test_...). Used only to mint a
-#                                      short-lived session token for the smoke
-#                                      test. The script refuses a live key.
+#     PILOT_CLERK_SECRET_KEY           Optional if CLERK_SECRET_KEY already holds
+#                                      the pilot's Clerk *development* instance
+#                                      secret (sk_test_...): the workflow falls
+#                                      back to CLERK_SECRET_KEY, so the same key
+#                                      is not duplicated under two names. Used
+#                                      only to mint a short-lived session token
+#                                      for the smoke test; the script refuses a
+#                                      live key.
 #     PILOT_VERCEL_BYPASS_SECRET       Optional: the pilot web project's
 #                                      Protection Bypass for Automation secret.
 #                                      The pilot web sits behind Vercel
@@ -176,7 +180,7 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          CLERK_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          CLERK_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY || secrets.CLERK_SECRET_KEY }}
           SERVICE_API: ${{ vars.PILOT_RAILWAY_SERVICE_API_ID }}
           SERVICE_WORKER: ${{ vars.PILOT_RAILWAY_SERVICE_WORKER_ID }}
           SERVICE_SCHEDULER: ${{ vars.PILOT_RAILWAY_SERVICE_SCHEDULER_ID }}
@@ -191,7 +195,7 @@ jobs:
           missing=""
           [ -n "${RAILWAY_TOKEN:-}" ]     || missing="$missing RAILWAY_TOKEN(secret)"
           [ -n "${VERCEL_TOKEN:-}" ]      || missing="$missing VERCEL_TOKEN(secret)"
-          [ -n "${CLERK_KEY:-}" ]         || missing="$missing PILOT_CLERK_SECRET_KEY(secret)"
+          [ -n "${CLERK_KEY:-}" ]         || missing="$missing PILOT_CLERK_SECRET_KEY(secret, o CLERK_SECRET_KEY)"
           [ -n "${SERVICE_API:-}" ]       || missing="$missing PILOT_RAILWAY_SERVICE_API_ID"
           [ -n "${SERVICE_WORKER:-}" ]    || missing="$missing PILOT_RAILWAY_SERVICE_WORKER_ID"
           [ -n "${SERVICE_SCHEDULER:-}" ] || missing="$missing PILOT_RAILWAY_SERVICE_SCHEDULER_ID"
@@ -614,7 +618,7 @@ jobs:
           PILOT_API_URL: ${{ vars.PILOT_API_URL }}
           PILOT_WEB_URL: ${{ vars.PILOT_WEB_URL }}
           PILOT_SMOKE_PROJECT_ID: ${{ vars.PILOT_SMOKE_PROJECT_ID }}
-          PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY }}
+          PILOT_CLERK_SECRET_KEY: ${{ secrets.PILOT_CLERK_SECRET_KEY || secrets.CLERK_SECRET_KEY }}
           PILOT_VERCEL_BYPASS_SECRET: ${{ secrets.PILOT_VERCEL_BYPASS_SECRET }}
           PILOT_CLERK_TEST_EMAIL: ${{ vars.PILOT_CLERK_TEST_EMAIL }}
           PILOT_CLERK_TEST_ORG_ID: ${{ vars.PILOT_CLERK_TEST_ORG_ID }}
