@@ -97,10 +97,15 @@ function sectionHref(projectId: string, section: string): string {
 function reviewDone(
   checklist: ReturnType<typeof deriveTripletChecklist>,
   pendingDecisions: number | null | undefined,
+  selective: boolean,
 ): boolean {
   const anyAwaiting = checklist.slots.some((slot) => slot.state === "awaiting_approval");
   const anyFailed = checklist.slots.some((slot) => slot.state === "error");
-  return checklist.complete && !anyAwaiting && !anyFailed && (pendingDecisions ?? 0) === 0;
+  // «Desconocido» no es cero: mientras la lectura de hallazgos no haya llegado (carga o error sin
+  // datos), la revisión no se da por hecha, porque nadie ha acreditado que no queden decisiones.
+  // En modo no selectivo no hay decisiones que esperar.
+  const decisionsSettled = !selective || pendingDecisions === 0;
+  return checklist.complete && !anyAwaiting && !anyFailed && decisionsSettled;
 }
 
 function reviewHint(
@@ -128,7 +133,7 @@ export function deriveFirstSession(input: FirstSessionInput): FirstSessionState 
   const contractDone = ["ready", "analyzed"].includes(slotState("contract"));
   const scheduleDone = slotState("schedule") === "ready";
   const budgetDone = slotState("budget") === "ready";
-  const reviewIsDone = reviewDone(checklist, pendingDecisions);
+  const reviewIsDone = reviewDone(checklist, pendingDecisions, selective);
   const wbsDone = input.wbsApproved === true;
   const procurementDone = (input.packageCount ?? 0) > 0;
 

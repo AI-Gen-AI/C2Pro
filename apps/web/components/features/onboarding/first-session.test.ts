@@ -121,6 +121,36 @@ describe("primera sesión del comprador", () => {
     expect(session.complete).toBe(false);
   });
 
+  it("con los hallazgos sin leer la revisión no se da por hecha", () => {
+    // Caso del HOLD: pendingDecisions null es «no se sabe», no «cero». Con el resto del proyecto
+    // listo, la guía no puede anunciar la primera sesión completada.
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractReady, scheduleReady, budgetReady],
+      selective: true,
+      pendingDecisions: null,
+      wbsApproved: true,
+      packageCount: 2,
+    });
+
+    expect(step(session, "review").state).not.toBe("done");
+    expect(session.complete).toBe(false);
+  });
+
+  it("en modo no selectivo los hallazgos sin leer no bloquean la revisión", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractReady, scheduleReady, budgetReady],
+      selective: false,
+      pendingDecisions: null,
+      wbsApproved: true,
+      packageCount: 2,
+    });
+
+    expect(step(session, "review").state).toBe("done");
+    expect(session.complete).toBe(true);
+  });
+
   it("con todo hecho la sesión está completa y sin paso actual", () => {
     const session = deriveFirstSession({
       projectId: "p1",
