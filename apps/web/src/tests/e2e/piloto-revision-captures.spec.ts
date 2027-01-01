@@ -491,6 +491,9 @@ test.describe("JAN-FS-EVIDENCIA · piloto: estado de revisión", () => {
     await openSection(mobile.page, projectId, "documents");
     await expect(mobile.page.getByTestId("buyer-first-session")).toBeVisible({ timeout: 120_000 });
     await expect(mobile.page.getByTestId("first-session-progress")).toHaveText("Paso 4 de 6", { timeout: 120_000 });
+    // En móvil el paso 4 queda por debajo del pliegue: se lleva a la vista para que la captura
+    // enseñe el paso con su botón, no solo el encabezado de la guía.
+    await mobile.page.getByTestId("first-session-step-review").scrollIntoViewIfNeeded().catch(() => {});
     await shoot(mobile.page, "06-movil-revision");
     await mobile.context.close();
 

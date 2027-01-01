@@ -8,6 +8,9 @@ const repoRoot = resolve(__dirname, "../..");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Evidencia de capturas: el servidor de desarrollo pinta un distintivo flotante (y un aviso de
+  // incidencias) encima de la pantalla. Se apaga para que la captura enseñe el producto, no el andamio.
+  devIndicators: false,
   outputFileTracingRoot: repoRoot,
   turbopack: {
     root: repoRoot,
