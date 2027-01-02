@@ -338,6 +338,63 @@ def test_deadline_subject_phrase_does_not_override_penalty_payment_or_warranty(
     assert _infer_contract_clause_type(text) is expected
 
 
+# Public tender wording from the independent review of #1616 (excerpts).
+_QUALITY_DURING_TERM = (
+    "Durante todo el plazo de ejecución, la adjudicataria deberá mantener los niveles de calidad del "
+    "servicio objeto del contrato."
+)
+_STAFF_DURING_TERM = (
+    "Deberá mantener, durante todo el plazo de ejecución del contrato, a la plantilla inicial adscrita al "
+    "objeto del contrato."
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Las obras tendrán un plazo de ejecución de 18 meses.",
+        "El plazo total de ejecución de las obras será de 18 meses.",
+        "El plazo máximo de ejecución de las obras será de ocho (8) meses.",
+        "Se establece en dos meses (2) el plazo máximo de ejecución de las obras.",
+        "Las obras deberán ser ejecutadas en el plazo máximo de ocho (8) meses.",
+        "Plazo de ejecución de las obras",
+        "4.2 Plazo de ejecución de las obras: según el programa de trabajos aprobado por la dirección.",
+        "El plazo de ejecución de las\nobras será de 18 meses.",
+        "Plazo. La fecha de finalización de las obras será el 30 de junio de 2027.",
+    ],
+)
+def test_a_clause_that_sets_the_deadline_is_delivery(text: str) -> None:
+    assert _infer_contract_clause_type(text) is ClauseType.DELIVERY
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _QUALITY_DURING_TERM,
+        _STAFF_DURING_TERM,
+        "El contratista entregará la documentación de las obras antes de la fecha de finalización.",
+        "El plazo de ejecución no exime al contratista de conservar las obras en buen estado hasta su recepción.",
+        "Durante el plazo de ejecución de 18 meses el contratista mantendrá la señalización de las obras.",
+        "Objeto: ejecución de las obras, con un plazo de ejecución de 18 meses.",
+        "The works include temporary access.",
+        "The completion of the works is 30 June 2027.",
+    ],
+)
+def test_a_clause_that_only_mentions_the_deadline_stays_scope(text: str) -> None:
+    assert _infer_contract_clause_type(text) is ClauseType.SCOPE
+
+
+@pytest.mark.parametrize("text", [_QUALITY_DURING_TERM, _STAFF_DURING_TERM])
+def test_an_obligation_during_the_term_keeps_its_deliverables(text: str) -> None:
+    data = _data(text)
+    assert data["deliverables"]
+    assert "status" not in data
+
+
+def test_setting_a_deadline_does_not_stamp_a_status() -> None:
+    assert "status" not in _data("Las obras tendrán un plazo de ejecución de 18 meses.")
+
+
 def test_a_scope_clause_that_mentions_the_deadline_later_stays_scope() -> None:
     text = "Objeto del contrato: ejecución de las obras de urbanización. El plazo de ejecución será de 18 meses."
     assert _infer_contract_clause_type(text) is ClauseType.SCOPE
