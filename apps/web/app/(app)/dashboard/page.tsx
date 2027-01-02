@@ -98,7 +98,7 @@ export default function AppDashboardPage() {
       console.error("Failed to start sample project:", error);
       setOnboardingState("failed");
       setOnboardingError(
-        friendlyError(error, "No se pudo preparar el espacio de ejemplo"),
+        friendlyError(error, "No se pudo preparar el proyecto de ejemplo"),
       );
     }
   };

@@ -1,15 +1,24 @@
 /**
- * JAN-FS-03 — La primera sesión guiada, recorrida SOLO con los botones de la guía.
+ * JAN-FS-03 — La primera sesión guiada, tal y como la hace un comprador nuevo.
  *
  * El criterio de enero dice «sin ayuda». M-5b (`buyer-journey-empty-project.spec.ts`) demuestra que
- * el producto lleva de un proyecto vacío al plan de compras, pero lo hace navegando por URL: quien
- * escribe las rutas ya sabe dónde está cada cosa. Esta prueba hace el camino contrario: crea el
- * proyecto en el asistente y, desde ahí, no vuelve a escribir una URL; solo pulsa lo que la guía le
- * ofrece, y comprueba dos cosas que una guía puede estropear sin que nadie lo note:
+ * el producto lleva de un proyecto vacío al plan de compras, pero navega por URL: quien escribe las
+ * rutas ya sabe dónde está cada cosa. Esta prueba hace el camino de una persona que acaba de entrar
+ * y no sabe nada:
  *
- *   1. que el botón de cada paso lleva de verdad a la sección que promete;
- *   2. que la guía no da por hecho nada que no lo esté: con el proyecto recién creado, el paso del
- *      contrato está «ahora» y el resto «después», nunca «hecho».
+ *   1. firma con Clerk y aterriza en el panel, con el inquilino SIN proyectos;
+ *   2. pulsa «Crear mi proyecto» en la bienvenida (no escribe ninguna URL hasta aquí);
+ *   3. crea el proyecto en el asistente;
+ *   4. sigue con los botones de la guía, sin volver a escribir una ruta.
+ *
+ * Comprueba las dos cosas que se rompen sin que nadie lo note: que la bienvenida ofrece el camino
+ * propio y no solo el proyecto de ejemplo, y que la guía no da por hecho nada que no lo esté (con
+ * el proyecto recién creado, el contrato está «ahora» y los otros cinco «después»). También deja las
+ * capturas de la aplicación con sesión iniciada en escritorio y móvil, que sube el carril.
+ *
+ * REQUISITO DE ENTORNO: el inquilino de la prueba tiene que estar sin proyectos cuando esta prueba
+ * arranca (la bienvenida solo sale con cero proyectos). Por eso corre sola, en su propio proyecto de
+ * Playwright y en su propio carril, antes de cualquier sembrado que cree un proyecto.
  *
  * QUÉ NO PRUEBA: las subidas (las cubre M-5b, con sus ficheros sintéticos) ni el avance de estado
  * hasta «Primera sesión completada», que exige documentos analizados y WBS aprobada. Esta prueba se
@@ -17,9 +26,13 @@
  *
  * Sin `page.route` ni estado precargado: el proyecto lo crea la prueba por la interfaz.
  */
+import path from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { signInWithClerk } from "./support/p0b-auth";
+
+const CAPTURES_DIR = path.join("test-results", "primera-sesion");
 
 const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
 const projectName = `Primera sesión ${runTag}`;
@@ -27,9 +40,8 @@ const projectCode = `PS${runTag}`;
 
 /** El asistente de creación, por los mismos campos que rellena una persona. */
 async function createProjectThroughWizard(page: Page): Promise<string> {
-  await page.goto("/projects?create=1");
   const wizard = page.getByRole("dialog", { name: "Crear proyecto" });
-  await expect(wizard, "el asistente de creación debe abrirse").toBeVisible();
+  await expect(wizard, "el asistente de creación debe abrirse").toBeVisible({ timeout: 30_000 });
   await wizard.getByTestId("project-name-input").fill(projectName);
   await wizard.getByTestId("project-code-input").fill(projectCode);
   await wizard.getByTestId("project-type-select").selectOption("building");
@@ -46,14 +58,39 @@ async function createProjectThroughWizard(page: Page): Promise<string> {
 }
 
 test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
-  test("el comprador nuevo avanza por la guía sin escribir una URL", async ({ page }) => {
-    test.setTimeout(600_000);
+  test("el comprador nuevo crea su proyecto y avanza por la guía", async ({ page }) => {
+    test.setTimeout(900_000);
 
     await test.step("entra con Clerk", async () => {
       await signInWithClerk(page);
     });
 
-    const projectId = await test.step("crea el proyecto en el asistente", async () => {
+    await test.step("el panel le ofrece crear su proyecto, y se lee en escritorio y en móvil", async () => {
+      await page.goto("/dashboard");
+      const create = page.getByTestId("first-session-create-project");
+      await expect(
+        create,
+        "sin proyectos, la bienvenida tiene que ofrecer el proyecto del comprador, no solo el de ejemplo",
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId("first-session-sample-project")).toBeVisible();
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.screenshot({ path: path.join(CAPTURES_DIR, "alta-escritorio.png"), fullPage: true });
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(create).toBeVisible();
+      const box = await create.boundingBox();
+      expect(box?.height ?? 0, "el botón de crear el proyecto tiene que medir al menos 44 px").toBeGreaterThanOrEqual(44);
+      await page.screenshot({ path: path.join(CAPTURES_DIR, "alta-movil.png"), fullPage: true });
+
+      await page.setViewportSize({ width: 1280, height: 800 });
+    });
+
+    const projectId = await test.step("crea el proyecto desde ese botón", async () => {
+      await page.getByTestId("first-session-create-project").click();
+      await expect(page, "el botón tiene que abrir el asistente de creación").toHaveURL(/\/projects\?create=1/, {
+        timeout: 30_000,
+      });
       const id = await createProjectThroughWizard(page);
       console.log(`JAN-FS-03 proyecto=${projectName} código=${projectCode} id=${id}`);
       return id;
@@ -66,9 +103,14 @@ test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
       for (const key of ["schedule", "budget", "review", "wbs", "procurement"]) {
         await expect(page.getByTestId(`first-session-step-${key}`)).toHaveAttribute("data-state", "later");
       }
+      // Llegar a Documentos no es tener la subida abierta: el asistente deja aquí al comprador.
+      await expect(
+        page.getByTestId("documents-upload-dialog-shell"),
+        "el diálogo de subida no puede estar abierto antes de pulsar el paso",
+      ).toBeHidden();
     });
 
-    await test.step("el botón del contrato abre la subida del contrato, no una página cualquiera", async () => {
+    await test.step("el botón del contrato abre la subida del contrato, no otra página", async () => {
       await page.getByTestId("first-session-action-contract").click();
       await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/documents`), { timeout: 30_000 });
       await expect(page.getByTestId("documents-upload-dialog-shell")).toBeVisible({ timeout: 30_000 });
@@ -77,13 +119,14 @@ test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
     });
 
     await test.step("en móvil la guía se sigue pudiendo pulsar", async () => {
-      await page.setViewportSize({ width: 390, height: 844 });
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("documents-upload-dialog-shell")).toBeHidden({ timeout: 30_000 });
+      await page.setViewportSize({ width: 390, height: 844 });
       const action = page.getByTestId("first-session-action-contract");
       await expect(action).toBeVisible({ timeout: 30_000 });
       const box = await action.boundingBox();
       expect(box?.height ?? 0, "el botón del paso tiene que medir al menos 44 px").toBeGreaterThanOrEqual(44);
+      await page.screenshot({ path: path.join(CAPTURES_DIR, "guia-movil.png"), fullPage: true });
     });
   });
 });
