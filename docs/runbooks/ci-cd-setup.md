@@ -17,6 +17,7 @@ PR / push to main
 │     │    ├─ backend-typecheck     mypy                    ~2m    required
 │     │    ├─ backend-unit          pytest unit + ADR/S5    ~3m    required
 │     │    ├─ backend-security      multi-tenant isolation  ~3m    required
+│     │    ├─ backend-security-suite whole tests/security   ~12m   required (baseline ratchet, see below)
 │     │    ├─ backend-integration   pytest integration      ~3m    required
 │     │    └─ backend-migrations    alembic from scratch    ~2.5m  required (only on migration changes)
 │     ├─ frontend lane (apps/web/** changed)
@@ -172,14 +173,15 @@ Everything is additive — no pipeline rewrites:
 
 - **`CI Status` failed but all visible jobs are green** — a required lane was *cancelled* (e.g. superseded push race). Re-run the workflow.
 - **Lint/type failures**: `cd apps/api && ruff check .` / `mypy src`; frontend `pnpm typecheck && pnpm lint` in `apps/web`.
-- **backend-security / backend-integration infra failures**: reproduce with `python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db`, then run the pytest command from the job. Postgres runs on **5433** (`docker-compose.test.yml`), Redis on 6379 (service container in CI).
+- **backend-security / backend-security-suite / backend-integration infra failures**: reproduce with `python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db`, then run the pytest command from the job.
+- **backend-security-suite failed**: the whole `apps/api/tests/security` directory runs in this lane and every failure, error and skip is printed in the check summary. A failure that is not listed in `apps/api/tests/security/security_suite_baseline.json` blocks the PR; fix it, or record it there with its reason if it already reproduces on `integration/journey-v1`. Entries that stop failing are reported as stale and should be removed. Reproduce locally with `cd apps/api && PYTHONPATH=scripts python -m pytest tests/security -p pytest_security_suite_report --tb=short -q -ra`. Postgres runs on **5433** (`docker-compose.test.yml`), Redis on 6379 (service container in CI).
 - **openapi-drift failures**: `make openapi` (or `python apps/api/scripts/generate_openapi.py`) and commit, or add `[openapi]` to the commit message when intentional.
 - **E2E smoke skipped**: `CLERK_SECRET_KEY` / `CLERK_TESTING_TOKEN` not configured for that run context (expected on forks).
 - **Workflow lint before pushing workflow changes**: `actionlint` (all workflows are actionlint-clean as of the overhaul).
 
 ---
 
-Last Updated: 2026-10-03
+Last Updated: 2027-01-02
 
 Changelog:
 

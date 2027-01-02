@@ -540,6 +540,126 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.test.yml down -v
 
+  # Whole-directory security gate (2027-01). `backend-security` above runs a
+  # hand-picked list of files; 28 of the 40 files in apps/api/tests/security were
+  # run by NO PR workflow, so a security regression in one of them could only be
+  # found by whoever remembered to run it. This job runs the directory.
+  #
+  # Failures are reported, never hidden: every failure, error and skip lands in
+  # the check summary, and `security_suite_gate.py` fails the job on any failure
+  # that is not recorded in apps/api/tests/security/security_suite_baseline.json.
+  # The baseline only lists failures that already reproduce on
+  # integration/journey-v1; it is a ratchet (new failures block, stale entries are
+  # reported), not a mute button. No `continue-on-error` anywhere in this job.
+  backend-security-suite:
+    name: Backend Security Suite (whole tests/security directory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    needs: detect-changes
+    if: needs.detect-changes.outputs.backend == 'true'
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/c2pro_test
+      ENVIRONMENT: test
+      DEBUG: "true"
+      JWT_SECRET_KEY: test-secret-key-min-32-chars-required-for-testing-purposes-only
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      AUTH_BOOTSTRAP_ALLOW_FALLBACK_EMERGENCY: "true"
+      SUPABASE_URL: https://test.supabase.co
+      SUPABASE_ANON_KEY: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.test.mock
+      SUPABASE_SERVICE_ROLE_KEY: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.test.mock.service
+      ANTHROPIC_API_KEY: sk-ant-test-mock-key
+      REDIS_URL: redis://localhost:6379/0
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_PER_MINUTE: "100"
+      # Same loopback admin DSN the security lane uses: every catalog/RLS check
+      # in the directory reads it, so no DSN-gated test skips for want of it.
+      P0_SEC_ADMIN_DSN: postgresql://postgres:postgres@localhost:5433/postgres
+      P0_SEC_A_TEST_DSN: postgresql://postgres:postgres@localhost:5433/postgres
+      P0_SEC_B_TEST_DSN: postgresql://postgres:postgres@localhost:5433/postgres
+      P0_SEC_D_TEST_DSN: postgresql://postgres:postgres@localhost:5433/postgres
+      C2PRO_SECURITY_SUITE_REPORT: security-suite-report.json
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup backend environment
+        uses: ./.github/actions/setup-python-backend
+
+      - name: Bootstrap test infrastructure
+        run: C2PRO_REDIS_TEST_PORT=6379 python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db
+
+      # Runs the directory in one pass so a test cannot pass here and fail in a
+      # lane that only ever runs it alone. `--tb=short` keeps the log readable;
+      # the JSON report is what the gate reads.
+      # pytest's own exit code is NOT thrown away here, it is handed to the gate
+      # step, which is the only thing that decides pass/fail for this job:
+      #   0 or 1 -> adjudicated by the gate against the baseline (1 means "a test
+      #             failed", and the baseline says whether that failure is already
+      #             recorded); anything else -> the gate fails the job, because a
+      #             run that never executed must not pass.
+      # Without this split, one recorded pre-existing failure would fail the job
+      # on pytest's exit code and the baseline could never do its job.
+      - name: Run the whole security directory
+        working-directory: apps/api
+        env:
+          PYTHONPATH: scripts
+        run: |
+          set -o pipefail
+          set +e
+          python -m pytest tests/security \
+            -p pytest_security_suite_report \
+            --tb=short -q -ra --junit-xml=security-suite-results.xml \
+            | tee security-suite-pytest.log
+          PYTEST_EXIT_CODE="${PIPESTATUS[0]}"
+          echo "pytest exit code: $PYTEST_EXIT_CODE"
+          echo "$PYTEST_EXIT_CODE" > security-suite-exit-code.txt
+          exit 0
+
+      - name: Security suite gate (failures visible, new ones blocking)
+        if: always()
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          PYTEST_EXIT_CODE="$(cat security-suite-exit-code.txt 2>/dev/null || echo missing)"
+          echo "pytest exit code read by the gate: $PYTEST_EXIT_CODE"
+          python scripts/security_suite_gate.py \
+            --report security-suite-report.json \
+            --pytest-exit-code "$PYTEST_EXIT_CODE"
+
+      - name: Upload security suite evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-security-suite-results
+          path: |
+            apps/api/security-suite-report.json
+            apps/api/security-suite-results.xml
+            apps/api/security-suite-pytest.log
+            apps/api/security-suite-exit-code.txt
+          retention-days: 7
+
+      - name: Database logs on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.test.yml ps || true
+          docker compose -f docker-compose.test.yml logs postgres-test || true
+
+      - name: Cleanup
+        if: always()
+        run: docker compose -f docker-compose.test.yml down -v
+
   # Required gate (promoted from advisory 2026-07-16, TASK-DEV-004). The suite is
   # green on main (0 failed / 0 errors) after the tenant_id fixture, WBS nested-set,
   # alerts/langsmith router-contract, and datetime-tz repairs.
@@ -2092,6 +2212,7 @@ jobs:
       - backend-unit
       - backend-presidio-ner
       - backend-security
+      - backend-security-suite
       - backend-integration
       - backend-core
       - backend-coherence
@@ -2194,6 +2315,7 @@ jobs:
           RESULT_BACKEND_UNIT: ${{ needs.backend-unit.result }}
           RESULT_BACKEND_PRESIDIO_NER: ${{ needs.backend-presidio-ner.result }}
           RESULT_BACKEND_SECURITY: ${{ needs.backend-security.result }}
+          RESULT_BACKEND_SECURITY_SUITE: ${{ needs.backend-security-suite.result }}
           RESULT_BACKEND_MIGRATIONS: ${{ needs.backend-migrations.result }}
           RESULT_BACKEND_DOCKER_BUILD: ${{ needs.backend-docker-build.result }}
           RESULT_FRONTEND_QUALITY: ${{ needs.frontend-quality.result }}
@@ -2220,6 +2342,7 @@ jobs:
             "backend-unit:$RESULT_BACKEND_UNIT"
             "backend-presidio-ner:$RESULT_BACKEND_PRESIDIO_NER"
             "backend-security:$RESULT_BACKEND_SECURITY"
+            "backend-security-suite:$RESULT_BACKEND_SECURITY_SUITE"
             "backend-integration:$RESULT_BACKEND_INTEGRATION"
             "backend-core:$RESULT_BACKEND_CORE"
             "backend-coherence:$RESULT_BACKEND_COHERENCE"
