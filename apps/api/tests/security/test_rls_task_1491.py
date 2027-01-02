@@ -31,7 +31,6 @@ from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 from uuid import uuid4
 
-import asyncpg
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
@@ -64,8 +63,8 @@ def _maintenance_dsn(dsn: str) -> str:
     return urlunparse(urlparse(dsn)._replace(path="/postgres"))
 
 
-@pytest_asyncio.fixture(scope="module")
-async def raw_engine():
+@pytest.fixture(scope="module")
+def migrated_database() -> str:
     """A disposable database carrying exactly what the migrations produce.
 
     These ten checks read the catalog: which tables have RLS, which have
@@ -83,20 +82,20 @@ async def raw_engine():
     builds its own database and runs ``alembic upgrade head`` into it, which is
     the state these checks are about. It is dropped afterwards.
     """
+    import psycopg
+
     base = settings.database_url
-    if urlparse(base).hostname not in _LOOPBACK_HOSTS:
+    host = urlparse(base).hostname
+    if host not in _LOOPBACK_HOSTS:
         pytest.fail(
-            f"refusing to create a scratch database on {urlparse(base).hostname!r}: "
+            f"refusing to create a scratch database on {host!r}: "
             "this fixture only builds databases on a loopback PostgreSQL",
             pytrace=False,
         )
 
     name = f"c2pro_rls1491_{uuid4().hex[:8]}_test"
-    admin = await asyncpg.connect(_maintenance_dsn(base))
-    try:
-        await admin.execute(f'CREATE DATABASE "{name}"')
-    finally:
-        await admin.close()
+    with psycopg.connect(_maintenance_dsn(base), autocommit=True) as admin:
+        admin.execute(f'CREATE DATABASE "{name}"')
 
     scratch_dsn = urlunparse(urlparse(base)._replace(path=f"/{name}"))
     try:
@@ -114,21 +113,28 @@ async def raw_engine():
                 f"{upgrade.stdout[-2000:]}\n{upgrade.stderr[-2000:]}",
                 pytrace=False,
             )
-
-        engine = create_async_engine(
-            scratch_dsn.replace("postgresql://", "postgresql+asyncpg://"),
-            echo=False,
-        )
-        try:
-            yield engine
-        finally:
-            await engine.dispose()
+        yield scratch_dsn
     finally:
-        admin = await asyncpg.connect(_maintenance_dsn(base))
-        try:
-            await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        finally:
-            await admin.close()
+        with psycopg.connect(_maintenance_dsn(base), autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest_asyncio.fixture
+async def raw_engine(migrated_database: str):
+    """Async engine on the migrated scratch database.
+
+    Function-scoped on purpose: the engine's connections belong to the test's
+    own event loop, and only the (synchronous) database provisioning is shared
+    across the module.
+    """
+    engine = create_async_engine(
+        migrated_database.replace("postgresql://", "postgresql+asyncpg://"),
+        echo=False,
+    )
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
 
 
 @pytest_asyncio.fixture
