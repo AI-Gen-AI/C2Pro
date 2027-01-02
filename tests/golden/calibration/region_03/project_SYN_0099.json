@@ -1,0 +1,48 @@
+{
+  "project_metadata": {
+    "id": "SYN-0099",
+    "name": "Estación Transformadora Fuente Seca 99",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "en"
+  },
+  "input_documents": {
+    "contract_text": "SYNTHETIC WORKS CONTRACT. Project Estación Transformadora Fuente Seca 99 (Región Este). The contractor shall deliver the complete scope described in the tender documents. The contract price is 32,907,647.40 EUR excluding VAT. The execution period is 18 months from the signing of the site handover. Generated test document: it does not describe any real project.",
+    "risk_analysis_text": "SYNTHETIC RISK REPORT - Estación Transformadora Fuente Seca 99. Supply risks are identified that could extend the schedule to 27 months. The estimated cost overrun is 4,175,980.46 EUR.",
+    "budget_summary": {
+      "contract_total": 32907647.4,
+      "budget_total": 26984270.87,
+      "currency": "EUR",
+      "budget_gap_classification": "incoherence",
+      "budget_gap_reason": "Synthetic difference between contract and budget: contract and budget inconsistency.",
+      "total_value_usd": 10982319.19,
+      "contingency_usd": 15633456.62
+    }
+  },
+  "expected_output": {
+    "expert_score": 83,
+    "per_category_scores": {
+      "QUALITY": 79,
+      "TIME": 71,
+      "TECHNICAL": 94,
+      "SCOPE": 62,
+      "BUDGET": 76,
+      "LEGAL": 84
+    },
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-BUDG-02",
+        "severity": "critical",
+        "category": "BUDGET",
+        "description": "Synthetic inconsistency: the contract sets 18 months while the risk report extends the schedule to 27 months.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "32,907,647.40",
+          "other_value": "4,175,980.46"
+        },
+        "conflicting_elements": []
+      }
+    ]
+  }
+}

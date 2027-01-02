@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0009",
+    "name": "Parque Eólico Barranco Sur 09",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Barranco Sur 09 (Región Norte). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 14,548,298.12 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Barranco Sur 09. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 39 meses. El desvío de coste estimado es de 1,895,643.25 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 39
+    },
+    "budget_summary": {
+      "contract_total": 14548298.12,
+      "budget_total": 12220570.42,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 5721073.09
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 6499497.33
+        }
+      ],
+      "total_value": 12220570.42
+    }
+  },
+  "expected_output": {
+    "expert_score": 66,
+    "per_category_scores": {
+      "QUALITY": 70,
+      "TIME": 85,
+      "TECHNICAL": 67,
+      "SCOPE": 88,
+      "BUDGET": 65,
+      "LEGAL": 73
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Barranco Sur 09 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Norte"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Norte",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

@@ -1,0 +1,152 @@
+{
+  "project_metadata": {
+    "id": "SYN-0046",
+    "name": "Subestación 220 kV Valle Hondo 46",
+    "type": "Power Systems",
+    "complexity": "Medium",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Valle Hondo 46 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 39,009,006.14 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "delivery_date": "sintético delivery_date",
+      "commercial_lead_weeks": 8,
+      "key_events": [
+        "sintético key_events",
+        "sintético key_events"
+      ]
+    },
+    "budget_summary": {
+      "contract_total": 39009006.14,
+      "budget_total": 36668465.77,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 21272825.37
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 15395640.4
+        }
+      ],
+      "base_value_eur": 9016702.69,
+      "vat_included_eur": 17039757.86,
+      "tower_offer_eur": 14295218.75,
+      "alternative_tower_offer_eur": 15321190.44
+    }
+  },
+  "expected_output": {
+    "expert_score": 84,
+    "per_category_scores": {
+      "QUALITY": 60,
+      "TIME": 72,
+      "TECHNICAL": 86,
+      "SCOPE": 84,
+      "BUDGET": 62,
+      "LEGAL": 68
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Valle Hondo 46 según el pliego sintético.",
+        "metadata": {
+          "power_kw": 4
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 36
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-03",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 1 % del importe del contrato."
+      },
+      {
+        "clause_code": "CL-QUALITY-04",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Valle Hondo 46 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-LEGA-09",
+        "severity": "critical",
+        "category": "LEGAL",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 42 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "39,009,006.14",
+          "other_value": "5,433,954.56"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "42"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-09",
+        "severity": "warning",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 42 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "39,009,006.14",
+          "other_value": "5,433,954.56"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "42"
+          }
+        ]
+      }
+    ]
+  }
+}

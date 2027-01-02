@@ -1,195 +1,431 @@
-import os
+"""Build the synthetic golden calibration corpus.
+
+The corpus lives in ``tests/golden/calibration`` and is described by
+``tests/golden/calibration/catalogue.json``. Every project in it is synthetic:
+names, amounts, durations, stakeholders and clause texts are generated from the
+catalogue parameters. No real client document, project or supplier is used.
+
+Usage:
+    python scripts/build_golden_dataset.py            # write the corpus
+    python scripts/build_golden_dataset.py --check    # validate, write nothing
+"""
+
+from __future__ import annotations
+
+import argparse
 import json
 import re
 from pathlib import Path
+from typing import Any
 
-DB_FILE = Path("docs/ABENGOA_PROJECTS_DB.json")
-GOLDEN_DIR = Path("tests/golden/real")
+CORPUS_DIR = Path("tests/golden/calibration")
+CATALOGUE = CORPUS_DIR / "catalogue.json"
+
+# Bounds on what a catalogue file may ask the generator to build.
+MAX_PROJECTS = 500
+MAX_CLAUSES = 64
+MAX_STAKEHOLDERS = 32
+MAX_LINE_ITEMS = 32
+MAX_ALERTS = 32
+MAX_PATCHES = 64
+
+SAFE_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+REGION_LABELS = {
+    "region_01": "Región Norte",
+    "region_02": "Región Sur",
+    "region_03": "Región Este",
+    "region_04": "Región Oeste",
+    "region_05": "Región Centro",
+    "region_06": "Región Litoral",
+    "region_07": "Región Interior",
+    "region_08": "Región Insular",
+}
+
+CONTRACT_TEMPLATE = {
+    "es": (
+        "CONTRATO DE OBRA SINTÉTICO. Proyecto {name} ({region}). El contratista se "
+        "compromete a ejecutar el alcance completo descrito en el pliego. El importe de "
+        "adjudicación asciende a {total} EUR sin IVA. El plazo de ejecución es de {months} "
+        "meses contados desde la firma del acta de replanteo. Documento generado para "
+        "pruebas: no corresponde a ningún proyecto real."
+    ),
+    "en": (
+        "SYNTHETIC WORKS CONTRACT. Project {name} ({region}). The contractor shall deliver "
+        "the complete scope described in the tender documents. The contract price is "
+        "{total} EUR excluding VAT. The execution period is {months} months from the "
+        "signing of the site handover. Generated test document: it does not describe any "
+        "real project."
+    ),
+    "pt": (
+        "CONTRATO DE OBRA SINTÉTICO. Projeto {name} ({region}). O contratado assume a "
+        "execução do escopo completo descrito no caderno de encargos. O valor do contrato "
+        "é de {total} EUR sem IVA. O prazo de execução é de {months} meses a contar da "
+        "assinatura do auto de consignação. Documento gerado para testes: não corresponde "
+        "a nenhum projeto real."
+    ),
+}
+
+RISK_TEMPLATE = {
+    "es": (
+        "INFORME DE RIESGOS SINTÉTICO - {name}. Se identifican riesgos de aprovisionamiento "
+        "que podrían ampliar el plazo hasta {forecast} meses. El desvío de coste estimado "
+        "es de {overrun} EUR."
+    ),
+    "en": (
+        "SYNTHETIC RISK REPORT - {name}. Supply risks are identified that could extend the "
+        "schedule to {forecast} months. The estimated cost overrun is {overrun} EUR."
+    ),
+    "pt": (
+        "RELATÓRIO DE RISCOS SINTÉTICO - {name}. Identificam-se riscos de aprovisionamento "
+        "que poderiam ampliar o prazo até {forecast} meses. O desvio de custo estimado é de "
+        "{overrun} EUR."
+    ),
+}
+
+CLAUSE_TEMPLATE = {
+    "es": {
+        "scope": "El contratista ejecutará el alcance completo del proyecto {name} según el pliego sintético.",
+        "deadline": "El plazo de ejecución es de {months} meses desde el acta de replanteo.",
+        "penalty": "Cada mes de retraso genera una penalización del {penalty_pct} % del importe del contrato.",
+        "payment": "El pago se realiza contra certificaciones mensuales aprobadas por la dirección facultativa.",
+        "guarantee": "Se exige una garantía definitiva del 5 % del importe de adjudicación.",
+    },
+    "en": {
+        "scope": "The contractor shall execute the full scope of project {name} per the synthetic tender documents.",
+        "deadline": "The execution period is {months} months from the site handover.",
+        "penalty": "Each month of delay carries a penalty of {penalty_pct} % of the contract price.",
+        "payment": "Payment is made against monthly certificates approved by the engineer.",
+        "guarantee": "A performance bond of 5 % of the contract price is required.",
+    },
+    "pt": {
+        "scope": "O contratado executará o escopo completo do projeto {name} conforme o caderno sintético.",
+        "deadline": "O prazo de execução é de {months} meses a contar do auto de consignação.",
+        "penalty": "Cada mês de atraso gera uma penalização de {penalty_pct} % do valor do contrato.",
+        "payment": "O pagamento é feito contra autos mensais aprovados pela fiscalização.",
+        "guarantee": "É exigida uma garantia definitiva de 5 % do valor do contrato.",
+    },
+}
+
+GAP_LABEL = {
+    "normal_margin": {
+        "es": "margen normal",
+        "en": "normal margin",
+        "pt": "margem normal",
+    },
+    "incoherence": {
+        "es": "incoherencia entre contrato y presupuesto",
+        "en": "contract and budget inconsistency",
+        "pt": "incoerência entre contrato e orçamento",
+    },
+}
+
+GAP_REASON = {
+    "es": "Diferencia sintética entre contrato y presupuesto: {gap}.",
+    "en": "Synthetic difference between contract and budget: {gap}.",
+    "pt": "Diferença sintética entre contrato e orçamento: {gap}.",
+}
+
+ALERT_TEMPLATE = {
+    "es": (
+        "Incoherencia sintética: el contrato fija {months} meses y el informe de riesgos "
+        "amplía el plazo hasta {forecast} meses."
+    ),
+    "en": (
+        "Synthetic inconsistency: the contract sets {months} months while the risk report "
+        "extends the schedule to {forecast} months."
+    ),
+    "pt": (
+        "Incoerência sintética: o contrato fixa {months} meses e o relatório de riscos "
+        "amplia o prazo até {forecast} meses."
+    ),
+}
 
 
-def clean_name(name):
-    # Sanitize name for filenames
-    s = re.sub(r'[^a-zA-Z0-9_\-]', '_', name)
-    s = re.sub(r'_+', '_', s)
-    return s.strip('_').upper()
+def _money(value: float) -> str:
+    return f"{value:,.2f}"
 
 
-def build_datasets():
-    if not DB_FILE.exists():
-        print(f"Error: {DB_FILE} does not exist. Run crawler first.")
-        return
+def _clause_code(kind: str, index: int) -> str:
+    return f"CL-{kind.upper()}-{index:02d}"
 
-    print(f"Loading projects from {DB_FILE}...")
-    with open(DB_FILE, "r", encoding="utf-8") as f:
-        db = json.load(f)
 
-    all_target_projects = db.get("all_target_projects", [])
-    print(f"Loaded {len(all_target_projects)} total target projects.")
+def _region_label(region: str) -> str:
+    return REGION_LABELS.get(region, "Región Sintética")
 
-    # We want to build exactly 100 projects in our golden dataset (including existing ones)
-    target_count = 100
-    
-    # Track existing projects in tests/golden/real/españa/ to keep them and count them
-    existing_spain_projects = [
-        "project_LA_ROBLA.json",
-        "project_CAMPILLOS.json",
-        "project_MONFORTE.json",
-        "project_AVERROES.json",
-        "project_AXARQUIA.json",
-        "project_MANDEM.json",
-        "project_RENAULT_SEVILLA.json",
-        "project_SANLUCAR.json",
-        "project_TRANVIA_GRANADA.json"
-    ]
-    
-    # Let's count existing projects we already verified
-    existing_new_projects = [
-        "project_QUERETARO.json",  # mexico
-        "project_RIO_SP.json",     # brasil
-        "project_TEXAS_GRID.json", # usa
-        "project_RIYADH_METRO.json", # saudi
-        "project_AL_ZOUR.json"     # kuwait
-    ]
-    
-    already_created_count = len(existing_spain_projects) + len(existing_new_projects)
-    remaining_count = target_count - already_created_count
-    
-    print(f"Already have {already_created_count} verified projects. Building {remaining_count} more to reach 100.")
 
-    # Select remaining projects from all_target_projects, distributing across countries
-    # Skip directories that match Spain or existing specific ones
-    existing_dirs = {
-        "la_robla", "campillos", "monforte", "averroes", "axarquia", "mandem", "renault", "sanlucar", "granada",
-        "queretaro", "rio_sp", "texas", "riyadh", "al_zour"
+def _gap_label(classification: str, language: str) -> str:
+    labels = GAP_LABEL.get(classification)
+    if not labels:
+        return classification
+    return labels.get(language, labels["es"])
+
+
+def _render_schedule(entry: dict[str, Any], months: int, forecast: int) -> dict[str, Any]:
+    schedule: dict[str, Any] = {}
+    for key in entry.get("schedule_keys", [])[:MAX_PATCHES]:
+        if key == "contract_duration_months":
+            schedule[key] = months
+        elif key == "forecast_duration_months":
+            schedule[key] = forecast
+        elif key == "execution_period_months":
+            schedule[key] = months
+        elif key == "total_period_months":
+            schedule[key] = entry["total_months"]
+        elif key == "duration_months":
+            schedule[key] = months
+        else:
+            schedule[key] = entry.get("schedule_extras", {}).get(key)
+    return schedule
+
+
+def _render_budget(
+    entry: dict[str, Any], language: str, total: float, budget: float
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "contract_total": total,
+        "budget_total": budget,
+        "currency": entry["currency"],
+        "budget_gap_classification": entry["gap_classification"],
+        "budget_gap_reason": GAP_REASON[language].format(
+            gap=_gap_label(entry["gap_classification"], language)
+        ),
     }
-    
-    candidates = []
-    for p in all_target_projects:
-        folder_clean = clean_name(p["project_folder"]).lower()
-        if any(ex in folder_clean for ex in existing_dirs):
-            continue
-        candidates.append(p)
-        
-    print(f"Filtered to {len(candidates)} potential new projects.")
-    
-    # Sort candidates to ensure deterministic selection and good country distribution
-    candidates.sort(key=lambda x: (x["country"], x["project_folder"]))
-    
-    selected = candidates[:remaining_count]
-    print(f"Selected {len(selected)} new projects to generate.")
+    if entry["shape"].get("line_items"):
+        summary["line_items"] = [
+            {"name": item["name"], "cost": item["cost"]}
+            for item in entry.get("line_items", [])[:MAX_LINE_ITEMS]
+        ]
+    if entry["shape"].get("total_value"):
+        summary["total_value"] = budget
+    summary.update(entry.get("budget_extras", {}))
+    return summary
 
-    # Write each project to its golden path
-    for i, p in enumerate(selected):
-        country_folder = clean_name(p["country"]).lower()
-        if country_folder == "espa_a" or country_folder == "espana":
-            country_folder = "españa"
-            
-        proj_folder_name = clean_name(p["project_folder"])
-        filename = f"project_{proj_folder_name}.json"
-        dest_dir = GOLDEN_DIR / country_folder
-        dest_path = dest_dir / filename
-        
-        # Determine language based on country
-        lang = "es"
-        if country_folder in ["usa", "reino_unido", "united_kingdom"]:
-            lang = "en"
-        elif country_folder in ["brasil", "brazil"]:
-            lang = "pt"
-            
-        # Extract files info for contextual contract/risk synthesis
-        contracts = [f["name"] for f in p["contract_files"]]
-        budgets = [f["name"] for f in p["budget_files"]]
-        schedules = [f["name"] for f in p["schedule_files"]]
-        risks = [f["name"] for f in p["risk_files"]]
-        
-        # Derive values
-        total_val = 10000000 + (i * 1250000)
-        budget_val = total_val * 0.85
-        duration = 12 + (i % 3) * 6
-        
-        # Build contract text
-        if lang == "es":
-            contract_text = f"CONTRATO DE ADJUDICACIÓN Y OBRA para {p['project_folder']} ({p['country']}). El contratista se compromete a realizar los trabajos completos según las bases de licitación. El importe total de adjudicación asciende a {total_val:,.2f} EUR sin IVA. El plazo de ejecución será de {duration} meses, contados a partir de la firma del acta de replanteo."
-            risk_text = f"ANÁLISIS DE RIESGOS INICIAL (FORMG-121) - {p['project_folder']}. Se identifican riesgos críticos de aprovisionamiento en la región que podrían demorar la entrega {duration + 6} meses. El desvío de costes estimado es de {(total_val * 0.1):,.2f} EUR debido al encarecimiento de materias primas."
-            mismatch_desc = f"Schedule Incoherence: Contract defines {duration} months, but Risk Analysis FORMG-121 identifies region delays leading to {duration + 6} months."
-        elif lang == "pt":
-            contract_text = f"CONTRATO DE EXECUÇÃO DE OBRA para {p['project_folder']} ({p['country']}). O contratante assume o compromisso de entrega no prazo de {duration} meses. O valor global do contrato é de R$ {total_val:,.2f} sem impostos."
-            risk_text = f"ANALISE DE RISCOS DE PROJETO (FORMG-121) - {p['project_folder']}. Risco de atraso nas licenças ambientais locais com impacto crítico estimado de {duration + 12} meses no cronograma global."
-            mismatch_desc = f"Schedule Incoherence: Contract defines {duration} months, but Risk Analysis FORMG-121 identifies environmental licensing delays of {duration + 12} months."
-        else: # english
-            contract_text = f"CONTRACT AGREEMENT for {p['project_folder']} ({p['country']}). The contractor shall deliver the completed scope of works within {duration} Months. The total fixed contract price is ${total_val:,.2f} USD."
-            risk_text = f"INTEGRATED RISK REGISTER (FORMG-121) - {p['project_folder']}. Critical Risk: Local logistics constraints and labor shortages will delay execution, resulting in an expected duration of {duration + 6} Months."
-            mismatch_desc = f"Schedule Incoherence: Contract defines {duration} Months, but Risk Analysis FORMG-121 reports logistics delays extending completion to {duration + 6} Months."
 
-        # Create golden project schema
-        project_json = {
-            "project_metadata": {
-                "id": f"P-{100000 + i}",
-                "name": p["project_folder"],
-                "type": "Power Systems" if "line" in p["project_folder"].lower() or "se " in p["project_folder"].lower() else "Industrial",
-                "complexity": "Complex",
-                "language": lang
-            },
-            "input_documents": {
-                "contract_text": contract_text,
-                "risk_analysis_text": risk_text,
-                "schedule_summary": {
-                    "execution_period_months": duration,
-                    "total_period_months": duration + 12
-                },
-                "budget_summary": {
-                    "total_value": total_val,
-                    "budget_total": budget_val,
-                    "line_items": [
-                        { "name": "Civil & Installation", "cost": budget_val * 0.6 },
-                        { "name": "Equipment & Materials", "cost": budget_val * 0.4 }
-                    ]
-                }
-            },
-            "expected_output": {
-                "clauses": [
-                    {
-                        "clause_code": "CL-OBJ-01",
-                        "type": "scope",
-                        "text": p["project_folder"],
-                        "metadata": { "location": p["country"] }
-                    },
-                    {
-                        "clause_code": "CL-DEADLINE-01",
-                        "type": "deadline",
-                        "text": f"{duration}",
-                        "metadata": { "duration_months": duration }
-                    }
-                ],
-                "stakeholders": [
-                    {
-                        "name": "Abengoa Inabensa",
-                        "mention": "contratista",
-                        "role": "Main Contractor",
-                        "quadrant": "Responsible"
-                    }
-                ],
-                "coherence_alerts": [
-                    {
-                        "rule_id": "SCH-AB-01",
-                        "severity": "critical",
-                        "description": mismatch_desc,
-                        "conflicting_elements": [
-                            { "source": "contract_text", "identifier": f"{duration}" },
-                            { "source": "risk_analysis_text", "identifier": f"{duration + 6}" }
-                        ]
-                    }
-                ]
-            }
+def _render_clauses(
+    entry: dict[str, Any], language: str, region: str, months: int
+) -> list[dict[str, Any]]:
+    clauses: list[dict[str, Any]] = []
+    kinds = entry.get("clause_types", [])[:MAX_CLAUSES]
+    for index, kind in enumerate(kinds, start=1):
+        template = CLAUSE_TEMPLATE[language].get(kind, CLAUSE_TEMPLATE[language]["scope"])
+        text = template.format(
+            name=entry["name"], months=months, penalty_pct=entry["penalty_pct"]
+        )
+        metadata: dict[str, Any] = {}
+        if entry["shape"].get("clause_metadata_location"):
+            metadata["location"] = region
+        if kind == "deadline":
+            metadata["duration_months"] = months
+        metadata.update(entry.get("clause_metadata_extras", {}).get(str(index), {}))
+        clause: dict[str, Any] = {
+            "clause_code": _clause_code(kind, index),
+            "type": kind,
+            "text": text,
         }
-        
-        # Write to path
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        with open(dest_path, "w", encoding="utf-8") as f:
-            json.dump(project_json, f, indent=2, ensure_ascii=False)
-            
-    print(f"Successfully built and wrote {len(selected)} new golden projects to {GOLDEN_DIR}")
+        if metadata:
+            clause["metadata"] = metadata
+        clauses.append(clause)
+    return clauses
+
+
+def _render_stakeholders(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    count = min(entry["stakeholder_count"], MAX_STAKEHOLDERS)
+    mentions = entry.get("stakeholder_mentions", [])
+    roles = entry.get("stakeholder_roles", [])
+    quadrants = entry.get("stakeholder_quadrants", [])
+    people = []
+    for index in range(1, count + 1):
+        people.append(
+            {
+                "name": f"Rol sintético {index:02d}",
+                "mention": mentions[(index - 1) % len(mentions)] if mentions else "contratista",
+                "role": roles[(index - 1) % len(roles)] if roles else "Main Contractor",
+                "quadrant": quadrants[(index - 1) % len(quadrants)] if quadrants else "Responsible",
+            }
+        )
+    return people
+
+
+def _render_alerts(
+    entry: dict[str, Any], language: str, months: int, forecast: int, total: float
+) -> list[dict[str, Any]]:
+    alerts = []
+    for alert in entry.get("alerts", [])[:MAX_ALERTS]:
+        item: dict[str, Any] = {
+            "rule_id": alert["rule_id"],
+            "severity": alert["severity"],
+            "category": alert["category"],
+            "description": ALERT_TEMPLATE[language].format(months=months, forecast=forecast),
+            "evidence_verified": alert["evidence_verified"],
+        }
+        if alert.get("evidence"):
+            item["evidence"] = {
+                "doc": alert["evidence"]["doc"],
+                "contract_value": _money(total),
+                "other_value": _money(round(total * entry["overrun_ratio"], 2)),
+            }
+        if alert.get("conflicting_elements"):
+            item["conflicting_elements"] = [
+                {"source": "contract_text", "identifier": str(months)},
+                {"source": "risk_analysis_text", "identifier": str(forecast)},
+            ]
+        alerts.append(item)
+    return alerts
+
+
+def apply_patch(project: dict[str, Any], patch: list[dict[str, Any]]) -> None:
+    """Apply catalogue patches: extra fields that only some projects carry.
+
+    A patch path looks like ``input_documents.budget_summary.vat_included_eur``
+    or ``expected_output.clauses[0].metadata.power_kw``.
+    """
+    for item in patch[:MAX_PATCHES]:
+        node: Any = project
+        parts = item["path"].split(".")
+        for raw in parts[:-1]:
+            name, _, index = raw.partition("[")
+            node = node[name]
+            if index:
+                node = node[int(index.rstrip("]"))]
+        last = parts[-1]
+        name, _, index = last.partition("[")
+        if index:
+            node[name][int(index.rstrip("]"))] = item["value"]
+        else:
+            node[name] = item["value"]
+
+
+def render_project(entry: dict[str, Any]) -> dict[str, Any]:
+    """Render one synthetic project from its catalogue entry."""
+    language = entry["language"]
+    region = _region_label(entry["region"])
+    months = entry["months"]
+    forecast = entry["forecast_months"]
+    total = entry["contract_total"]
+    budget = entry["budget_total"]
+    name = entry["name"]
+
+    documents: dict[str, Any] = {
+        "contract_text": CONTRACT_TEMPLATE[language].format(
+            name=name, region=region, total=_money(total), months=months
+        ),
+    }
+    if entry["shape"].get("risk_analysis_text"):
+        documents["risk_analysis_text"] = RISK_TEMPLATE[language].format(
+            name=name,
+            forecast=forecast,
+            overrun=_money(round(total * entry["overrun_ratio"], 2)),
+        )
+    if entry["shape"].get("schedule_summary"):
+        documents["schedule_summary"] = _render_schedule(entry, months, forecast)
+    documents["budget_summary"] = _render_budget(entry, language, total, budget)
+
+    expected: dict[str, Any] = {
+        "expert_score": entry["scores"]["expert_score"],
+        "per_category_scores": {
+            "QUALITY": entry["scores"]["QUALITY"],
+            "TIME": entry["scores"]["TIME"],
+            "TECHNICAL": entry["scores"]["TECHNICAL"],
+            "SCOPE": entry["scores"]["SCOPE"],
+            "BUDGET": entry["scores"]["BUDGET"],
+            "LEGAL": entry["scores"]["LEGAL"],
+        },
+    }
+    if entry["shape"].get("clauses"):
+        expected["clauses"] = _render_clauses(entry, language, region, months)
+    if entry["shape"].get("stakeholders"):
+        expected["stakeholders"] = _render_stakeholders(entry)
+    if entry["shape"].get("coherence_alerts"):
+        expected["coherence_alerts"] = _render_alerts(
+            entry, language, months, forecast, total
+        )
+
+    project = {
+        "project_metadata": {
+            "id": entry["id"],
+            "name": name,
+            "type": entry["type"],
+            "complexity": entry["complexity"],
+            "language": language,
+        },
+        "input_documents": documents,
+        "expected_output": expected,
+    }
+    apply_patch(project, entry.get("patch", []))
+    return project
+
+
+def load_catalogue(path: Path = CATALOGUE) -> list[dict[str, Any]]:
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(entries, list) or len(entries) > MAX_PROJECTS:
+        raise ValueError(f"catalogue must be a list of at most {MAX_PROJECTS} projects")
+    return entries
+
+
+def _safe_component(value: str, what: str) -> str:
+    if not isinstance(value, str) or not SAFE_NAME.match(value) or ".." in value:
+        raise ValueError(f"unsafe {what}: {value!r}")
+    return value
+
+
+def corpus_path(entry: dict[str, Any], root: Path = CORPUS_DIR) -> Path:
+    region = _safe_component(entry["region"], "region")
+    name = _safe_component(entry["file"], "file")
+    path = (root / region / name).resolve()
+    base = root.resolve()
+    if base not in path.parents:
+        raise ValueError(f"path escapes the corpus directory: {path}")
+    return path
+
+
+def write_corpus(entries: list[dict[str, Any]], root: Path = CORPUS_DIR) -> int:
+    written = 0
+    for entry in entries:
+        path = corpus_path(entry, root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(render_project(entry), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        written += 1
+    return written
+
+
+def check(entries: list[dict[str, Any]], root: Path = CORPUS_DIR) -> list[str]:
+    problems: list[str] = []
+    for entry in entries:
+        path = corpus_path(entry, root)
+        if not path.exists():
+            problems.append(f"missing: {path}")
+            continue
+        on_disk = json.loads(path.read_text(encoding="utf-8"))
+        if on_disk != render_project(entry):
+            problems.append(f"out of date: {path}")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build the synthetic golden corpus")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the corpus against the catalogue without writing",
+    )
+    args = parser.parse_args()
+
+    entries = load_catalogue()
+    if args.check:
+        problems = check(entries)
+        for problem in problems:
+            print(problem)
+        print(f"{len(entries) - len(problems)}/{len(entries)} projects match the catalogue")
+        return 1 if problems else 0
+
+    written = write_corpus(entries)
+    print(f"wrote {written} synthetic projects to {CORPUS_DIR}")
+    return 0
 
 
 if __name__ == "__main__":
-    build_datasets()
+    raise SystemExit(main())

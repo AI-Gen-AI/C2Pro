@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0079",
+    "name": "Planta Desaladora Peña Alta 79",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Planta Desaladora Peña Alta 79 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 24,429,670.83 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Planta Desaladora Peña Alta 79. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 27 meses. El desvío de coste estimado es de 3,400,610.18 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 27
+    },
+    "budget_summary": {
+      "contract_total": 24429670.83,
+      "budget_total": 22719593.87,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 11068735.18
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 11650858.69
+        }
+      ],
+      "total_value": 22719593.87
+    }
+  },
+  "expected_output": {
+    "expert_score": 90,
+    "per_category_scores": {
+      "QUALITY": 88,
+      "TIME": 87,
+      "TECHNICAL": 94,
+      "SCOPE": 61,
+      "BUDGET": 93,
+      "LEGAL": 65
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Planta Desaladora Peña Alta 79 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Interior"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Interior",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0042",
+    "name": "Nave Industrial Bahía Nueva 42",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Nave Industrial Bahía Nueva 42 (Región Sur). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 24,265,088.96 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Nave Industrial Bahía Nueva 42. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 36 meses. El desvío de coste estimado es de 3,343,729.26 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 24265088.96,
+      "budget_total": 20867976.51,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 6631336.86
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 14236639.65
+        }
+      ],
+      "total_value": 20867976.51
+    }
+  },
+  "expected_output": {
+    "expert_score": 87,
+    "per_category_scores": {
+      "QUALITY": 74,
+      "TIME": 91,
+      "TECHNICAL": 68,
+      "SCOPE": 76,
+      "BUDGET": 89,
+      "LEGAL": 78
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Nave Industrial Bahía Nueva 42 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Sur"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Sur",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

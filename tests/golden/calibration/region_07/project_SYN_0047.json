@@ -1,0 +1,132 @@
+{
+  "project_metadata": {
+    "id": "SYN-0047",
+    "name": "Parque Eólico Río Turbio 47",
+    "type": "Infraestructura",
+    "complexity": "Medium",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Río Turbio 47 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 6,221,583.55 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "budget_summary": {
+      "contract_total": 6221583.55,
+      "budget_total": 5039482.68,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "total_investment_eur": 12,
+      "budget_total_eur": 425224.98,
+      "acquisition_cost_eur": 4,
+      "target_irr_project_pct": 5.84,
+      "target_irr_shareholder_pct": 3.58
+    }
+  },
+  "expected_output": {
+    "expert_score": 78,
+    "per_category_scores": {
+      "QUALITY": 73,
+      "TIME": 69,
+      "TECHNICAL": 62,
+      "SCOPE": 61,
+      "BUDGET": 80,
+      "LEGAL": 74
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Río Turbio 47 según el pliego sintético.",
+        "metadata": {
+          "power_kw": 4
+        }
+      },
+      {
+        "clause_code": "CL-SCOPE-02",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Río Turbio 47 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-QUALITY-03",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Río Turbio 47 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-SCOPE-04",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Río Turbio 47 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-BUDG-05",
+        "severity": "critical",
+        "category": "BUDGET",
+        "description": "Incoherencia sintética: el contrato fija 18 meses y el informe de riesgos amplía el plazo hasta 30 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "6,221,583.55",
+          "other_value": "527,590.29"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "18"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "30"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "warning",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 18 meses y el informe de riesgos amplía el plazo hasta 30 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "6,221,583.55",
+          "other_value": "527,590.29"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "18"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "30"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0087",
+    "name": "Parque Eólico Cerro Azul 87",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Cerro Azul 87 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 55,081,765.31 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Cerro Azul 87. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 36 meses. El desvío de coste estimado es de 3,106,611.56 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 55081765.31,
+      "budget_total": 49022771.13,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 20458303.2
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 28564467.93
+        }
+      ],
+      "total_value": 49022771.13
+    }
+  },
+  "expected_output": {
+    "expert_score": 65,
+    "per_category_scores": {
+      "QUALITY": 67,
+      "TIME": 80,
+      "TECHNICAL": 64,
+      "SCOPE": 60,
+      "BUDGET": 68,
+      "LEGAL": 77
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Cerro Azul 87 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Interior"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Interior",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

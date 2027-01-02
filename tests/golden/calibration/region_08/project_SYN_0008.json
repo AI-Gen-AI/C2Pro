@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0008",
+    "name": "Subestación 220 kV Peña Alta 08",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Peña Alta 08 (Región Insular). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 13,178,012.85 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Peña Alta 08. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 30 meses. El desvío de coste estimado es de 1,553,687.72 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 30
+    },
+    "budget_summary": {
+      "contract_total": 13178012.85,
+      "budget_total": 12123771.82,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 7465260.52
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 4658511.3
+        }
+      ],
+      "total_value": 12123771.82
+    }
+  },
+  "expected_output": {
+    "expert_score": 66,
+    "per_category_scores": {
+      "QUALITY": 70,
+      "TIME": 64,
+      "TECHNICAL": 71,
+      "SCOPE": 68,
+      "BUDGET": 64,
+      "LEGAL": 80
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Peña Alta 08 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Insular"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Insular",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

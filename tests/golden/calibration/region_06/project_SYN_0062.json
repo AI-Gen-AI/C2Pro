@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0062",
+    "name": "Subestación 220 kV Llano Verde 62",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Llano Verde 62 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 46,182,953.96 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Llano Verde 62. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 21 meses. El desvío de coste estimado es de 2,355,330.65 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 12,
+      "total_period_months": 24,
+      "contract_duration_months": 12,
+      "forecast_duration_months": 21
+    },
+    "budget_summary": {
+      "contract_total": 46182953.96,
+      "budget_total": 39717340.41,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 22510273.17
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 17207067.24
+        }
+      ],
+      "total_value": 39717340.41
+    }
+  },
+  "expected_output": {
+    "expert_score": 90,
+    "per_category_scores": {
+      "QUALITY": 70,
+      "TIME": 71,
+      "TECHNICAL": 72,
+      "SCOPE": 88,
+      "BUDGET": 89,
+      "LEGAL": 88
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Llano Verde 62 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

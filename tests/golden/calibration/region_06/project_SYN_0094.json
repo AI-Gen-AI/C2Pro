@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0094",
+    "name": "Planta de Biomasa Punta Larga 94",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Planta de Biomasa Punta Larga 94 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 4,361,320.85 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Planta de Biomasa Punta Larga 94. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 33 meses. El desvío de coste estimado es de 430,462.37 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 33
+    },
+    "budget_summary": {
+      "contract_total": 4361320.85,
+      "budget_total": 3619896.31,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 1801695.81
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 1818200.5
+        }
+      ],
+      "total_value": 3619896.31
+    }
+  },
+  "expected_output": {
+    "expert_score": 84,
+    "per_category_scores": {
+      "QUALITY": 85,
+      "TIME": 94,
+      "TECHNICAL": 86,
+      "SCOPE": 62,
+      "BUDGET": 87,
+      "LEGAL": 73
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Planta de Biomasa Punta Larga 94 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

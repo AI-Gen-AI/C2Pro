@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0011",
+    "name": "Subestación 220 kV Punta Larga 11",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "pt"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Projeto Subestación 220 kV Punta Larga 11 (Región Este). O contratado assume a execução do escopo completo descrito no caderno de encargos. O valor do contrato é de 22,406,680.43 EUR sem IVA. O prazo de execução é de 30 meses a contar da assinatura do auto de consignação. Documento gerado para testes: não corresponde a nenhum projeto real.",
+    "risk_analysis_text": "RELATÓRIO DE RISCOS SINTÉTICO - Subestación 220 kV Punta Larga 11. Identificam-se riscos de aprovisionamento que poderiam ampliar o prazo até 39 meses. O desvio de custo estimado é de 2,574,527.58 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 39
+    },
+    "budget_summary": {
+      "contract_total": 22406680.43,
+      "budget_total": 18373477.95,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferença sintética entre contrato e orçamento: margem normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 10132776.93
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 8240701.02
+        }
+      ],
+      "total_value": 18373477.95
+    }
+  },
+  "expected_output": {
+    "expert_score": 79,
+    "per_category_scores": {
+      "QUALITY": 83,
+      "TIME": 61,
+      "TECHNICAL": 81,
+      "SCOPE": 86,
+      "BUDGET": 84,
+      "LEGAL": 66
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "O contratado executará o escopo completo do projeto Subestación 220 kV Punta Larga 11 conforme o caderno sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "O prazo de execução é de 30 meses a contar do auto de consignação.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

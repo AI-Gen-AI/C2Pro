@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0075",
+    "name": "Estación Transformadora Salto Chico 75",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Estación Transformadora Salto Chico 75 (Región Este). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 52,129,035.94 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Estación Transformadora Salto Chico 75. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 21 meses. El desvío de coste estimado es de 3,325,832.49 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 21
+    },
+    "budget_summary": {
+      "contract_total": 52129035.94,
+      "budget_total": 47437422.71,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 21865391.1
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 25572031.61
+        }
+      ],
+      "total_value": 47437422.71
+    }
+  },
+  "expected_output": {
+    "expert_score": 72,
+    "per_category_scores": {
+      "QUALITY": 94,
+      "TIME": 78,
+      "TECHNICAL": 67,
+      "SCOPE": 87,
+      "BUDGET": 68,
+      "LEGAL": 78
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Estación Transformadora Salto Chico 75 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

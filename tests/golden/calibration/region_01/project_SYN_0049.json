@@ -1,0 +1,172 @@
+{
+  "project_metadata": {
+    "id": "SYN-0049",
+    "name": "Línea de Transporte Cerro Azul 49",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Línea de Transporte Cerro Azul 49 (Región Norte). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 30,519,583.64 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "duration_months": 36,
+      "supplier_milestones": {
+        "first_pump_expected": "sintético first_pump_expected",
+        "remaining_pumps_expected": "sintético remaining_pumps_expected",
+        "latest_accepted_date": "sintético latest_accepted_date"
+      },
+      "contract_duration_months": 36,
+      "forecast_duration_months": 48
+    },
+    "budget_summary": {
+      "contract_total": 30519583.64,
+      "budget_total": 28383212.79,
+      "currency": "EUR",
+      "budget_gap_classification": "incoherence",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: incoherencia entre contrato y presupuesto.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 28383212.79
+        }
+      ],
+      "tender_value_eur": 9333627.43,
+      "awarded_value_eur": 5259829.27,
+      "target_procurement_budget_eur": 10520507.87,
+      "socio_contract_eur": 2198872.02
+    }
+  },
+  "expected_output": {
+    "expert_score": 77,
+    "per_category_scores": {
+      "QUALITY": 74,
+      "TIME": 93,
+      "TECHNICAL": 68,
+      "SCOPE": 71,
+      "BUDGET": 60,
+      "LEGAL": 69
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Línea de Transporte Cerro Azul 49 según el pliego sintético.",
+        "metadata": {
+          "scope_type": "llave en mano"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 36
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-03",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 1 % del importe del contrato."
+      },
+      {
+        "clause_code": "CL-QUALITY-04",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Línea de Transporte Cerro Azul 49 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-TIME-01",
+        "severity": "critical",
+        "category": "TIME",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 48 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "30,519,583.64",
+          "other_value": "2,969,555.49"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "48"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-BUDG-07",
+        "severity": "warning",
+        "category": "BUDGET",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 48 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "30,519,583.64",
+          "other_value": "2,969,555.49"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "48"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-07",
+        "severity": "warning",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 48 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "30,519,583.64",
+          "other_value": "2,969,555.49"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "48"
+          }
+        ]
+      }
+    ]
+  }
+}

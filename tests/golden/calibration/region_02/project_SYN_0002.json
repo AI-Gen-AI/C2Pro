@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0002",
+    "name": "Subestación 220 kV Prado Largo 02",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Prado Largo 02 (Región Sur). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 42,316,451.37 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Prado Largo 02. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 27 meses. El desvío de coste estimado es de 5,187,996.94 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 27
+    },
+    "budget_summary": {
+      "contract_total": 42316451.37,
+      "budget_total": 37238477.21,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 15039963.57
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 22198513.64
+        }
+      ],
+      "total_value": 37238477.21
+    }
+  },
+  "expected_output": {
+    "expert_score": 88,
+    "per_category_scores": {
+      "QUALITY": 66,
+      "TIME": 68,
+      "TECHNICAL": 74,
+      "SCOPE": 91,
+      "BUDGET": 65,
+      "LEGAL": 86
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Prado Largo 02 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Sur"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Sur",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

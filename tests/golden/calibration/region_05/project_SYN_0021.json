@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0021",
+    "name": "Depósito Regulador Barranco Sur 21",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Depósito Regulador Barranco Sur 21 (Región Centro). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 7,336,344.65 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Depósito Regulador Barranco Sur 21. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 36 meses. El desvío de coste estimado es de 372,686.31 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 7336344.65,
+      "budget_total": 6529346.74,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 2747531.21
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 3781815.53
+        }
+      ],
+      "total_value": 6529346.74
+    }
+  },
+  "expected_output": {
+    "expert_score": 62,
+    "per_category_scores": {
+      "QUALITY": 64,
+      "TIME": 77,
+      "TECHNICAL": 69,
+      "SCOPE": 91,
+      "BUDGET": 90,
+      "LEGAL": 73
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Depósito Regulador Barranco Sur 21 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Centro"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Centro",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

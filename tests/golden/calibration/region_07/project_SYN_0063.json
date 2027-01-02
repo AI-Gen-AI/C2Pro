@@ -1,0 +1,173 @@
+{
+  "project_metadata": {
+    "id": "SYN-0063",
+    "name": "Edificio Técnico Cerro Azul 63",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Edificio Técnico Cerro Azul 63 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 7,930,275.98 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "critical_window": "sintético critical_window",
+      "delivery_targets": {
+        "transformer_1": "sintético transformer_1",
+        "transformer_2": "sintético transformer_2"
+      }
+    },
+    "budget_summary": {
+      "contract_total": 7930275.98,
+      "budget_total": 6978642.86,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 3080679.28
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 3897963.58
+        }
+      ],
+      "socio_order_total_eur": 4356677.26,
+      "advance_payment_without_bond_eur": 639313.28,
+      "temporary_rental_weekly_eur": 1057001.88,
+      "required_supplier_payment_eur": 3282933.0
+    }
+  },
+  "expected_output": {
+    "expert_score": 69,
+    "per_category_scores": {
+      "QUALITY": 79,
+      "TIME": 87,
+      "TECHNICAL": 61,
+      "SCOPE": 75,
+      "BUDGET": 78,
+      "LEGAL": 65
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-PENALTY-01",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 0.5 % del importe del contrato.",
+        "metadata": {
+          "weekly_penalty_pct": 4.87
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 12
+        }
+      },
+      {
+        "clause_code": "CL-SCOPE-03",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Cerro Azul 63 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-QUALITY-04",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Cerro Azul 63 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-TIME-08",
+        "severity": "critical",
+        "category": "TIME",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 18 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "7,930,275.98",
+          "other_value": "511,502.80"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "18"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-BUDG-08",
+        "severity": "critical",
+        "category": "BUDGET",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 18 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "7,930,275.98",
+          "other_value": "511,502.80"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "18"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-TECH-07",
+        "severity": "warning",
+        "category": "TECHNICAL",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 18 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "7,930,275.98",
+          "other_value": "511,502.80"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "18"
+          }
+        ]
+      }
+    ]
+  }
+}

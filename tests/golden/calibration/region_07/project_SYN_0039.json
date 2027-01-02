@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0039",
+    "name": "Edificio Técnico Valle Hondo 39",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Edificio Técnico Valle Hondo 39 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 41,408,572.33 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Edificio Técnico Valle Hondo 39. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 30 meses. El desvío de coste estimado es de 3,271,277.21 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 30
+    },
+    "budget_summary": {
+      "contract_total": 41408572.33,
+      "budget_total": 38509972.27,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 24741262.74
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 13768709.53
+        }
+      ],
+      "total_value": 38509972.27
+    }
+  },
+  "expected_output": {
+    "expert_score": 67,
+    "per_category_scores": {
+      "QUALITY": 74,
+      "TIME": 65,
+      "TECHNICAL": 95,
+      "SCOPE": 69,
+      "BUDGET": 67,
+      "LEGAL": 75
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Valle Hondo 39 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Interior"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Interior",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

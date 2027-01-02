@@ -1,0 +1,48 @@
+{
+  "project_metadata": {
+    "id": "SYN-0100",
+    "name": "Planta Desaladora Sierra Llana 100",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "en"
+  },
+  "input_documents": {
+    "contract_text": "SYNTHETIC WORKS CONTRACT. Project Planta Desaladora Sierra Llana 100 (Región Oeste). The contractor shall deliver the complete scope described in the tender documents. The contract price is 18,798,094.73 EUR excluding VAT. The execution period is 24 months from the signing of the site handover. Generated test document: it does not describe any real project.",
+    "risk_analysis_text": "SYNTHETIC RISK REPORT - Planta Desaladora Sierra Llana 100. Supply risks are identified that could extend the schedule to 36 months. The estimated cost overrun is 994,419.21 EUR.",
+    "budget_summary": {
+      "contract_total": 18798094.73,
+      "budget_total": 15226456.73,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Synthetic difference between contract and budget: normal margin.",
+      "total_value_usd": 2348982.47,
+      "budget_total_usd": 5468051.11
+    }
+  },
+  "expected_output": {
+    "expert_score": 68,
+    "per_category_scores": {
+      "QUALITY": 72,
+      "TIME": 81,
+      "TECHNICAL": 82,
+      "SCOPE": 61,
+      "BUDGET": 65,
+      "LEGAL": 66
+    },
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-TIME-07",
+        "severity": "critical",
+        "category": "TIME",
+        "description": "Synthetic inconsistency: the contract sets 24 months while the risk report extends the schedule to 36 months.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "18,798,094.73",
+          "other_value": "994,419.21"
+        },
+        "conflicting_elements": []
+      }
+    ]
+  }
+}

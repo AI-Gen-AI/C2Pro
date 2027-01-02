@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0027",
+    "name": "Depósito Regulador Cabo Roto 27",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Depósito Regulador Cabo Roto 27 (Región Este). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 44,314,734.54 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Depósito Regulador Cabo Roto 27. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 39 meses. El desvío de coste estimado es de 2,379,701.24 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 39
+    },
+    "budget_summary": {
+      "contract_total": 44314734.54,
+      "budget_total": 37224377.01,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 12372194.98
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 24852182.03
+        }
+      ],
+      "total_value": 37224377.01
+    }
+  },
+  "expected_output": {
+    "expert_score": 82,
+    "per_category_scores": {
+      "QUALITY": 80,
+      "TIME": 80,
+      "TECHNICAL": 68,
+      "SCOPE": 91,
+      "BUDGET": 93,
+      "LEGAL": 61
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Depósito Regulador Cabo Roto 27 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

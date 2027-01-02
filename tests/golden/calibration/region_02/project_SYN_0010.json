@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0010",
+    "name": "Nave Industrial Cerro Azul 10",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "pt"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Projeto Nave Industrial Cerro Azul 10 (Región Sur). O contratado assume a execução do escopo completo descrito no caderno de encargos. O valor do contrato é de 19,931,113.42 EUR sem IVA. O prazo de execução é de 12 meses a contar da assinatura do auto de consignação. Documento gerado para testes: não corresponde a nenhum projeto real.",
+    "risk_analysis_text": "RELATÓRIO DE RISCOS SINTÉTICO - Nave Industrial Cerro Azul 10. Identificam-se riscos de aprovisionamento que poderiam ampliar o prazo até 15 meses. O desvio de custo estimado é de 2,441,561.39 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 12,
+      "total_period_months": 24,
+      "contract_duration_months": 12,
+      "forecast_duration_months": 15
+    },
+    "budget_summary": {
+      "contract_total": 19931113.42,
+      "budget_total": 17738690.94,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferença sintética entre contrato e orçamento: margem normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 11188010.28
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 6550680.66
+        }
+      ],
+      "total_value": 17738690.94
+    }
+  },
+  "expected_output": {
+    "expert_score": 63,
+    "per_category_scores": {
+      "QUALITY": 60,
+      "TIME": 91,
+      "TECHNICAL": 89,
+      "SCOPE": 81,
+      "BUDGET": 83,
+      "LEGAL": 78
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "O contratado executará o escopo completo do projeto Nave Industrial Cerro Azul 10 conforme o caderno sintético.",
+        "metadata": {
+          "location": "Región Sur"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "O prazo de execução é de 12 meses a contar do auto de consignação.",
+        "metadata": {
+          "location": "Región Sur",
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

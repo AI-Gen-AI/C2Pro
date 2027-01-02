@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0030",
+    "name": "Subestación 220 kV Barranco Sur 30",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Barranco Sur 30 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 7,628,240.08 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Barranco Sur 30. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 33 meses. El desvío de coste estimado es de 967,260.84 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 33
+    },
+    "budget_summary": {
+      "contract_total": 7628240.08,
+      "budget_total": 6941698.47,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 3736501.2
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 3205197.27
+        }
+      ],
+      "total_value": 6941698.47
+    }
+  },
+  "expected_output": {
+    "expert_score": 94,
+    "per_category_scores": {
+      "QUALITY": 61,
+      "TIME": 80,
+      "TECHNICAL": 90,
+      "SCOPE": 92,
+      "BUDGET": 60,
+      "LEGAL": 75
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Barranco Sur 30 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

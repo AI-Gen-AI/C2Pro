@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0095",
+    "name": "Planta Desaladora Río Turbio 95",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Planta Desaladora Río Turbio 95 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 46,213,759.83 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Planta Desaladora Río Turbio 95. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 21 meses. El desvío de coste estimado es de 6,178,779.69 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 21
+    },
+    "budget_summary": {
+      "contract_total": 46213759.83,
+      "budget_total": 41592383.85,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 12845416.31
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 28746967.54
+        }
+      ],
+      "total_value": 41592383.85
+    }
+  },
+  "expected_output": {
+    "expert_score": 94,
+    "per_category_scores": {
+      "QUALITY": 69,
+      "TIME": 89,
+      "TECHNICAL": 81,
+      "SCOPE": 73,
+      "BUDGET": 87,
+      "LEGAL": 80
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Planta Desaladora Río Turbio 95 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Interior"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Interior",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

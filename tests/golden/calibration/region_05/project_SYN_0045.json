@@ -1,0 +1,124 @@
+{
+  "project_metadata": {
+    "id": "SYN-0045",
+    "name": "Subestación 220 kV Cerro Azul 45",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Cerro Azul 45 (Región Centro). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 11,911,517.08 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "warranty_period_months": 18,
+      "retention_return_f1": "sintético retention_return_f1",
+      "retention_return_f2": "sintético retention_return_f2",
+      "contract_duration_months": 24,
+      "forecast_duration_months": 30
+    },
+    "budget_summary": {
+      "contract_total": 11911517.08,
+      "budget_total": 11077710.88,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "contract_model": "llave en mano",
+      "gastos_generales_pct": 17.33,
+      "beneficio_industrial_pct": 4.66,
+      "safety_health_min_pct": 14.17,
+      "main_lots": [
+        "sintético main_lots",
+        "sintético main_lots"
+      ]
+    }
+  },
+  "expected_output": {
+    "expert_score": 71,
+    "per_category_scores": {
+      "QUALITY": 84,
+      "TIME": 90,
+      "TECHNICAL": 86,
+      "SCOPE": 66,
+      "BUDGET": 88,
+      "LEGAL": 94
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Cerro Azul 45 según el pliego sintético.",
+        "metadata": {
+          "scope_type": "llave en mano"
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-02",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 5 % del importe del contrato."
+      },
+      {
+        "clause_code": "CL-DEADLINE-03",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 24
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-04",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 5 % del importe del contrato."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-LEGA-02",
+        "severity": "high",
+        "category": "LEGAL",
+        "description": "Incoherencia sintética: el contrato fija 24 meses y el informe de riesgos amplía el plazo hasta 30 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "11,911,517.08",
+          "other_value": "701,588.36"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "24"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "30"
+          }
+        ]
+      }
+    ]
+  }
+}

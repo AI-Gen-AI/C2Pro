@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0031",
+    "name": "Subestación 220 kV Isla Menor 31",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Isla Menor 31 (Región Interior). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 33,041,162.55 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Isla Menor 31. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 36 meses. El desvío de coste estimado es de 1,959,340.94 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 33041162.55,
+      "budget_total": 27093753.29,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 14418667.63
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 12675085.66
+        }
+      ],
+      "total_value": 27093753.29
+    }
+  },
+  "expected_output": {
+    "expert_score": 65,
+    "per_category_scores": {
+      "QUALITY": 62,
+      "TIME": 84,
+      "TECHNICAL": 89,
+      "SCOPE": 89,
+      "BUDGET": 74,
+      "LEGAL": 78
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Isla Menor 31 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Interior"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Interior",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

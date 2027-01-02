@@ -1,0 +1,7980 @@
+[
+  {
+    "id": "SYN-0001",
+    "file": "project_SYN_0001.json",
+    "region": "region_01",
+    "name": "Parque Eólico Meseta Fría 01",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 44780663.28,
+    "budget_total": 38063563.79,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.087,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 83,
+      "QUALITY": 80,
+      "TIME": 76,
+      "TECHNICAL": 75,
+      "SCOPE": 61,
+      "BUDGET": 66,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20873615.01
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17189948.78
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0002",
+    "file": "project_SYN_0002.json",
+    "region": "region_02",
+    "name": "Subestación 220 kV Prado Largo 02",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 42316451.37,
+    "budget_total": 37238477.21,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.1226,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 88,
+      "QUALITY": 66,
+      "TIME": 68,
+      "TECHNICAL": 74,
+      "SCOPE": 91,
+      "BUDGET": 65,
+      "LEGAL": 86
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 15039963.57
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 22198513.64
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0003",
+    "file": "project_SYN_0003.json",
+    "region": "region_03",
+    "name": "Edificio Técnico Campo Liso 03",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 42335884.24,
+    "budget_total": 38525654.66,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 42,
+    "total_months": 48,
+    "overrun_ratio": 0.103,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 95,
+      "TIME": 66,
+      "TECHNICAL": 60,
+      "SCOPE": 86,
+      "BUDGET": 91,
+      "LEGAL": 84
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 13777061.57
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 24748593.09
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0004",
+    "file": "project_SYN_0004.json",
+    "region": "region_04",
+    "name": "Planta Desaladora Cabo Roto 04",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 8271300.37,
+    "budget_total": 7278744.33,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.0991,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 70,
+      "QUALITY": 90,
+      "TIME": 81,
+      "TECHNICAL": 93,
+      "SCOPE": 68,
+      "BUDGET": 92,
+      "LEGAL": 72
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 2617534.64
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 4661209.69
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0005",
+    "file": "project_SYN_0005.json",
+    "region": "region_05",
+    "name": "Hospital Comarcal Punta Larga 05",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 44567715.85,
+    "budget_total": 38328235.63,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 42,
+    "total_months": 48,
+    "overrun_ratio": 0.129,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 72,
+      "QUALITY": 67,
+      "TIME": 69,
+      "TECHNICAL": 86,
+      "SCOPE": 95,
+      "BUDGET": 82,
+      "LEGAL": 81
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20171070.55
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 18157165.08
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0006",
+    "file": "project_SYN_0006.json",
+    "region": "region_06",
+    "name": "Parque Eólico Barranco Sur 06",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 37964792.98,
+    "budget_total": 31510778.17,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.0666,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 75,
+      "QUALITY": 79,
+      "TIME": 86,
+      "TECHNICAL": 78,
+      "SCOPE": 61,
+      "BUDGET": 80,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14042967.95
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17467810.22
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0007",
+    "file": "project_SYN_0007.json",
+    "region": "region_07",
+    "name": "Estación Transformadora Salto Chico 07",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 31415174.64,
+    "budget_total": 29216112.42,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1406,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 87,
+      "QUALITY": 70,
+      "TIME": 80,
+      "TECHNICAL": 86,
+      "SCOPE": 62,
+      "BUDGET": 62,
+      "LEGAL": 73
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14586389.1
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 14629723.32
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0008",
+    "file": "project_SYN_0008.json",
+    "region": "region_08",
+    "name": "Subestación 220 kV Peña Alta 08",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 13178012.85,
+    "budget_total": 12123771.82,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1179,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 66,
+      "QUALITY": 70,
+      "TIME": 64,
+      "TECHNICAL": 71,
+      "SCOPE": 68,
+      "BUDGET": 64,
+      "LEGAL": 80
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 7465260.52
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 4658511.3
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0009",
+    "file": "project_SYN_0009.json",
+    "region": "region_01",
+    "name": "Parque Eólico Barranco Sur 09",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 14548298.12,
+    "budget_total": 12220570.42,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1303,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 66,
+      "QUALITY": 70,
+      "TIME": 85,
+      "TECHNICAL": 67,
+      "SCOPE": 88,
+      "BUDGET": 65,
+      "LEGAL": 73
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 5721073.09
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 6499497.33
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0010",
+    "file": "project_SYN_0010.json",
+    "region": "region_02",
+    "name": "Nave Industrial Cerro Azul 10",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 19931113.42,
+    "budget_total": 17738690.94,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.1225,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 60,
+      "TIME": 91,
+      "TECHNICAL": 89,
+      "SCOPE": 81,
+      "BUDGET": 83,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 11188010.28
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 6550680.66
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0011",
+    "file": "project_SYN_0011.json",
+    "region": "region_03",
+    "name": "Subestación 220 kV Punta Larga 11",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 22406680.43,
+    "budget_total": 18373477.95,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1149,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 79,
+      "QUALITY": 83,
+      "TIME": 61,
+      "TECHNICAL": 81,
+      "SCOPE": 86,
+      "BUDGET": 84,
+      "LEGAL": 66
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 10132776.93
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 8240701.02
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0012",
+    "file": "project_SYN_0012.json",
+    "region": "region_04",
+    "name": "Planta de Biomasa Llano Verde 12",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 58219892.23,
+    "budget_total": 52397903.01,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 18,
+    "total_months": 24,
+    "overrun_ratio": 0.0926,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 85,
+      "QUALITY": 68,
+      "TIME": 81,
+      "TECHNICAL": 88,
+      "SCOPE": 87,
+      "BUDGET": 82,
+      "LEGAL": 80
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 35977381.91
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 16420521.1
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0013",
+    "file": "project_SYN_0013.json",
+    "region": "region_05",
+    "name": "Edificio Técnico Prado Largo 13",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 15361599.62,
+    "budget_total": 13057359.68,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1153,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 79,
+      "QUALITY": 81,
+      "TIME": 77,
+      "TECHNICAL": 86,
+      "SCOPE": 61,
+      "BUDGET": 90,
+      "LEGAL": 74
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 7069901.67
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 5987458.01
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0014",
+    "file": "project_SYN_0014.json",
+    "region": "region_06",
+    "name": "Hospital Comarcal Monte Claro 14",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 5989481.82,
+    "budget_total": 5150954.37,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.0816,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 88,
+      "QUALITY": 78,
+      "TIME": 60,
+      "TECHNICAL": 93,
+      "SCOPE": 90,
+      "BUDGET": 64,
+      "LEGAL": 83
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1782884.62
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3368069.75
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0015",
+    "file": "project_SYN_0015.json",
+    "region": "region_07",
+    "name": "Hospital Comarcal Río Turbio 15",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 47160397.95,
+    "budget_total": 43859170.09,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 42,
+    "total_months": 42,
+    "overrun_ratio": 0.1021,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 85,
+      "QUALITY": 74,
+      "TIME": 70,
+      "TECHNICAL": 60,
+      "SCOPE": 94,
+      "BUDGET": 71,
+      "LEGAL": 68
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 25018379.7
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 18840790.39
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0016",
+    "file": "project_SYN_0016.json",
+    "region": "region_08",
+    "name": "Planta de Biomasa Ribera Baja 16",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "pt",
+    "contract_total": 50106924.91,
+    "budget_total": 43593024.67,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1171,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 85,
+      "QUALITY": 66,
+      "TIME": 69,
+      "TECHNICAL": 66,
+      "SCOPE": 83,
+      "BUDGET": 86,
+      "LEGAL": 67
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": false,
+      "stakeholders": false,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [],
+    "stakeholder_count": 0,
+    "stakeholder_mentions": [],
+    "stakeholder_roles": [],
+    "stakeholder_quadrants": [],
+    "alerts": [
+      {
+        "rule_id": "SYN-SCOP-04",
+        "severity": "critical",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": false
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_brl",
+        "value": 3472182.23
+      },
+      {
+        "path": "input_documents.budget_summary.budget_total_brl",
+        "value": 5413052.08
+      },
+      {
+        "path": "expected_output.coherence_alerts[0].conflicting_elements",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0017",
+    "file": "project_SYN_0017.json",
+    "region": "region_01",
+    "name": "Centro Logístico Río Turbio 17",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 17269018.22,
+    "budget_total": 14678665.49,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.1358,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 92,
+      "QUALITY": 95,
+      "TIME": 86,
+      "TECHNICAL": 88,
+      "SCOPE": 86,
+      "BUDGET": 75,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 6331166.89
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 8347498.6
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0018",
+    "file": "project_SYN_0018.json",
+    "region": "region_02",
+    "name": "Nave Industrial Monte Claro 18",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 6512544.42,
+    "budget_total": 5405411.87,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0994,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 86,
+      "TIME": 69,
+      "TECHNICAL": 65,
+      "SCOPE": 78,
+      "BUDGET": 78,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3356441.25
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 2048970.62
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0019",
+    "file": "project_SYN_0019.json",
+    "region": "region_03",
+    "name": "Edificio Técnico Alto Silo 19",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 4266474.37,
+    "budget_total": 3413179.5,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1183,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 92,
+      "QUALITY": 60,
+      "TIME": 83,
+      "TECHNICAL": 89,
+      "SCOPE": 65,
+      "BUDGET": 71,
+      "LEGAL": 86
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1547004.47
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 1866175.03
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0020",
+    "file": "project_SYN_0020.json",
+    "region": "region_04",
+    "name": "Parque Eólico Meseta Fría 20",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 40310664.25,
+    "budget_total": 36682704.47,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 48,
+    "total_months": 48,
+    "overrun_ratio": 0.1437,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 71,
+      "QUALITY": 67,
+      "TIME": 72,
+      "TECHNICAL": 81,
+      "SCOPE": 62,
+      "BUDGET": 70,
+      "LEGAL": 71
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 16838963.4
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 19843741.07
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0021",
+    "file": "project_SYN_0021.json",
+    "region": "region_05",
+    "name": "Depósito Regulador Barranco Sur 21",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 7336344.65,
+    "budget_total": 6529346.74,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.0508,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 62,
+      "QUALITY": 64,
+      "TIME": 77,
+      "TECHNICAL": 69,
+      "SCOPE": 91,
+      "BUDGET": 90,
+      "LEGAL": 73
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 2747531.21
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3781815.53
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0022",
+    "file": "project_SYN_0022.json",
+    "region": "region_06",
+    "name": "Depósito Regulador Barranco Sur 22",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 52557520.57,
+    "budget_total": 45725042.9,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 18,
+    "total_months": 24,
+    "overrun_ratio": 0.094,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 93,
+      "TIME": 90,
+      "TECHNICAL": 67,
+      "SCOPE": 84,
+      "BUDGET": 70,
+      "LEGAL": 64
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 18994743.08
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 26730299.82
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0023",
+    "file": "project_SYN_0023.json",
+    "region": "region_07",
+    "name": "Parque Eólico Río Turbio 23",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 56676648.0,
+    "budget_total": 51575749.68,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0803,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 74,
+      "QUALITY": 81,
+      "TIME": 77,
+      "TECHNICAL": 92,
+      "SCOPE": 64,
+      "BUDGET": 82,
+      "LEGAL": 74
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 34040813.97
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17534935.71
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0024",
+    "file": "project_SYN_0024.json",
+    "region": "region_08",
+    "name": "Estación Transformadora Sierra Llana 24",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 40460673.18,
+    "budget_total": 37628426.06,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.1048,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 79,
+      "TIME": 91,
+      "TECHNICAL": 70,
+      "SCOPE": 61,
+      "BUDGET": 62,
+      "LEGAL": 72
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 21447741.93
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 16180684.13
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0025",
+    "file": "project_SYN_0025.json",
+    "region": "region_01",
+    "name": "Edificio Técnico Río Turbio 25",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 59736327.2,
+    "budget_total": 52567967.94,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 33,
+    "total_months": 36,
+    "overrun_ratio": 0.0786,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 91,
+      "QUALITY": 69,
+      "TIME": 61,
+      "TECHNICAL": 78,
+      "SCOPE": 61,
+      "BUDGET": 76,
+      "LEGAL": 65
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 24382948.73
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 28185019.21
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0026",
+    "file": "project_SYN_0026.json",
+    "region": "region_02",
+    "name": "Hospital Comarcal Monte Claro 26",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 23182950.5,
+    "budget_total": 19937337.43,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.1333,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 68,
+      "QUALITY": 68,
+      "TIME": 65,
+      "TECHNICAL": 64,
+      "SCOPE": 74,
+      "BUDGET": 65,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 7899688.22
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 12037649.21
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0027",
+    "file": "project_SYN_0027.json",
+    "region": "region_03",
+    "name": "Depósito Regulador Cabo Roto 27",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 44314734.54,
+    "budget_total": 37224377.01,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 39,
+    "total_months": 48,
+    "overrun_ratio": 0.0537,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 82,
+      "QUALITY": 80,
+      "TIME": 80,
+      "TECHNICAL": 68,
+      "SCOPE": 91,
+      "BUDGET": 93,
+      "LEGAL": 61
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 12372194.98
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 24852182.03
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0028",
+    "file": "project_SYN_0028.json",
+    "region": "region_04",
+    "name": "Hospital Comarcal Fuente Seca 28",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 8662675.27,
+    "budget_total": 7536527.48,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1177,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 90,
+      "QUALITY": 90,
+      "TIME": 71,
+      "TECHNICAL": 94,
+      "SCOPE": 93,
+      "BUDGET": 84,
+      "LEGAL": 88
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4603828.73
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 2932698.75
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0029",
+    "file": "project_SYN_0029.json",
+    "region": "region_05",
+    "name": "Parque Eólico Cerro Azul 29",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 37962538.08,
+    "budget_total": 33407033.51,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 39,
+    "total_months": 48,
+    "overrun_ratio": 0.0861,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 93,
+      "TIME": 66,
+      "TECHNICAL": 83,
+      "SCOPE": 79,
+      "BUDGET": 82,
+      "LEGAL": 77
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14938056.04
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 18468977.47
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0030",
+    "file": "project_SYN_0030.json",
+    "region": "region_06",
+    "name": "Subestación 220 kV Barranco Sur 30",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 7628240.08,
+    "budget_total": 6941698.47,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 33,
+    "total_months": 36,
+    "overrun_ratio": 0.1268,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 61,
+      "TIME": 80,
+      "TECHNICAL": 90,
+      "SCOPE": 92,
+      "BUDGET": 60,
+      "LEGAL": 75
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3736501.2
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3205197.27
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0031",
+    "file": "project_SYN_0031.json",
+    "region": "region_07",
+    "name": "Subestación 220 kV Isla Menor 31",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 33041162.55,
+    "budget_total": 27093753.29,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.0593,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 65,
+      "QUALITY": 62,
+      "TIME": 84,
+      "TECHNICAL": 89,
+      "SCOPE": 89,
+      "BUDGET": 74,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14418667.63
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 12675085.66
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0032",
+    "file": "project_SYN_0032.json",
+    "region": "region_08",
+    "name": "Hospital Comarcal Salto Chico 32",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 36191819.61,
+    "budget_total": 29677292.08,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1464,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 81,
+      "QUALITY": 93,
+      "TIME": 77,
+      "TECHNICAL": 80,
+      "SCOPE": 70,
+      "BUDGET": 61,
+      "LEGAL": 95
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 17717363.69
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 11959928.39
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0033",
+    "file": "project_SYN_0033.json",
+    "region": "region_01",
+    "name": "Nave Industrial Río Turbio 33",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 42443680.09,
+    "budget_total": 34803817.67,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1248,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 62,
+      "TIME": 74,
+      "TECHNICAL": 72,
+      "SCOPE": 82,
+      "BUDGET": 84,
+      "LEGAL": 85
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 16908855.14
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17894962.53
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0034",
+    "file": "project_SYN_0034.json",
+    "region": "region_02",
+    "name": "Centro Logístico Cerro Azul 34",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 47747406.5,
+    "budget_total": 39152873.33,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.1453,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 83,
+      "TIME": 71,
+      "TECHNICAL": 72,
+      "SCOPE": 86,
+      "BUDGET": 71,
+      "LEGAL": 63
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14945168.98
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 24207704.35
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0035",
+    "file": "project_SYN_0035.json",
+    "region": "region_03",
+    "name": "Subestación 220 kV Ribera Baja 35",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 34981408.27,
+    "budget_total": 32532709.69,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 33,
+    "total_months": 36,
+    "overrun_ratio": 0.1296,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 65,
+      "TIME": 60,
+      "TECHNICAL": 85,
+      "SCOPE": 90,
+      "BUDGET": 65,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 11890196.58
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 20642513.11
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0036",
+    "file": "project_SYN_0036.json",
+    "region": "region_04",
+    "name": "Estación Transformadora Campo Liso 36",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 23584108.51,
+    "budget_total": 20282333.32,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 33,
+    "total_months": 42,
+    "overrun_ratio": 0.0694,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 83,
+      "QUALITY": 94,
+      "TIME": 69,
+      "TECHNICAL": 88,
+      "SCOPE": 90,
+      "BUDGET": 69,
+      "LEGAL": 82
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 10573049.88
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 9709283.44
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0037",
+    "file": "project_SYN_0037.json",
+    "region": "region_05",
+    "name": "Parque Eólico Barranco Sur 37",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 46360152.69,
+    "budget_total": 42187738.95,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.1149,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 78,
+      "TIME": 92,
+      "TECHNICAL": 60,
+      "SCOPE": 65,
+      "BUDGET": 64,
+      "LEGAL": 61
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 18677479.03
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23510259.92
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0038",
+    "file": "project_SYN_0038.json",
+    "region": "region_06",
+    "name": "Centro Logístico Fuente Seca 38",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 8468479.39,
+    "budget_total": 7282892.28,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 36,
+    "total_months": 42,
+    "overrun_ratio": 0.1378,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 74,
+      "QUALITY": 73,
+      "TIME": 94,
+      "TECHNICAL": 89,
+      "SCOPE": 67,
+      "BUDGET": 78,
+      "LEGAL": 77
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 2559991.05
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 4722901.23
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0039",
+    "file": "project_SYN_0039.json",
+    "region": "region_07",
+    "name": "Edificio Técnico Valle Hondo 39",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 41408572.33,
+    "budget_total": 38509972.27,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 30,
+    "total_months": 30,
+    "overrun_ratio": 0.079,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 67,
+      "QUALITY": 74,
+      "TIME": 65,
+      "TECHNICAL": 95,
+      "SCOPE": 69,
+      "BUDGET": 67,
+      "LEGAL": 75
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 24741262.74
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 13768709.53
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0040",
+    "file": "project_SYN_0040.json",
+    "region": "region_08",
+    "name": "Nave Industrial Monte Claro 40",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 4053241.01,
+    "budget_total": 3810046.55,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.0574,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 86,
+      "QUALITY": 78,
+      "TIME": 85,
+      "TECHNICAL": 94,
+      "SCOPE": 95,
+      "BUDGET": 76,
+      "LEGAL": 82
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1749690.16
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 2060356.39
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0041",
+    "file": "project_SYN_0041.json",
+    "region": "region_01",
+    "name": "Centro Logístico Llano Verde 41",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 29980795.92,
+    "budget_total": 24284444.7,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 33,
+    "total_months": 36,
+    "overrun_ratio": 0.0932,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 72,
+      "QUALITY": 80,
+      "TIME": 61,
+      "TECHNICAL": 69,
+      "SCOPE": 92,
+      "BUDGET": 72,
+      "LEGAL": 72
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14375772.7
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 9908672.0
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0042",
+    "file": "project_SYN_0042.json",
+    "region": "region_02",
+    "name": "Nave Industrial Bahía Nueva 42",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 24265088.96,
+    "budget_total": 20867976.51,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 36,
+    "total_months": 36,
+    "overrun_ratio": 0.1378,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 87,
+      "QUALITY": 74,
+      "TIME": 91,
+      "TECHNICAL": 68,
+      "SCOPE": 76,
+      "BUDGET": 89,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 6631336.86
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 14236639.65
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0043",
+    "file": "project_SYN_0043.json",
+    "region": "region_03",
+    "name": "Planta de Biomasa Vega Norte 43",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 37524968.66,
+    "budget_total": 31896223.36,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 18,
+    "total_months": 24,
+    "overrun_ratio": 0.0676,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 65,
+      "QUALITY": 95,
+      "TIME": 73,
+      "TECHNICAL": 61,
+      "SCOPE": 91,
+      "BUDGET": 90,
+      "LEGAL": 81
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 9868431.35
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 22027792.01
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0044",
+    "file": "project_SYN_0044.json",
+    "region": "region_04",
+    "name": "Edificio Técnico Río Turbio 44",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 2466427.38,
+    "budget_total": 2269113.19,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.1424,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 68,
+      "QUALITY": 75,
+      "TIME": 84,
+      "TECHNICAL": 77,
+      "SCOPE": 75,
+      "BUDGET": 60,
+      "LEGAL": 88
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1333595.15
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 935518.04
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0045",
+    "file": "project_SYN_0045.json",
+    "region": "region_05",
+    "name": "Subestación 220 kV Cerro Azul 45",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 11911517.08,
+    "budget_total": 11077710.88,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.0589,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 71,
+      "QUALITY": 84,
+      "TIME": 90,
+      "TECHNICAL": 86,
+      "SCOPE": 66,
+      "BUDGET": 88,
+      "LEGAL": 94
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": false,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "warranty_period_months",
+      "retention_return_f1",
+      "retention_return_f2",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {
+      "warranty_period_months": 18,
+      "retention_return_f1": "sintético retention_return_f1",
+      "retention_return_f2": "sintético retention_return_f2"
+    },
+    "line_items": [],
+    "clause_types": [
+      "scope",
+      "penalty",
+      "deadline",
+      "penalty"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-LEGA-02",
+        "severity": "high",
+        "category": "LEGAL",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.contract_model",
+        "value": "llave en mano"
+      },
+      {
+        "path": "input_documents.budget_summary.gastos_generales_pct",
+        "value": 17.33
+      },
+      {
+        "path": "input_documents.budget_summary.beneficio_industrial_pct",
+        "value": 4.66
+      },
+      {
+        "path": "input_documents.budget_summary.safety_health_min_pct",
+        "value": 14.17
+      },
+      {
+        "path": "input_documents.budget_summary.main_lots",
+        "value": [
+          "sintético main_lots",
+          "sintético main_lots"
+        ]
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "scope_type": "llave en mano"
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0046",
+    "file": "project_SYN_0046.json",
+    "region": "region_06",
+    "name": "Subestación 220 kV Valle Hondo 46",
+    "type": "Power Systems",
+    "complexity": "Medium",
+    "language": "es",
+    "contract_total": 39009006.14,
+    "budget_total": 36668465.77,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 42,
+    "total_months": 48,
+    "overrun_ratio": 0.1393,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 84,
+      "QUALITY": 60,
+      "TIME": 72,
+      "TECHNICAL": 86,
+      "SCOPE": 84,
+      "BUDGET": 62,
+      "LEGAL": 68
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "delivery_date",
+      "commercial_lead_weeks",
+      "key_events"
+    ],
+    "schedule_extras": {
+      "delivery_date": "sintético delivery_date",
+      "commercial_lead_weeks": 8,
+      "key_events": [
+        "sintético key_events",
+        "sintético key_events"
+      ]
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 21272825.37
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 15395640.4
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline",
+      "penalty",
+      "quality"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-LEGA-09",
+        "severity": "critical",
+        "category": "LEGAL",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-09",
+        "severity": "warning",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.base_value_eur",
+        "value": 9016702.69
+      },
+      {
+        "path": "input_documents.budget_summary.vat_included_eur",
+        "value": 17039757.86
+      },
+      {
+        "path": "input_documents.budget_summary.tower_offer_eur",
+        "value": 14295218.75
+      },
+      {
+        "path": "input_documents.budget_summary.alternative_tower_offer_eur",
+        "value": 15321190.44
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "power_kw": 4
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0047",
+    "file": "project_SYN_0047.json",
+    "region": "region_07",
+    "name": "Parque Eólico Río Turbio 47",
+    "type": "Infraestructura",
+    "complexity": "Medium",
+    "language": "es",
+    "contract_total": 6221583.55,
+    "budget_total": 5039482.68,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 30,
+    "total_months": 30,
+    "overrun_ratio": 0.0848,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 78,
+      "QUALITY": 73,
+      "TIME": 69,
+      "TECHNICAL": 62,
+      "SCOPE": 61,
+      "BUDGET": 80,
+      "LEGAL": 74
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [
+      "scope",
+      "scope",
+      "quality",
+      "scope"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-BUDG-05",
+        "severity": "critical",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "warning",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_investment_eur",
+        "value": 12
+      },
+      {
+        "path": "input_documents.budget_summary.budget_total_eur",
+        "value": 425224.98
+      },
+      {
+        "path": "input_documents.budget_summary.acquisition_cost_eur",
+        "value": 4
+      },
+      {
+        "path": "input_documents.budget_summary.target_irr_project_pct",
+        "value": 5.84
+      },
+      {
+        "path": "input_documents.budget_summary.target_irr_shareholder_pct",
+        "value": 3.58
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "power_kw": 4
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0048",
+    "file": "project_SYN_0048.json",
+    "region": "region_08",
+    "name": "Depósito Regulador Barranco Sur 48",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 5122818.07,
+    "budget_total": 4200710.82,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0575,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 80,
+      "QUALITY": 75,
+      "TIME": 81,
+      "TECHNICAL": 67,
+      "SCOPE": 78,
+      "BUDGET": 72,
+      "LEGAL": 83
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "maintenance_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {
+      "maintenance_period_months": 18
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 927883.99
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 1378589.61
+      },
+      {
+        "name": "Montaje electromecánico",
+        "cost": 795718.95
+      },
+      {
+        "name": "Puesta en marcha",
+        "cost": 1098518.27
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline",
+      "quality",
+      "penalty"
+    ],
+    "stakeholder_count": 3,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "critical",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_eur",
+        "value": 782454.54
+      },
+      {
+        "path": "input_documents.budget_summary.vat_included_eur",
+        "value": 1954738.13
+      },
+      {
+        "path": "input_documents.budget_summary.guarantee_eur",
+        "value": 2365201.81
+      },
+      {
+        "path": "input_documents.budget_summary.socio_sub_budget_total_eur",
+        "value": 2089910.56
+      },
+      {
+        "path": "input_documents.budget_summary.partner_shares",
+        "value": {
+          "socio": 9.67,
+          "material_sheet": 4.3
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0049",
+    "file": "project_SYN_0049.json",
+    "region": "region_01",
+    "name": "Línea de Transporte Cerro Azul 49",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 30519583.64,
+    "budget_total": 28383212.79,
+    "currency": "EUR",
+    "gap_classification": "incoherence",
+    "months": 36,
+    "forecast_months": 48,
+    "total_months": 48,
+    "overrun_ratio": 0.0973,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 77,
+      "QUALITY": 74,
+      "TIME": 93,
+      "TECHNICAL": 68,
+      "SCOPE": 71,
+      "BUDGET": 60,
+      "LEGAL": 69
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "duration_months",
+      "supplier_milestones",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {
+      "supplier_milestones": {
+        "first_pump_expected": "sintético first_pump_expected",
+        "remaining_pumps_expected": "sintético remaining_pumps_expected",
+        "latest_accepted_date": "sintético latest_accepted_date"
+      }
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 28383212.79
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline",
+      "penalty",
+      "quality"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-TIME-01",
+        "severity": "critical",
+        "category": "TIME",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-BUDG-07",
+        "severity": "warning",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-07",
+        "severity": "warning",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.tender_value_eur",
+        "value": 9333627.43
+      },
+      {
+        "path": "input_documents.budget_summary.awarded_value_eur",
+        "value": 5259829.27
+      },
+      {
+        "path": "input_documents.budget_summary.target_procurement_budget_eur",
+        "value": 10520507.87
+      },
+      {
+        "path": "input_documents.budget_summary.socio_contract_eur",
+        "value": 2198872.02
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "scope_type": "llave en mano"
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0050",
+    "file": "project_SYN_0050.json",
+    "region": "region_02",
+    "name": "Edificio Técnico Prado Largo 50",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 36132772.88,
+    "budget_total": 32519495.59,
+    "currency": "EUR",
+    "gap_classification": "incoherence",
+    "months": 12,
+    "forecast_months": 21,
+    "total_months": 24,
+    "overrun_ratio": 0.0535,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 87,
+      "QUALITY": 78,
+      "TIME": 89,
+      "TECHNICAL": 66,
+      "SCOPE": 73,
+      "BUDGET": 86,
+      "LEGAL": 71
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "start_date",
+      "tender_duration_months",
+      "internal_duration_months",
+      "duration_months",
+      "critical_constraints",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {
+      "start_date": "sintético start_date",
+      "tender_duration_months": 12,
+      "internal_duration_months": 18,
+      "critical_constraints": [
+        "sintético critical_constraints",
+        "sintético critical_constraints",
+        "sintético critical_constraints"
+      ]
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 16847274.93
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 15672220.66
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "quality",
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 3,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-BUDG-02",
+        "severity": "critical",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-03",
+        "severity": "warning",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-TIME-06",
+        "severity": "high",
+        "category": "TIME",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.tender_budget_pem",
+        "value": 74.7
+      },
+      {
+        "path": "input_documents.budget_summary.internal_cost_estimate",
+        "value": 14158089.8
+      },
+      {
+        "path": "input_documents.budget_summary.revenue_target",
+        "value": 97.7
+      },
+      {
+        "path": "input_documents.budget_summary.margin_percent",
+        "value": 38.29
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "catenary_type": "llave en mano",
+          "voltage": "sintético voltage"
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0051",
+    "file": "project_SYN_0051.json",
+    "region": "region_03",
+    "name": "Edificio Técnico Monte Claro 51",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 10084557.92,
+    "budget_total": 9176947.71,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.1305,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 91,
+      "QUALITY": 80,
+      "TIME": 72,
+      "TECHNICAL": 74,
+      "SCOPE": 61,
+      "BUDGET": 89,
+      "LEGAL": 88
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4974271.54
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 4202676.17
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0052",
+    "file": "project_SYN_0052.json",
+    "region": "region_04",
+    "name": "Planta Fotovoltaica Ribera Baja 52",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 10116963.29,
+    "budget_total": 8498249.16,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 21,
+    "total_months": 24,
+    "overrun_ratio": 0.0966,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 90,
+      "QUALITY": 82,
+      "TIME": 66,
+      "TECHNICAL": 76,
+      "SCOPE": 72,
+      "BUDGET": 62,
+      "LEGAL": 80
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4512261.42
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3985987.74
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0053",
+    "file": "project_SYN_0053.json",
+    "region": "region_05",
+    "name": "Planta de Biomasa Ribera Baja 53",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 47398132.4,
+    "budget_total": 40762393.86,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.0597,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 87,
+      "QUALITY": 95,
+      "TIME": 81,
+      "TECHNICAL": 68,
+      "SCOPE": 90,
+      "BUDGET": 67,
+      "LEGAL": 94
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 27887269.92
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 12875123.94
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0054",
+    "file": "project_SYN_0054.json",
+    "region": "region_06",
+    "name": "Nave Industrial Llano Verde 54",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 19732584.62,
+    "budget_total": 15786067.7,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.1407,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 83,
+      "TIME": 73,
+      "TECHNICAL": 89,
+      "SCOPE": 89,
+      "BUDGET": 93,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 8625251.79
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 7160815.91
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0055",
+    "file": "project_SYN_0055.json",
+    "region": "region_07",
+    "name": "Edificio Técnico Sierra Llana 55",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 43674281.04,
+    "budget_total": 37123138.88,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.1249,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 73,
+      "TIME": 93,
+      "TECHNICAL": 92,
+      "SCOPE": 60,
+      "BUDGET": 75,
+      "LEGAL": 80
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20925447.57
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 16197691.31
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0056",
+    "file": "project_SYN_0056.json",
+    "region": "region_08",
+    "name": "Depósito Regulador Cabo Roto 56",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 44183143.81,
+    "budget_total": 36672009.36,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.1282,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 93,
+      "TIME": 83,
+      "TECHNICAL": 71,
+      "SCOPE": 74,
+      "BUDGET": 90,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 18000801.34
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 18671208.02
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0057",
+    "file": "project_SYN_0057.json",
+    "region": "region_01",
+    "name": "Subestación 220 kV Llano Verde 57",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 34717450.72,
+    "budget_total": 30898531.14,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 36,
+    "total_months": 36,
+    "overrun_ratio": 0.1031,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 83,
+      "QUALITY": 68,
+      "TIME": 83,
+      "TECHNICAL": 93,
+      "SCOPE": 74,
+      "BUDGET": 85,
+      "LEGAL": 63
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20868057.27
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 10030473.87
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0058",
+    "file": "project_SYN_0058.json",
+    "region": "region_02",
+    "name": "Centro Logístico Llano Verde 58",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 36322178.35,
+    "budget_total": 34142847.65,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.0537,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 83,
+      "QUALITY": 71,
+      "TIME": 83,
+      "TECHNICAL": 72,
+      "SCOPE": 82,
+      "BUDGET": 85,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20480276.68
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 13662570.97
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0059",
+    "file": "project_SYN_0059.json",
+    "region": "region_03",
+    "name": "Planta Desaladora Barranco Sur 59",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 38432003.07,
+    "budget_total": 35741762.86,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 21,
+    "total_months": 24,
+    "overrun_ratio": 0.0946,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 68,
+      "QUALITY": 91,
+      "TIME": 79,
+      "TECHNICAL": 65,
+      "SCOPE": 82,
+      "BUDGET": 86,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 18814610.04
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 16927152.82
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0060",
+    "file": "project_SYN_0060.json",
+    "region": "region_04",
+    "name": "Centro Logístico Valle Hondo 60",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 16188720.47,
+    "budget_total": 12950976.38,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0739,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 77,
+      "TIME": 93,
+      "TECHNICAL": 75,
+      "SCOPE": 86,
+      "BUDGET": 63,
+      "LEGAL": 64
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3798946.81
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 9152029.57
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0061",
+    "file": "project_SYN_0061.json",
+    "region": "region_05",
+    "name": "Edificio Técnico Cabo Roto 61",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 41137270.7,
+    "budget_total": 36200798.22,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 27,
+    "total_months": 36,
+    "overrun_ratio": 0.1035,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 88,
+      "QUALITY": 88,
+      "TIME": 88,
+      "TECHNICAL": 73,
+      "SCOPE": 79,
+      "BUDGET": 65,
+      "LEGAL": 90
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 19618570.55
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 16582227.67
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0062",
+    "file": "project_SYN_0062.json",
+    "region": "region_06",
+    "name": "Subestación 220 kV Llano Verde 62",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 46182953.96,
+    "budget_total": 39717340.41,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 21,
+    "total_months": 24,
+    "overrun_ratio": 0.051,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 90,
+      "QUALITY": 70,
+      "TIME": 71,
+      "TECHNICAL": 72,
+      "SCOPE": 88,
+      "BUDGET": 89,
+      "LEGAL": 88
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 22510273.17
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17207067.24
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0063",
+    "file": "project_SYN_0063.json",
+    "region": "region_07",
+    "name": "Edificio Técnico Cerro Azul 63",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 7930275.98,
+    "budget_total": 6978642.86,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 18,
+    "total_months": 24,
+    "overrun_ratio": 0.0645,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 69,
+      "QUALITY": 79,
+      "TIME": 87,
+      "TECHNICAL": 61,
+      "SCOPE": 75,
+      "BUDGET": 78,
+      "LEGAL": 65
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "critical_window",
+      "delivery_targets"
+    ],
+    "schedule_extras": {
+      "critical_window": "sintético critical_window",
+      "delivery_targets": {
+        "transformer_1": "sintético transformer_1",
+        "transformer_2": "sintético transformer_2"
+      }
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3080679.28
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3897963.58
+      }
+    ],
+    "clause_types": [
+      "penalty",
+      "deadline",
+      "scope",
+      "quality"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-TIME-08",
+        "severity": "critical",
+        "category": "TIME",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-BUDG-08",
+        "severity": "critical",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-TECH-07",
+        "severity": "warning",
+        "category": "TECHNICAL",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.socio_order_total_eur",
+        "value": 4356677.26
+      },
+      {
+        "path": "input_documents.budget_summary.advance_payment_without_bond_eur",
+        "value": 639313.28
+      },
+      {
+        "path": "input_documents.budget_summary.temporary_rental_weekly_eur",
+        "value": 1057001.88
+      },
+      {
+        "path": "input_documents.budget_summary.required_supplier_payment_eur",
+        "value": 3282933.0
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "weekly_penalty_pct": 4.87
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0064",
+    "file": "project_SYN_0064.json",
+    "region": "region_08",
+    "name": "Planta Desaladora Llano Verde 64",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 29276328.79,
+    "budget_total": 23713826.32,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.1482,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 86,
+      "QUALITY": 92,
+      "TIME": 81,
+      "TECHNICAL": 89,
+      "SCOPE": 78,
+      "BUDGET": 67,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "key_deliveries"
+    ],
+    "schedule_extras": {
+      "key_deliveries": {
+        "inverter_ce1": "sintético inverter_ce1",
+        "bess_ce2_ce3": "sintético bess_ce2_ce3",
+        "modules_lot_1": "sintético modules_lot_1",
+        "modules_lot_2": "sintético modules_lot_2"
+      }
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 15117904.91
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 8595921.41
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline",
+      "penalty",
+      "quality"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-BUDG-08",
+        "severity": "critical",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-TIME-04",
+        "severity": "warning",
+        "category": "TIME",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.modules_total_eur",
+        "value": 14705505.67
+      },
+      {
+        "path": "input_documents.budget_summary.socio_package_eur",
+        "value": 5356254.78
+      },
+      {
+        "path": "input_documents.budget_summary.initial_module_request_eur",
+        "value": 15944595.38
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "delivery_term": "sintético delivery_term"
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0065",
+    "file": "project_SYN_0065.json",
+    "region": "region_01",
+    "name": "Centro Logístico Ribera Baja 65",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 19656308.42,
+    "budget_total": 17887240.66,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.1169,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 88,
+      "TIME": 62,
+      "TECHNICAL": 64,
+      "SCOPE": 70,
+      "BUDGET": 66,
+      "LEGAL": 79
+    },
+    "shape": {
+      "risk_analysis_text": false,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": false,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [
+      "lead_times"
+    ],
+    "schedule_extras": {
+      "lead_times": {
+        "contact_wire_weeks": 2,
+        "battery_chargers_weeks": "sintético battery_chargers_weeks",
+        "rectifiers_weeks": "sintético rectifiers_weeks"
+      }
+    },
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 5761454.5
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 12125786.16
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "quality",
+      "deadline",
+      "scope"
+    ],
+    "stakeholder_count": 4,
+    "stakeholder_mentions": [
+      "contratista",
+      "propiedad",
+      "proveedor",
+      "dirección facultativa"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor",
+      "Client / Owner",
+      "Supplier",
+      "Dirección facultativa"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible",
+      "Accountable",
+      "Consulted",
+      "Informed"
+    ],
+    "alerts": [
+      {
+        "rule_id": "SYN-SCOP-05",
+        "severity": "critical",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-01",
+        "severity": "critical",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      },
+      {
+        "rule_id": "SYN-SCOP-01",
+        "severity": "warning",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": true
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.contact_wire_material_eur",
+        "value": 7230591.96
+      },
+      {
+        "path": "input_documents.budget_summary.rectifiers_total_equivalent_eur",
+        "value": 2714302.26
+      },
+      {
+        "path": "input_documents.budget_summary.tendido_cable_reference_eur",
+        "value": 10124813.67
+      },
+      {
+        "path": "input_documents.budget_summary.cash_flow_december_eur",
+        "value": 3529360.86
+      },
+      {
+        "path": "expected_output.clauses[0].metadata",
+        "value": {
+          "approved_equipment": "sintético approved_equipment"
+        }
+      }
+    ]
+  },
+  {
+    "id": "SYN-0066",
+    "file": "project_SYN_0066.json",
+    "region": "region_02",
+    "name": "Hospital Comarcal Valle Hondo 66",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 39253844.97,
+    "budget_total": 32973229.77,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.0508,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 88,
+      "TIME": 82,
+      "TECHNICAL": 88,
+      "SCOPE": 81,
+      "BUDGET": 88,
+      "LEGAL": 72
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14327491.56
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 18645738.21
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0067",
+    "file": "project_SYN_0067.json",
+    "region": "region_03",
+    "name": "Centro Logístico Río Turbio 67",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 8939619.38,
+    "budget_total": 7866865.05,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 42,
+    "total_months": 48,
+    "overrun_ratio": 0.1468,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 74,
+      "TIME": 86,
+      "TECHNICAL": 60,
+      "SCOPE": 72,
+      "BUDGET": 60,
+      "LEGAL": 95
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4159683.2
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3707181.85
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0068",
+    "file": "project_SYN_0068.json",
+    "region": "region_04",
+    "name": "Centro Logístico Punta Larga 68",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 17974075.89,
+    "budget_total": 15637446.02,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 42,
+    "total_months": 42,
+    "overrun_ratio": 0.111,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 75,
+      "QUALITY": 85,
+      "TIME": 69,
+      "TECHNICAL": 68,
+      "SCOPE": 81,
+      "BUDGET": 60,
+      "LEGAL": 82
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 5099495.95
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 10537950.07
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0069",
+    "file": "project_SYN_0069.json",
+    "region": "region_05",
+    "name": "Parque Eólico Llano Verde 69",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 17234049.55,
+    "budget_total": 14993623.11,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.0508,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 62,
+      "QUALITY": 87,
+      "TIME": 64,
+      "TECHNICAL": 72,
+      "SCOPE": 85,
+      "BUDGET": 82,
+      "LEGAL": 75
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 10056935.16
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 4936687.95
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0070",
+    "file": "project_SYN_0070.json",
+    "region": "region_06",
+    "name": "Centro Logístico Peña Alta 70",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 31641894.81,
+    "budget_total": 27844867.43,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.1143,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 82,
+      "QUALITY": 88,
+      "TIME": 64,
+      "TECHNICAL": 94,
+      "SCOPE": 81,
+      "BUDGET": 92,
+      "LEGAL": 64
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 12713789.05
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 15131078.38
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0071",
+    "file": "project_SYN_0071.json",
+    "region": "region_07",
+    "name": "Hospital Comarcal Peña Alta 71",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 54302275.66,
+    "budget_total": 48872048.09,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 48,
+    "total_months": 48,
+    "overrun_ratio": 0.0776,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 69,
+      "QUALITY": 94,
+      "TIME": 79,
+      "TECHNICAL": 92,
+      "SCOPE": 70,
+      "BUDGET": 77,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 25173484.35
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23698563.74
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0072",
+    "file": "project_SYN_0072.json",
+    "region": "region_08",
+    "name": "Planta de Biomasa Ribera Baja 72",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 14306802.54,
+    "budget_total": 13162258.34,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.0907,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 73,
+      "QUALITY": 81,
+      "TIME": 77,
+      "TECHNICAL": 91,
+      "SCOPE": 77,
+      "BUDGET": 76,
+      "LEGAL": 89
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 6039195.87
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 7123062.47
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0073",
+    "file": "project_SYN_0073.json",
+    "region": "region_01",
+    "name": "Línea de Transporte Monte Claro 73",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 5642497.73,
+    "budget_total": 5134672.93,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1016,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 80,
+      "QUALITY": 61,
+      "TIME": 84,
+      "TECHNICAL": 70,
+      "SCOPE": 95,
+      "BUDGET": 65,
+      "LEGAL": 69
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 2736253.52
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 2398419.41
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0074",
+    "file": "project_SYN_0074.json",
+    "region": "region_02",
+    "name": "Hospital Comarcal Cerro Azul 74",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 47348367.33,
+    "budget_total": 42613530.6,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 27,
+    "total_months": 36,
+    "overrun_ratio": 0.0799,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 92,
+      "QUALITY": 69,
+      "TIME": 82,
+      "TECHNICAL": 62,
+      "SCOPE": 73,
+      "BUDGET": 95,
+      "LEGAL": 75
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14779273.75
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 27834256.85
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0075",
+    "file": "project_SYN_0075.json",
+    "region": "region_03",
+    "name": "Estación Transformadora Salto Chico 75",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 52129035.94,
+    "budget_total": 47437422.71,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.0638,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 72,
+      "QUALITY": 94,
+      "TIME": 78,
+      "TECHNICAL": 67,
+      "SCOPE": 87,
+      "BUDGET": 68,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 21865391.1
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 25572031.61
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0076",
+    "file": "project_SYN_0076.json",
+    "region": "region_04",
+    "name": "Centro Logístico Sierra Llana 76",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 3664382.39,
+    "budget_total": 3004793.56,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 30,
+    "total_months": 30,
+    "overrun_ratio": 0.1071,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 77,
+      "QUALITY": 83,
+      "TIME": 69,
+      "TECHNICAL": 72,
+      "SCOPE": 93,
+      "BUDGET": 83,
+      "LEGAL": 90
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1361008.97
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 1643784.59
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0077",
+    "file": "project_SYN_0077.json",
+    "region": "region_05",
+    "name": "Planta de Biomasa Prado Largo 77",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 27576062.96,
+    "budget_total": 22060850.37,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0662,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 86,
+      "QUALITY": 94,
+      "TIME": 76,
+      "TECHNICAL": 67,
+      "SCOPE": 66,
+      "BUDGET": 83,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 9161700.52
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 12899149.85
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0078",
+    "file": "project_SYN_0078.json",
+    "region": "region_06",
+    "name": "Estación Transformadora Ribera Baja 78",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 55611007.63,
+    "budget_total": 46157136.33,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 27,
+    "total_months": 36,
+    "overrun_ratio": 0.1145,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 89,
+      "QUALITY": 84,
+      "TIME": 77,
+      "TECHNICAL": 95,
+      "SCOPE": 91,
+      "BUDGET": 84,
+      "LEGAL": 60
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 22937402.57
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23219733.76
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0079",
+    "file": "project_SYN_0079.json",
+    "region": "region_07",
+    "name": "Planta Desaladora Peña Alta 79",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 24429670.83,
+    "budget_total": 22719593.87,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.1392,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 90,
+      "QUALITY": 88,
+      "TIME": 87,
+      "TECHNICAL": 94,
+      "SCOPE": 61,
+      "BUDGET": 93,
+      "LEGAL": 65
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 11068735.18
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 11650858.69
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0080",
+    "file": "project_SYN_0080.json",
+    "region": "region_08",
+    "name": "Subestación 220 kV Punta Larga 80",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 40557764.35,
+    "budget_total": 34068522.05,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 33,
+    "total_months": 42,
+    "overrun_ratio": 0.1225,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 86,
+      "QUALITY": 81,
+      "TIME": 63,
+      "TECHNICAL": 65,
+      "SCOPE": 62,
+      "BUDGET": 63,
+      "LEGAL": 72
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 11035512.09
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23033009.96
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0081",
+    "file": "project_SYN_0081.json",
+    "region": "region_01",
+    "name": "Línea de Transporte Monte Claro 81",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 52997790.73,
+    "budget_total": 46108077.94,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 24,
+    "total_months": 24,
+    "overrun_ratio": 0.1119,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 70,
+      "QUALITY": 67,
+      "TIME": 66,
+      "TECHNICAL": 82,
+      "SCOPE": 75,
+      "BUDGET": 90,
+      "LEGAL": 69
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 22435852.46
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23672225.48
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0082",
+    "file": "project_SYN_0082.json",
+    "region": "region_02",
+    "name": "Subestación 220 kV Sierra Llana 82",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 40529349.59,
+    "budget_total": 37692295.12,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 24,
+    "total_months": 24,
+    "overrun_ratio": 0.1318,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 73,
+      "QUALITY": 91,
+      "TIME": 61,
+      "TECHNICAL": 84,
+      "SCOPE": 60,
+      "BUDGET": 75,
+      "LEGAL": 73
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 19821850.66
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 17870444.46
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0083",
+    "file": "project_SYN_0083.json",
+    "region": "region_03",
+    "name": "Nave Industrial Llano Verde 83",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "en",
+    "contract_total": 27007727.48,
+    "budget_total": 24847109.28,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.0848,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 63,
+      "QUALITY": 80,
+      "TIME": 92,
+      "TECHNICAL": 74,
+      "SCOPE": 68,
+      "BUDGET": 70,
+      "LEGAL": 81
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": false,
+      "stakeholders": false,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [],
+    "stakeholder_count": 0,
+    "stakeholder_mentions": [],
+    "stakeholder_roles": [],
+    "stakeholder_quadrants": [],
+    "alerts": [
+      {
+        "rule_id": "SYN-LEGA-04",
+        "severity": "critical",
+        "category": "LEGAL",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": false
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_kwd",
+        "value": 6212575.74
+      },
+      {
+        "path": "input_documents.budget_summary.budget_total_kwd",
+        "value": 4479766.14
+      },
+      {
+        "path": "expected_output.coherence_alerts[0].conflicting_elements",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0084",
+    "file": "project_SYN_0084.json",
+    "region": "region_04",
+    "name": "Planta Desaladora Valle Hondo 84",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 34205444.26,
+    "budget_total": 29758736.51,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 39,
+    "total_months": 42,
+    "overrun_ratio": 0.1158,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 77,
+      "QUALITY": 68,
+      "TIME": 88,
+      "TECHNICAL": 82,
+      "SCOPE": 87,
+      "BUDGET": 93,
+      "LEGAL": 60
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 14920727.02
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 14838009.49
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0085",
+    "file": "project_SYN_0085.json",
+    "region": "region_05",
+    "name": "Depósito Regulador Meseta Fría 85",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 16569615.45,
+    "budget_total": 13752780.82,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.0892,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 80,
+      "TIME": 74,
+      "TECHNICAL": 74,
+      "SCOPE": 78,
+      "BUDGET": 93,
+      "LEGAL": 92
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 6527550.25
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 7225230.57
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0086",
+    "file": "project_SYN_0086.json",
+    "region": "region_06",
+    "name": "Depósito Regulador Llano Verde 86",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 55643044.57,
+    "budget_total": 47853018.33,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 36,
+    "forecast_months": 45,
+    "total_months": 48,
+    "overrun_ratio": 0.0681,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 92,
+      "QUALITY": 73,
+      "TIME": 77,
+      "TECHNICAL": 88,
+      "SCOPE": 65,
+      "BUDGET": 60,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 24392767.43
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 23460250.9
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0087",
+    "file": "project_SYN_0087.json",
+    "region": "region_07",
+    "name": "Parque Eólico Cerro Azul 87",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 55081765.31,
+    "budget_total": 49022771.13,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 36,
+    "total_months": 36,
+    "overrun_ratio": 0.0564,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 65,
+      "QUALITY": 67,
+      "TIME": 80,
+      "TECHNICAL": 64,
+      "SCOPE": 60,
+      "BUDGET": 68,
+      "LEGAL": 77
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 20458303.2
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 28564467.93
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0088",
+    "file": "project_SYN_0088.json",
+    "region": "region_08",
+    "name": "Planta de Biomasa Salto Chico 88",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 47500863.5,
+    "budget_total": 38000690.8,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 33,
+    "total_months": 42,
+    "overrun_ratio": 0.121,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 93,
+      "QUALITY": 87,
+      "TIME": 85,
+      "TECHNICAL": 69,
+      "SCOPE": 80,
+      "BUDGET": 86,
+      "LEGAL": 87
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 15967300.91
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 22033389.89
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0089",
+    "file": "project_SYN_0089.json",
+    "region": "region_01",
+    "name": "Subestación 220 kV Vega Norte 89",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 28459714.03,
+    "budget_total": 25613742.63,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 15,
+    "total_months": 24,
+    "overrun_ratio": 0.1166,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 64,
+      "QUALITY": 74,
+      "TIME": 91,
+      "TECHNICAL": 84,
+      "SCOPE": 83,
+      "BUDGET": 80,
+      "LEGAL": 78
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 13662560.3
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 11951182.33
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0090",
+    "file": "project_SYN_0090.json",
+    "region": "region_02",
+    "name": "Subestación 220 kV Isla Menor 90",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 12711005.92,
+    "budget_total": 11312795.27,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1398,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 89,
+      "QUALITY": 79,
+      "TIME": 88,
+      "TECHNICAL": 75,
+      "SCOPE": 63,
+      "BUDGET": 75,
+      "LEGAL": 85
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3376053.44
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 7936741.83
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0091",
+    "file": "project_SYN_0091.json",
+    "region": "region_03",
+    "name": "Edificio Técnico Salto Chico 91",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 13033905.52,
+    "budget_total": 11209158.75,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.088,
+    "penalty_pct": 0.5,
+    "scores": {
+      "expert_score": 84,
+      "QUALITY": 79,
+      "TIME": 83,
+      "TECHNICAL": 64,
+      "SCOPE": 90,
+      "BUDGET": 78,
+      "LEGAL": 91
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 3456925.55
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 7752233.2
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0092",
+    "file": "project_SYN_0092.json",
+    "region": "region_04",
+    "name": "Estación Transformadora Río Turbio 92",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 12222542.4,
+    "budget_total": 10633611.89,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 18,
+    "total_months": 24,
+    "overrun_ratio": 0.1264,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 69,
+      "QUALITY": 70,
+      "TIME": 95,
+      "TECHNICAL": 84,
+      "SCOPE": 78,
+      "BUDGET": 60,
+      "LEGAL": 85
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4565081.05
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 6068530.84
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0093",
+    "file": "project_SYN_0093.json",
+    "region": "region_05",
+    "name": "Hospital Comarcal Fuente Seca 93",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 5641749.79,
+    "budget_total": 5246827.3,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.126,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 82,
+      "QUALITY": 73,
+      "TIME": 66,
+      "TECHNICAL": 72,
+      "SCOPE": 72,
+      "BUDGET": 62,
+      "LEGAL": 83
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 2136190.15
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 3110637.15
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0094",
+    "file": "project_SYN_0094.json",
+    "region": "region_06",
+    "name": "Planta de Biomasa Punta Larga 94",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 4361320.85,
+    "budget_total": 3619896.31,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 30,
+    "forecast_months": 33,
+    "total_months": 42,
+    "overrun_ratio": 0.0987,
+    "penalty_pct": 2,
+    "scores": {
+      "expert_score": 84,
+      "QUALITY": 85,
+      "TIME": 94,
+      "TECHNICAL": 86,
+      "SCOPE": 62,
+      "BUDGET": 87,
+      "LEGAL": 73
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 1801695.81
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 1818200.5
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0095",
+    "file": "project_SYN_0095.json",
+    "region": "region_07",
+    "name": "Planta Desaladora Río Turbio 95",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 46213759.83,
+    "budget_total": 41592383.85,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 21,
+    "total_months": 30,
+    "overrun_ratio": 0.1337,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 94,
+      "QUALITY": 69,
+      "TIME": 89,
+      "TECHNICAL": 81,
+      "SCOPE": 73,
+      "BUDGET": 87,
+      "LEGAL": 80
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 12845416.31
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 28746967.54
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0096",
+    "file": "project_SYN_0096.json",
+    "region": "region_08",
+    "name": "Planta de Biomasa Llano Verde 96",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 10331223.41,
+    "budget_total": 9194788.83,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 30,
+    "total_months": 36,
+    "overrun_ratio": 0.1422,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 80,
+      "QUALITY": 74,
+      "TIME": 61,
+      "TECHNICAL": 82,
+      "SCOPE": 90,
+      "BUDGET": 94,
+      "LEGAL": 87
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 4029328.71
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 5165460.12
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0097",
+    "file": "project_SYN_0097.json",
+    "region": "region_01",
+    "name": "Planta Desaladora Valle Hondo 97",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 35601788.29,
+    "budget_total": 30617537.93,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 12,
+    "forecast_months": 24,
+    "total_months": 24,
+    "overrun_ratio": 0.0619,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 85,
+      "QUALITY": 76,
+      "TIME": 75,
+      "TECHNICAL": 89,
+      "SCOPE": 77,
+      "BUDGET": 90,
+      "LEGAL": 84
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": true,
+      "line_items": true,
+      "total_value": true,
+      "clauses": true,
+      "stakeholders": true,
+      "coherence_alerts": false,
+      "clause_metadata_location": true
+    },
+    "schedule_keys": [
+      "execution_period_months",
+      "total_period_months",
+      "contract_duration_months",
+      "forecast_duration_months"
+    ],
+    "schedule_extras": {},
+    "line_items": [
+      {
+        "name": "Obra civil",
+        "cost": 15774137.67
+      },
+      {
+        "name": "Equipos y materiales",
+        "cost": 14843400.26
+      }
+    ],
+    "clause_types": [
+      "scope",
+      "deadline"
+    ],
+    "stakeholder_count": 1,
+    "stakeholder_mentions": [
+      "contratista"
+    ],
+    "stakeholder_roles": [
+      "Main Contractor"
+    ],
+    "stakeholder_quadrants": [
+      "Responsible"
+    ],
+    "alerts": [],
+    "patch": [
+      {
+        "path": "expected_output.coherence_alerts",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0098",
+    "file": "project_SYN_0098.json",
+    "region": "region_02",
+    "name": "Parque Eólico Salto Chico 98",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es",
+    "contract_total": 55286533.48,
+    "budget_total": 51969341.47,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 18,
+    "forecast_months": 24,
+    "total_months": 30,
+    "overrun_ratio": 0.0769,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 86,
+      "QUALITY": 65,
+      "TIME": 86,
+      "TECHNICAL": 76,
+      "SCOPE": 64,
+      "BUDGET": 60,
+      "LEGAL": 82
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": false,
+      "stakeholders": false,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [],
+    "stakeholder_count": 0,
+    "stakeholder_mentions": [],
+    "stakeholder_roles": [],
+    "stakeholder_quadrants": [],
+    "alerts": [
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "critical",
+        "category": "SCOPE",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": false
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_mxn",
+        "value": 18558011.73
+      },
+      {
+        "path": "input_documents.budget_summary.budget_total_mxn",
+        "value": 10056509.13
+      },
+      {
+        "path": "expected_output.coherence_alerts[0].conflicting_elements",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0099",
+    "file": "project_SYN_0099.json",
+    "region": "region_03",
+    "name": "Estación Transformadora Fuente Seca 99",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "en",
+    "contract_total": 32907647.4,
+    "budget_total": 26984270.87,
+    "currency": "EUR",
+    "gap_classification": "incoherence",
+    "months": 18,
+    "forecast_months": 27,
+    "total_months": 30,
+    "overrun_ratio": 0.1269,
+    "penalty_pct": 1,
+    "scores": {
+      "expert_score": 83,
+      "QUALITY": 79,
+      "TIME": 71,
+      "TECHNICAL": 94,
+      "SCOPE": 62,
+      "BUDGET": 76,
+      "LEGAL": 84
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": false,
+      "stakeholders": false,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [],
+    "stakeholder_count": 0,
+    "stakeholder_mentions": [],
+    "stakeholder_roles": [],
+    "stakeholder_quadrants": [],
+    "alerts": [
+      {
+        "rule_id": "SYN-BUDG-02",
+        "severity": "critical",
+        "category": "BUDGET",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": false
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_usd",
+        "value": 10982319.19
+      },
+      {
+        "path": "input_documents.budget_summary.contingency_usd",
+        "value": 15633456.62
+      },
+      {
+        "path": "expected_output.coherence_alerts[0].conflicting_elements",
+        "value": []
+      }
+    ]
+  },
+  {
+    "id": "SYN-0100",
+    "file": "project_SYN_0100.json",
+    "region": "region_04",
+    "name": "Planta Desaladora Sierra Llana 100",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "en",
+    "contract_total": 18798094.73,
+    "budget_total": 15226456.73,
+    "currency": "EUR",
+    "gap_classification": "normal_margin",
+    "months": 24,
+    "forecast_months": 36,
+    "total_months": 36,
+    "overrun_ratio": 0.0529,
+    "penalty_pct": 5,
+    "scores": {
+      "expert_score": 68,
+      "QUALITY": 72,
+      "TIME": 81,
+      "TECHNICAL": 82,
+      "SCOPE": 61,
+      "BUDGET": 65,
+      "LEGAL": 66
+    },
+    "shape": {
+      "risk_analysis_text": true,
+      "schedule_summary": false,
+      "line_items": false,
+      "total_value": false,
+      "clauses": false,
+      "stakeholders": false,
+      "coherence_alerts": true,
+      "clause_metadata_location": false
+    },
+    "schedule_keys": [],
+    "schedule_extras": {},
+    "line_items": [],
+    "clause_types": [],
+    "stakeholder_count": 0,
+    "stakeholder_mentions": [],
+    "stakeholder_roles": [],
+    "stakeholder_quadrants": [],
+    "alerts": [
+      {
+        "rule_id": "SYN-TIME-07",
+        "severity": "critical",
+        "category": "TIME",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético"
+        },
+        "conflicting_elements": false
+      }
+    ],
+    "patch": [
+      {
+        "path": "input_documents.budget_summary.total_value_usd",
+        "value": 2348982.47
+      },
+      {
+        "path": "input_documents.budget_summary.budget_total_usd",
+        "value": 5468051.11
+      },
+      {
+        "path": "expected_output.coherence_alerts[0].conflicting_elements",
+        "value": []
+      }
+    ]
+  }
+]
