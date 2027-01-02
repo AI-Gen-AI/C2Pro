@@ -210,3 +210,93 @@ async def test_the_deadline_is_read_inside_the_transaction_because_rls_hides_it_
         if probe is not None:
             await probe.dispose()
         await admin.dispose()
+
+
+async def test_the_confirmation_expires_when_a_newer_revision_of_the_schedule_is_approved(tmp_path):
+    """La fecha confirmada vale mientras el vínculo apunte a la revisión aprobada vigente.
+
+    Es el RED de G5 sobre #1622: con la regla vieja, confirmar con la revisión A y aprobar
+    después la B del mismo cronograma (mismo nodo, misma línea base) dejaba la fecha vieja por
+    buena para siempre. Ahora la confirmación caduca, y vuelve a contar al reenlazar.
+    """
+
+    from tests.integration.product_control.approved_schedule_fixture import approved_schedule
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    _alembic("upgrade", "head")
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with sessionmaker() as db:
+            scope = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, scope)
+            node_id = next(iter(nodes.values()))
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            package_id = uuid4()
+            await repo.create(package_id, {
+                "reference": "RV-CAD", "name": "Estructura metálica", "wbs_node_id": node_id,
+                "incoterm_code": None, "incoterm_place": None,
+            }, [])
+            baseline_id = await db.scalar(text(
+                "SELECT wbs_baseline_id FROM procurement_packages WHERE id = :p"
+            ), {"p": package_id})
+            first = await approved_schedule(
+                db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
+                actor=scope.author.user_id, node=node_id, baseline=baseline_id,
+            )
+            # Confirmada contra la revisión A del cronograma: el plan la da por buena.
+            assert await repo.save_timing(
+                package_id, expected_version=1, values=_values(package_id, first["link_event_id"]),
+                steps=_steps(), actor_id=scope.author.user_id,
+                confirmed_at=datetime.now(UTC), confirmed_by=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            current = await repo.read_timing(package_id)
+            assert current is not None
+            assert current["timing_confirmed_at"] is not None
+            assert current["timing_confirmation_current"] is True
+
+        # Se aprueba una revisión nueva del MISMO cronograma, con el mismo nodo y línea base.
+        async with sessionmaker() as db:
+            second = await approved_schedule(
+                db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
+                actor=scope.author.user_id, node=node_id, baseline=baseline_id,
+                document=first["document"], revision_of=first["revision"],
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            expired = await repo.read_timing(package_id)
+            assert expired is not None
+            # Sigue confirmada —nadie la ha retirado— pero ya no la respalda el cronograma
+            # aprobado vigente, así que el plan deja de dar la fecha por buena.
+            assert expired["timing_confirmed_at"] is not None
+            assert expired["timing_confirmation_current"] is False
+            snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
+            row = {str(item["id"]): item for item in snapshot["packages"]}[str(package_id)]
+            assert row.get("timing_confirmation_current") is False
+
+        # Reenlazar con la revisión vigente y volver a confirmar la recupera.
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            current_version = (await repo.read_timing(package_id))["timing_version"] - 1
+            assert await repo.save_timing(
+                package_id, expected_version=current_version,
+                values=_values(package_id, second["link_event_id"]), steps=_steps(),
+                actor_id=scope.author.user_id,
+                confirmed_at=datetime.now(UTC), confirmed_by=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            restored = await repo.read_timing(package_id)
+            assert restored is not None
+            assert restored["timing_confirmation_current"] is True
+    finally:
+        await engine.dispose()

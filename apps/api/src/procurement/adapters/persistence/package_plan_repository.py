@@ -19,14 +19,7 @@ WITH current_wbs AS (
                 ORDER BY baseline_no DESC LIMIT 1
             )
 """
-_PACKAGE_ROWS = """
-SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
-                   p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
-                   p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
-                   p.route_order_evidence_origin, p.route_order_evidence_ref,
-                   -- La confirmación solo vale mientras el vínculo que la sostiene siga siendo
-                   -- el de este nodo y esta línea base: si el cronograma se re-aprueba o el
-                   -- paquete cambia de nodo, la fecha antigua deja de darse por buena.
+_TIMING_CONFIRMATION_CURRENT = """\
                    (p.timing_confirmed_at IS NOT NULL AND p.need_activity_link_event_id IS NOT NULL
                     AND EXISTS (SELECT 1 FROM project_events le
                                  WHERE le.event_id = p.need_activity_link_event_id
@@ -68,6 +61,17 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                                           AND v.blob_hash = a.payload->'structured_source'->>'blob_sha256'
                                           AND a.payload->'structured_source'->>'family' = 'schedule'
                                         ORDER BY e.occurred_at DESC LIMIT 1)))
+"""
+
+_PACKAGE_ROWS = """
+SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
+                   p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
+                   p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   -- La confirmación solo vale mientras el vínculo que la sostiene siga siendo
+                   -- el de este nodo y esta línea base: si el cronograma se re-aprueba o el
+                   -- paquete cambia de nodo, la fecha antigua deja de darse por buena.
+                   __TIMING_CONFIRMATION_CURRENT__
                        AS timing_confirmation_current,
                    -- El plazo no se suma aquí: se calcula con el orden guardado de las etapas.
                    (SELECT jsonb_agg(jsonb_build_object(
@@ -197,6 +201,7 @@ SELECT p.id, p.wbs_node_id, b.id AS baseline_id, p.required_on_site,
        p.need_activity_key, p.need_activity_locator, p.need_activity_link_event_id,
        p.route_order_evidence_origin, p.route_order_evidence_ref,
        p.timing_confirmed_at, p.timing_confirmed_by, p.timing_version,
+       __TIMING_CONFIRMATION_CURRENT__ AS timing_confirmation_current,
        COALESCE((SELECT jsonb_agg(jsonb_build_object(
             'stage', s.stage, 'calendar_days', s.calendar_days,
             'evidence_origin', s.evidence_origin, 'evidence_ref', s.evidence_ref,
@@ -507,3 +512,6 @@ class PackagePlanRepository:
             RETURNING id
         """), {**self.scope, "package": package_id, "code": item_code})
         return removed is not None
+
+_PACKAGE_ROWS = _PACKAGE_ROWS.replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
+_TIMING_ROW = _TIMING_ROW.replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
