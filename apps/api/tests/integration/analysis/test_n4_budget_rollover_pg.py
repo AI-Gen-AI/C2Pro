@@ -237,13 +237,40 @@ async def _probe_engine():
     return create_async_engine(_probe_dsn(), pool_pre_ping=True)
 
 
-async def test_the_sweep_lists_every_tenant_with_an_unprivileged_role() -> None:
-    """`public.tenants` tiene RLS: con un rol sujeto a ella el barrido no puede quedarse ciego."""
+async def test_the_sweep_never_pretends_it_provisioned_without_seeing_tenants() -> None:
+    """Con un rol sujeto a RLS, `tenants` es fail-closed: el barrido lo dice, no lo calla.
+
+    `20260318_0002_fix_rls_policies_fail_closed.py` dejó la política de `tenants` en
+    `id = NULLIF(current_setting('app.current_tenant', true), '')::uuid`, así que un
+    rol sin contexto no ve ningún cliente. Eso NO puede convertirse en un `ok` con
+    cero trabajo: el barrido tiene que devolver `no_tenants_visible`.
+    """
+
+    tenant = uuid4()
+    await _seed_tenant_and_previous_cap(tenant)
+    engine = await _probe_engine()
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            outcome = await provision_all_tenants(session, current_period=CURRENT)
+            await session.commit()
+
+        assert outcome["status"] == "no_tenants_visible", outcome
+        assert outcome["tenants"] == 0
+        assert await _count_current(tenant) == 0
+    finally:
+        await engine.dispose()
+        await _cleanup(tenant)
+
+
+async def test_the_sweep_provisions_every_tenant_when_the_role_sees_the_directory() -> None:
+    """Con un rol que ve `tenants` (el dueño, como el `postgres` del piloto) barre todos."""
 
     first, second = uuid4(), uuid4()
     await _seed_tenant_and_previous_cap(first)
     await _seed_tenant_and_previous_cap(second)
-    engine = await _probe_engine()
+    engine = create_async_engine(
+        _DSN.replace("postgresql://", "postgresql+asyncpg://", 1), pool_pre_ping=True
+    )
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
             outcome = await provision_all_tenants(session, current_period=CURRENT)

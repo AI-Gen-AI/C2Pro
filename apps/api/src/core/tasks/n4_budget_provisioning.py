@@ -57,12 +57,14 @@ ROLLOVER_SCOPE_KINDS: tuple[str, ...] = ("TENANT", "PROJECT", "DOCUMENT")
 
 _DB_PERIOD_SQL = text("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM')")
 
-#: ``public.tenants`` sí tiene RLS (``20260205_0001_enable_rls_policies.py:43``),
-#: pero su política de SELECT es permisiva cuando no hay tenant en la sesión
-#: (``id = COALESCE(NULLIF(current_setting('app.current_tenant', true), '')::uuid, id)``):
-#: sin contexto se ven todas las filas y con contexto, solo la del tenant. Por eso
-#: el barrido lee los tenants al principio, antes de fijar ninguno; si se leyera
-#: después del primer ``set_config``, solo vería ese.
+#: ``public.tenants`` tiene RLS, y desde ``20260318_0002_fix_rls_policies_fail_closed``
+#: su política de SELECT es fail-closed (``id = NULLIF(current_setting(
+#: 'app.current_tenant', true), '')::uuid``): sin contexto no se ve ninguna fila.
+#: Consecuencia que hay que tener presente: el barrido solo puede listar clientes si
+#: el rol de base de datos es el dueño de la tabla (que no lleva FORCE RLS) o si tiene
+#: BYPASSRLS. Con un rol de mínimo privilegio devuelve ``no_tenants_visible`` —nunca un
+#: ``ok`` vacío— y no provisiona nada. El barrido lee los tenants al principio, antes de
+#: fijar ninguno; si los leyera después del primer ``set_config``, solo vería ese.
 _TENANTS_SQL = text("SELECT id FROM public.tenants ORDER BY id")
 
 _SET_TENANT_SQL = text("SELECT set_config('app.current_tenant', :tenant, false)")
