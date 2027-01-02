@@ -329,3 +329,149 @@ def test_public_wp3b_contract_preserves_order_pages_and_status():
         ("NOT_VERIFIED", 3, None, ()),
     ]
     assert result.warnings == ()
+
+
+# --- Clause scope of the negation guard (Gate0-R1 false negatives, #1342) ---
+_LIST_PAGE = (
+    "2.2  Without limiting Clause 2.1, the Works include:\n"
+    "(c)  civil works, including site preparation, grading, piling, internal roads, drainage, trenching and\n"
+    "perimeter fencing;\n"
+    "(d)  the on-site 30/132 kV substation and the grid connection works up to the connection point\n"
+    "designated by the Grid Operator;\n"
+)
+_DEFINITIONS_PAGE = (
+    "1.1  In this Contract the following words and expressions shall have the meanings stated below, except\n"
+    "where the context requires otherwise:\n"
+    '"Applicable Laws" means all laws, regulations, codes, permits and binding requirements of any\n'
+    "competent authority in force in Spain from time to time and applicable to the Works.\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        (_LIST_PAGE, "(c)  civil works, including site preparation, grading, piling, internal roads, drainage, "
+                     "trenching and\n\nperimeter fencing;"),
+        (_LIST_PAGE, "(d)  the on-site 30/132 kV substation and the grid connection works up to the connection "
+                     "point\n\ndesignated by the Grid Operator;"),
+        (_DEFINITIONS_PAGE, '"Applicable Laws" means all laws, regulations, codes, permits and binding requirements '
+                            "of any\n\ncompetent authority in force in Spain from time to time and applicable to the Works."),
+    ],
+)
+def test_negation_in_lead_in_does_not_reject_list_items_or_definitions(page: str, quote: str) -> None:
+    result = verify_finding([QuoteInput(quote, 3)], {3: page}, [])
+    assert result.quotes[0].status in {"VERIFIED_EXACT", "VERIFIED_NORMALIZED"}
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        ("El cliente deberá pagar; excepto en caso de fuerza mayor.", "deberá pagar"),
+        ("El contratista no está obligado: deberá pagar solo si lo acepta.", "deberá pagar"),
+        (
+            "The Contractor shall, except as provided in Clause 9, be liable for the delay.",
+            "be liable for the delay",
+        ),
+        # G5 counterexamples on #1378: subordinate items and negated lead-ins.
+        (
+            "(a) The Contractor shall not: (i) recover standby costs from the Employer; "
+            "(ii) claim loss of profit.",
+            "recover standby costs from the Employer",
+        ),
+        (
+            "(a) The Contractor shall be entitled to recover standby costs; (i) except where "
+            "the delay was caused by the Contractor; (ii) subject to prior notice.",
+            "The Contractor shall be entitled to recover standby costs",
+        ),
+        (
+            "(a) The Contractor shall pay the standby charge; (i) no payment shall be due if "
+            "the equipment is unavailable.",
+            "The Contractor shall pay the standby charge",
+        ),
+        (
+            '(a) The Employer does not accept the following undertaking: "The Employer shall '
+            'reimburse all costs incurred."',
+            "The Employer shall reimburse all costs incurred.",
+        ),
+        (
+            "The Works include: (a) roads; (b) fencing, but the Contractor shall not: "
+            "(i) build the substation; (ii) connect to the grid.",
+            "connect to the grid",
+        ),
+        (
+            "Without limiting Clause 2.1, the Contractor shall not: (a) suspend the Works; "
+            "(b) assign this Contract.",
+            "assign this Contract",
+        ),
+        # G5 re-audit of 7b737bd6c: consecutive markers that are not siblings,
+        # a nested list without its own colon, formulas used as real negations.
+        (
+            "The payment terms are: (h) the Contractor may recover standby costs subject to the "
+            "following restriction: (i) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The terms are: (i) the Contractor may recover standby costs subject to the following: "
+            "(ii) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The terms are: (a) x; (b) y; (c) z; (d) w; (e) v; (f) u; (g) t; (h) the Contractor may "
+            "recover standby costs; (i) no payment shall be due when equipment is unavailable.",
+            "the Contractor may recover standby costs",
+        ),
+        (
+            "The obligations are: (a) the Contractor shall not do the following (i) suspend the Works; "
+            "(ii) assign this Contract.",
+            "assign this Contract",
+        ),
+        (
+            "The Contractor shall perform the Works without limiting its responsibility to the contract price.",
+            "limiting its responsibility to the contract price",
+        ),
+        (
+            "The Contractor shall perform the Works without limiting its responsibility to the contract price.",
+            "its responsibility to the contract price",
+        ),
+        ("El contratista responde sin limitación de responsabilidad por daños.", "limitación de responsabilidad por daños"),
+        ("El contratista responde sin limitación de responsabilidad por daños.", "de responsabilidad por daños"),
+        (
+            "Including without limitation the Plant, the Employer shall not pay for the spares.",
+            "the Employer shall pay for the spares",
+        ),
+    ],
+)
+def test_negation_governing_or_following_the_item_still_rejects(page: str, quote: str) -> None:
+    assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status == "NOT_VERIFIED"
+
+
+@pytest.mark.parametrize(
+    ("page", "quote"),
+    [
+        (
+            "The Works include: (a) roads; (b) fencing; (c) drainage; (d) lighting; (e) signs; (f) gates; "
+            "(g) paths; (h) cabins; (i) the security system, not including cameras; (j) the weather station.",
+            "(j) the weather station.",
+        ),
+        (
+            "The obligations are: (i) not to suspend the Works; (ii) to assign the warranties; (iii) to insure.",
+            "(ii) to assign the warranties;",
+        ),
+        (
+            "1.1  Unless the context otherwise requires, the following definitions apply. "
+            '"Plant" means the solar plant, including without limitation the inverters.',
+            '"Plant" means the solar plant, including without limitation the inverters.',
+        ),
+    ],
+)
+def test_demonstrable_independent_items_and_closed_formulas_verify(page: str, quote: str) -> None:
+    assert verify_finding([QuoteInput(quote, 1)], {1: page}, []).quotes[0].status in {
+        "VERIFIED_EXACT",
+        "VERIFIED_NORMALIZED",
+    }
+
+
+def test_independent_sibling_negation_does_not_reject_other_items() -> None:
+    page = "The Works include: (a) roads, not including paving; (b) perimeter fencing; (c) drainage."
+    result = verify_finding([QuoteInput("(b) perimeter fencing;", 1)], {1: page}, [])
+    assert result.quotes[0].status in {"VERIFIED_EXACT", "VERIFIED_NORMALIZED"}
