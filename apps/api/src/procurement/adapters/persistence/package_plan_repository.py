@@ -55,6 +55,9 @@ _TIMING_CONFIRMATION_CURRENT = ("""
  AND EXISTS (SELECT 1 FROM project_events le
               WHERE le.event_id = p.need_activity_link_event_id
                 AND le.tenant_id = p.tenant_id AND le.project_id = p.project_id
+                -- Y el evento tiene que ser el vínculo aprobado del cronograma que publica el
+                -- servicio, no otro evento del proyecto con un payload parecido.
+                AND le.event_type = 'schedule.wbs_link_approved'
                 AND (le.payload->>'wbs_node_id')::uuid = p.wbs_node_id
                 AND (le.payload->>'wbs_baseline_id')::uuid = b.id
                 AND le.source_revision_id IN (SELECT receipt.document_revision_id
