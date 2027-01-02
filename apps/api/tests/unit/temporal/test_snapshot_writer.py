@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -556,3 +557,55 @@ async def test_b10_pins_cutoff_and_does_not_change_v0_composite() -> None:
     assert audit["cost"]["score"] == 0
     assert audit["cost"]["inputs"]["contracted"]["source"]["revision_id"] == str(before)
     assert audit["cost"]["inputs"]["forecast"]["source"]["revision_id"] == str(after)
+
+
+def _assessment_of_another_document():
+    """Una cobertura real, del análisis nuevo, que no es la del contrato aprobado."""
+    from src.coherence.models import Clause as CoverageClause
+    from src.health.application.single_document_coverage import assess_single_document_coverage
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+
+    return assess_single_document_coverage(
+        [CoverageClause(id="b-0", text="The Supplier shall deliver 5 units.", data={})],
+        [],
+        granularity=EvidenceGranularity.CLAUSE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_new_analysis_does_not_inherit_the_approved_revision_key(monkeypatch) -> None:
+    """Contrato A evaluado y después un análisis nuevo B: la cobertura de B no es de A.
+
+    El snapshot se queda con la cobertura del análisis nuevo y SIN la clave del contrato
+    aprobado, así que `is_assessed` es falso para A y el siguiente GET de Salud reevalúa A.
+    Heredar la clave presentaba la cobertura de B como la del contrato A.
+    """
+    from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+    from src.temporal.application import snapshot_writer as sw
+
+    project_id, tenant_id = uuid4(), uuid4()
+    prior = _prior_with_assessment(
+        project_id, tenant_id, {"health_approved_revision_id": "contract-A"}
+    )
+    writer = sw.SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=_SnapshotRepo([prior]),
+        clock=_now,
+    )
+    resolution = sw.ResolvedAssessment(
+        lineage=sw.AssessmentLineage.RESOLVED,
+        coverage=_assessment_of_another_document(),
+        granularity=EvidenceGranularity.CLAUSE,
+        method_version=HEALTH_METHOD_CLAUSE_V2,
+    )
+    monkeypatch.setattr(
+        writer, "_resolve_single_document_coverage", AsyncMock(return_value=resolution)
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.GRAPH_COMPLETED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is not None
+    assert "health_approved_revision_id" not in snapshot.counts

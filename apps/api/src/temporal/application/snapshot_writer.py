@@ -198,8 +198,16 @@ class SnapshotWriter:
         carried_key = (prior_snapshot.counts if prior_snapshot else {}).get(
             "health_approved_revision_id"
         )
-        if resolved_assessment.coverage is not None and carried_key is not None:
-            # The coverage is carried forward, so is the approved revision it was assessed for.
+        if (
+            resolved_assessment.lineage is AssessmentLineage.NO_NEW_ANALYSIS
+            and resolved_assessment.coverage is not None
+            and carried_key is not None
+        ):
+            # Only a coverage CARRIED FORWARD from the previous snapshot belongs to the approved
+            # revision that key names. A coverage from a NEW analysis (``RESOLVED``) is another
+            # document's: inheriting the key would let Health present that coverage as the
+            # approved contract's. Without the key, ``is_assessed`` is false and the next Health
+            # GET re-assesses the contract.
             counts_out["health_approved_revision_id"] = carried_key
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),

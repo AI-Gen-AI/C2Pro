@@ -154,3 +154,20 @@ async def test_an_approved_specification_does_not_retire_the_contract_coverage(w
         uuid4(), uuid4(), _snapshot(approval.revision_id, coverage=True)
     ) is False
     enqueue.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_coverage_from_another_analysis_is_not_presented_as_the_contracts(wiring):
+    """Cobertura sin la clave del contrato: no se presenta como suya y se reencola A.
+
+    Es la otra mitad del arreglo del `SnapshotWriter`: un snapshot con la cobertura de un
+    análisis nuevo ya no hereda `health_approved_revision_id`, así que aquí no consta como
+    evaluado, se encola el contrato aprobado y la cobertura se marca como no vigente.
+    """
+    approval, enqueue = wiring
+    project, tenant = uuid4(), uuid4()
+
+    stale = await ara.enqueue_if_pending(project, tenant, _snapshot(coverage=True))
+
+    enqueue.assert_called_once_with(project, tenant, approval)
+    assert stale is True
