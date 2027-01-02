@@ -229,7 +229,7 @@ async def apply_schedule(
 
     contract = await session.scalar(text(
         "SELECT id FROM public.documents"
-        " WHERE tenant_id = :tenant AND project_id = :project AND document_type = 'CONTRACT'"
+        " WHERE tenant_id = :tenant AND project_id = :project AND document_type = 'contract'"
         " ORDER BY created_at LIMIT 1"
     ), scope)
     if contract is None:
