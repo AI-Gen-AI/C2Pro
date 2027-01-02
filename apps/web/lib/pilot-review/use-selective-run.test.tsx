@@ -63,6 +63,55 @@ describe("useSelectiveRun (selective_reviews[] per document and revision)", () =
     expect(result.current.isLoading).toBe(false);
   });
 
+  it("una consulta deshabilitada tampoco cuenta como leída", () => {
+    // Deshabilitada y en pausa comparten forma: `isPending` true, `isFetching` false, `isLoading`
+    // false. Las dos son «no hay lectura», que es lo que la guía necesita saber.
+    alertsMock.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isFetching: false,
+      isLoading: false,
+      isError: false,
+      fetchStatus: "idle",
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("un error inicial sin datos sigue siendo «sin lectura», no una lista vacía", () => {
+    alertsMock.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isFetching: false,
+      isLoading: false,
+      isError: true,
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isError).toBe(true);
+    expect(result.current.selective).toBe(false);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("con datos previos y el refresco caído hay lectura, pero marcada como error", () => {
+    // Aquí sí hay lectura (la anterior): deja de estar pendiente, y el error es lo que impide que
+    // la guía dé la revisión por hecha. Son dos hechos distintos y se exponen por separado.
+    alertsMock.mockReturnValue({
+      data: { items: [] },
+      isPending: false,
+      isFetching: false,
+      isLoading: false,
+      isError: true,
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isError).toBe(true);
+  });
+
   it("counts only findings that need a decision", () => {
     alertsMock.mockReturnValue({ data: b1List(8), isLoading: false });
     const { result } = renderHook(() => useSelectiveRun("p1"));
