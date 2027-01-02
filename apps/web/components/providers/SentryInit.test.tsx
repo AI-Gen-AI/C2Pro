@@ -47,7 +47,6 @@ describe("SentryInit", () => {
       expect(sentryMocks.init).toHaveBeenCalledWith(
         expect.objectContaining({
           dsn: "https://example.ingest.sentry.io/123",
-          tunnel: "/tunnel",
           environment: "development",
           integrations: ["browser-tracing"],
         }),

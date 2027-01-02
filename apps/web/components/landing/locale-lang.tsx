@@ -9,7 +9,14 @@ import { useEffect } from "react";
  */
 export function LocaleLang({ locale }: { locale: string }) {
   useEffect(() => {
-    document.documentElement.lang = locale;
+    const root = document.documentElement;
+    const previous = root.lang;
+    root.lang = locale;
+    // Al salir de la página que declaraba otro idioma, el documento vuelve al que tenía: el layout
+    // raíz sirve `es` y no debe heredar `en` cuando se navega a una ruta que no es la inglesa.
+    return () => {
+      root.lang = previous || "es";
+    };
   }, [locale]);
 
   return null;

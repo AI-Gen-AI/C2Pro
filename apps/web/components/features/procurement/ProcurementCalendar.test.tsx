@@ -54,6 +54,17 @@ describe("ProcurementCalendar", () => {
     expect(buckets[90].map((entry) => entry.package.id)).toEqual(["p-5", "p-45"]);
   });
 
+  it("marks a limit that is only an estimate, so it does not pass for a confirmed one", () => {
+    const estimated = plan();
+    estimated.deadlines = estimated.deadlines.map((deadline) =>
+      deadline.package_id === "p-5" ? { ...deadline, is_estimate: true } : deadline,
+    );
+
+    render(<ProcurementCalendar plan={estimated} />);
+
+    expect(screen.getByText("Estimado")).toBeTruthy();
+  });
+
   it("counts packages whose limit is not confirmed", () => {
     expect(unconfirmedDeadlines(plan())).toBe(1);
   });

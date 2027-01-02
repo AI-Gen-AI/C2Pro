@@ -36,8 +36,8 @@ type DocumentUploadDropzoneProps = {
   projectId: string;
   maxFileSizeBytes?: number;
   defaultType?: DocumentType;
-  onUploadComplete?: () => void;
-  onPartialUploadAccepted?: () => void;
+  onUploadComplete?: () => void | Promise<unknown>;
+  onPartialUploadAccepted?: () => void | Promise<unknown>;
 };
 
 function getExtension(fileName: string): string {
@@ -56,9 +56,38 @@ function defaultDocumentTypeForFile(fileName: string): DocumentType {
   return "other";
 }
 
+/**
+ * Textos del navegador para una petición que se quedó sin respuesta. No se enseñan: la interfaz
+ * habla español y «Failed to fetch» no le dice nada a quien está subiendo un contrato.
+ */
+const BROWSER_NETWORK_ERROR_TEXT = [
+  /failed to fetch/i,
+  /networkerror/i,
+  /network error/i,
+  /load failed/i,
+  /network request failed/i,
+  /aborted/i,
+];
+
+function isUnknownUploadState(error: unknown): boolean {
+  return error instanceof Error && error.name === "UploadUnknownStateError";
+}
+
+function isAcceptedWithoutDetails(error: unknown): boolean {
+  return error instanceof Error && error.name === "UploadAcceptedWithoutDetailsError";
+}
+
 function formatUploadFailureMessage(error: unknown): string {
-  const rawMessage = error instanceof Error ? error.message : "Error al subir";
-  const statusMatch = rawMessage.match(/(\d{3})$/);
+  // Estado incierto: no se sabe si el servidor guardó el archivo. El mensaje lo dice tal cual y
+  // no se adorna con «no se pudo completar», que afirmaría algo que no consta.
+  if (isUnknownUploadState(error)) {
+    return (error as Error).message;
+  }
+
+  const rawMessage = error instanceof Error ? error.message : "";
+  // El mensaje del API termina en punto («La subida falló con el código 409.»), así que el
+  // código se busca al final con punto opcional.
+  const statusMatch = rawMessage.match(/(\d{3})\.?$/);
 
   if (statusMatch) {
     return [
@@ -68,7 +97,15 @@ function formatUploadFailureMessage(error: unknown): string {
     ].join(" ");
   }
 
-  return `No se pudo completar la subida en este momento. ${rawMessage}`;
+  if (rawMessage.length > 0 && !BROWSER_NETWORK_ERROR_TEXT.some((pattern) => pattern.test(rawMessage))) {
+    return `No se pudo completar la subida en este momento. ${rawMessage}`;
+  }
+
+  return [
+    "No se pudo completar la subida en este momento.",
+    "No se ha podido confirmar con el servidor.",
+    "Inténtalo de nuevo en unos instantes.",
+  ].join(" ");
 }
 
 export function DocumentUploadDropzone({
@@ -133,6 +170,24 @@ export function DocumentUploadDropzone({
     setStagedUploads((current) => current.filter((item) => item.id !== id));
   };
 
+  /**
+   * Refresca el registro y no afirma nada hasta conocer el resultado. El callback puede devolver
+   * una promesa (el `refetch` real lo es): «lista actualizada» solo se dice cuando ha terminado
+   * bien, porque quien lo lee decide con eso si vuelve a subir un archivo que quizá ya está dentro.
+   */
+  const refreshRegister = async (
+    refresh: (() => void | Promise<unknown>) | undefined,
+    messages: { pending: string; ok: string; fail: string },
+  ): Promise<void> => {
+    setStatusMessage(messages.pending);
+    try {
+      await refresh?.();
+      setStatusMessage(messages.ok);
+    } catch {
+      setStatusMessage(messages.fail);
+    }
+  };
+
   const uploadStagedFiles = async (): Promise<void> => {
     if (stagedUploads.length === 0) {
       setMessage("No hay archivos seleccionados");
@@ -160,38 +215,70 @@ export function DocumentUploadDropzone({
     // only requests that have not been accepted if a later request fails, so
     // retrying cannot create duplicate documents/revisions for earlier successes.
     const acceptedUploads: StagedUpload[] = [];
+    let acceptedWithoutDetails = 0;
     try {
       for (const staged of stagedUploads) {
         const { file, documentType } = staged;
         setStatusMessage(`Subiendo: ${file.name}`);
         const freshToken = await getToken();
-        await uploadDocument(
-          projectId,
-          file,
-          documentType,
-          freshToken ? { token: freshToken } : undefined,
-        );
+        try {
+          await uploadDocument(
+            projectId,
+            file,
+            documentType,
+            freshToken ? { token: freshToken } : undefined,
+          );
+        } catch (error) {
+          // 2xx con cuerpo ilegible: el servidor aceptó, así que el archivo sale de la cola. No se
+          // vuelve a subir; se pide mirar la lista para saber cuál es.
+          if (!isAcceptedWithoutDetails(error)) {
+            throw error;
+          }
+          acceptedWithoutDetails += 1;
+        }
         acceptedUploads.push(staged);
       }
       setMessage(
-        `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
+        acceptedWithoutDetails > 0
+          ? `Subida aceptada para ${stagedUploads.length} archivo(s). De ${acceptedWithoutDetails} no se pudo leer la respuesta del servidor: revisa la lista de documentos. Aún falta que se procesen.`
+          : `Subida aceptada para ${stagedUploads.length} archivo(s). Aún falta que se procesen.`,
       );
-      setStatusMessage("Subida aceptada");
       setStagedUploads([]);
-      onUploadComplete?.();
+      // «Subida aceptada» es cierto pase lo que pase con la lista: aquí no se afirma nada de ella.
+      setStatusMessage("Subida aceptada");
+      void refreshRegister(onUploadComplete, {
+        pending: "Subida aceptada; actualizando la lista…",
+        ok: "Subida aceptada",
+        fail: "Subida aceptada; no se pudo actualizar la lista",
+      });
     } catch (error) {
       if (acceptedUploads.length > 0) {
         const remainingCount = stagedUploads.length - acceptedUploads.length;
         setStagedUploads((current) =>
           current.filter((item) => !acceptedUploads.includes(item)),
         );
+        const comoReintentar = isUnknownUploadState(error)
+          ? "Comprueba en la lista si el archivo llegó antes de reintentar los restantes."
+          : "Reintenta solo los archivos restantes.";
         setMessage(
-          `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} Reintenta solo los archivos restantes.`,
+          `${acceptedUploads.length} archivo(s) aceptado(s); ${remainingCount} siguen preparados. ${formatUploadFailureMessage(error)} ${comoReintentar}`,
         );
-        setStatusMessage(`${acceptedUploads.length} aceptados; ${remainingCount} pendientes`);
         // A partial success refreshes the document register but MUST NOT close
         // the parent's upload dialog: its remaining staged files need retry.
-        onPartialUploadAccepted?.();
+        await refreshRegister(onPartialUploadAccepted, {
+          pending: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes. Actualizando la lista…`,
+          ok: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes (lista actualizada)`,
+          fail: `${acceptedUploads.length} aceptados; ${remainingCount} pendientes (no se pudo actualizar la lista)`,
+        });
+      } else if (isUnknownUploadState(error)) {
+        // Ni aceptada ni fallida: se refresca el registro para que se pueda comprobar y el
+        // diálogo sigue abierto con el archivo preparado, sin reintentar a ciegas.
+        setMessage(formatUploadFailureMessage(error));
+        await refreshRegister(onPartialUploadAccepted, {
+          pending: "Actualizando la lista para comprobar si el archivo llegó…",
+          ok: "Lista actualizada: comprueba si el archivo llegó antes de reintentar",
+          fail: "No se pudo actualizar la lista: comprueba a mano si el archivo llegó antes de reintentar",
+        });
       } else {
         setMessage(formatUploadFailureMessage(error));
         setStatusMessage("");

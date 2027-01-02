@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, renderWithProviders, screen } from "@/src/tests/test-utils";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders, screen } from "@/src/tests/test-utils";
 import { ScoreVersionBadge } from "@/components/coherence/ScoreVersionBadge";
 
 describe("ScoreVersionBadge", () => {
@@ -36,7 +37,12 @@ describe("ScoreVersionBadge", () => {
   it("shows customer-facing version guidance without a dead internal FAQ link", async () => {
     renderWithProviders(<ScoreVersionBadge scoreVersion="coherence-v1" />);
 
-    fireEvent.mouseOver(screen.getByLabelText(/índice de coherencia v1/i));
+    // El tooltip ya no está siempre montado (tapaba el aviso del índice), así
+    // que se abre como lo abriría una persona: puntero y, si el entorno no
+    // emite eventos de puntero, foco.
+    const trigger = screen.getByLabelText(/índice de coherencia v1/i);
+    await userEvent.setup().hover(trigger);
+    trigger.focus();
 
     // The useful tooltip guidance copy is preserved...
     expect(

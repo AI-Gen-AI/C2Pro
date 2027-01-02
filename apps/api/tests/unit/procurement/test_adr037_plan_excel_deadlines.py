@@ -49,9 +49,10 @@ def test_excel_preserves_projection_order_signed_days_and_source_labels():
     )
     assert data[1][1:4] == ("Plazo", "Tarde", -2)
     assert data[3][1:4] == ("Plazo", "No aplica", None)
-    assert data[4][1:] == ("Comprar antes de", "Sin fecha confirmada", None, None, None)
-    # El estimado ya cuenta para el plazo: el día queda calculado (la marca «estimado» de la
-    # columna de fecha la añade #1510, que es donde se enseña).
+    # El estimado se enseña, marcado: ya no se esconde como si no hubiera fecha.
+    assert data[4][1:] == (
+        "Comprar antes de", "Estimado", datetime(2026, 12, 27), "Estimación de C2Pro", None,
+    )
     assert data[5][1:4] == ("Plazo", "Sin evaluar", 1)
 
 

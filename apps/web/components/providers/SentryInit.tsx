@@ -29,7 +29,6 @@ export function SentryInit() {
 
     Sentry.init({
       dsn: env.SENTRY_DSN,
-      tunnel: env.IS_DEV ? "/tunnel" : undefined,
       environment: env.IS_DEV ? "development" : "production",
       debug: env.IS_DEV,
       integrations: [Sentry.browserTracingIntegration()],

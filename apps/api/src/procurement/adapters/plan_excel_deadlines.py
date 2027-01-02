@@ -15,6 +15,8 @@ _SOURCE_LABELS = {
     ProcurementTimingOrigin.APPROVED_SOURCE: "Fuente aprobada",
     ProcurementTimingOrigin.USER_CONFIRMED: "Confirmación del usuario",
     ProcurementTimingOrigin.SUPPLIER_CONFIRMED: "Confirmación del proveedor",
+    ProcurementTimingOrigin.PROJECT_DEFAULT: "Valor por defecto del proyecto",
+    ProcurementTimingOrigin.C2PRO_ESTIMATE: "Estimación de C2Pro",
 }
 
 
@@ -23,8 +25,12 @@ def map_plan_excel_deadlines(plan: Iterable[PlanRow]) -> tuple[DeadlineRow, ...]
     deadlines: list[DeadlineRow] = []
     for row in plan:
         package = row.package
-        limit = package.confirmed_limit
-        date_label = "Confirmado" if limit is not None else "Sin fecha confirmada"
+        limit = package.shown_limit
+        date_label = (
+            "Estimado" if package.limit_is_estimate
+            else "Confirmado" if limit is not None
+            else "Sin fecha confirmada"
+        )
         labels = () if limit is None or package.buy_by is None else tuple(
             dict.fromkeys(_SOURCE_LABELS[source.origin] for source in package.buy_by.sources)
         )

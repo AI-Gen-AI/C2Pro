@@ -16,6 +16,14 @@ describe("ConsoleMock", () => {
       "true",
     );
     expect(screen.getByText("Vista ilustrativa")).toBeInTheDocument();
+    expect(screen.getByText("Cola de aprobación humana")).toBeInTheDocument();
+    expect(screen.getByText("Evidencia vinculada")).toBeInTheDocument();
+    expect(screen.getByText("Pendiente de aprobación")).toBeInTheDocument();
+    // Un código de regla interno (DET-BUD-SUM) no pinta nada en una pantalla
+    // de comprador.
+    expect(
+      screen.queryByText(/DET-BUD-SUM|Human approval queue|Evidence linked|Pending approval/),
+    ).toBeNull();
     expect(
       screen.getByText(
         "«La suma de partidas (636 M) difiere del total declarado (654 M): desviación del 2,8 %.»",
