@@ -35,7 +35,7 @@ from tests.integration.analysis.test_n4_incremental_store_pg import DB_PERIOD_QU
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="isolated migrated *_test database required"),
+    pytest.mark.skipif(not _DSN, reason="isolated migrated *_test database required (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

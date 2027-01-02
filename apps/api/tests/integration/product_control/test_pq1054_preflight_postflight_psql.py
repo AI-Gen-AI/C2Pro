@@ -34,7 +34,7 @@ from tests.integration.product_control.test_pq1054_acceptance_tenant_binding_pg 
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires PostgreSQL *_test DSN"),
+    pytest.mark.skipif(not _DSN, reason="requires PostgreSQL *_test DSN (C2PRO_MIGRATED_TEST_DSN)"),
 ]
 
 _SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"

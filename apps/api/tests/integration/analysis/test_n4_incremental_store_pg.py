@@ -56,7 +56,7 @@ def _db_period(dsn: str | None = None) -> str:
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

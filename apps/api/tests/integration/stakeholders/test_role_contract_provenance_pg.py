@@ -25,7 +25,7 @@ if os.getenv("C2PRO_REQUIRE_ROLE_SOURCE_TEST_DSN") == "1" and not _DSN:
     pytest.fail("C2PRO_ROLE_SOURCE_TEST_DSN is required", pytrace=False)
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires migrated PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires migrated PostgreSQL (C2PRO_ROLE_SOURCE_TEST_DSN)"),
 ]
 
 

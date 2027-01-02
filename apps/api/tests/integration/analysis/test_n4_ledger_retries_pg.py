@@ -50,7 +50,7 @@ if _DSN:
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 _CONFIG = "b" * 64

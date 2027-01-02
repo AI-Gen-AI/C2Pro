@@ -49,7 +49,7 @@ from src.projects.adapters.persistence.models import ProjectORM  # noqa: F401
 DSN = os.getenv("C2PRO_DEADLINES_TEST_DSN")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not DSN, reason="disposable PostgreSQL required"),
+    pytest.mark.skipif(not DSN, reason="disposable PostgreSQL required (C2PRO_DEADLINES_TEST_DSN)"),
 ]
 
 

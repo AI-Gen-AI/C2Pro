@@ -27,7 +27,7 @@ from tests.integration.analysis.test_legacy_shared_reservations_pg import _seed
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="needs migrated real PostgreSQL *_test"),
+    pytest.mark.skipif(not _DSN, reason="needs migrated real PostgreSQL *_test (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 SOURCE = (

@@ -41,7 +41,7 @@ _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires disposable migrated *_test database"),
+    pytest.mark.skipif(not _DSN, reason="requires disposable migrated *_test database (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

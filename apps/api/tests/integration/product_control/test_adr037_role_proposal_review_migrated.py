@@ -272,7 +272,7 @@ async def _finalize(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL")
+@pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL (C2PRO_MIGRATED_TEST_DSN)")
 async def test_proposal_is_not_a_role_until_same_project_editor_accepts_current_evidence(
     session: AsyncSession,
 ) -> None:
@@ -441,7 +441,7 @@ async def _wait_on_transaction(db: AsyncSession, pid: int, blocked: asyncio.Task
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL")
+@pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL (C2PRO_MIGRATED_TEST_DSN)")
 @pytest.mark.parametrize("change", ["contract_replacement", "editor_inactive"])
 @pytest.mark.parametrize("admission_first", [False, True])
 async def test_admission_revalidates_and_holds_contract_and_editor_authority_until_close(

@@ -33,7 +33,7 @@ from tests.unit.analysis.test_n4_global_review import _finding, _output, _quote,
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires disposable migrated *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires disposable migrated *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 
