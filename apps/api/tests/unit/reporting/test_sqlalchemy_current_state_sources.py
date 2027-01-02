@@ -8,6 +8,7 @@ transaction used by another.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -256,3 +257,254 @@ async def test_raci_matrix_is_read_through_the_raci_use_case(monkeypatch: pytest
     monkeypatch.setattr(module, "GetRaciMatrixUseCase", _UseCase)
     assert await _sources(_SessionLog()).load_raci(PROJECT_ID, TENANT_ID) is matrix
     assert seen == [(PROJECT_ID, TENANT_ID)]
+
+
+# --- Discrepancias de fuentes: qué par cita+original llega al informe ---
+
+_START = (
+    '"Commencement Date" means the date on which the Employer issues written notice to '
+    "the Contractor to commence the Works, which the Parties have agreed shall be 1 March 2027."
+)
+_DURATION = (
+    "The Contractor shall complete the whole of the Works, including the passing of all "
+    "tests, so as to be entitled to the Taking-Over Certificate within three hundred "
+    "(300) days from the Commencement Date."
+)
+_QUOTE_DOC, _QUOTE_REV = str(uuid4()), str(uuid4())
+_ROW_DOC, _ROW_REV = str(uuid4()), str(uuid4())
+_LOCATOR, _BLOB, _UNIT = "Schedule!18", "b" * 64, "u" * 64
+
+
+def _sha(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _quotes() -> list[dict[str, Any]]:
+    return [
+        {
+            "role": "verified_document_quote",
+            "document_id": _QUOTE_DOC,
+            "revision_id": _QUOTE_REV,
+            "source_locator": "chunk:0",
+            "source_quote": _START,
+            "source_quote_sha256": _sha(_START),
+        },
+        {
+            "role": "verified_document_quote",
+            "document_id": _QUOTE_DOC,
+            "revision_id": _QUOTE_REV,
+            "source_locator": "chunk:1",
+            "source_quote": _DURATION,
+            "source_quote_sha256": _sha(_DURATION),
+        },
+    ]
+
+
+def _canonical_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "document_id": _ROW_DOC,
+        "revision_id": _ROW_REV,
+        "source_locator": _LOCATOR,
+        "blob_hash": _BLOB,
+        "unit_sha256": _UNIT,
+        "family": "schedule",
+        "payload": {"kind": "activity", "task": "Taking-Over", "end_date": "2028-02-04"},
+    }
+    row.update(overrides)
+    return row
+
+
+def _item_row(**overrides: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "role": "original_source_row",
+        "document_id": _ROW_DOC,
+        "revision_id": _ROW_REV,
+        "source_locator": _LOCATOR,
+        "blob_sha256": _BLOB,
+        "unit_sha256": _UNIT,
+        "family": "schedule",
+    }
+    row.update(overrides)
+    return row
+
+
+def _finding(**overrides: Any) -> dict[str, Any]:
+    finding: dict[str, Any] = {
+        "rule_id": "DET-CRS-SCHDEAD",
+        "summary": "El hito previsto supera el plazo contractual",
+        "state": "PROVISIONAL",
+        "scored": False,
+        "requires_human_review": True,
+        "compared_values": {
+            "deadline_basis": "RELATIVE_TO_COMMENCEMENT",
+            "commencement_date": "2027-03-01",
+            "duration_days": 300,
+            "contract_deadline": "2027-12-26",
+            "planned_finish": "2028-02-04",
+            "overrun_days": 40,
+        },
+        "sources": [*_quotes(), _item_row()],
+    }
+    finding.update(overrides)
+    return finding
+
+
+class _Event:
+    def __init__(self, payload: Any) -> None:
+        self.event_id = uuid4()
+        self.occurred_at = datetime(2027, 1, 2, tzinfo=UTC)
+        self.payload = payload
+
+
+class _Session:
+    def __init__(self, event: Any) -> None:
+        self._event = event
+
+    async def execute(self, *_args: Any, **_kwargs: Any) -> Any:
+        event = self._event
+        return SimpleNamespace(scalar_one_or_none=lambda: event)
+
+
+def _reader(event: Any) -> SqlAlchemyCurrentStateSources:
+    @asynccontextmanager
+    async def _scope(tenant_id: UUID):  # noqa: ANN202
+        yield _Session(event)
+
+    return SqlAlchemyCurrentStateSources(
+        current_user=SimpleNamespace(tenant_id=TENANT_ID, id=uuid4()),
+        session_scope=_scope,
+        settings_provider=lambda: SimpleNamespace(feature_coherence_analysis=True),
+    )
+
+
+def _wire(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    canonical: list[dict[str, Any]] | None = None,
+    exact_quotes: list[dict[str, Any]] | None = None,
+    trusted: dict[UUID, Any] | None = None,
+) -> None:
+    from src.analysis.adapters.graph import source_clause_evidence
+    from src.documents.application import structured_source_units
+
+    async def _revision_states(session: Any, tenant_id: UUID, project_id: UUID) -> dict[UUID, Any]:
+        if trusted is not None:
+            return trusted
+        return {UUID(_QUOTE_DOC): SimpleNamespace(trusted=(UUID(_QUOTE_REV),), pending=None)}
+
+    async def _units(*, session: Any, tenant_id: UUID, project_id: UUID, family: str) -> list[dict[str, Any]]:
+        return canonical if canonical is not None else [_canonical_row()]
+
+    async def _quotes_loader(*, session: Any, tenant_id: UUID, project_id: UUID) -> list[dict[str, Any]]:
+        return exact_quotes if exact_quotes is not None else _quotes()
+
+    monkeypatch.setattr(module, "_load_revision_states", _revision_states)
+    monkeypatch.setattr(source_clause_evidence, "load_revision_bound_source_quotes", _quotes_loader)
+    monkeypatch.setattr(structured_source_units, "load_canonical_source_units", _units)
+
+
+def _payload(*findings: dict[str, Any]) -> dict[str, Any]:
+    return {"state": "PROVISIONAL", "scoring_policy": "not_scored", "findings": list(findings)}
+
+
+async def test_source_discrepancies_need_a_provisional_event(monkeypatch: pytest.MonkeyPatch) -> None:
+    _wire(monkeypatch)
+    with pytest.raises(SourceUnavailableError):
+        await _reader(None).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_source_discrepancies_need_the_provisional_trust_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch)
+    payload = {**_payload(_finding()), "scoring_policy": "scored"}
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(payload)).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_relative_finding_reaches_the_report_with_both_quotes_and_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch)
+    result = await _reader(_Event(_payload(_finding()))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+    assert len(result["items"]) == 1
+    item = result["items"][0]
+    assert [source["role"] for source in item["sources"]] == [
+        "verified_document_quote",
+        "verified_document_quote",
+        "original_source_row",
+    ]
+    assert item["sources"][2]["source_locator"] == _LOCATOR
+    assert item["state"] == "PROVISIONAL" and item["scored"] is False
+
+
+async def test_a_finding_without_the_two_literal_premises_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch)
+    finding = _finding(sources=[_quotes()[0], _item_row()])
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(finding))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_quote_from_an_untrusted_revision_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    _wire(monkeypatch, trusted={UUID(_QUOTE_DOC): SimpleNamespace(trusted=(UUID(int=1),), pending=None)})
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(_finding()))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_chunk_quote_that_is_not_literal_authority_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch, exact_quotes=[])
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(_finding()))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_quote_with_an_unreadable_document_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    _wire(monkeypatch)
+    broken = [{**quote, "document_id": "no-es-uuid"} for quote in _quotes()]
+    finding = _finding(sources=[*broken, _item_row()])
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(finding))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_row_that_is_no_longer_the_taking_over_row_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(
+        monkeypatch,
+        canonical=[_canonical_row(payload={"kind": "activity", "task": "O&M year 1", "end_date": "2028-02-04"})],
+    )
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(_finding()))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_a_row_that_is_not_the_current_canonical_revision_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch, canonical=[_canonical_row(unit_sha256="v" * 64)])
+    with pytest.raises(SourceUnavailableError):
+        await _reader(_Event(_payload(_finding()))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+
+
+async def test_an_absolute_finding_keeps_its_single_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    _wire(monkeypatch)
+    finding = _finding(compared_values={}, sources=[_quotes()[0], _item_row()])
+    result = await _reader(_Event(_payload(finding))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+    assert [source["role"] for source in result["items"][0]["sources"]] == [
+        "verified_document_quote",
+        "original_source_row",
+    ]
+
+
+async def test_the_report_is_capped_at_twenty_five_current_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch)
+    findings = [_finding() for _ in range(26)]
+    result = await _reader(_Event(_payload(*findings))).load_source_discrepancies(PROJECT_ID, TENANT_ID)
+    assert len(result["items"]) == 25

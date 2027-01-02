@@ -15,6 +15,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.analysis.domain.relative_deadline import relative_parts
+
 # v2: Health is the canonical six-category contract (MASTER / ADR-018 2026-09-13 amendment);
 # the legacy ADR-018 v0 dimensions and their composite are no longer part of the report.
 REPORT_SCHEMA_VERSION = "current-state-report/v2"
@@ -575,14 +577,12 @@ class SourceDiscrepancyItem(BaseModel):
     scored: Literal[False]
     requires_human_review: Literal[True]
     compared_values: dict[str, str | float | int]
-    sources: tuple[SourceDiscrepancyEvidence, SourceDiscrepancyEvidence]
+    sources: tuple[SourceDiscrepancyEvidence, ...] = Field(min_length=2, max_length=3)
 
     @model_validator(mode="after")
-    def _enforce_two_distinct_sources(self) -> SourceDiscrepancyItem:
-        if {source.role for source in self.sources} != {
-            "verified_document_quote", "original_source_row"
-        }:
-            raise ValueError("one verified quote and one original XLSX row are mandatory")
+    def _enforce_source_evidence(self) -> SourceDiscrepancyItem:
+        if relative_parts(self.model_dump(mode="json")) is None:
+            raise ValueError("one verified quote and one original XLSX row are mandatory; a relative deadline requires both literal premises")
         return self
 
 

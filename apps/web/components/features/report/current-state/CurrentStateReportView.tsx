@@ -434,8 +434,27 @@ function DiscrepancyEvidence({
 }) {
   const sources: readonly DiscrepancySource[] = finding.sources ?? [];
   const evidenceSources = sources.filter(isRevisionBoundSource);
+  const relative =
+    finding.compared_values?.deadline_basis === "RELATIVE_TO_COMMENCEMENT";
+  const expectedSources = relative ? 3 : 2;
+  const quotes = evidenceSources.filter(
+    (source) => source.role === "verified_document_quote",
+  );
+  const rows = evidenceSources.filter(
+    (source) => source.role === "original_source_row",
+  );
+  const [firstQuote, secondQuote] = quotes;
   const hasCompleteComparison =
-    sources.length === 2 && evidenceSources.length === 2;
+    sources.length === expectedSources &&
+    evidenceSources.length === expectedSources &&
+    rows.length === 1 &&
+    quotes.length === expectedSources - 1 &&
+    (!relative ||
+      (firstQuote &&
+        secondQuote &&
+        firstQuote.document_id === secondQuote.document_id &&
+        firstQuote.revision_id === secondQuote.revision_id &&
+        firstQuote.source_locator !== secondQuote.source_locator));
   const displayedSources = hasCompleteComparison
     ? evidenceSources
     : evidenceSources.slice(0, 1);
@@ -478,9 +497,11 @@ function DiscrepancyEvidence({
           data-testid="source-discrepancy-unverified-source"
           className="text-xs text-muted-foreground"
         >
-          Fuente sin verificar: esta comparación aún no tiene dos fuentes vinculadas a una versión,
-          un localizador y una huella. Siguiente paso: localizar y verificar la
-          fuente que falta antes de tratarlo como una discrepancia confirmada.
+          {relative
+            ? "Fuente sin verificar: el plazo derivado necesita dos citas contractuales y una fila original del cronograma."
+            : "Fuente sin verificar: esta comparación aún no tiene dos fuentes vinculadas a una versión, un localizador y una huella."}{" "}
+          Siguiente paso: localizar y verificar la fuente que falta antes de tratarlo
+          como una discrepancia confirmada.
         </p>
       ) : null}
     </div>
