@@ -21884,6 +21884,61 @@
         "required": ["stage", "calendar_days", "evidence_ref"],
         "title": "PackageTimingStep"
       },
+      "PackageTimingStepView": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "fabrication",
+              "transport",
+              "inspection_or_fat",
+              "customs"
+            ],
+            "title": "Stage"
+          },
+          "calendar_days": {
+            "type": "integer",
+            "title": "Calendar Days"
+          },
+          "evidence_origin": {
+            "$ref": "#/components/schemas/ProcurementTimingOrigin"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "title": "Evidence Ref"
+          },
+          "predecessors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "fabrication",
+                    "transport",
+                    "inspection_or_fat",
+                    "customs"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predecessors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage",
+          "calendar_days",
+          "evidence_origin",
+          "evidence_ref"
+        ],
+        "title": "PackageTimingStepView",
+        "description": "Lo que devuelve el servidor: aquí sí viaja la procedencia, que decide el servidor."
+      },
       "PackageTimingView": {
         "properties": {
           "version": {
@@ -21959,7 +22014,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/PackageTimingStep"
+              "$ref": "#/components/schemas/PackageTimingStepView"
             },
             "type": "array",
             "title": "Steps",

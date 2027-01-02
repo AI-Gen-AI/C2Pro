@@ -37,7 +37,7 @@
  *
  * OpenAPI spec version: 1.0.0
  */
-import type { PackageTimingStep } from "./packageTimingStep";
+import type { PackageTimingStepView } from "./packageTimingStepView";
 import type { ProcurementTimingOrigin } from "./procurementTimingOrigin";
 
 export interface PackageTimingView {
@@ -48,7 +48,7 @@ export interface PackageTimingView {
   link_event_id?: string | null;
   order_evidence_origin?: ProcurementTimingOrigin | null;
   order_evidence_ref?: string | null;
-  steps?: PackageTimingStep[];
+  steps?: PackageTimingStepView[];
   confirmed?: boolean;
   confirmed_at?: string | null;
   confirmed_by?: string | null;

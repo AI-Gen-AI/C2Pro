@@ -55,7 +55,7 @@ def test_operational_procurement_contract_matches_checked_in_schema():
                 "PackageSourcingStrategy", "PackageStatus", "PurchaseBand", "Coverage",
                 "PurchaseCoverageView", "PurchaseDeadlineView",
                 "NeedActivityOption", "NeedActivityOptions", "NeedDateMissing", "NeedDatePreview",
-                "PackageTimingStep", "PackageTimingView", "SavePackageTiming", "ConfirmPackageTiming",
+                "PackageTimingStep", "PackageTimingStepView", "PackageTimingView", "SavePackageTiming", "ConfirmPackageTiming",
                 "ProcurementTimingOrigin",
             }:
                 assert stored["components"]["schemas"][name] == schema

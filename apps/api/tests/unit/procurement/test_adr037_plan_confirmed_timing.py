@@ -40,6 +40,8 @@ def _snapshot(**package: object) -> dict[str, object]:
         "required_on_site": None,
         "timing_confirmed_at": None,
         "timing_confirmed_by": None,
+        # El vínculo que sostiene la confirmación sigue siendo el de este nodo y línea base.
+        "timing_confirmation_current": True,
         "route_order_evidence_origin": None,
         "route_order_evidence_ref": None,
         # Etapas guardadas con su orden y ciclo de compra del proyecto (D4, por defecto 15).

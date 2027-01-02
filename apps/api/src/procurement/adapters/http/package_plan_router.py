@@ -338,6 +338,10 @@ def _confirmed_limit(row: Mapping[str, Any]) -> BuyBy:
 
     if row["timing_confirmed_at"] is None or row["timing_confirmed_by"] is None:
         return BuyBy()
+    # Confirmado ayer no es confirmado hoy: si el vínculo ya no es el de este nodo y esta
+    # línea base, la fecha guardada no vale y el paquete vuelve a «sin fecha confirmada».
+    if not row.get("timing_confirmation_current", False):
+        return BuyBy()
     origin = row["route_order_evidence_origin"]
     order_evidence = (
         TimingEvidence(ProcurementTimingOrigin(origin), row["route_order_evidence_ref"])
@@ -553,6 +557,16 @@ class PackageTimingStep(_Strict):
     predecessors: list[Literal["fabrication", "transport", "inspection_or_fat", "customs"]] | None = None
 
 
+class PackageTimingStepView(_Strict):
+    """Lo que devuelve el servidor: aquí sí viaja la procedencia, que decide el servidor."""
+
+    stage: Literal["fabrication", "transport", "inspection_or_fat", "customs"]
+    calendar_days: int
+    evidence_origin: ProcurementTimingOrigin
+    evidence_ref: str
+    predecessors: list[Literal["fabrication", "transport", "inspection_or_fat", "customs"]] | None = None
+
+
 class PackageTimingView(_Strict):
     # Versión de las revisiones guardadas: la fila nace en 1 aunque no haya ninguna, así que
     # lo que se compara y se enseña es timing_version - 1 (0 = sin revisiones).
@@ -563,7 +577,7 @@ class PackageTimingView(_Strict):
     link_event_id: UUID | None = None
     order_evidence_origin: ProcurementTimingOrigin | None = None
     order_evidence_ref: str | None = None
-    steps: list[PackageTimingStep] = []
+    steps: list[PackageTimingStepView] = []
     confirmed: bool = False
     confirmed_at: AwareDatetime | None = None
     confirmed_by: UUID | None = None
@@ -587,6 +601,19 @@ class SavePackageTiming(_Strict):
                 raise ValueError(f"la etapa {step.stage} no puede depender de sí misma")
             if step.predecessors and not set(step.predecessors) <= set(stages):
                 raise ValueError("una etapa depende de otra que no está en el recorrido")
+        # Un ciclo no falla en la base: deja el plan sin fecha límite y la pantalla diría que
+        # el plazo ya cuenta. Se rechaza aquí, antes de escribir nada.
+        graph = {step.stage: set(step.predecessors or ()) for step in self.steps}
+        for start in graph:
+            seen: set[str] = set()
+            stack = list(graph[start])
+            while stack:
+                node = stack.pop()
+                if node == start:
+                    raise ValueError("el orden de las etapas tiene un ciclo")
+                if node not in seen:
+                    seen.add(node)
+                    stack.extend(graph.get(node, ()))
         return self
 
 
@@ -607,7 +634,7 @@ def _timing_view(row: Mapping[str, Any]) -> PackageTimingView:
             else None
         ),
         order_evidence_ref=row["route_order_evidence_ref"],
-        steps=[PackageTimingStep(**step) for step in (row.get("route_steps") or [])],
+        steps=[PackageTimingStepView(**step) for step in (row.get("route_steps") or [])],
         confirmed=row["timing_confirmed_at"] is not None and row["timing_confirmed_by"] is not None,
         confirmed_at=row["timing_confirmed_at"],
         confirmed_by=row["timing_confirmed_by"],

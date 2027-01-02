@@ -15084,7 +15084,7 @@ components:
           title: Order Evidence Ref
         steps:
           items:
-            $ref: '#/components/schemas/PackageTimingStep'
+            $ref: '#/components/schemas/PackageTimingStepView'
           type: array
           title: Steps
           default: []
@@ -21742,6 +21742,46 @@ components:
       - source_domain
       - evidence_tier
       title: WbsSection
+    PackageTimingStepView:
+      properties:
+        stage:
+          type: string
+          enum:
+          - fabrication
+          - transport
+          - inspection_or_fat
+          - customs
+          title: Stage
+        calendar_days:
+          type: integer
+          title: Calendar Days
+        evidence_origin:
+          $ref: '#/components/schemas/ProcurementTimingOrigin'
+        evidence_ref:
+          type: string
+          title: Evidence Ref
+        predecessors:
+          anyOf:
+          - items:
+              type: string
+              enum:
+              - fabrication
+              - transport
+              - inspection_or_fat
+              - customs
+            type: array
+          - type: 'null'
+          title: Predecessors
+      additionalProperties: false
+      type: object
+      required:
+      - stage
+      - calendar_days
+      - evidence_origin
+      - evidence_ref
+      title: PackageTimingStepView
+      description: "Lo que devuelve el servidor: aqu\xED s\xED viaja la procedencia,\
+        \ que decide el servidor."
   securitySchemes:
     HTTPBearer:
       type: http

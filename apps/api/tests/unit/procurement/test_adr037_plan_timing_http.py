@@ -206,3 +206,114 @@ async def test_without_an_answer_about_the_order_no_order_evidence_is_signed(mon
     assert kwargs["values"]["order_origin"] is None
     assert kwargs["values"]["order_ref"] is None
     assert all(step["predecessors"] is None for step in kwargs["steps"])
+
+
+def _stored_step(**over):
+    step = {"stage": "fabrication", "calendar_days": 45, "evidence_origin": "user_confirmed",
+            "evidence_ref": "contrato.pdf:3", "predecessors": []}
+    step.update(over)
+    return step
+
+
+def test_a_saved_step_with_its_origin_can_be_read_back():
+    """Lo que la base devuelve lleva la procedencia: el modelo de salida tiene que aceptarla."""
+
+    row = _row(timing_version=2, required_on_site=APPROVED_START,
+               route_steps=[_stored_step(), _stored_step(stage="transport", calendar_days=10,
+                                                         predecessors=["fabrication"])])
+
+    view = plan._timing_view(row)
+
+    assert [step.stage for step in view.steps] == ["fabrication", "transport"]
+    assert view.steps[0].evidence_origin is plan.ProcurementTimingOrigin.USER_CONFIRMED
+    assert view.version == 1
+
+
+async def test_the_three_routes_work_with_four_stages(monkeypatch):
+    """Guardar, leer y confirmar con etapas: el recorrido que antes daba 500."""
+
+    editor = uuid4()
+    saved_row = _row(timing_version=2, required_on_site=APPROVED_START,
+                     need_activity_key="ACT-1", need_activity_locator="Plan!2",
+                     need_activity_link_event_id=uuid4(),
+                     route_steps=[_stored_step(), _stored_step(stage="transport", calendar_days=10,
+                                                               predecessors=["fabrication"])])
+    current = _row()
+    repo = _repo(current=current, saved=saved_row)
+    monkeypatch.setattr(plan, "resolve_linked_approved_need_date",
+                        AsyncMock(return_value=_resolved(baseline_id=current["baseline_id"])))
+    steps = [
+        _step(stage="fabrication", calendar_days=45, predecessors=[]),
+        _step(stage="transport", calendar_days=10, predecessors=["fabrication"]),
+    ]
+
+    written = await plan.save_package_timing(current["id"], _body(steps=steps),
+                                             actor=SimpleNamespace(id=editor), repo=repo, reader=object())
+    assert written.steps[0].evidence_origin is plan.ProcurementTimingOrigin.USER_CONFIRMED
+    assert written.required_on_site == APPROVED_START
+
+    repo.read_timing = AsyncMock(return_value=saved_row)
+    read = await plan.read_package_timing(current["id"], response=SimpleNamespace(headers={}), repo=repo)
+    assert [step.stage for step in read.steps] == ["fabrication", "transport"]
+
+    repo.read_timing = AsyncMock(side_effect=[saved_row, {**saved_row, "timing_version": 3,
+                                                          "timing_confirmed_by": editor,
+                                                          "timing_confirmed_at": datetime.now(UTC)}])
+    confirmed = await plan.confirm_package_timing(
+        current["id"], plan.ConfirmPackageTiming(expected_version=1),
+        actor=SimpleNamespace(id=editor), repo=repo, reader=object(),
+    )
+    assert confirmed.confirmed is True
+    assert confirmed.steps[0].evidence_origin is plan.ProcurementTimingOrigin.USER_CONFIRMED
+
+
+def test_a_circular_order_is_rejected_before_writing():
+    with pytest.raises(ValidationError):
+        plan.SavePackageTiming(
+            expected_version=0, link_event_id=uuid4(),
+            steps=[_step(stage="fabrication", predecessors=["transport"]),
+                   _step(stage="transport", predecessors=["fabrication"])],
+        )
+
+
+@pytest.mark.parametrize("role, activo, esperado", [
+    (plan.UserRole.VIEWER, True, 403),
+    (plan.UserRole.USER, False, 403),
+    (plan.UserRole.USER, True, None),
+    (plan.UserRole.ADMIN, True, None),
+])
+def test_only_an_active_editor_can_write_the_deadline(role, activo, esperado):
+    actor = SimpleNamespace(role=role, is_active=activo)
+
+    if esperado is None:
+        assert plan.require_package_plan_editor(actor) is None
+    else:
+        with pytest.raises(HTTPException) as exc_info:
+            plan.require_package_plan_editor(actor)
+        assert exc_info.value.status_code == esperado
+
+
+def _confirmed_row(**over):
+    row = _row(
+        timing_confirmed_at=datetime(2027, 1, 2, 9, 0, tzinfo=UTC), timing_confirmed_by=uuid4(),
+        required_on_site=date(2027, 6, 1), route_order_evidence_origin="user_confirmed",
+        route_order_evidence_ref="purchase-plan-timing:x", purchase_cycle_days=0,
+        route_steps=[_stored_step(calendar_days=45, predecessors=[]),
+                     _stored_step(stage="transport", calendar_days=10, predecessors=["fabrication"]),
+                     _stored_step(stage="inspection_or_fat", calendar_days=5, predecessors=["fabrication"]),
+                     _stored_step(stage="customs", calendar_days=7, predecessors=["transport"])],
+        timing_confirmation_current=True,
+    )
+    row.update(over)
+    return row
+
+
+def test_a_confirmed_deadline_only_counts_while_its_link_is_the_current_one():
+    """Un calendario re-aprobado o un paquete en otro nodo dejan de dar la fecha por buena."""
+
+    vigente = plan._confirmed_limit(_confirmed_row())
+    assert vigente.limit is not None
+
+    caducada = plan._confirmed_limit(_confirmed_row(timing_confirmation_current=False))
+    assert caducada.limit is None
+    assert caducada.missing_inputs == ()

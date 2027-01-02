@@ -422,6 +422,8 @@ export * from "./packageSourcingStrategy";
 export * from "./packageStatus";
 export * from "./packageTimingStep";
 export * from "./packageTimingStepStage";
+export * from "./packageTimingStepView";
+export * from "./packageTimingStepViewStage";
 export * from "./packageTimingView";
 export * from "./passwordChangeRequest";
 export * from "./planMilestoneAlertView";
