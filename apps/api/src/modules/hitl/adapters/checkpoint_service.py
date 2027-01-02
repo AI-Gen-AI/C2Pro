@@ -19,8 +19,9 @@ class CheckpointRestore:
     C2PRO P0b true-resume hotfix: resuming an interrupted LangGraph run
     requires the checkpointer's OWN config -- not one rebuilt from
     thread_id. ``CheckpointTuple.config`` is that authoritative identity;
-    verified empirically against the installed langgraph 1.2.10 /
-    langgraph-checkpoint-postgres 3.1.2 to be identical to
+    verified empirically against langgraph 1.2.10 /
+    langgraph-checkpoint-postgres 3.1.2, and the tuple keeps the same five
+    fields in the 1.2.14 / 3.1.3 pair this branch pins, to be identical to
     ``CompiledStateGraph.aget_state(...).config`` and to resume the exact
     interrupted checkpoint when passed verbatim to
     ``ainvoke(Command(resume=...), config)``. It carries thread_id,
@@ -87,7 +88,7 @@ class CheckpointService:
             # C2PRO P0b checkpoint tuple restore hotfix: forward checkpoint_id
             # into `configurable` when the caller supplied one. Both
             # AsyncPostgresSaver.aget_tuple (langgraph-checkpoint-postgres
-            # 3.1.2) and MemorySaver read the exact checkpoint via
+            # 3.1.2 and 3.1.3) and MemorySaver read the exact checkpoint via
             # get_checkpoint_id(config), i.e. config["configurable"].get(
             # "checkpoint_id") -- omitting it here (the prior bug) silently
             # discarded the requested checkpoint and always resolved the

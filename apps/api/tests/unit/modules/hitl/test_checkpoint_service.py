@@ -8,7 +8,8 @@ Production evidence: three real POST /queue/{item_id}/approve attempts all
 returned HTTP 400 after logging "checkpoint_load_failed
 error=too many values to unpack (expected 3)". Root cause, verified against
 the ACTUAL installed langgraph-checkpoint-postgres==3.1.2 /
-langgraph-checkpoint==4.2.0 packages (not stale prose or mocks):
+langgraph-checkpoint==4.2.0 packages (not stale prose or mocks; the same
+five-field shape holds in 3.1.3 / 4.3.0, the versions this branch pins):
 langgraph.checkpoint.base.CheckpointTuple is a 5-field NamedTuple
 (config, checkpoint, metadata, parent_config, pending_writes) -- both
 AsyncPostgresSaver.aget_tuple and MemorySaver/InMemorySaver.aget_tuple
@@ -45,9 +46,10 @@ def _real_checkpoint_tuple(
     pending_writes: list | None = None,
 ) -> CheckpointTuple:
     """Build the REAL 5-field CheckpointTuple the installed
-    langgraph-checkpoint-postgres==3.1.2 / langgraph-checkpoint==4.2.0
-    actually returns from aget_tuple -- verified via direct introspection
-    of the installed package, not assumed from documentation.
+    langgraph-checkpoint-postgres / langgraph-checkpoint pair actually
+    returns from aget_tuple -- verified via direct introspection of the
+    installed package, not assumed from documentation (5 fields in
+    3.1.2 / 4.2.0 and in 3.1.3 / 4.3.0).
     """
     return CheckpointTuple(
         config=config,
@@ -75,8 +77,8 @@ def checkpoint_service(mock_checkpointer):
 
 def test_installed_checkpoint_tuple_has_five_named_fields() -> None:
     """Contract-verification test, not a mock: proves against the ACTUAL
-    installed package (langgraph-checkpoint 4.2.0, a dependency pinned by
-    langgraph-checkpoint-postgres==3.1.2) that CheckpointTuple is a 5-field
+    installed package (langgraph-checkpoint 4.3.0, a dependency pinned by
+    langgraph-checkpoint-postgres==3.1.3) that CheckpointTuple is a 5-field
     NamedTuple, not the 3-tuple the old code assumed.
     """
     assert CheckpointTuple._fields == (
