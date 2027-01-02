@@ -135,7 +135,7 @@ def test_a7_positional_occurrences(name, primary, supporting, expected):
 
 
 @pytest.mark.skipif(
-    getattr(parser, "N4_WINDOW_PROMPT_VERSION", None) != "n4-compact-window-v2",
+    "n4-compact-window-v2" not in getattr(parser, "N4_STRICT_PROMPT_VERSIONS", ()),
     reason="requires the separately governed A5 v2 candidate",
 )
 @pytest.mark.parametrize(("name", "primary", "supporting", "expected"), CASES,

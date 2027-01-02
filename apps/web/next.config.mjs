@@ -50,15 +50,6 @@ const nextConfig = {
       { source: "/projects/:id/changes/:documentId/:revisionId", destination: "/projects/:id/schedule/changes/:documentId/:revisionId", permanent: false },
     ];
   },
-  async rewrites() {
-    return [
-      {
-        source: "/tunnel",
-        destination:
-          "https://o4510540096077824.ingest.de.sentry.io/api/4510804751089744/envelope/?hsts=0",
-      },
-    ];
-  },
 };
 
 export default nextConfig;

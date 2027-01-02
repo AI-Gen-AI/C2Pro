@@ -40,6 +40,7 @@ from src.core.tasks.async_runtime import run_async_db_task
 from src.core.tasks.celery_app import celery_app
 from src.core.tasks.project_graph_governance import ProjectGraphGovernance
 from src.core.tenants.types import TenantId, require_tenant_id
+from src.evidence.domain.runtime_trust import EvidenceTier
 from src.health.adapters.b10_runtime import integrated_b10_scoring
 from src.health.application.b10_scoring import B10ScoringService
 from src.temporal.adapters.persistence.project_snapshot_repository import (
@@ -173,18 +174,33 @@ async def persist_provisional_source_discrepancies(
     if isinstance(last, dict) and last.get("fingerprint") == fingerprint:
         return False
 
+    # The reference shape is the EvidenceRef contract (ref_id, source, tier,
+    # locator). The document provenance the comparator cites travels in the
+    # locator: a bare {document_id, revision_id, ...} dict does not validate,
+    # and every later ingestion of this project reads these rows back through
+    # ProjectEvent.
     references = [
         {
-            "document_id": source["document_id"],
-            "revision_id": source["revision_id"],
-            "source_locator": source["source_locator"],
-            "role": source["role"],
-            **({"unit_sha256": source["unit_sha256"]} if source.get("unit_sha256") else {}),
-            **({"blob_sha256": source["blob_sha256"]} if source.get("blob_sha256") else {}),
-            **(
-                {"source_quote_sha256": source["source_quote_sha256"]}
-                if source.get("source_quote_sha256")
-                else {}
+            "ref_id": f"{source['document_id']}:{source['revision_id']}:{source['role']}",
+            "source": "document_source_discrepancy",
+            # Source-cited, not verified: the finding is provisional and unscored.
+            "tier": EvidenceTier.WEAK.value,
+            "locator": json.dumps(
+                {
+                    "document_id": source["document_id"],
+                    "revision_id": source["revision_id"],
+                    "source_locator": source["source_locator"],
+                    "role": source["role"],
+                    **({"unit_sha256": source["unit_sha256"]} if source.get("unit_sha256") else {}),
+                    **({"blob_sha256": source["blob_sha256"]} if source.get("blob_sha256") else {}),
+                    **(
+                        {"source_quote_sha256": source["source_quote_sha256"]}
+                        if source.get("source_quote_sha256")
+                        else {}
+                    ),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
             ),
         }
         for finding in findings

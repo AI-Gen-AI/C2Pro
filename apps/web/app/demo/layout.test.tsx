@@ -31,8 +31,8 @@ describe("DemoLayout", () => {
       screen.getByRole("status", { name: /aviso del modo de demostración/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByLabelText(/demo route context/i),
-    ).toHaveTextContent(/sample records under \/demo/i);
+      screen.getByLabelText(/contexto de la demostración/i),
+    ).toHaveTextContent(/registros de ejemplo bajo \/demo/i);
     expect(screen.getByText("Demo Page Content")).toBeInTheDocument();
   });
 });

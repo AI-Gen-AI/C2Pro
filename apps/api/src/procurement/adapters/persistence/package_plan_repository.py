@@ -23,10 +23,21 @@ _PACKAGE_ROWS = """
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
-                   p.route_order_evidence_origin, p.route_order_evidence_ref, p.critical,
-                   (SELECT sum(s.calendar_days) FROM procurement_package_route_steps s
-                    WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
-                       AS lead_days,
+                   p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   -- El plazo no se suma aquí: se calcula con el orden guardado de las etapas.
+                   (SELECT jsonb_agg(jsonb_build_object(
+                        'stage', s.stage, 'calendar_days', s.calendar_days,
+                        'evidence_origin', s.evidence_origin, 'evidence_ref', s.evidence_ref,
+                        'predecessors', s.predecessors) ORDER BY s.stage)
+                      FROM procurement_package_route_steps s
+                     WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id)
+                       AS route_steps,
+                   -- Ciclo de compra de D4: override del paquete y, si no, el del proyecto.
+                   COALESCE(p.purchase_cycle_days,
+                            (SELECT pr.purchase_cycle_days FROM public.projects pr
+                              WHERE pr.tenant_id=p.tenant_id AND pr.id=p.project_id), 15)
+                       AS purchase_cycle_days,
+                    p.critical,
                    COALESCE(c.items, '[]'::jsonb) AS components, COALESCE(h.items, '[]'::jsonb) AS wbs_history,
                    COALESCE(e.items, '[]'::jsonb) AS status_history
             FROM procurement_packages p

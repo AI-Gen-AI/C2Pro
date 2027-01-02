@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from itertools import islice, product
 from typing import Any, cast
+from uuid import UUID
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.coherence.domain.ports.coherence_llm_gate_port import (
     CoherenceLlmGatePort,
@@ -33,6 +36,7 @@ from src.coherence.domain.ports.coherence_llm_gate_port import (
 )
 from src.coherence.domain.v2_constants import SCORE_VERSION_V1
 from src.core.observability.coherence_tracing import traced_coherence_node
+from src.core.tenants.types import TenantId
 
 from ..models import (
     Alert,
@@ -277,75 +281,88 @@ async def prepare_context_async(state: CoherenceGraphState) -> NodeOutput:
     }
 
 
+def _vector_tenant(tenant_uuid: UUID | None) -> TenantId:
+    """Un repositorio de vectores con ámbito de tenant no se construye sin tenant."""
+
+    if tenant_uuid is None:
+        raise PermissionError("Vector search requires tenant context")
+    return TenantId(tenant_uuid)
+
+
+async def _fetch_context_embeddings(state: CoherenceGraphState) -> dict[str, list[float]]:
+    """Carga los vectores del proyecto; lanza si el repositorio no se puede usar."""
+
+    from src.core.database import _session_factory, get_session_with_tenant
+
+    from ..adapters.persistence.pgvector_embedding_repository import (
+        PgvectorEmbeddingRepository,
+    )
+
+    project_uuid = UUID(state.project_id) if state.project_id else None
+    tenant_uuid = UUID(state.config.tenant_id) if state.config.tenant_id else None
+    if not project_uuid or _session_factory is None:
+        return {}
+
+    tenant = _vector_tenant(tenant_uuid)
+    clause_ids = [c.id for c in state.clauses]
+    # La sesión se abre con `app.current_tenant` puesto: sin él, las políticas RLS
+    # esconden el proyecto y esta lectura devolvería "ningún vector" en vez de los
+    # que hay.
+    async with get_session_with_tenant(tenant) as session:
+        # Explicitly opt-in only. Source-bound embeddings are an auxiliary search
+        # index, never a requirement to score deterministic EPC evidence.
+        # Default: ZERO provider calls.
+        if os.getenv("C2PRO_CLAUSE_VECTOR_INDEX_ON_DEMAND") == "1":
+            from src.coherence.application.canonical_clause_vectors import (
+                index_current_clause_vectors,
+            )
+
+            # Sin transacción propia: la sesión ya viene dentro de una y abrir otra
+            # aquí chocaría con ella.
+            index_result = await index_current_clause_vectors(
+                db=session,
+                tenant_id=tenant,
+                project_id=project_uuid,
+                clause_ids=clause_ids,
+            )
+            logger.info(
+                "prepare_context: canonical source vector index result %s",
+                index_result,
+            )
+        repo = PgvectorEmbeddingRepository(session=session, tenant_id=tenant)
+        embeddings_by_clause = await repo.load_embeddings_batch(
+            clause_ids=clause_ids,
+            project_id=project_uuid,
+        )
+    logger.debug(
+        "prepare_context: loaded %s/%s embeddings for project %s",
+        len(embeddings_by_clause),
+        len(state.clauses),
+        project_uuid,
+    )
+    return embeddings_by_clause
+
+
 async def _load_context_embeddings(
     state: CoherenceGraphState,
 ) -> tuple[dict[str, list[float]], list[str]]:
     """Load pre-computed vectors for RAG similarity, degrading to empty vectors."""
-    embeddings_by_clause: dict[str, list[float]] = {}
-    errors: list[str] = []
-    if state.config.include_rag_similarity and state.clauses:
-        try:
-            from uuid import UUID
-
-            from src.core.database import _session_factory
-
-            from ...adapters.persistence.pgvector_embedding_repository import (
-                PgvectorEmbeddingRepository,
-            )
-
-            project_uuid = UUID(state.project_id) if state.project_id else None
-            tenant_uuid = (
-                UUID(state.config.tenant_id) if state.config.tenant_id else None
-            )
-
-            if project_uuid and _session_factory is not None:
-                async with _session_factory() as session:
-                    clause_ids = [c.id for c in state.clauses]
-                    # Explicitly opt-in only. Source-bound embeddings are an
-                    # auxiliary search index, never a requirement to score
-                    # deterministic EPC evidence. Default: ZERO provider calls.
-                    if os.getenv("C2PRO_CLAUSE_VECTOR_INDEX_ON_DEMAND") == "1":
-                        if tenant_uuid is None:
-                            raise PermissionError("Clause indexing requires tenant context")
-                        from src.coherence.application.canonical_clause_vectors import (
-                            index_current_clause_vectors,
-                        )
-
-                        async with session.begin():
-                            index_result = await index_current_clause_vectors(
-                                db=session,
-                                tenant_id=tenant_uuid,
-                                project_id=project_uuid,
-                                clause_ids=clause_ids,
-                            )
-                        logger.info(
-                            "prepare_context: canonical source vector index result %s",
-                            index_result,
-                        )
-                    repo = PgvectorEmbeddingRepository(
-                        session=session, tenant_id=tenant_uuid
-                    )
-                    embeddings_by_clause = await repo.load_embeddings_batch(
-                        clause_ids=clause_ids,
-                        project_id=project_uuid,
-                    )
-                logger.debug(
-                    "prepare_context: loaded %s/%s embeddings for project %s",
-                    len(embeddings_by_clause),
-                    len(state.clauses),
-                    project_uuid,
-                )
-        except (ValueError, ImportError) as e:
-            logger.warning(f"Could not initialize embedding repository: {e}")
-            errors.append(f"Embedding repository unavailable: {e}")
-        except PermissionError as e:
-            logger.warning(f"Tenant isolation rejected embedding load: {e}")
-            errors.append(f"Embedding load denied: {e}")
-        except (AttributeError, RuntimeError, TypeError) as e:
-            logger.warning(f"Embedding batch load failed, continuing without RAG: {e}")
-            errors.append(f"Embedding batch load failed: {e}")
-
-    return embeddings_by_clause, errors
+    if not (state.config.include_rag_similarity and state.clauses):
+        return {}, []
+    try:
+        return await _fetch_context_embeddings(state), []
+    except (ValueError, ImportError) as e:
+        logger.warning(f"Could not initialize embedding repository: {e}")
+        return {}, [f"Embedding repository unavailable: {e}"]
+    except PermissionError as e:
+        logger.warning(f"Tenant isolation rejected embedding load: {e}")
+        return {}, [f"Embedding load denied: {e}"]
+    except (AttributeError, RuntimeError, TypeError) as e:
+        logger.warning(f"Embedding batch load failed, continuing without RAG: {e}")
+        return {}, [f"Embedding batch load failed: {e}"]
+    except SQLAlchemyError as e:
+        logger.warning(f"Embedding load hit a database error, continuing without RAG: {e}")
+        return {}, [f"Embedding load failed: {e}"]
 
 
 async def _enrich_context_clauses(
@@ -866,6 +883,14 @@ async def rag_similarity_check_async(state: CoherenceGraphState) -> NodeOutput:
         logger.warning(f"Embedding repository not available: {e}")
         errors.append(f"RAG similarity check unavailable: {e}")
         rag_pairs = []
+    except PermissionError as e:
+        logger.warning(f"Tenant isolation rejected RAG similarity: {e}")
+        errors.append(f"RAG similarity denied: {e}")
+        rag_pairs = []
+    except SQLAlchemyError as e:
+        logger.warning(f"RAG similarity hit a database error: {e}")
+        errors.append(f"RAG similarity failed: {e}")
+        rag_pairs = []
 
     logger.info(f"rag_similarity_check: {len(rag_pairs)} pairs found via embedding similarity")
 
@@ -879,9 +904,9 @@ async def _load_rag_similarity_pairs(state: CoherenceGraphState) -> list[CrossCl
     """Load cross-document RAG similarity pairs from pgvector."""
     from uuid import UUID
 
-    from src.core.database import _session_factory
+    from src.core.database import _session_factory, get_session_with_tenant
 
-    from ...adapters.persistence.pgvector_embedding_repository import (
+    from ..adapters.persistence.pgvector_embedding_repository import (
         PgvectorEmbeddingRepository,
     )
 
@@ -895,8 +920,13 @@ async def _load_rag_similarity_pairs(state: CoherenceGraphState) -> list[CrossCl
         return []
 
     tenant_uuid = UUID(state.config.tenant_id) if state.config.tenant_id else None
-    async with _session_factory() as session:
-        repo = PgvectorEmbeddingRepository(session, tenant_id=tenant_uuid)
+    if tenant_uuid is None:
+        logger.warning("rag_similarity_check: no tenant context, skipping")
+        return []
+
+    tenant = _vector_tenant(tenant_uuid)
+    async with get_session_with_tenant(tenant) as session:
+        repo = PgvectorEmbeddingRepository(session, tenant_id=tenant)
         embedding_matches = await repo.find_cross_document_pairs(
             project_id=project_uuid,
             similarity_threshold=state.config.similarity_threshold,

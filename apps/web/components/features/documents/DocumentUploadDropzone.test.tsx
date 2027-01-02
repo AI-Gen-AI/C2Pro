@@ -402,7 +402,8 @@ describe("S2-09 - DocumentUploadDropzone", () => {
   });
 
   it("explains server upload failures in plain language", async () => {
-    uploadDocumentMock.mockRejectedValue(new Error("Upload failed: 500"));
+    // El mensaje real del API termina en punto: el código se lee igual.
+    uploadDocumentMock.mockRejectedValue(new Error("La subida falló con el código 409."));
     getTokenMock.mockResolvedValue("fresh-token-123");
 
     render(<DocumentUploadDropzone projectId="proj_live_003" />);
@@ -419,11 +420,31 @@ describe("S2-09 - DocumentUploadDropzone", () => {
       await screen.findByText(/no se pudo completar la subida en este momento/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/el servidor devolvió el código 500 antes de poder poner el archivo en cola/i),
+      screen.getByText(/el servidor devolvió el código 409 antes de poder poner el archivo en cola/i),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/inténtalo de nuevo en unos instantes\. si sigue ocurriendo, contacta con soporte\./i),
     ).toBeInTheDocument();
+  });
+
+  it("no enseña el texto del navegador cuando la subida se queda sin respuesta", async () => {
+    // El navegador devuelve «Failed to fetch»; la interfaz es en español y ese texto no le dice
+    // nada a quien está subiendo el contrato.
+    uploadDocumentMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    getTokenMock.mockResolvedValue("fresh-token-123");
+
+    render(<DocumentUploadDropzone projectId="proj_live_004" />);
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [createFile("contract.pdf", "application/pdf")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no se pudo completar la subida en este momento/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/failed to fetch/i)).not.toBeInTheDocument();
   });
 
   it("renders the upload surface with high-contrast styling for production readability", () => {
@@ -440,5 +461,251 @@ describe("S2-09 - DocumentUploadDropzone", () => {
     expect(dropzone).toHaveClass("shadow-sm");
     expect(dropzone).toHaveClass("text-foreground");
     expect(dropzone).toHaveClass("min-h-[260px]");
+  });
+
+  it("una respuesta perdida no da la subida por aceptada, refresca la lista y no cierra el diálogo", async () => {
+    const user = userEvent.setup();
+    const estadoDesconocido = Object.assign(
+      new Error(
+        "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.",
+      ),
+      { name: "UploadUnknownStateError" },
+    );
+    uploadDocumentMock.mockRejectedValueOnce(estadoDesconocido);
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_incierto"
+        onUploadComplete={onUploadComplete}
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no sabemos si la subida llegó: el servidor no respondió/i),
+    ).toBeInTheDocument();
+    // Ni «no se pudo completar» ni «subida aceptada»: no consta ninguna de las dos cosas.
+    expect(screen.queryByText(/subida aceptada/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no se pudo completar la subida/i)).not.toBeInTheDocument();
+    // Un solo intento, el registro se refresca y el diálogo sigue abierto con el archivo dentro.
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).not.toHaveBeenCalled();
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /subir 1 archivo/i })).toBeInTheDocument();
+  });
+
+  it("en un lote, un archivo con estado incierto no se reintenta solo y avisa de comprobar la lista", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock
+      .mockResolvedValueOnce({ id: "doc-ok", task_id: "task-ok" })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+          name: "UploadUnknownStateError",
+        }),
+      );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_lote"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [
+      createFile("primero.pdf", "application/pdf"),
+      createFile("segundo.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ]);
+    await user.click(screen.getByRole("button", { name: /subir 2 archivos/i }));
+
+    expect(
+      await screen.findByText(/1 archivo\(s\) aceptado\(s\); 1 siguen preparados/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/comprueba en la lista si el archivo llegó antes de reintentar/i)).toBeInTheDocument();
+    // El que quedó en estado incierto sigue preparado; no se reenvía solo.
+    expect(screen.getByText("segundo.xlsx")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(2);
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+  });
+
+  it("respuesta aceptada con cuerpo ilegible: sale de la cola, se dice aceptada y se pide revisar la lista", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "El servidor aceptó la subida, pero no se pudo leer su respuesta. Revisa la lista de documentos antes de volver a subir el archivo.",
+        ),
+        { name: "UploadAcceptedWithoutDetailsError" },
+      ),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+
+    render(
+      <DocumentUploadDropzone projectId="proj_ilegible" onUploadComplete={onUploadComplete} />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("aceptado.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/subida aceptada para 1 archivo\(s\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo leer la respuesta del servidor/i)).toBeInTheDocument();
+    // El archivo aceptado sale de la cola: no se vuelve a subir.
+    expect(screen.queryByText("aceptado.pdf")).not.toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("si el refresco de la lista falla, el estado incierto se sigue diciendo y la interfaz no se rompe", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn(() => {
+      throw new Error("el refresco falló");
+    });
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_roto"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no sabemos si la subida llegó: el servidor no respondió/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no se pudo actualizar la lista/i)).toBeInTheDocument();
+    // El archivo sigue preparado y no se ha reintentado solo.
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 500 del servidor se trata como estado incierto: refresca la lista y no invita a reintentar", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          "No sabemos si la subida llegó: el servidor falló con el código 500. Revisa la lista de documentos antes de volver a subir el archivo.",
+        ),
+        { name: "UploadUnknownStateError" },
+      ),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onUploadComplete = vi.fn();
+    const onPartialUploadAccepted = vi.fn();
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_500"
+        onUploadComplete={onUploadComplete}
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("contrato.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(await screen.findByText(/el servidor falló con el código 500/i)).toBeInTheDocument();
+    expect(screen.getByText(/revisa la lista de documentos antes de volver a subir/i)).toBeInTheDocument();
+    // Ni «no se pudo completar» ni «inténtalo de nuevo»: no se invita a repetir a ciegas.
+    expect(screen.queryByText(/no se pudo completar la subida/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/inténtalo de nuevo en unos instantes/i)).not.toBeInTheDocument();
+    // El registro se refresca y el archivo sigue preparado, sin reenvío automático.
+    expect(onPartialUploadAccepted).toHaveBeenCalledTimes(1);
+    expect(onUploadComplete).not.toHaveBeenCalled();
+    expect(screen.getByText("contrato.pdf")).toBeInTheDocument();
+    expect(uploadDocumentMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("no anuncia «lista actualizada» hasta que el refresco termina, y lo dice si falla", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValue(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+
+    // Refresco asíncrono que tarda: mientras está pendiente no se puede afirmar nada.
+    let resolver: () => void = () => {};
+    const onPartialUploadAccepted = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolver = resolve;
+        }),
+    );
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_lento"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    // Pendiente: se dice que se está actualizando, nunca que ya está actualizada.
+    expect(
+      await screen.findByText(/actualizando la lista para comprobar si el archivo llegó/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lista actualizada/i)).not.toBeInTheDocument();
+
+    resolver();
+
+    expect(
+      await screen.findByText(/lista actualizada: comprueba si el archivo llegó/i),
+    ).toBeInTheDocument();
+  });
+
+  it("si el refresco asíncrono falla, dice que no se pudo actualizar y no afirma que la lista esté al día", async () => {
+    const user = userEvent.setup();
+    uploadDocumentMock.mockRejectedValueOnce(
+      Object.assign(new Error("No sabemos si la subida llegó: el servidor no respondió."), {
+        name: "UploadUnknownStateError",
+      }),
+    );
+    getTokenMock.mockResolvedValue("fresh-token-123");
+    const onPartialUploadAccepted = vi.fn(() => Promise.reject(new Error("el GET falló")));
+
+    render(
+      <DocumentUploadDropzone
+        projectId="proj_refresco_falla"
+        onPartialUploadAccepted={onPartialUploadAccepted}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [createFile("dudoso.pdf", "application/pdf")]);
+    await user.click(screen.getByRole("button", { name: /subir 1 archivo/i }));
+
+    expect(
+      await screen.findByText(/no se pudo actualizar la lista: comprueba a mano si el archivo llegó/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lista actualizada/i)).not.toBeInTheDocument();
+    expect(screen.getByText("dudoso.pdf")).toBeInTheDocument();
   });
 });

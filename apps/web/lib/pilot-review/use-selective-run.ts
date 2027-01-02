@@ -24,6 +24,8 @@ const NONE: ReadonlyMap<string, SelectiveDocumentState> = new Map();
 export function useSelectiveRun(projectId: string): {
   selective: boolean;
   isLoading: boolean;
+  /** La lectura de alertas falló: sin datos no se puede afirmar que no quede ninguna decisión. */
+  isError: boolean;
   byDocument: ReadonlyMap<string, SelectiveDocumentState>;
   /** Decisions still pending across the project's analysed documents (null when unknown). */
   pendingDecisions: number | null;
@@ -54,5 +56,11 @@ export function useSelectiveRun(projectId: string): {
   const total = byDocument.size === 0
     ? null
     : [...byDocument.values()].reduce((sum, state) => sum + (state.pendingDecisions ?? 0), 0);
-  return { selective: byDocument.size > 0, isLoading: query.isLoading, byDocument, pendingDecisions: total };
+  return {
+    selective: byDocument.size > 0,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    byDocument,
+    pendingDecisions: total,
+  };
 }
