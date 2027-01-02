@@ -26,6 +26,7 @@ la otra mitad son los pasos del orquestador al final de este documento.
 | `tests/restore-scale-drill.sh` | El mismo ciclo con una base del tamaño de un piloto, para medir tiempos. |
 | `tests/seed-drill.sql` | Esquema y datos sintéticos del ensayo (con RLS). |
 | `tests/s3_stub.py` | Stub mínimo de S3 para el ensayo, sin salir de 127.0.0.1. |
+| `tests/object-copy-model.py` | Modelo sin red del orden copia/volcado/copia: fija qué claves del snapshot acaban con bytes y qué ventana queda. |
 | `evidence/` | Salida del ensayo ejecutado el 30/12/2026. |
 
 ## Definición del servicio en Railway
@@ -181,21 +182,36 @@ estimación de coste aprobada:
    igualar la garantía del volcado hay que elegir una: cifrado del lado del
    servidor de R2 con clave gestionada, o cifrar cada objeto antes de subirlo
    (`age` por objeto, con la misma clave o una dedicada, y la clave fuera de R2).
-5. **Consistencia con cargas y borrados concurrentes.** Las claves de revisión
-   son inmutables y contenido-direccionadas, así que una revisión nueva no toca
-   ningún objeto ya copiado; el riesgo está en los objetos heredados `{id}{ext}` y
-   en el borrado de documentos, que sí eliminan bytes. Por eso el `sync` va
-   después del volcado y el versionado del punto 1 tiene que estar activo: así un
-   borrado posterior no se lleva los bytes que la copia de la base referencia.
-6. **Alineación con la copia de la base**: lanzar el `sync` justo después del
-   volcado del mismo día y anotar en el `.meta.json` la hora del `sync` (con
-   prefijo fijo no hay prefijo distinto que anotar), para restaurar base y
-   objetos del mismo instante.
-7. **Verificación**: comparar número de objetos y bytes totales del prefijo con
-   un listado del origen, y comprobar el SHA-256 de una muestra de claves (la
-   clave ya lleva la huella en el nombre, así que la comprobación es directa).
+5. **Consistencia con cargas y borrados concurrentes: el orden manda.** El
+   versionado del **destino** no crea una versión que nunca llegó. Si un objeto
+   que referencia el volcado se borra del origen antes de la primera
+   sincronización, el `sync` enumera el origen actual, no lo copia, y el destino
+   no lo tiene. La secuencia correcta es **copia de objetos, volcado de la base y
+   segunda pasada incremental de la copia**, en el mismo disparo: todo lo que el
+   volcado referencia existía antes de la segunda pasada, y lo que se borre entre
+   medias ya se copió en la primera. El modelo
+   [`tests/object-copy-model.py`](./tests/object-copy-model.py) fija los dos
+   casos sin red: con el orden antiguo (volcado y `sync` después) el resultado es
+   `missing=['doc/A']`; con el orden corregido, `missing=[]`.
+   Queda una ventana estrecha: un objeto creado después de la primera pasada y
+   borrado antes de la segunda. Solo la cierra el **versionado del bucket de
+   origen**, que deja los bytes accesibles para copiarlos; sin él, la
+   verificación del punto 7 falla la copia de esa noche. No se promete
+   recuperación completa sin una de las dos cosas.
+6. **Alineación con la copia de la base**: primera pasada, volcado y segunda
+   pasada en el mismo disparo, y la hora del **volcado** en el `.meta.json`, que
+   es el instante que la restauración tiene que respetar (con prefijo fijo no hay
+   prefijo distinto que anotar).
+7. **Verificación de correspondencia completa, no una muestra**: recorrer las
+   claves que referencia la base volcada (cada `storage_url`) y exigir que
+   existan en el destino. Si falta una, la copia falla y se avisa, en vez de
+   dejar una restauración incompleta silenciosa. Además, comparar número de
+   objetos y bytes del prefijo con el listado del origen y comprobar el SHA-256
+   de una muestra (la clave ya lleva la huella en el nombre).
 8. **Restauración**: primero los objetos al bucket de destino, después la base, y
-   comprobar que cada `storage_url` de la base restaurada tiene su objeto.
+   comprobar que cada `storage_url` de la base restaurada tiene su objeto. Si el
+   bucket guarda versiones, restaurar la versión anterior o igual al instante del
+   volcado que anota el `.meta.json`, no la última.
 
 Coste: con prefijo fijo, el gasto es el almacenamiento de una segunda copia del
 bucket, sin egreso (R2 no lo cobra). Con prefijos fechados, multiplíquese por los
