@@ -64,6 +64,18 @@ def main() -> int:
         type=Path,
         default=Path("tests/security/security_suite_baseline.json"),
     )
+    parser.add_argument(
+        "--pytest-exit-code",
+        type=int,
+        default=None,
+        help=(
+            "pytest's own exit code. 0 and 1 are adjudicated by this gate (1 means "
+            "'some test failed', and the baseline decides whether that is acceptable); "
+            "anything else is pytest itself failing -- interrupted, internal error, "
+            "usage error, nothing collected -- and fails the job here, so a run that "
+            "never executed cannot pass as if it had."
+        ),
+    )
     args = parser.parse_args()
 
     report = _load_json(args.report, "pytest report")
@@ -80,6 +92,7 @@ def main() -> int:
     stale = sorted(set(recorded) - {t["test"] for t in failed})
 
     lines: list[str] = ["## Security suite (whole `apps/api/tests/security` directory)", ""]
+    lines.append(f"- pytest exit code: {args.pytest_exit_code}")
     lines.append(
         f"- Tests: {len(tests)} (passed {len(passed)}, failed {len(failed)}, skipped {len(skipped)})"
     )
@@ -117,6 +130,15 @@ def main() -> int:
         with open(summary_path, "a", encoding="utf-8") as handle:
             handle.write(text + "\n")
 
+    if args.pytest_exit_code is not None and args.pytest_exit_code not in (0, 1):
+        message = (
+            f"pytest exited with {args.pytest_exit_code}: the run itself failed "
+            "(interrupted, internal error, usage error or nothing collected), so "
+            "this result cannot be trusted even if the report looks clean"
+        )
+        print(message, file=sys.stderr)
+        print(f"::error title=Security suite::{message}")
+        return 1
     if not tests:
         print("security_suite_gate: the report contains no tests", file=sys.stderr)
         return 1

@@ -603,21 +603,40 @@ jobs:
       # Runs the directory in one pass so a test cannot pass here and fail in a
       # lane that only ever runs it alone. `--tb=short` keeps the log readable;
       # the JSON report is what the gate reads.
+      # pytest's own exit code is NOT thrown away here, it is handed to the gate
+      # step, which is the only thing that decides pass/fail for this job:
+      #   0 or 1 -> adjudicated by the gate against the baseline (1 means "a test
+      #             failed", and the baseline says whether that failure is already
+      #             recorded); anything else -> the gate fails the job, because a
+      #             run that never executed must not pass.
+      # Without this split, one recorded pre-existing failure would fail the job
+      # on pytest's exit code and the baseline could never do its job.
       - name: Run the whole security directory
         working-directory: apps/api
         env:
           PYTHONPATH: scripts
         run: |
           set -o pipefail
+          set +e
           python -m pytest tests/security \
             -p pytest_security_suite_report \
             --tb=short -q -ra --junit-xml=security-suite-results.xml \
             | tee security-suite-pytest.log
+          PYTEST_EXIT_CODE="${PIPESTATUS[0]}"
+          echo "pytest exit code: $PYTEST_EXIT_CODE"
+          echo "$PYTEST_EXIT_CODE" > security-suite-exit-code.txt
+          exit 0
 
       - name: Security suite gate (failures visible, new ones blocking)
         if: always()
         working-directory: apps/api
-        run: python scripts/security_suite_gate.py --report security-suite-report.json
+        run: |
+          set -euo pipefail
+          PYTEST_EXIT_CODE="$(cat security-suite-exit-code.txt 2>/dev/null || echo missing)"
+          echo "pytest exit code read by the gate: $PYTEST_EXIT_CODE"
+          python scripts/security_suite_gate.py \
+            --report security-suite-report.json \
+            --pytest-exit-code "$PYTEST_EXIT_CODE"
 
       - name: Upload security suite evidence
         if: always()
@@ -628,6 +647,7 @@ jobs:
             apps/api/security-suite-report.json
             apps/api/security-suite-results.xml
             apps/api/security-suite-pytest.log
+            apps/api/security-suite-exit-code.txt
           retention-days: 7
 
       - name: Database logs on failure
