@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   revisions: vi.fn(),
   parse: vi.fn(),
   draft: vi.fn(),
+  proposal: vi.fn(),
   context: "session-a",
 }));
 vi.mock("@/lib/api", () => ({ uploadDocument: api.upload }));
@@ -29,7 +30,52 @@ vi.mock("@/lib/api/generated/wbs-import/wbs-import", () => ({
     api.draft,
 }));
 
+vi.mock("@/lib/api/generated/wbs-proposals/wbs-proposals", () => ({
+  previewInitialWbsApiV1ProjectsProjectIdWbsProposalsPreviewPost: api.proposal,
+}));
+
+const preview = {
+  digest: "sha256:proposal",
+  proposal: {
+    provider: "deterministic",
+    profile: "epc",
+    nodes: [
+      {
+        ref: "group",
+        name: "Obra y montaje",
+        work_package: false,
+        origins: [],
+      },
+      {
+        ref: "schedule-leaf",
+        name: "Montaje de acero",
+        work_package: true,
+        origins: [
+          {
+            family: "schedule",
+            revision_id: "schedule-v1",
+            locator: "Cronograma!2",
+          },
+        ],
+      },
+      {
+        ref: "budget-leaf",
+        name: "Montaje de acero",
+        work_package: true,
+        origins: [
+          {
+            family: "budget",
+            revision_id: "budget-v1",
+            locator: "Presupuesto!4",
+          },
+        ],
+      },
+    ],
+  },
+};
+
 const imported = {
+  snapshot_digest: "sha256:import",
   id: "import-a",
   project_id: "project-a",
   document_id: "doc-a",
@@ -46,6 +92,7 @@ const imported = {
         source_ref: "row:3",
         normalized_code: "01.1",
         name: "Design",
+        control_level: "work_package",
         parent_source_ref: "row:2",
       },
     ],
@@ -125,6 +172,200 @@ describe("WBS upload and explicit candidate entry", () => {
     expect(
       screen.queryByRole("button", { name: "Crear borrador editable" }),
     ).not.toBeInTheDocument();
+  });
+
+  async function openCombination() {
+    choose();
+    load();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Combinar con mejoras de fuentes aprobadas",
+      }),
+    );
+    const loadSuggestions = screen.getByRole("button", {
+      name: "Comparar mejoras",
+    });
+    expect(loadSuggestions).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Tipo de proyecto para comparar"), {
+      target: { value: "epc" },
+    });
+    fireEvent.click(loadSuggestions);
+    expect(
+      await screen.findByText("Cronograma aprobado: Cronograma!2"),
+    ).toBeInTheDocument();
+  }
+
+  it("shows source-specific alternatives, requires explicit placement, and creates only one combined draft", async () => {
+    api.proposal.mockResolvedValue(preview);
+    const onDraftCreated = vi.fn();
+    render(
+      <WBSImportEntry
+        projectId="project-a"
+        disabled={false}
+        onDraftCreated={onDraftCreated}
+      />,
+    );
+    await openCombination();
+    expect(
+      screen.getByText("Presupuesto aprobado: Presupuesto!4"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Obra y montaje")).not.toBeInTheDocument();
+    const create = screen.getByRole("button", {
+      name: "Crear un borrador combinado",
+    });
+    expect(create).toBeDisabled();
+    const [first, second] = screen.getAllByRole("combobox", {
+      name: /Ubicación de la mejora/,
+    });
+    expect(first).toHaveValue("");
+    expect(second).toHaveValue("");
+    expect(
+      screen.queryByRole("option", { name: /Bajo .* Design/ }),
+    ).not.toBeInTheDocument();
+    expect(api.proposal).toHaveBeenCalledExactlyOnceWith(
+      "project-a",
+      { provider: "deterministic", profile: "epc" },
+      expect.any(AbortSignal),
+    );
+    expect(api.draft).not.toHaveBeenCalled();
+    fireEvent.change(first, { target: { value: "row:row:2" } });
+    fireEvent.click(create);
+    expect(await screen.findByText(/Borrador creado/)).toBeInTheDocument();
+    expect(api.draft).toHaveBeenCalledExactlyOnceWith(
+      "project-a",
+      "import-a",
+      {
+        title: "WBS: synthetic",
+        combination: {
+          profile: "epc",
+          expected_import_digest: "sha256:import",
+          expected_proposal_digest: "sha256:proposal",
+          placements: [
+            { proposal_ref: "schedule-leaf", parent_import_ref: "row:2" },
+          ],
+        },
+      },
+      expect.any(AbortSignal),
+    );
+    expect(onDraftCreated).toHaveBeenCalledExactlyOnceWith("draft-a");
+  });
+
+  it("clears a stale selection and does not fall back to import-only or create without a fresh choice", async () => {
+    api.proposal.mockResolvedValue(preview);
+    api.draft.mockRejectedValue({
+      response: { data: { error_code: "WBS_COMBINATION_STALE_PROPOSAL" } },
+    });
+    const onDraftCreated = vi.fn();
+    render(
+      <WBSImportEntry
+        projectId="project-a"
+        disabled={false}
+        onDraftCreated={onDraftCreated}
+      />,
+    );
+    await openCombination();
+    fireEvent.change(screen.getByLabelText("Ubicación de la mejora 1"), {
+      target: { value: "root" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Crear un borrador combinado" }),
+    );
+    expect(
+      await screen.findByText(/Revisa de nuevo las mejoras/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Ubicación de la mejora 1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Crear un borrador combinado" }),
+    ).toBeDisabled();
+    expect(api.draft).toHaveBeenCalledTimes(1);
+    expect(onDraftCreated).not.toHaveBeenCalled();
+  });
+
+  it.each(["ambiguous", "unexpected-profile"])(
+    "keeps the combined draft disabled after a %s preview",
+    async (reason) => {
+      if (reason === "ambiguous") {
+        api.proposal.mockRejectedValue({
+          response: { data: { error_code: "WBS_PROPOSAL_AMBIGUOUS_SOURCE" } },
+        });
+      } else {
+        api.proposal.mockResolvedValue({
+          ...preview,
+          proposal: { ...preview.proposal, profile: "software" },
+        });
+      }
+      render(
+        <WBSImportEntry
+          projectId="project-a"
+          disabled={false}
+          onDraftCreated={vi.fn()}
+        />,
+      );
+      choose();
+      load();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Combinar con mejoras de fuentes aprobadas",
+        }),
+      );
+      fireEvent.change(
+        screen.getByLabelText("Tipo de proyecto para comparar"),
+        { target: { value: "epc" } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Comparar mejoras" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        reason === "ambiguous"
+          ? "Hay más de una fuente aprobada"
+          : "No se pudieron proponer mejoras",
+      );
+      expect(
+        screen.getByRole("button", { name: "Crear un borrador combinado" }),
+      ).toBeDisabled();
+      expect(api.draft).not.toHaveBeenCalled();
+    },
+  );
+
+  it("shows explicit root placement and does not repeat a combined write after a lost response", async () => {
+    api.proposal.mockResolvedValue(preview);
+    api.draft.mockRejectedValue(new Error("connection lost"));
+    const created = vi.fn();
+    render(
+      <WBSImportEntry
+        projectId="project-a"
+        disabled={false}
+        onDraftCreated={created}
+      />,
+    );
+    await openCombination();
+    fireEvent.change(screen.getByLabelText("Ubicación de la mejora 1"), {
+      target: { value: "root" },
+    });
+    expect(screen.getByText("Ubicación: primer nivel")).toBeInTheDocument();
+    const create = screen.getByRole("button", {
+      name: "Crear un borrador combinado",
+    });
+    fireEvent.click(create);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Revisa los cambios de WBS",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Crear un borrador combinado" }),
+    ).not.toBeInTheDocument();
+    expect(api.draft).toHaveBeenCalledExactlyOnceWith(
+      "project-a",
+      "import-a",
+      expect.objectContaining({
+        combination: expect.objectContaining({
+          placements: [
+            { proposal_ref: "schedule-leaf", parent_import_ref: null },
+          ],
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(created).not.toHaveBeenCalled();
   });
 
   it("blocks an invalid source and displays the parser diagnostic with its location", async () => {

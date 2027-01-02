@@ -435,7 +435,7 @@ export function useGetWbsImportApiV1ProjectsProjectIdWbsImportsImportIdGet<
 }
 
 /**
- * Explicit human action: a NEW IMPORT_REVIEW DRAFT populated from the import (first baseline only).
+ * Create one first-baseline DRAFT from the import, optionally with explicitly placed packages.
  * @summary Create Wbs Import Candidate
  */
 export const createWbsImportCandidateApiV1ProjectsProjectIdWbsImportsImportIdCandidatesPost =

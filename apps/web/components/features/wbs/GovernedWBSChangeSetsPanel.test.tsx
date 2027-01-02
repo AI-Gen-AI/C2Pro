@@ -167,11 +167,27 @@ describe("GovernedWBSChangeSetsPanel", () => {
     api.rebase.mockResolvedValue(draft);
   });
 
+  it("explains the imported, approved-source and manual origins on the editable draft", async () => {
+    const combined = detailFor(draft);
+    const root = combined.nodes[0];
+    api.detail.mockResolvedValue({ ...combined, nodes: [
+      { ...root, sources: [{ kind: "import", locator: "row:2" }] },
+      { ...root, node_id: "node-proposed", name: "Montaje de acero", sources: [{ kind: "schedule", locator: "Cronograma!2" }] },
+      { ...root, node_id: "node-manual", name: "Revisión manual", sources: [{ kind: "manual" }] },
+    ] });
+    renderPanel();
+    expect(await screen.findByText("Fila importada: Fila 2")).toBeInTheDocument();
+    expect(screen.getByText("Cronograma aprobado: Cronograma!2")).toBeInTheDocument();
+    expect(screen.getByText("Añadido manualmente")).toBeInTheDocument();
+    expect(api.approve).not.toHaveBeenCalled();
+  });
+
   it("selects an explicitly created proposal draft without submitting or approving it", async () => {
     const selected = { ...draft, id: "proposal-draft", title: "Propuesta inicial · EPC" };
     api.proposalPreview.mockResolvedValue({ digest, proposal: { provider: "deterministic", profile: "epc", nodes: [
       { ref: "parent", name: "Obra y montaje", rationale: "Grupo sintético", work_package: false, origins: [] },
-      { ref: "leaf", parent_ref: "parent", name: "Montaje de estructura", rationale: "Alcance sintético", work_package: true, origins: [] },
+      { ref: "leaf", parent_ref: "parent", name: "Montaje de estructura", rationale: "Alcance sintético", work_package: true,
+        origins: [{ family: "schedule", document_id: "schedule-1", revision_id: "schedule-v1", locator: "Cronograma!2" }] },
     ] } });
     api.proposalCreate.mockImplementation(async () => {
       api.list.mockResolvedValue([draft, selected]);

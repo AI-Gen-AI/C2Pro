@@ -38,6 +38,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { WBSCandidateNodeResponseDictionary } from "./wBSCandidateNodeResponseDictionary";
+import type { WBSCandidateNodeSource } from "./wBSCandidateNodeSource";
 
 /**
  * A PROPOSED node of a change set's candidate tree -- not live WBS.
@@ -53,4 +54,6 @@ export interface WBSCandidateNodeResponse {
   dictionary: WBSCandidateNodeResponseDictionary;
   /** existing | minted | adopted_legacy */
   origin_kind: string;
+  /** User-facing origin labels, not authority */
+  sources?: WBSCandidateNodeSource[];
 }

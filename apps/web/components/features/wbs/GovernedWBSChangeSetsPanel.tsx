@@ -39,6 +39,7 @@ import type {
 import { canonicalBaselinesQueryKey } from "./CanonicalWBSBaselinePanel";
 import { WBSProposalEntry } from "./WBSProposalEntry";
 import { WBSImportEntry } from "./WBSImportEntry";
+import { describeSourceRef } from "./wbsImportMessages";
 import { LegacyWBSAdoptionControls } from "./LegacyWBSAdoptionControls";
 import { adoptLegacyStructure, type GovernedWBSLegacyNode } from "./legacyWbsAdoption";
 
@@ -104,6 +105,13 @@ function shortDigest(digest: string | null): string {
 function candidateParentLabel(node: WBSChangeSetDetailResponse["nodes"][number]): string {
   return `${node.code ?? "(no code)"} — ${node.name}`;
 }
+
+const candidateSourceLabels = {
+  import: "Fila importada",
+  budget: "Presupuesto aprobado",
+  schedule: "Cronograma aprobado",
+  manual: "Añadido manualmente",
+} as const;
 
 export function GovernedWBSChangeSetsPanel({
   projectId,
@@ -578,6 +586,16 @@ export function GovernedWBSChangeSetsPanel({
                       >
                         {candidateParentLabel(node)}
                       </Button>
+                      {node.sources?.length ? (
+                        <ul aria-label="Origen del nodo" className="pl-2 text-xs text-muted-foreground">
+                          {node.sources.map((source, index) => (
+                            <li key={`${source.kind}:${source.locator}:${index}`} className="break-words">
+                              {candidateSourceLabels[source.kind]}
+                              {source.locator ? `: ${source.kind === "import" ? describeSourceRef(source.locator) ?? source.locator : source.locator}` : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -72,6 +72,11 @@ class WBSChangeSetSummary(BaseModel):
     updated_at: datetime
 
 
+class WBSCandidateNodeSource(BaseModel):
+    kind: Literal["import", "budget", "schedule", "manual"]
+    locator: str | None = None
+
+
 class WBSCandidateNodeResponse(BaseModel):
     """A PROPOSED node of a change set's candidate tree -- not live WBS."""
 
@@ -84,6 +89,7 @@ class WBSCandidateNodeResponse(BaseModel):
     decomposition_kind: str | None
     dictionary: dict[str, Any] | None
     origin_kind: str = Field(description="existing | minted | adopted_legacy")
+    sources: list[WBSCandidateNodeSource] = Field(default_factory=list, description="User-facing origin labels, not authority")
 
 
 class WBSLineageEdgeResponse(BaseModel):
@@ -172,10 +178,23 @@ def change_set_summary(change_set: WBSChangeSetORM) -> dict[str, Any]:
 
 
 def _candidate(node: WBSChangeSetNodeORM) -> WBSCandidateNodeResponse:
+    provenance = node.provenance or {}
+    sources: list[WBSCandidateNodeSource] = []
+    import_ref = (provenance.get("import") or {}).get("source_ref")
+    if isinstance(import_ref, str):
+        sources.append(WBSCandidateNodeSource(kind="import", locator=import_ref))
+    proposal = provenance.get("proposal") or {}
+    if proposal.get("provider") == "deterministic":
+        for origin in proposal.get("origins", []):
+            kind, locator = origin.get("family"), origin.get("locator")
+            if kind in {"budget", "schedule"} and isinstance(locator, str):
+                sources.append(WBSCandidateNodeSource(kind=kind, locator=locator))
+    if not sources and provenance.get("command") == "ADD_NODE" and not provenance.get("intelligence"):
+        sources.append(WBSCandidateNodeSource(kind="manual"))
     return WBSCandidateNodeResponse(
         node_id=node.node_id, parent_id=node.parent_id, sort_order=node.sort_order, code=node.code, name=node.name,
         control_level=node.control_level, decomposition_kind=node.decomposition_kind, dictionary=node.dictionary,
-        origin_kind=node.origin_kind,
+        origin_kind=node.origin_kind, sources=sources,
     )
 
 

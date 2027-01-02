@@ -15,6 +15,7 @@ from src.health.adapters.b10_source_receipts import (
     contract_receipt,
     read_health_source_receipts,
 )
+from src.health.domain.b10 import RevisionEvidence
 from src.health.domain.source_approval import ContractedBudgetUse, ScheduleBaselineUse
 from src.projects.adapters.persistence.models import ProjectORM
 from src.wbs.adapters.persistence.governance_repository import Actor, WBSGovernanceRepository
@@ -60,7 +61,7 @@ class InitialProposalService:
 
     async def _context(
         self, *, tenant: UUID, project: UUID, profile: str | None, lock: bool,
-    ) -> ProposalContext:
+    ) -> tuple[ProposalContext, tuple[RevisionEvidence, ...]]:
         query = select(ProjectORM.project_type, ProjectORM.wbs_max_levels).where(
             ProjectORM.id == project, ProjectORM.tenant_id == tenant,
         )
@@ -105,7 +106,9 @@ class InitialProposalService:
                 label=label,
             ))
         rows.sort(key=lambda row: (row.origin.family, row.origin.locator, row.label))
-        return ProposalContext(tenant_id=tenant, project_id=project, profile=profile, max_levels=max_levels, rows=tuple(rows))
+        context = ProposalContext(tenant_id=tenant, project_id=project, profile=profile, max_levels=max_levels,
+                                  rows=tuple(rows))
+        return context, (schedule.evidence, budget.evidence, contract)
 
     async def preview(
         self, *, tenant: UUID, project: UUID, actor: Actor, provider: str, profile: str | None, lock: bool = False,
@@ -115,7 +118,7 @@ class InitialProposalService:
         implementation = self.providers.get(provider)
         if implementation is None:
             raise ProposalConflict("WBS_PROPOSAL_PROVIDER_UNAVAILABLE")
-        context = await self._context(tenant=tenant, project=project, profile=profile, lock=lock)
+        context, receipts = await self._context(tenant=tenant, project=project, profile=profile, lock=lock)
         try:
             proposal = await implementation.propose(context)
             validate_proposal(proposal, context)
@@ -123,7 +126,7 @@ class InitialProposalService:
             raise ProposalConflict(str(exc)) from exc
         if proposal.provider != provider:
             raise ProposalConflict("WBS_PROPOSAL_PROVIDER_MISMATCH")
-        return proposal, proposal.digest(context)
+        return proposal, proposal.digest(context, receipts=receipts)
 
     async def stage_deterministic(
         self, *, tenant: UUID, project: UUID, actor: Actor, profile: str, expected_digest: str, title: str,
