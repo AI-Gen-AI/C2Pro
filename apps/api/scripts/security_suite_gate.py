@@ -33,6 +33,27 @@ from typing import Any
 SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
 
 
+def _input_path(raw: str, what: str) -> Path:
+    """Resolve a command-line path, refusing anything outside the working directory.
+
+    Both files this gate reads are named by the CI step that runs it. They are
+    validated rather than trusted: a relative path with no ``..`` segment that
+    resolves inside the current working directory. The gate never needs to read
+    outside it, so a path that tries to is a bug or an injection, not a use case.
+    """
+    candidate = Path(raw)
+    if candidate.is_absolute() or ".." in candidate.parts:
+        raise SystemExit(
+            f"security_suite_gate: {what} must be a relative path inside the working "
+            f"directory, got {raw!r}"
+        )
+    base = Path.cwd().resolve()
+    resolved = (base / candidate).resolve()
+    if resolved != base and base not in resolved.parents:
+        raise SystemExit(f"security_suite_gate: {what} escapes the working directory: {raw!r}")
+    return resolved
+
+
 def _load_json(path: Path, what: str) -> Any:
     if not path.is_file():
         raise SystemExit(f"security_suite_gate: {what} not found at {path}")
@@ -78,8 +99,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    report = _load_json(args.report, "pytest report")
-    baseline = _load_json(args.baseline, "baseline")
+    report = _load_json(_input_path(str(args.report), "report"), "pytest report")
+    baseline = _load_json(_input_path(str(args.baseline), "baseline"), "baseline")
     recorded = _baseline_tests(baseline)
 
     tests = report.get("tests", [])
@@ -91,15 +112,19 @@ def main() -> int:
     recorded_failures = [t for t in failed if t["test"] in recorded]
     stale = sorted(set(recorded) - {t["test"] for t in failed})
 
-    lines: list[str] = ["## Security suite (whole `apps/api/tests/security` directory)", ""]
-    lines.append(f"- pytest exit code: {args.pytest_exit_code}")
-    lines.append(
-        f"- Tests: {len(tests)} (passed {len(passed)}, failed {len(failed)}, skipped {len(skipped)})"
-    )
-    lines.append(f"- Recorded in the baseline: {len(recorded_failures)}")
-    lines.append(f"- **New failures (blocking): {len(new_failures)}**")
-    lines.append(f"- Stale baseline entries: {len(stale)}")
-    lines.append("")
+    lines: list[str] = [
+        "## Security suite (whole `apps/api/tests/security` directory)",
+        "",
+        f"- pytest exit code: {args.pytest_exit_code}",
+        (
+            f"- Tests: {len(tests)} (passed {len(passed)}, failed {len(failed)}, "
+            f"skipped {len(skipped)})"
+        ),
+        f"- Recorded in the baseline: {len(recorded_failures)}",
+        f"- **New failures (blocking): {len(new_failures)}**",
+        f"- Stale baseline entries: {len(stale)}",
+        "",
+    ]
 
     if failed:
         rows = [

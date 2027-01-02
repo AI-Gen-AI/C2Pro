@@ -53,12 +53,20 @@ def pytest_runtest_logreport(report: Any) -> None:
     }
 
 
-def pytest_sessionfinish(session: Any, exitstatus: int) -> None:  # noqa: ARG001
+def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
     path = os.environ.get(_REPORT_ENV)
     if not path:
         return
     tests = [_outcomes[nodeid] for nodeid in sorted(_outcomes)]
+    payload = {
+        "schema": 1,
+        # Provenance for the gate's evidence: which tree ran, and what pytest
+        # itself returned before the gate adjudicated it.
+        "rootdir": str(getattr(session.config, "rootpath", "")),
+        "pytest_exitstatus": exitstatus,
+        "tests": tests,
+    }
     Path(path).write_text(
-        json.dumps({"schema": 1, "tests": tests}, indent=2, ensure_ascii=False) + "\n",
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
