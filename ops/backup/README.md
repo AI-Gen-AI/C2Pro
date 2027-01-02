@@ -156,27 +156,52 @@ Qué hay en ese bucket, y por qué se puede copiar sin parar la aplicación:
 - Al ser contenido direccionado, una copia incremental es idempotente: volver a
   subir el mismo objeto no cambia nada.
 
-Propuesta para cubrirlo (no está hecho, es tarea aparte):
+Propuesta para cubrirlo (no está hecho, es tarea aparte). Nada de esto se
+considera operativo sin evidencia de recuperación, inventario de versiones y una
+estimación de coste aprobada:
 
 1. **Versionado del bucket** activado en R2, con una regla de ciclo de vida que
    no borre versiones antiguas: protege de un borrado o una sobreescritura
-   accidental, que es el caso que la copia de la base no puede arreglar.
-2. **Sincronización periódica** a un prefijo del bucket de copias, con el mismo
-   token y el mismo endpoint que ya usa `backup.sh`:
-   `aws s3 sync s3://c2pro-documents s3://c2pro-piloto-backups/documents/<UTC>/`.
-   `sync` solo sube lo que falta: la primera pasada es completa y las siguientes
-   son baratas.
-3. **Alineación con la copia de la base**: lanzar el `sync` justo después del
-   volcado del mismo día y anotar en el `.meta.json` el prefijo de documentos
-   usado, para restaurar siempre base y objetos del mismo instante.
-4. **Verificación**: comparar número de objetos y bytes totales del prefijo con
+   accidental, que es el caso que la copia de la base no puede arreglar, y es lo
+   que da punto en el tiempo sin duplicar objetos.
+2. **Sincronización periódica a un prefijo fijo** del bucket de copias, con el
+   mismo token y el mismo endpoint que ya usa `backup.sh`:
+   `aws s3 sync s3://c2pro-documents s3://c2pro-piloto-backups/documents/`.
+   Con un prefijo fijo, `sync` solo sube lo que falta: la primera pasada es
+   completa y las siguientes son baratas.
+3. **Nada de un prefijo por fecha si se quiere que sea barato.** Con
+   `documents/<UTC>/`, cada destino diario nace vacío y la pasada vuelve a subir
+   todos los objetos: el coste es una copia completa por día, no una incremental.
+   Si se quiere una foto por fecha, se presupuesta como tal (y se declara la
+   retención: cuántos días se conservan y cuánto ocupan); si se quiere barato, el
+   prefijo es fijo y las fotos las da el versionado del punto 1.
+4. **Confidencialidad de los objetos copiados.** El volcado de la base va cifrado
+   con `age`; los objetos **no**. Copiarlos deja los bytes en claro dentro de R2,
+   protegidos solo por el control de acceso del bucket y por el token. Para
+   igualar la garantía del volcado hay que elegir una: cifrado del lado del
+   servidor de R2 con clave gestionada, o cifrar cada objeto antes de subirlo
+   (`age` por objeto, con la misma clave o una dedicada, y la clave fuera de R2).
+5. **Consistencia con cargas y borrados concurrentes.** Las claves de revisión
+   son inmutables y contenido-direccionadas, así que una revisión nueva no toca
+   ningún objeto ya copiado; el riesgo está en los objetos heredados `{id}{ext}` y
+   en el borrado de documentos, que sí eliminan bytes. Por eso el `sync` va
+   después del volcado y el versionado del punto 1 tiene que estar activo: así un
+   borrado posterior no se lleva los bytes que la copia de la base referencia.
+6. **Alineación con la copia de la base**: lanzar el `sync` justo después del
+   volcado del mismo día y anotar en el `.meta.json` la hora del `sync` (con
+   prefijo fijo no hay prefijo distinto que anotar), para restaurar base y
+   objetos del mismo instante.
+7. **Verificación**: comparar número de objetos y bytes totales del prefijo con
    un listado del origen, y comprobar el SHA-256 de una muestra de claves (la
    clave ya lleva la huella en el nombre, así que la comprobación es directa).
-5. **Restauración**: primero los objetos al bucket de destino, después la base, y
+8. **Restauración**: primero los objetos al bucket de destino, después la base, y
    comprobar que cada `storage_url` de la base restaurada tiene su objeto.
 
-Coste: R2 no cobra egreso y el volumen del piloto es pequeño; el gasto real es
-el almacenamiento de la segunda copia.
+Coste: con prefijo fijo, el gasto es el almacenamiento de una segunda copia del
+bucket, sin egreso (R2 no lo cobra). Con prefijos fechados, multiplíquese por los
+días que se conserven. El volumen del piloto es pequeño, pero la diferencia entre
+las dos estrategias es un factor igual al número de copias retenidas, y por eso
+la retención se declara antes de elegir.
 
 ## Ensayo local (evidencia)
 
