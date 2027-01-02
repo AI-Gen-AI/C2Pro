@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "note": "Failures that already reproduce on integration/journey-v1 when the whole tests/security directory entered the PR gate (2027-01-02). Every entry is a defect someone still has to fix, not a permission to ignore it: the gate prints all of them in the check summary, and any failure NOT listed here blocks the PR. Remove an entry as soon as its test goes green -- security_suite_gate.py reports stale entries every run.",
+  "entries": []
+}
