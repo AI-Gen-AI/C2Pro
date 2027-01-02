@@ -6632,6 +6632,131 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/timing:
+    get:
+      tags:
+      - procurement-plan
+      summary: Read Package Timing
+      operationId: read_package_timing_api_v1_projects__project_id__procurement_plan_packages__package_id__timing_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageTimingView'
+        '404':
+          description: Package not found
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      tags:
+      - procurement-plan
+      summary: Save Package Timing
+      description: 'Guarda un borrador del plazo: etapas, su orden y la actividad
+        aprobada que fija la fecha.'
+      operationId: save_package_timing_api_v1_projects__project_id__procurement_plan_packages__package_id__timing_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SavePackageTiming'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageTimingView'
+        '404':
+          description: Package not found
+        '409':
+          description: "La versi\xF3n del plazo cambi\xF3 mientras editabas"
+        '422':
+          description: La actividad aprobada no se puede verificar
+  /api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/timing/confirm:
+    post:
+      tags:
+      - procurement-plan
+      summary: Confirm Package Timing
+      description: "Confirma el plazo guardado. Nadie se confirma a s\xED mismo: exige\
+        \ actividad vigente."
+      operationId: confirm_package_timing_api_v1_projects__project_id__procurement_plan_packages__package_id__timing_confirm_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: package_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Package Id
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmPackageTiming'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageTimingView'
+        '404':
+          description: Package not found
+        '409':
+          description: "El borrador cambi\xF3 o ya estaba confirmado"
+        '422':
+          description: "La actividad aprobada cambi\xF3 o no se puede verificar"
   /api/v1/projects/{project_id}/procurement-plan/packages:
     post:
       tags:
@@ -9969,6 +10094,17 @@ components:
       - generated_at
       - global
       title: CoherenceV2Payload
+    ConfirmPackageTiming:
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0.0
+          title: Expected Version
+      additionalProperties: false
+      type: object
+      required:
+      - expected_version
+      title: ConfirmPackageTiming
     ConsentCategories:
       properties:
         necessary:
@@ -14871,6 +15007,110 @@ components:
       - in_transit
       - received_on_site
       title: PackageStatus
+    PackageTimingStep:
+      properties:
+        stage:
+          type: string
+          enum:
+          - fabrication
+          - transport
+          - inspection_or_fat
+          - customs
+          title: Stage
+        calendar_days:
+          type: integer
+          minimum: 0.0
+          title: Calendar Days
+        evidence_origin:
+          $ref: '#/components/schemas/ProcurementTimingOrigin'
+        evidence_ref:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Evidence Ref
+        predecessors:
+          anyOf:
+          - items:
+              type: string
+              enum:
+              - fabrication
+              - transport
+              - inspection_or_fat
+              - customs
+            type: array
+          - type: 'null'
+          title: Predecessors
+      additionalProperties: false
+      type: object
+      required:
+      - stage
+      - calendar_days
+      - evidence_origin
+      - evidence_ref
+      title: PackageTimingStep
+    PackageTimingView:
+      properties:
+        version:
+          type: integer
+          title: Version
+        required_on_site:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Required On Site
+        activity_key:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity Key
+        activity_locator:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Activity Locator
+        link_event_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Link Event Id
+        order_evidence_origin:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementTimingOrigin'
+          - type: 'null'
+        order_evidence_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Order Evidence Ref
+        steps:
+          items:
+            $ref: '#/components/schemas/PackageTimingStep'
+          type: array
+          title: Steps
+          default: []
+        confirmed:
+          type: boolean
+          title: Confirmed
+          default: false
+        confirmed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Confirmed At
+        confirmed_by:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Confirmed By
+      additionalProperties: false
+      type: object
+      required:
+      - version
+      title: PackageTimingView
     PasswordChangeRequest:
       properties:
         current_password:
@@ -15205,6 +15445,15 @@ components:
       - deadlines
       - coverage
       title: ProcurementPlanView
+    ProcurementTimingOrigin:
+      type: string
+      enum:
+      - approved_source
+      - user_confirmed
+      - supplier_confirmed
+      - project_default
+      - c2pro_estimate
+      title: ProcurementTimingOrigin
     ProcurementWBSLinkHistory:
       properties:
         link_revision:
@@ -17256,6 +17505,37 @@ components:
       - confidence
       - impact_level
       title: RouteForReviewRequest
+    SavePackageTiming:
+      properties:
+        expected_version:
+          type: integer
+          minimum: 0.0
+          title: Expected Version
+        link_event_id:
+          type: string
+          format: uuid
+          title: Link Event Id
+        steps:
+          items:
+            $ref: '#/components/schemas/PackageTimingStep'
+          type: array
+          title: Steps
+          default: []
+        order_evidence_origin:
+          anyOf:
+          - $ref: '#/components/schemas/ProcurementTimingOrigin'
+          - type: 'null'
+        order_evidence_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Order Evidence Ref
+      additionalProperties: false
+      type: object
+      required:
+      - expected_version
+      - link_event_id
+      title: SavePackageTiming
     ScheduleAudit:
       properties:
         approved_baseline:

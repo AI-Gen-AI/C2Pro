@@ -31,6 +31,10 @@ def test_operational_procurement_contract_matches_checked_in_schema():
         f"{package}/status-events": {"post"},
         f"{package}/need-activities": {"get"},
         f"{package}/need-date-preview": {"get"},
+        # Plazo del paquete: la escritura que faltaba para que la fecha en obra se pueda
+        # producir desde la interfaz (#1620).
+        f"{package}/timing": {"get", "put"},
+        f"{package}/timing/confirm": {"post"},
         f"{package}/critical": {"put"},
         f"{package}/amount": {"put"},
         f"{package}/costs": {"get", "post"},
@@ -51,5 +55,7 @@ def test_operational_procurement_contract_matches_checked_in_schema():
                 "PackageSourcingStrategy", "PackageStatus", "PurchaseBand", "Coverage",
                 "PurchaseCoverageView", "PurchaseDeadlineView",
                 "NeedActivityOption", "NeedActivityOptions", "NeedDateMissing", "NeedDatePreview",
+                "PackageTimingStep", "PackageTimingView", "SavePackageTiming", "ConfirmPackageTiming",
+                "ProcurementTimingOrigin",
             }:
                 assert stored["components"]["schemas"][name] == schema
