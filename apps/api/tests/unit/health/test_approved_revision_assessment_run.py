@@ -33,7 +33,7 @@ class _Repo:
 
 def _wire(monkeypatch, approval, repo, current=None, clauses=(), reason=None, document_id=None):
     db = AsyncMock()
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=current or approval))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=current or approval))
     monkeypatch.setattr(ara, "SqlAlchemyProjectSnapshotRepository", lambda _db: repo)
     monkeypatch.setattr(
         ara, "_clauses_for", AsyncMock(return_value=(document_id or uuid4(), clauses, reason))
@@ -204,7 +204,7 @@ def test_a_broker_outage_on_enqueue_never_raises(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_failed_post_approval_dispatch_never_breaks_the_approval(monkeypatch):
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(side_effect=RuntimeError("db down")))
     monkeypatch.setattr(
         "src.core.database.get_session_with_tenant", Mock(side_effect=RuntimeError("db down"))
     )
@@ -257,3 +257,35 @@ def test_the_celery_entrypoint_parses_its_string_arguments(monkeypatch):
 
     assert result == "completed"
     run.assert_called_once_with(project, tenant, ApprovedRevision(revision, artifact))
+
+
+@pytest.mark.asyncio
+async def test_an_approved_specification_after_a_contract_keeps_the_contract_coverage(monkeypatch):
+    """Contrato aprobado, luego especificación aprobada: la cobertura del contrato sigue.
+
+    `latest_approval` devuelve la especificación, que es lo último aprobado, pero el objetivo
+    del assessment es el último CONTRATO aprobado. La entrega de la especificación no escribe
+    nada y no puede dejar la cobertura del contrato en `None`.
+    """
+    contract = ApprovedRevision(uuid4(), uuid4())
+    specification = ApprovedRevision(uuid4(), uuid4())
+    repo = _Repo()
+    db = _wire(monkeypatch, contract, repo, reason=ara.REASON_NO_CLAUSES)
+    assert await ara.run_assessment(db, uuid4(), uuid4(), contract) == "completed"
+    written = len(repo.appended)
+
+    # Llega la entrega de la especificación: no es el contrato, así que no toca la cobertura.
+    assert await ara.run_assessment(db, uuid4(), uuid4(), specification) == "superseded"
+    assert len(repo.appended) == written
+
+
+@pytest.mark.asyncio
+async def test_without_an_approved_contract_nothing_is_assessed_and_nothing_is_erased(monkeypatch):
+    repo = _Repo()
+    db = _wire(monkeypatch, ApprovedRevision(uuid4(), uuid4()), repo)
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=None))
+
+    assert await ara.run_assessment(db, uuid4(), uuid4(), ApprovedRevision(uuid4(), uuid4())) == (
+        "no_approved_contract"
+    )
+    assert repo.appended == []

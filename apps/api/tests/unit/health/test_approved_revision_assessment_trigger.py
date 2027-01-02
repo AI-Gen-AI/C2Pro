@@ -18,7 +18,7 @@ def _snapshot(revision=None, *, coverage=False):
 @pytest.fixture
 def wiring(monkeypatch):
     approval = ApprovedRevision(uuid4(), uuid4())
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=approval))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=approval))
 
     @asynccontextmanager
     async def session(_tenant):
@@ -64,28 +64,28 @@ async def test_post_approval_dispatch_only_for_the_approved_artifact(wiring):
 @pytest.mark.asyncio
 async def test_no_approval_never_dispatches(wiring, monkeypatch):
     _, enqueue = wiring
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=None))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=None))
     await ara.enqueue_if_pending(uuid4(), uuid4(), None)
     enqueue.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_a_broker_outage_never_breaks_the_read(monkeypatch):
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(side_effect=RuntimeError("db down")))
     await ara.enqueue_if_pending(uuid4(), uuid4(), None)  # must not raise
 
 
 @pytest.mark.asyncio
 async def test_an_unreadable_approval_does_not_present_unverified_coverage(monkeypatch):
     """If the approval cannot be read, the coverage it would vouch for is not shown as current."""
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(side_effect=RuntimeError("db down")))
     assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot(coverage=True)) is True
 
 
 @pytest.mark.asyncio
 async def test_an_unreadable_approval_without_coverage_is_not_stale(monkeypatch):
     """Nothing to hide: with no coverage in the snapshot there is nothing to withhold."""
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(side_effect=RuntimeError("db down")))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(side_effect=RuntimeError("db down")))
     assert await ara.enqueue_if_pending(uuid4(), uuid4(), _snapshot()) is False
 
 
@@ -131,3 +131,26 @@ async def test_carries_coverage_reads_the_vector_only():
     assert ara.carries_coverage(None) is False
     assert ara.carries_coverage(_snapshot()) is False
     assert ara.carries_coverage(_snapshot(coverage=True)) is True
+
+
+@pytest.mark.asyncio
+async def test_the_get_enqueues_the_contract_even_if_the_last_approval_is_a_specification(wiring):
+    """La lectura de Health no confunde la última aprobación con el contrato evaluado."""
+    approval, enqueue = wiring
+    project, tenant = uuid4(), uuid4()
+
+    stale = await ara.enqueue_if_pending(project, tenant, _snapshot(uuid4(), coverage=True))
+
+    enqueue.assert_called_once_with(project, tenant, approval)
+    assert stale is True, "una cobertura que no es del contrato evaluado no se presenta como actual"
+
+
+@pytest.mark.asyncio
+async def test_an_approved_specification_does_not_retire_the_contract_coverage(wiring):
+    """Contrato aprobado y evaluado, después una especificación: la cobertura sigue vigente."""
+    approval, enqueue = wiring
+
+    assert await ara.enqueue_if_pending(
+        uuid4(), uuid4(), _snapshot(approval.revision_id, coverage=True)
+    ) is False
+    enqueue.assert_not_called()

@@ -48,7 +48,7 @@ def approval() -> ApprovedRevision:
 
 def _patch(monkeypatch, approval, clauses=_CLAUSES, reason=None, document_id=None):
     document_id = document_id or uuid4()
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=approval))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=approval))
     monkeypatch.setattr(ara, "_clauses_for", AsyncMock(return_value=(document_id, clauses, reason)))
     return document_id
 
@@ -133,3 +133,40 @@ async def test_projectgraph_snapshot_does_not_erase_the_assessment(
     assert ara.is_assessed(latest, approval)
     assert HealthVector.model_validate(latest.health_vector).single_document_coverage is not None
     assert await ara.run_assessment(db, project, tenant, approval) == "already_assessed"
+
+
+async def test_an_approved_specification_after_a_contract_keeps_the_contract_coverage(
+    db: AsyncSession, monkeypatch, approval
+) -> None:
+    """Contrato aprobado, luego especificación aprobada: la cobertura del contrato sigue.
+
+    La especificación es lo último aprobado (`latest_approval`), pero no aporta cláusulas
+    segmentadas: su entrega no puede dejar `single_document_coverage` en `None` ni borrar la
+    clave de la revisión evaluada.
+    """
+    project, tenant = uuid4(), uuid4()
+    document_id = _patch(monkeypatch, approval)
+    snapshots = SqlAlchemyProjectSnapshotRepository(db)
+
+    assert await ara.run_assessment(db, project, tenant, approval) == "completed"
+    assessed = await snapshots.latest(project, tenant)
+    assert assessed is not None
+    before = HealthVector.model_validate(assessed.health_vector).single_document_coverage
+    assert before is not None and before.document_id == document_id
+
+    # Se aprueba después una especificación: es la última aprobación, no un contrato.
+    specification = ApprovedRevision(uuid4(), uuid4())
+    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=specification))
+    monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=approval))
+
+    assert await ara.run_assessment(db, project, tenant, specification) == "superseded"
+
+    after_snapshot = await snapshots.latest(project, tenant)
+    assert after_snapshot is not None
+    assert ara.is_assessed(after_snapshot, approval)
+    assert ara.UNAVAILABLE_REASON_KEY not in after_snapshot.counts
+    after = HealthVector.model_validate(after_snapshot.health_vector).single_document_coverage
+    assert after is not None and after.document_id == document_id
+    assert {a.category.value for a in after.assessments} == {
+        "SCOPE", "BUDGET", "TIME", "TECHNICAL", "LEGAL", "QUALITY",
+    }

@@ -23,7 +23,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.coherence.application.approved_evaluation import ApprovedRevision, latest_approval
+from src.coherence.application.approved_evaluation import ApprovedRevision
 from src.core.tenants.types import TenantId, require_tenant_id
 from src.health.application.health_engine import assemble_health_vector
 from src.health.application.single_document_coverage import assess_single_document_coverage
@@ -55,6 +55,47 @@ REASON_STALE_CLAUSES = "persisted_clauses_not_bound_to_approved_revision"
 _PROJECT_SNAPSHOT_LOCK = text(
     "SELECT pg_advisory_xact_lock(hashtextextended('project_snapshot_project:' || cast(:project_id as text), 0))"
 )
+#: La última aprobación del proyecto, pero solo si es de un contrato. La cobertura que
+#: publica Health es la de un contrato segmentado; una especificación aprobada después no
+#: la sustituye ni la deja sin efecto, y tampoco puede borrarla.
+_LATEST_CONTRACT_APPROVAL = text("""
+SELECT a.document_revision_id, a.artifact_id
+FROM public.review_items r
+JOIN public.resume_operations o ON o.review_row_id = r.id AND o.tenant_id = r.tenant_id
+ AND o.project_id = r.project_id AND o.document_id = r.document_id
+JOIN public.document_artifacts a
+ ON a.tenant_id = r.tenant_id AND a.project_id = r.project_id AND a.document_id = r.document_id
+ AND cast(a.artifact_id as text) = r.review_metadata -> 'candidate_binding' ->> 'artifact_id'
+ AND cast(a.artifact_version as text) = r.review_metadata -> 'candidate_binding' ->> 'artifact_version'
+ AND a.artifact_hash = r.review_metadata -> 'candidate_binding' ->> 'artifact_hash'
+JOIN public.documents d
+ ON d.id = a.document_id AND d.tenant_id = a.tenant_id AND d.project_id = a.project_id
+WHERE r.tenant_id = :tenant AND r.project_id = :project
+ AND r.current_status = 'APPROVED' AND r.approved_at IS NOT NULL
+ AND o.phase = 'FINALIZED_APPROVED'
+ AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
+ AND a.document_revision_id IS NOT NULL
+ AND d.document_type::text = 'contract'
+ORDER BY o.updated_at DESC, o.id DESC
+LIMIT 1
+""")
+
+
+async def latest_contract_approval(
+    db: AsyncSession, project: UUID, tenant: UUID
+) -> ApprovedRevision | None:
+    """The newest approval that is a contract, which is the one Health assesses.
+
+    ``latest_approval`` answers "what was approved last", and an approved specification is a
+    legitimate answer that carries no segmented clauses. Using it here meant that approving a
+    specification after a contract wiped the contract's coverage.
+    """
+    row = (
+        await db.execute(_LATEST_CONTRACT_APPROVAL, {"project": project, "tenant": tenant})
+    ).first()
+    return ApprovedRevision(*row) if row is not None else None
+
+
 _APPROVED_DOCUMENT = text(
     "SELECT d.id, d.document_type::text FROM public.document_artifacts a "
     "JOIN public.documents d ON d.id = a.document_id AND d.tenant_id = a.tenant_id "
@@ -129,16 +170,26 @@ async def _clauses_for(
 async def run_assessment(
     db: AsyncSession, project: UUID, tenant: UUID, approval: ApprovedRevision
 ) -> str:
+    """Assess the newest approved contract, once per approved revision.
+
+    ``approval`` is the delivery that woke the worker, not necessarily the target: a later
+    approval of a specification leaves the contract's coverage in force, so the target is the
+    newest approved *contract*. A delivery for anything else is superseded and writes nothing.
+    """
     await db.execute(_PROJECT_SNAPSHOT_LOCK, {"project_id": str(project)})
-    if await latest_approval(db, project, tenant) != approval:
+    target = await latest_contract_approval(db, project, tenant)
+    if target is None:
+        # No approved contract: there is no segmented document to assess, and nothing to erase.
+        return "no_approved_contract"
+    if target != approval:
         return "superseded"
     snapshots = SqlAlchemyProjectSnapshotRepository(db)
     scoped = require_tenant_id(tenant)
     latest = await snapshots.latest(project, scoped)
-    if is_assessed(latest, approval):
+    if is_assessed(latest, target):
         return "already_assessed"
 
-    document_id, clauses, reason = await _clauses_for(db, tenant, approval)
+    document_id, clauses, reason = await _clauses_for(db, tenant, target)
     base = (
         HealthVector.model_validate(latest.health_vector)
         if latest is not None
@@ -169,7 +220,7 @@ async def run_assessment(
         for key, value in (latest.counts if latest else {}).items()
         if key != UNAVAILABLE_REASON_KEY
     }
-    counts[ASSESSED_REVISION_KEY] = str(approval.revision_id)
+    counts[ASSESSED_REVISION_KEY] = str(target.revision_id)
     if reason is not None:
         counts[UNAVAILABLE_REASON_KEY] = reason
     await snapshots.append_snapshot(
@@ -231,7 +282,7 @@ async def enqueue_if_pending(
 
     try:
         async with get_session_with_tenant(tenant) as db:
-            approval = await latest_approval(db, project, tenant)
+            approval = await latest_contract_approval(db, project, tenant)
     except Exception:  # noqa: BLE001 - a read endpoint never fails because of recovery
         logger.warning(
             "health_assessment_approval_read_failed", project_id=str(project), exc_info=True
@@ -254,7 +305,7 @@ async def enqueue_after_approval(project: UUID, tenant: UUID, artifact: UUID) ->
 
     try:
         async with get_session_with_tenant(tenant) as db:
-            approval = await latest_approval(db, project, tenant)
+            approval = await latest_contract_approval(db, project, tenant)
         if approval is not None and approval.artifact_id == artifact:
             enqueue(project, tenant, approval)
     except Exception:  # noqa: BLE001
@@ -268,5 +319,6 @@ __all__ = [
     "enqueue_if_pending",
     "insufficient_data_vector",
     "is_assessed",
+    "latest_contract_approval",
     "run_assessment",
 ]
