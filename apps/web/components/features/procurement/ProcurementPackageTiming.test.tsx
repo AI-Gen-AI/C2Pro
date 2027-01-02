@@ -35,6 +35,7 @@ function timing(over: Record<string, unknown> = {}) {
     order_evidence_ref: null,
     steps: [],
     confirmed: false,
+    confirmation_current: false,
     confirmed_at: null,
     confirmed_by: null,
     ...over,
@@ -217,6 +218,53 @@ describe("Plazo del paquete", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+
+  it("dice que la confirmación sigue vigente cuando el cronograma aprobado la respalda", async () => {
+    read.mockResolvedValue(
+      timing({
+        version: 2,
+        required_on_site: "2027-03-15",
+        link_event_id: LINK,
+        confirmed: true,
+        confirmation_current: true,
+        confirmed_at: "2027-01-02T10:00:00Z",
+        confirmed_by: LINK,
+      }),
+    );
+    const { user } = mount();
+
+    await open(user);
+
+    expect(await screen.findByText(/Confirmado el/)).toBeVisible();
+    expect(screen.queryByText(/ya no es válida/)).toBeNull();
+    expect(screen.getByText(/Fecha necesaria en obra: 2027-03-15\./)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirmar el plazo" })).toBeDisabled();
+  });
+
+  it("avisa de que la confirmación ya no vale y no presenta la fecha como vigente", async () => {
+    read.mockResolvedValue(
+      timing({
+        version: 2,
+        required_on_site: "2027-03-15",
+        link_event_id: LINK,
+        confirmed: true,
+        confirmation_current: false,
+        confirmed_at: "2027-01-02T10:00:00Z",
+        confirmed_by: LINK,
+      }),
+    );
+    const { user } = mount();
+
+    await open(user);
+
+    expect(await screen.findByText(/La confirmación ya no es válida/)).toBeVisible();
+    expect(
+      screen.getByText(/Fecha necesaria en obra: 2027-03-15 \(sin respaldo del cronograma aprobado\)\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/Confirmado el/)).toBeNull();
+    // Se puede volver a confirmar en cuanto se elija la actividad: el botón no queda muerto.
+    expect(screen.getByRole("button", { name: "Confirmar el plazo" })).not.toBeDisabled();
+  });
 
   it("no deja guardar mientras no se haya respondido de qué depende cada etapa", async () => {
     read.mockResolvedValue(timing());

@@ -226,11 +226,15 @@ export function ProcurementPackageTiming({
         ) : null}
         {timing.isSuccess ? (
           <p role="status" className="text-xs text-muted-foreground">
-            {onSite ? `Fecha necesaria en obra: ${onSite}. ` : "Sin fecha confirmada. "}
+            {onSite
+              ? timing.data.confirmed && !timing.data.confirmation_current
+                ? `Fecha necesaria en obra: ${onSite} (sin respaldo del cronograma aprobado). `
+                : `Fecha necesaria en obra: ${onSite}. `
+              : "Sin fecha confirmada. "}
             {timing.data.confirmed
               ? timing.data.confirmation_current
                 ? `Confirmado${confirmedAt ? ` el ${confirmedAt}` : ""}.`
-                : "Confirmado, pero la confirmación ha caducado: el cronograma aprobado cambió. Vuelve a vincular la actividad y a confirmar."
+                : "La confirmación ya no es válida: el cronograma, la WBS o el vínculo no coinciden con lo aprobado. Vuelve a elegir la actividad, guarda y confirma."
               : "Sin confirmar."}{" "}
             Versión {timing.data.version}.
           </p>

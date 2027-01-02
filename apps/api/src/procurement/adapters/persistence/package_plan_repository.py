@@ -19,51 +19,52 @@ WITH current_wbs AS (
                 ORDER BY baseline_no DESC LIMIT 1
             )
 """
-_TIMING_CONFIRMATION_CURRENT = """\
-                   (p.timing_confirmed_at IS NOT NULL AND p.need_activity_link_event_id IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM project_events le
-                                 WHERE le.event_id = p.need_activity_link_event_id
-                                   AND le.tenant_id = p.tenant_id AND le.project_id = p.project_id
-                                   AND (le.payload->>'wbs_node_id')::uuid = p.wbs_node_id
-                                   AND (le.payload->>'wbs_baseline_id')::uuid = b.id
-                                   -- Y el cronograma que respalda el vínculo tiene que seguir
-                                   -- siendo el aprobado vigente: si se aprueba otra revisión,
-                                   -- la confirmación caduca aunque el nodo y la WBS no cambien.
-                                   AND le.source_revision_id = (
-                                       SELECT a.document_revision_id
-                                         FROM public.document_artifacts a
-                                         JOIN public.document_revisions v
-                                           ON (v.revision_id, v.document_id, v.project_id, v.tenant_id) =
-                                              (a.document_revision_id, a.document_id, a.project_id, a.tenant_id)
-                                         JOIN public.project_events e
-                                           ON e.tenant_id = a.tenant_id AND e.project_id = a.project_id
-                                          AND e.source_revision_id = v.revision_id
-                                          AND e.event_type = 'structured_source.trust_decided'
-                                          AND e.payload->>'decision' = 'APPROVE'
-                                          AND e.payload->>'source_assessment' = 'HEALTH_USE_APPROVED'
-                                          AND e.payload->>'authority' = 'EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST'
-                                          AND e.actor = 'user:' || (e.payload->>'decided_by')
-                                          AND e.payload->>'artifact_id' = a.artifact_id::text
-                                          AND e.payload->>'artifact_version' = a.artifact_version::text
-                                          AND e.payload->>'artifact_hash' = a.artifact_hash
-                                          AND e.payload->'health_use' = a.payload->'structured_source'->'health_use'
-                                         JOIN public.review_items r
-                                           ON r.id::text = e.payload->>'review_row_id'
-                                          AND r.tenant_id = a.tenant_id AND r.project_id = a.project_id
-                                          AND r.document_id = a.document_id
-                                          AND r.review_metadata->'candidate_binding'->>'artifact_id' = a.artifact_id::text
-                                          AND r.review_metadata->'structured_trust_decision'->>'event_id' = e.event_id::text
-                                        WHERE a.tenant_id = p.tenant_id AND a.project_id = p.project_id
-                                          -- Del mismo documento que el vínculo: otro cronograma
-                                          -- aprobado del proyecto no caduca esta confirmación.
-                                          AND a.document_id = (le.payload->>'source_document_id')::uuid
-                                          AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
-                                          AND v.blob_hash = a.payload->'structured_source'->>'blob_sha256'
-                                          AND a.payload->'structured_source'->>'family' = 'schedule'
-                                        ORDER BY e.occurred_at DESC LIMIT 1)))
+_APPROVED_SCHEDULE_RECEIPT = """
+SELECT a.document_revision_id, a.document_id
+  FROM public.document_artifacts a
+  JOIN public.document_revisions v
+    ON (v.revision_id, v.document_id, v.project_id, v.tenant_id) =
+       (a.document_revision_id, a.document_id, a.project_id, a.tenant_id)
+  JOIN public.project_events e
+    ON e.tenant_id = a.tenant_id AND e.project_id = a.project_id
+   AND e.source_revision_id = v.revision_id
+   AND e.event_type = 'structured_source.trust_decided'
+   AND e.payload->>'decision' = 'APPROVE'
+   AND e.payload->>'source_assessment' = 'HEALTH_USE_APPROVED'
+   AND e.payload->>'authority' = 'EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST'
+   AND e.actor = 'user:' || (e.payload->>'decided_by')
+   AND e.payload->>'artifact_id' = a.artifact_id::text
+   AND e.payload->>'artifact_version' = a.artifact_version::text
+   AND e.payload->>'artifact_hash' = a.artifact_hash
+   AND e.payload->'health_use' = a.payload->'structured_source'->'health_use'
+   JOIN public.review_items r
+     ON r.id::text = e.payload->>'review_row_id'
+    AND r.tenant_id = a.tenant_id AND r.project_id = a.project_id
+    AND r.document_id = a.document_id
+    AND r.review_metadata->'candidate_binding'->>'artifact_id' = a.artifact_id::text
+    AND r.review_metadata->'structured_trust_decision'->>'event_id' = e.event_id::text
+ WHERE a.tenant_id = :tenant AND a.project_id = :project
+   AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
+   AND v.blob_hash = a.payload->'structured_source'->>'blob_sha256'
+   AND a.payload->'structured_source'->>'family' = 'schedule'
+   AND a.payload->'structured_source'->'health_use'->>'role' = 'schedule_baseline'
 """
 
-_PACKAGE_ROWS = """
+_TIMING_CONFIRMATION_CURRENT = ("""
+(p.timing_confirmed_at IS NOT NULL AND p.need_activity_link_event_id IS NOT NULL
+ AND EXISTS (SELECT 1 FROM project_events le
+              WHERE le.event_id = p.need_activity_link_event_id
+                AND le.tenant_id = p.tenant_id AND le.project_id = p.project_id
+                AND (le.payload->>'wbs_node_id')::uuid = p.wbs_node_id
+                AND (le.payload->'wbs_baseline_id')::uuid = b.id
+                AND le.source_revision_id = (SELECT receipt.document_revision_id
+                                               FROM (_RECEIPT_) AS receipt))
+ -- Y el cronograma aprobado vigente tiene que ser exactamente uno: si el proyecto tiene dos
+ -- líneas base aprobadas, el servicio que confirma se niega y el plan tampoco da la fecha.
+ AND 1 = (SELECT count(*) FROM (_RECEIPT_) AS receipt))
+""").replace("(_RECEIPT_)", _APPROVED_SCHEDULE_RECEIPT)
+
+_PACKAGE_ROWS = ("""
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
@@ -118,7 +119,7 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
             ) e ON true
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
-"""
+""").replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
 _COST_ROWS_QUERY = """
 SELECT p.id AS package_id, p.amount::text AS package_amount, p.amount_currency AS package_currency,
        l.role, l.item_code, f.amount::text AS line_amount, parent.item_code AS parent_item_code,
@@ -192,7 +193,7 @@ ORDER BY item_code
 """)
 
 
-_TIMING_ROW = """
+_TIMING_ROW = ("""
 WITH current_wbs AS (
     SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
     ORDER BY baseline_no DESC LIMIT 1
@@ -212,7 +213,7 @@ SELECT p.id, p.wbs_node_id, b.id AS baseline_id, p.required_on_site,
 FROM procurement_packages p
 CROSS JOIN current_wbs b
 WHERE p.id=:package AND p.tenant_id=:tenant AND p.project_id=:project
-"""
+""").replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
 
 
 class PackagePlanRepository:
@@ -512,6 +513,3 @@ class PackagePlanRepository:
             RETURNING id
         """), {**self.scope, "package": package_id, "code": item_code})
         return removed is not None
-
-_PACKAGE_ROWS = _PACKAGE_ROWS.replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
-_TIMING_ROW = _TIMING_ROW.replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)

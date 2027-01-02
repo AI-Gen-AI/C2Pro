@@ -73,7 +73,7 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch, tm
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
             path = f"/projects/{owner.project}/procurement-plan"
             created = {}
-            for reference, node in (("PKG-TIGHT", nodes["2"]), ("PKG-LATE", nodes["1.1"]), ("PKG-OPEN", nodes["1"])):
+            for reference, node in (("PKG-TIGHT", nodes["2"]), ("PKG-LATE", nodes["2"]), ("PKG-OPEN", nodes["1"])):
                 response = await http.post(path + "/packages", json={
                     "reference": reference, "name": f"Paquete {reference}", "wbs_node_id": str(node),
                 })
@@ -85,6 +85,16 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch, tm
                     text("SELECT set_config('app.current_tenant', :tenant, true)"),
                     {"tenant": str(owner.tenant)},
                 )
+                # Un solo cronograma aprobado en el proyecto y un vínculo por paquete: es la
+                # regla del servicio que confirma (una única línea base aprobada).
+                baseline_row = await db.execute(text(
+                    "SELECT id FROM wbs_baselines WHERE tenant_id = :tenant AND project_id = :project"
+                    " ORDER BY baseline_no DESC LIMIT 1"
+                ), {"tenant": owner.tenant, "project": owner.project})
+                approved = await approved_schedule(
+                    db, sessions, tmp_path, tenant=owner.tenant, project=owner.project,
+                    actor=editor.user_id, node=nodes["2"], baseline=baseline_row.scalar_one(),
+                )
                 # PKG-TIGHT: 40 días de cadena más los 15 del ciclo de compra del proyecto (el
                 # valor por defecto de la migración 20261230_0004), con fecha en obra confirmada:
                 # el límite queda en 5 días. PKG-LATE: la misma evidencia con la obra ya pasada.
@@ -95,14 +105,6 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch, tm
                     # del paquete: sin él, el plan ya no da la fecha por buena.
                     # Un cronograma aprobado de verdad por cada nodo: el vínculo tiene que
                     # apuntar a la revisión que sigue siendo la aprobada de su documento.
-                    node_row = await db.execute(text(
-                        "SELECT wbs_node_id, wbs_baseline_id FROM procurement_packages WHERE id = :package"
-                    ), {"package": package})
-                    node_id, baseline_id = node_row.one()
-                    approved = await approved_schedule(
-                        db, sessions, tmp_path, tenant=owner.tenant, project=owner.project,
-                        actor=editor.user_id, node=node_id, baseline=baseline_id,
-                    )
                     link_event = approved["link_event_id"]
                     await db.execute(text("""
                         UPDATE procurement_packages

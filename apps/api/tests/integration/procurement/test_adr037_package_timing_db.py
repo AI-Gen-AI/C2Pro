@@ -238,9 +238,8 @@ async def test_the_confirmation_expires_when_a_newer_revision_of_the_schedule_is
                 "reference": "RV-CAD", "name": "Estructura metálica", "wbs_node_id": node_id,
                 "incoterm_code": None, "incoterm_place": None,
             }, [])
-            baseline_id = await db.scalar(text(
-                "SELECT wbs_baseline_id FROM procurement_packages WHERE id = :p"
-            ), {"p": package_id})
+            # La línea base del paquete es la vigente del proyecto: la misma que lee `_TIMING_ROW`.
+            baseline_id = (await repo.read_timing(package_id))["baseline_id"]
             first = await approved_schedule(
                 db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
                 actor=scope.author.user_id, node=node_id, baseline=baseline_id,
@@ -284,7 +283,7 @@ async def test_the_confirmation_expires_when_a_newer_revision_of_the_schedule_is
         # Reenlazar con la revisión vigente y volver a confirmar la recupera.
         async with sessionmaker() as db:
             repo = PackagePlanRepository(db, scope.tenant, scope.project)
-            current_version = (await repo.read_timing(package_id))["timing_version"] - 1
+            current_version = (await repo.read_timing(package_id))["timing_version"]
             assert await repo.save_timing(
                 package_id, expected_version=current_version,
                 values=_values(package_id, second["link_event_id"]), steps=_steps(),
@@ -298,5 +297,20 @@ async def test_the_confirmation_expires_when_a_newer_revision_of_the_schedule_is
             restored = await repo.read_timing(package_id)
             assert restored is not None
             assert restored["timing_confirmation_current"] is True
+
+        # Un segundo cronograma aprobado en el proyecto: el servicio que confirma ya no
+        # sabría cuál es la línea base, así que el plan tampoco da la fecha por buena.
+        async with sessionmaker() as db:
+            await approved_schedule(
+                db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
+                actor=scope.author.user_id, node=node_id, baseline=baseline_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            ambiguous = await repo.read_timing(package_id)
+            assert ambiguous is not None
+            assert ambiguous["timing_confirmation_current"] is False
     finally:
         await engine.dispose()

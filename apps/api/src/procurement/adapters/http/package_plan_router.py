@@ -639,7 +639,7 @@ def _timing_view(row: Mapping[str, Any]) -> PackageTimingView:
         order_evidence_ref=row["route_order_evidence_ref"],
         steps=[PackageTimingStepView(**step) for step in (row.get("route_steps") or [])],
         confirmed=row["timing_confirmed_at"] is not None and row["timing_confirmed_by"] is not None,
-        confirmation_current=bool(row.get("timing_confirmation_current", False)),
+        confirmation_current=bool(row["timing_confirmation_current"]),
         confirmed_at=row["timing_confirmed_at"],
         confirmed_by=row["timing_confirmed_by"],
     )
