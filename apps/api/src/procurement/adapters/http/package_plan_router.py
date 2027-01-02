@@ -53,16 +53,6 @@ from src.procurement.domain.package_deadlines import (
     TimingEvidence,
 )
 from src.procurement.domain.package_milestone_alerts import MilestoneBand
-from src.procurement.domain.plan_timing_confirmation import (
-    ActivityEvidenceConflict,
-    ApprovedActivity,
-    PackageTimingRevision,
-    PlanTimingValues,
-    TimingRevisionConflict,
-    TimingScope,
-    confirm_timing,
-    edit_timing,
-)
 from src.procurement.domain.package_status_risk import PackageStatus
 from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_milestone_alerts import (
@@ -75,6 +65,16 @@ from src.procurement.domain.plan_projection import (
     PurchaseBand,
     PurchasePolicy,
     project_purchase_plan,
+)
+from src.procurement.domain.plan_timing_confirmation import (
+    ActivityEvidenceConflict,
+    ApprovedActivity,
+    PackageTimingRevision,
+    PlanTimingValues,
+    TimingRevisionConflict,
+    TimingScope,
+    confirm_timing,
+    edit_timing,
 )
 from src.procurement.domain.plan_wbs_view import ApprovedPlanNode, group_purchase_plan_by_wbs
 

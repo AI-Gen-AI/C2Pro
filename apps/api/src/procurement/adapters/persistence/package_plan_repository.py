@@ -256,7 +256,7 @@ class PackagePlanRepository:
     async def read_timing(self, package_id: UUID) -> dict[str, Any] | None:
         """El plazo guardado tal cual, con sus etapas y su versión, o None si no hay paquete."""
 
-        result = await self.db.execute(_TIMING_ROW, {**self.scope, "package": package_id})
+        result = await self.db.execute(text(_TIMING_ROW), {**self.scope, "package": package_id})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
 
