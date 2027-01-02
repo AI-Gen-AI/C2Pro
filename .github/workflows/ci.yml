@@ -470,12 +470,16 @@ jobs:
           P0_SEC_ADMIN_DSN: postgresql://postgres:postgres@localhost:5433/postgres
         run: python apps/api/scripts/c1_gate.py
 
+      # 2027-01 advisories: the store/checkpointer namespace isolation gate.
+      # Runs the no-database half unconditionally (it fails on the vulnerable
+      # package versions) and the real-PostgreSQL half against the DSN below.
       - name: C2 static and DSN-gated catalog checks
         env:
           P0_SEC_ADMIN_DSN: postgresql://postgres:postgres@localhost:5433/postgres
         working-directory: apps/api
         run: |
           python -m pytest tests/security/test_c2_checkpoint_boundary.py \
+            tests/security/test_checkpoint_tenant_isolation.py \
             --tb=short -q
 
       # Self-verifying gate: proves, using the REAL langgraph-checkpoint-
