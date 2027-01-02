@@ -24,6 +24,15 @@ one. It is deliberately conservative:
 ``app.current_tenant`` for each tenant it visits. A run that cannot see any
 tenant reports ``no_tenants_visible`` instead of a silent ``ok``: an empty sweep
 must never look like a successful one.
+
+What happens between the period change and this run (days 1, 2 and 3 at 03:15 in
+the service calendar): ``reserve_call`` keeps failing closed with
+``BUDGET_OR_RESERVATION_UNAVAILABLE`` until the period is provisioned. No budget
+is invented just because the month turned. The rollover can be run by hand with
+the same entrypoint (``ops.provision_n4_budget_period``) without waiting for the
+schedule. If Beat is not alive there is no automatic provisioning and the symptom
+is that same analysis error; watching that the scheduler beats is separate work
+(the heartbeat incident), not this task.
 """
 
 from __future__ import annotations

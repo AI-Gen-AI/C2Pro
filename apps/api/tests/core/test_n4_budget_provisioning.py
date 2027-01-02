@@ -280,3 +280,27 @@ def test_the_supabase_mirror_repeats_the_migration_exactly() -> None:
     )
 
     assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()
+
+
+def test_the_beat_entry_dispatches_the_rollover_through_the_async_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """El entrypoint de Beat encola el traspaso; no se ejecuta solo en el calendario."""
+
+    dispatched: dict[str, Any] = {}
+
+    async def fake_rollover() -> dict[str, Any]:
+        return {"status": "ok", "period": "2027-01"}
+
+    def fake_run(coro: Any) -> dict[str, Any]:
+        dispatched["coroutine"] = coro
+        coro.close()
+        return {"status": "ok", "period": "2027-01"}
+
+    monkeypatch.setattr(rollover, "_run_rollover", fake_rollover)
+    monkeypatch.setattr(rollover, "run_async_db_task", fake_run)
+
+    outcome = rollover.provision_n4_budget_period()
+
+    assert outcome == {"status": "ok", "period": "2027-01"}
+    assert dispatched["coroutine"] is not None
