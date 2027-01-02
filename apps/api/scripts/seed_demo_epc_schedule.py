@@ -19,6 +19,17 @@ Uso::
 
 Códigos de salida: 0 correcto (o simulación), 1 argumentos o datos inválidos, 2 el proyecto o
 algún paquete no existe, 3 sin ``--confirm``.
+
+En un entorno ya sembrado (el piloto), este es el orden y hay que respetarlo:
+
+1. ``seed_demo_epc_schedule.py --confirm`` — sube y aprueba el cronograma, y enlaza cada nodo.
+2. ``seed_demo_epc_packages_timing.py --confirm`` — escribe el plazo de cada paquete leyendo
+   esos vínculos.
+
+Si el cronograma se vuelve a subir y se aprueba como **revisión nueva** del mismo documento, los
+vínculos anteriores dejan de ser los vigentes: hay que volver a ejecutar el paso 1 (crea la
+revisión y enlaza de nuevo) y después el paso 2, que se niega a escribir mientras la fecha del
+cronograma aprobado no coincida con la ficha. No hay atajo: los dos pasos, en ese orden.
 """
 
 from __future__ import annotations
