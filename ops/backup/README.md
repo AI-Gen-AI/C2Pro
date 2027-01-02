@@ -128,15 +128,15 @@ Guardarraíles, para que nadie restaure encima de la base buena por error:
   `--exit-on-error`: sin esos módulos la restauración se para. La imagen del
   servicio de copias es `postgres:18-bookworm`, que **no** trae pgvector; para
   restaurar hace falta una imagen que sí lo traiga
-  (`pgvector/pgvector:0.8.7-pg18-bookworm`, la del runbook de restauración) o
-  instalar la extensión en el destino.
+  (`pgvector/pgvector:0.8.7-pg18-bookworm`) o instalar la extensión en el
+  destino.
 - **Los roles del origen no viajan en el volcado.** Lleva dueños y ACL, pero no
   crea roles: en la copia del piloto el que falta en un clúster nuevo es
   `c2pro_admin_ops`, y sin él `pg_restore` se para con
   `role "c2pro_admin_ops" does not exist` aunque la restauración vaya en una sola
   transacción. Dos salidas: `--no-owner` (que en `restore.sh` implica también
   `--no-privileges`, y por tanto pierde dueños y privilegios) o crear los roles
-  sin acceso y repetir, que es lo que hace el `prueba.sh` del runbook.
+  sin acceso y repetir.
 
 ## Qué no cubre esta copia: los documentos
 
