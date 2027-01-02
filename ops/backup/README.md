@@ -164,11 +164,15 @@ eso hacen falta estas condiciones:
 - Copiar los objetos **después** de cerrar el volcado, para que todo lo que ese
   volcado referencia ya esté subido cuando se copie.
 - No dar la copia por buena hasta encontrar en el destino **todos** los objetos
-  que el volcado referencia, cada uno con su SHA-256. Si falta uno, la copia
-  falla y se avisa; no se da por hecha a medias.
-- Tratar aparte las claves heredadas `{id}{ext}`, que sí pueden sobrescribirse, y
-  los borrados ocurridos entre el volcado y la copia: si falta un objeto o su
-  huella no coincide, la copia falla y se avisa.
+  que el volcado referencia. En destino se comprueban la presencia, el tamaño y
+  el SHA-256 del fichero **cifrado**; el SHA-256 del **original** se comprueba al
+  leerlo, antes de cifrar, y otra vez al restaurar, después de descifrar. Si falta
+  uno, la copia falla y se avisa; no se da por hecha a medias.
+- Tratar aparte las claves heredadas `{id}{ext}` y los borrados ocurridos entre el
+  volcado y la copia: si falta un objeto o su huella no coincide, la copia falla y
+  se avisa. Que la clave heredada se pueda sobrescribir no lo impide el nombre,
+  pero la aplicación ya no escribe en esas claves (ver más abajo), así que a
+  efectos de la copia son objetos que sólo hay que leer.
 
 **R2 no ofrece versionado de bucket.** La tabla de compatibilidad de la API S3 de
 Cloudflare marca `PutBucketVersioning` y `GetBucketVersioning` como no
@@ -185,7 +189,11 @@ y una estimación de coste aprobada.
 
 1. **El manifiesto guarda dos huellas por objeto**: la del original, calculada
    al leerlo y **antes** de cifrarlo, y la del fichero cifrado que se sube, con
-   su tamaño. Cada `storage_url` del volcado queda asociado a esa entrada; si
+   su tamaño. La lista de objetos es la **unión, sin repetidos**, de todos los
+   `document_revisions.blob_key` y de los `documents.storage_url` del volcado:
+   `storage_url` solo apunta a la revisión vigente (`storage_keys.py:10-11`,
+   «never read as history»), y las anteriores solo están en
+   `document_revisions`. Cada una de esas claves queda asociada a su entrada; si
    falta una sola, la copia falla y se avisa.
 2. **Cada objeto se cifra antes de subirlo**, con la clave privada fuera de
    Cloudflare y de Railway (`age` por objeto). Las dos opciones no son
@@ -195,17 +203,35 @@ y una estimación de coste aprobada.
    llevan ese cifrado, así que el original sigue dependiendo del control de
    acceso del bucket y de sus credenciales.
 3. **Qué se comprueba y dónde.** En el destino está el objeto cifrado, así que su
-   huella no es la del documento. Al copiar se comprueba que la huella del
-   original coincide con la registrada en el manifiesto y que el objeto cifrado
-   llegó entero al destino. La prueba completa es al restaurar: se descifra y se
-   comprueba la huella del original. Por eso el ensayo de recuperación es
-   obligatorio y no un extra.
+   huella no es la del documento. Al copiar se comprueba que el objeto cifrado
+   llegó entero (presencia, tamaño y SHA-256 del cifrado) y que la huella del
+   original coincide con la esperada. La prueba completa es al restaurar: se
+   descifra y se comprueba la huella del original. Por eso el ensayo de
+   recuperación es obligatorio y no un extra.
+
+   **De dónde sale la huella esperada**, siempre leída del mismo volcado y en
+   este orden:
+
+   - si hay fila en `document_revisions` con esa `blob_key`, su `blob_hash`
+     (`reupload_document_use_case.py:88-113` crea esa fila con la clave
+     heredada);
+   - si no la hay y `storage_url` es la clave heredada, `documents.file_hash`;
+   - si `file_hash` es nulo (la columna llegó en `20260406_0001`), **no hay
+     huella previa**: se anota la observada al copiar y se marca «sin huella
+     previa». Eso acredita que la copia no cambia desde entonces, no que el
+     original fuera el que se subió. Esos casos se cuentan y se declaran aparte;
+     no pasan por verificados.
+
+   «Calculada al copiar» no sirve como huella esperada: se compararía consigo
+   misma.
 4. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
    limitado al bucket de copias.
 
 Las claves nuevas ya llevan el SHA-256 del contenido en el nombre, así que ese
 diseño puede partir de clave y huella, sin versiones. Las claves heredadas
-`{id}{ext}` necesitan un tratamiento aparte.
+`{id}{ext}` necesitan el tratamiento aparte del punto 3: la aplicación ya no
+escribe en ellas (`storage_keys.py:13-14`; `upload_file` no tiene llamadas en
+`apps/api/src`), así que no se sobrescriben aunque el nombre lo permitiría.
 
 
 ## Ensayo local (evidencia)
