@@ -44,7 +44,9 @@ def _run_pytest(tmp_path: Path, body: str) -> tuple[dict[str, Any], int]:
         env={
             "PATH": "/usr/bin:/bin",
             "PYTHONPATH": str(SCRIPTS_DIR),
-            "C2PRO_SECURITY_SUITE_REPORT": str(report_path),
+            # Relative, like the workflow sets it: the plugin refuses a path
+            # that could point outside the tree it is reporting on.
+            "C2PRO_SECURITY_SUITE_REPORT": "report.json",
             "PYTHONDONTWRITEBYTECODE": "1",
         },
         capture_output=True,
@@ -166,7 +168,8 @@ def test_changed_failure_on_a_recorded_node_id_blocks(tmp_path: Path) -> None:
     assert first_exit == second_exit == 1
     assert gate.returncode == 1, gate.stdout + gate.stderr
     assert "Changed failures on a recorded test (blocking): 1" in gate.stdout
-    assert "assert 1 == 2" in gate.stdout and "assert 1 == 3" in gate.stdout
+    assert "assert 1 == 2" in gate.stdout
+    assert "assert 1 == 3" in gate.stdout
 
 
 def test_unrecorded_skip_blocks(tmp_path: Path) -> None:
@@ -301,6 +304,62 @@ def test_recorder_keeps_written_reasons_and_refuses_new_failures(tmp_path: Path)
     assert recorded["entries"][0]["reason"] == "defecto conocido"
     assert recorded["entries"][0]["recorded"] == "2027-01-02"
     assert recorded["entries"][0]["signature"] == entry["signature"]
+
+
+def test_recorder_refuses_a_missing_or_empty_report(tmp_path: Path) -> None:
+    """An empty baseline recorded from a run that never happened exempts everything."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(RECORDER),
+            "--report",
+            "absent.json",
+            "--baseline",
+            "baseline.json",
+        ],
+        cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "not found" in result.stderr
+
+    (tmp_path / "report.json").write_text(json.dumps({"schema": 2, "tests": []}), encoding="utf-8")
+    empty = subprocess.run(
+        [sys.executable, str(RECORDER), "--report", "report.json", "--baseline", "baseline.json"],
+        cwd=tmp_path,
+        env={"PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert empty.returncode != 0
+    assert "contains no tests" in empty.stderr
+    assert not (tmp_path / "baseline.json").exists()
+
+
+def test_recorder_requires_accept_new_and_a_reason_for_new_skips(tmp_path: Path) -> None:
+    """A skip is a test that stopped running: recording it needs a written why."""
+    report, _ = _run_pytest(tmp_path, NEW_SKIP)
+    (entry,) = report["tests"]
+
+    refused = _run_recorder(tmp_path, report, _baseline())
+    assert refused.returncode == 1
+    assert "refusing to record a new skip without --accept-new" in refused.stdout
+
+    no_why = _run_recorder(tmp_path, report, _baseline(), "--accept-new")
+    assert no_why.returncode == 1
+    assert "without --skip-why" in no_why.stdout
+
+    accepted = _run_recorder(
+        tmp_path, report, _baseline(), "--accept-new", "--skip-why", "needs a DSN"
+    )
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    recorded = json.loads((tmp_path / "baseline.json").read_text(encoding="utf-8"))
+    assert recorded["skips"][0]["test"] == entry["test"]
+    assert recorded["skips"][0]["why"] == "needs a DSN"
 
 
 def test_recorder_drops_entries_that_no_longer_fail(tmp_path: Path) -> None:

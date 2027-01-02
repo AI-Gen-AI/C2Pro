@@ -114,9 +114,30 @@ def pytest_runtest_logreport(report: Any) -> None:
     }
 
 
+def _report_path() -> Path | None:
+    """Where to write the report, validated the way the gate validates its inputs.
+
+    The path comes from the environment of the CI step that runs pytest, so it
+    is checked rather than trusted: relative, with no ``..`` segment, and inside
+    the working directory. The plugin never needs to write outside it.
+    """
+    raw = os.environ.get(_REPORT_ENV)
+    if not raw:
+        return None
+    candidate = Path(raw)
+    base = Path.cwd().resolve()
+    resolved = (base / candidate).resolve()
+    if candidate.is_absolute() or ".." in candidate.parts or base not in resolved.parents:
+        raise SystemExit(
+            f"pytest_security_suite_report: {_REPORT_ENV} must be a relative path inside "
+            f"the working directory, got {raw!r}"
+        )
+    return resolved
+
+
 def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
-    path = os.environ.get(_REPORT_ENV)
-    if not path:
+    path = _report_path()
+    if path is None:
         return
     tests = [_outcomes[nodeid] for nodeid in sorted(_outcomes)]
     payload = {
@@ -127,7 +148,5 @@ def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
         "pytest_exitstatus": exitstatus,
         "tests": tests,
     }
-    Path(path).write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")

@@ -30,7 +30,7 @@ The baseline is a ratchet, not a mute button: it exists only for failures that
 already reproduce on ``integration/journey-v1`` when this gate was introduced,
 each one with its reason written down next to it. Re-record it with
 ``scripts/record_security_suite_baseline.py``, which keeps the written reasons
-and refuses to add an unrecorded failure without ``--accept-new``.
+and refuses to add an unrecorded failure or skip without ``--accept-new``.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from typing import Any
 
 SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
 SCHEMA = 2
+UNNAMED = "sin motivo"
 
 
 def _input_path(raw: str, what: str) -> Path:
@@ -104,6 +105,189 @@ def _table(rows: list[tuple[str, ...]], header: tuple[str, ...]) -> list[str]:
     return lines
 
 
+def _adjudicate(
+    tests: list[dict[str, Any]],
+    recorded_failures: dict[str, dict[str, Any]],
+    recorded_skips: dict[str, dict[str, Any]],
+) -> dict[str, list[Any]]:
+    """Sort every test into "the baseline covers it" or "someone has to look"."""
+    failed = [t for t in tests if t.get("outcome") == "failed"]
+    skipped = [t for t in tests if t.get("outcome") == "skipped"]
+
+    changed_failures = [
+        (t, recorded_failures[t["test"]])
+        for t in failed
+        if t["test"] in recorded_failures
+        and (
+            t.get("signature") != recorded_failures[t["test"]].get("signature")
+            or t.get("phase") != recorded_failures[t["test"]].get("phase")
+        )
+    ]
+    changed_ids = {test["test"] for test, _ in changed_failures}
+    return {
+        "failed": failed,
+        "skipped": skipped,
+        "passed": [t for t in tests if t.get("outcome") == "passed"],
+        "new_failures": [t for t in failed if t["test"] not in recorded_failures],
+        "changed_failures": changed_failures,
+        "known_failures": [
+            t for t in failed if t["test"] in recorded_failures and t["test"] not in changed_ids
+        ],
+        "new_skips": [t for t in skipped if t["test"] not in recorded_skips],
+        "changed_skips": [
+            (t, recorded_skips[t["test"]])
+            for t in skipped
+            if t["test"] in recorded_skips
+            and (t.get("detail") or "") != (recorded_skips[t["test"]].get("detail") or "")
+        ],
+        "stale_failures": sorted(set(recorded_failures) - {t["test"] for t in failed}),
+        "stale_skips": sorted(set(recorded_skips) - {t["test"] for t in skipped}),
+    }
+
+
+def _summary(findings: dict[str, list[Any]], exit_code: int | None) -> list[str]:
+    failed = findings["failed"]
+    skipped = findings["skipped"]
+    changed_skips = findings["changed_skips"]
+    lines: list[str] = [
+        "## Security suite (whole `apps/api/tests/security` directory)",
+        "",
+        f"- pytest exit code: {exit_code}",
+        (
+            f"- Tests: {len(failed) + len(skipped) + len(findings['passed'])} "
+            f"(passed {len(findings['passed'])}, failed {len(failed)}, "
+            f"skipped {len(skipped)})"
+        ),
+        f"- Recorded failures still failing: {len(findings['known_failures'])}",
+        f"- Recorded skips still skipping: {len(skipped) - len(findings['new_skips']) - len(changed_skips)}",
+        f"- **New failures (blocking): {len(findings['new_failures'])}**",
+        f"- **Changed failures on a recorded test (blocking): {len(findings['changed_failures'])}**",
+        f"- **New or changed skips (blocking): {len(findings['new_skips']) + len(changed_skips)}**",
+        (
+            f"- Stale baseline entries: {len(findings['stale_failures'])} failures, "
+            f"{len(findings['stale_skips'])} skips"
+        ),
+        "",
+    ]
+    lines.extend(_failure_section(findings))
+    lines.extend(_changed_failure_section(findings["changed_failures"]))
+    lines.extend(_skip_section(findings))
+    lines.extend(_stale_section(findings))
+    return lines
+
+
+def _failure_section(findings: dict[str, list[Any]]) -> list[str]:
+    if not findings["failed"]:
+        return []
+    rows = [
+        (t["test"], t.get("phase", ""), (t.get("detail") or "").splitlines()[0][:200])
+        for t in findings["failed"]
+    ]
+    return ["### Failures", *_table(rows, ("Test", "Phase", "Reason")), ""]
+
+
+def _changed_failure_section(changed: list[Any]) -> list[str]:
+    if not changed:
+        return []
+    return [
+        "### Changed failures on a recorded test (blocking)",
+        "",
+        "The test still fails, but not the way the baseline documents it.",
+        "",
+        *_table(
+            [
+                (
+                    test["test"],
+                    f"{recorded.get('phase', '')}: {recorded.get('detail', '')}"[:200],
+                    f"{test.get('phase', '')}: {test.get('detail', '')}"[:200],
+                )
+                for test, recorded in changed
+            ],
+            ("Test", "Recorded", "Now"),
+        ),
+        "",
+    ]
+
+
+def _skip_section(findings: dict[str, list[Any]]) -> list[str]:
+    rows = [
+        (t["test"], "new", (t.get("detail") or UNNAMED).splitlines()[0][:160])
+        for t in findings["new_skips"]
+    ]
+    rows.extend(
+        (t["test"], "reason changed", (t.get("detail") or UNNAMED).splitlines()[0][:160])
+        for t, _ in findings["changed_skips"]
+    )
+    lines: list[str] = []
+    if rows:
+        lines.extend(
+            [
+                "### New or changed skips (blocking)",
+                "",
+                *_table(rows, ("Test", "Change", "Reason")),
+                "",
+            ]
+        )
+    if findings["skipped"]:
+        by_reason = Counter(
+            (t.get("detail") or UNNAMED).splitlines()[0][:160] for t in findings["skipped"]
+        )
+        lines.extend(
+            [
+                "### Skips",
+                *_table([(r, str(n)) for r, n in by_reason.most_common()], ("Reason", "Tests")),
+                "",
+            ]
+        )
+    return lines
+
+
+def _stale_section(findings: dict[str, list[Any]]) -> list[str]:
+    rows = [(test, "failure") for test in findings["stale_failures"]]
+    rows.extend((test, "skip") for test in findings["stale_skips"])
+    if not rows:
+        return []
+    return [
+        "### Stale baseline entries (no longer happening -- remove them)",
+        *_table(rows, ("Test", "Kind")),
+        "",
+    ]
+
+
+def _inconsistency(findings: dict[str, list[Any]], exit_code: int | None) -> str | None:
+    """The report and the run must agree on whether anything failed."""
+    if exit_code is None:
+        return None
+    if exit_code not in (0, 1):
+        return (
+            f"pytest exited with {exit_code}: the run itself failed (interrupted, internal "
+            "error, usage error or nothing collected), so this result cannot be trusted "
+            "even if the report looks clean"
+        )
+    if exit_code == 1 and not findings["failed"]:
+        return (
+            "pytest exited with 1 but the report records no failure: the report and the run "
+            "disagree, so there is no way to tell what failed"
+        )
+    if exit_code == 0 and findings["failed"]:
+        return (
+            "pytest exited with 0 but the report records failures: the report and the run "
+            "disagree, so neither can be trusted"
+        )
+    return None
+
+
+def _blocking_errors(findings: dict[str, list[Any]]) -> list[str]:
+    errors = [f"unrecorded failure in {test['test']}" for test in findings["new_failures"]]
+    errors.extend(
+        f"{test['test']} now fails differently than the baseline records"
+        for test, _ in findings["changed_failures"]
+    )
+    errors.extend(f"{test['test']} skipped and is not recorded" for test in findings["new_skips"])
+    errors.extend(f"{test['test']} skip reason changed" for test, _ in findings["changed_skips"])
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", required=True, type=Path)
@@ -130,174 +314,26 @@ def main() -> int:
     baseline = _load_json(_input_path(str(args.baseline), "baseline"), "baseline")
     recorded_failures, recorded_skips = _baseline(baseline)
 
-    tests = report.get("tests", [])
-    failed = [t for t in tests if t.get("outcome") == "failed"]
-    skipped = [t for t in tests if t.get("outcome") == "skipped"]
-    passed = [t for t in tests if t.get("outcome") == "passed"]
-
-    new_failures = [t for t in failed if t["test"] not in recorded_failures]
-    changed_failures = [
-        (t, recorded_failures[t["test"]])
-        for t in failed
-        if t["test"] in recorded_failures
-        and (
-            t.get("signature") != recorded_failures[t["test"]].get("signature")
-            or t.get("phase") != recorded_failures[t["test"]].get("phase")
-        )
-    ]
-    changed_ids = {test["test"] for test, _ in changed_failures}
-    known_failures = [
-        t for t in failed if t["test"] in recorded_failures and t["test"] not in changed_ids
-    ]
-    stale_failures = sorted(set(recorded_failures) - {t["test"] for t in failed})
-
-    new_skips = [t for t in skipped if t["test"] not in recorded_skips]
-    changed_skips = [
-        (t, recorded_skips[t["test"]])
-        for t in skipped
-        if t["test"] in recorded_skips
-        and (t.get("detail") or "") != (recorded_skips[t["test"]].get("detail") or "")
-    ]
-    stale_skips = sorted(set(recorded_skips) - {t["test"] for t in skipped})
-
-    blocking = bool(new_failures or changed_failures or new_skips or changed_skips)
-
-    lines: list[str] = [
-        "## Security suite (whole `apps/api/tests/security` directory)",
-        "",
-        f"- pytest exit code: {args.pytest_exit_code}",
-        (
-            f"- Tests: {len(tests)} (passed {len(passed)}, failed {len(failed)}, "
-            f"skipped {len(skipped)})"
-        ),
-        f"- Recorded failures still failing: {len(known_failures)}",
-        f"- Recorded skips still skipping: {len(skipped) - len(new_skips) - len(changed_skips)}",
-        f"- **New failures (blocking): {len(new_failures)}**",
-        f"- **Changed failures on a recorded test (blocking): {len(changed_failures)}**",
-        f"- **New or changed skips (blocking): {len(new_skips) + len(changed_skips)}**",
-        f"- Stale baseline entries: {len(stale_failures)} failures, {len(stale_skips)} skips",
-        "",
-    ]
-
-    if failed:
-        rows = [
-            (t["test"], t.get("phase", ""), (t.get("detail") or "").splitlines()[0][:200])
-            for t in failed
-        ]
-        lines.append("### Failures")
-        lines.extend(_table(rows, ("Test", "Phase", "Reason")))
-        lines.append("")
-
-    if changed_failures:
-        lines.append("### Changed failures on a recorded test (blocking)")
-        lines.append("")
-        lines.append("The test still fails, but not the way the baseline documents it.")
-        lines.append("")
-        lines.extend(
-            _table(
-                [
-                    (
-                        test["test"],
-                        f"{recorded.get('phase', '')}: {recorded.get('detail', '')}"[:200],
-                        f"{test.get('phase', '')}: {test.get('detail', '')}"[:200],
-                    )
-                    for test, recorded in changed_failures
-                ],
-                ("Test", "Recorded", "Now"),
-            )
-        )
-        lines.append("")
-
-    if new_skips or changed_skips:
-        lines.append("### New or changed skips (blocking)")
-        lines.append("")
-        lines.extend(
-            _table(
-                [
-                    (t["test"], "new", (t.get("detail") or "sin motivo").splitlines()[0][:160])
-                    for t in new_skips
-                ]
-                + [
-                    (
-                        t["test"],
-                        "reason changed",
-                        (t.get("detail") or "sin motivo").splitlines()[0][:160],
-                    )
-                    for t, _ in changed_skips
-                ],
-                ("Test", "Change", "Reason"),
-            )
-        )
-        lines.append("")
-
-    if skipped:
-        by_reason = Counter(
-            (t.get("detail") or "sin motivo").splitlines()[0][:160] for t in skipped
-        )
-        lines.append("### Skips")
-        lines.extend(_table([(r, str(n)) for r, n in by_reason.most_common()], ("Reason", "Tests")))
-        lines.append("")
-
-    if stale_failures or stale_skips:
-        lines.append("### Stale baseline entries (no longer happening -- remove them)")
-        lines.extend(
-            _table(
-                [(test, "failure") for test in stale_failures]
-                + [(test, "skip") for test in stale_skips],
-                ("Test", "Kind"),
-            )
-        )
-        lines.append("")
-
-    text = "\n".join(lines)
+    findings = _adjudicate(report.get("tests", []), recorded_failures, recorded_skips)
+    text = "\n".join(_summary(findings, args.pytest_exit_code))
     print(text)
     summary_path = os.environ.get(SUMMARY_ENV)
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as handle:
             handle.write(text + "\n")
 
-    if args.pytest_exit_code is not None and args.pytest_exit_code not in (0, 1):
-        message = (
-            f"pytest exited with {args.pytest_exit_code}: the run itself failed "
-            "(interrupted, internal error, usage error or nothing collected), so "
-            "this result cannot be trusted even if the report looks clean"
-        )
-        print(message, file=sys.stderr)
-        print(f"::error title=Security suite::{message}")
-        return 1
-    if not tests:
+    if not report.get("tests", []):
         print("security_suite_gate: the report contains no tests", file=sys.stderr)
         return 1
-    if args.pytest_exit_code == 1 and not failed:
-        message = (
-            "pytest exited with 1 but the report records no failure: the report and "
-            "the run disagree, so there is no way to tell what failed"
-        )
-        print(message, file=sys.stderr)
-        print(f"::error title=Security suite::{message}")
+    inconsistency = _inconsistency(findings, args.pytest_exit_code)
+    if inconsistency:
+        print(inconsistency, file=sys.stderr)
+        print(f"::error title=Security suite::{inconsistency}")
         return 1
-    if args.pytest_exit_code == 0 and failed:
-        message = (
-            "pytest exited with 0 but the report records failures: the report and the "
-            "run disagree, so neither can be trusted"
-        )
-        print(message, file=sys.stderr)
-        print(f"::error title=Security suite::{message}")
-        return 1
-    if blocking:
-        for test in new_failures:
-            print(f"::error title=Security suite::unrecorded failure in {test['test']}")
-        for test, _ in changed_failures:
-            print(
-                f"::error title=Security suite::{test['test']} now fails differently "
-                "than the baseline records"
-            )
-        for test in new_skips:
-            print(f"::error title=Security suite::{test['test']} skipped and is not recorded")
-        for test, _ in changed_skips:
-            print(f"::error title=Security suite::{test['test']} skip reason changed")
-        return 1
-    return 0
+    errors = _blocking_errors(findings)
+    for error in errors:
+        print(f"::error title=Security suite::{error}")
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
