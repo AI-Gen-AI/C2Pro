@@ -49,7 +49,7 @@ async def _project_world(db, scope):
     ids = await _cmd(db, scope, change_set_id, AddNode(NodeSpec("Civil", "1", "control_account", "core:discipline")))
     raiz = ids.node_ids[0]
     for codigo, nombre in (("1.1", "Earthworks"), ("1.2", "Foundations")):
-        await _cmd(db, scope, change_set_id, AddNode(NodeSpec(nombre, codigo, "work_package", parent_id=raiz)))
+        await _cmd(db, scope, change_set_id, AddNode(NodeSpec(nombre, codigo, "work_package"), parent_id=raiz))
     for codigo, nombre in (("2", "Electrical"), ("3", "Mechanical")):
         await _cmd(db, scope, change_set_id, AddNode(NodeSpec(nombre, codigo)))
     await _submit(db, scope, change_set_id)
