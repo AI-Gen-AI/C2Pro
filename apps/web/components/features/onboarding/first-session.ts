@@ -181,19 +181,23 @@ function reviewDone(
   checklist: ReturnType<typeof deriveTripletChecklist>,
   pendingDecisions: number | null | undefined,
   selective: boolean,
+  alertsState: FirstSessionAlertsState,
 ): boolean {
   const anyAwaiting = checklist.slots.some((slot) => slot.state === "awaiting_approval");
   const anyFailed = checklist.slots.some((slot) => slot.state === "error");
-  // «Desconocido» no es cero: mientras la lectura de hallazgos no haya llegado (carga o error sin
-  // datos), la revisión no se da por hecha, porque nadie ha acreditado que no queden decisiones.
-  // En modo no selectivo no hay decisiones que esperar.
-  const decisionsSettled = !selective || pendingDecisions === 0;
+  // La lectura de decisiones tiene que haber llegado. Con `selective` a false porque la lectura
+  // está en curso o ha fallado, un proyecto con los tres documentos leídos se daba por hecho sin
+  // que nadie hubiera acreditado que no queda ninguna decisión. «Desconocido» no es cero.
+  const decisionsRead = alertsState === "ready";
+  // En modo no selectivo no hay decisiones que esperar, pero eso solo se sabe con la lectura hecha.
+  const decisionsSettled = decisionsRead && (!selective || pendingDecisions === 0);
   return checklist.complete && !anyAwaiting && !anyFailed && decisionsSettled;
 }
 
 function reviewHint(
   checklist: ReturnType<typeof deriveTripletChecklist>,
   pendingDecisions: number | null | undefined,
+  alertsState: FirstSessionAlertsState,
 ): string | undefined {
   const failed = checklist.slots.filter((slot) => slot.state === "error").map((slot) => slot.label.toLowerCase());
   if (failed.length > 0) {
@@ -203,6 +207,11 @@ function reviewHint(
     return pendingDecisions === 1
       ? "Queda 1 hallazgo por decidir."
       : `Quedan ${pendingDecisions} hallazgos por decidir.`;
+  }
+  // Sin la lectura hecha, la revisión no se da por hecha y el paso lo dice en vez de callarse.
+  if (alertsState === "loading") return "Comprobando si queda algo por decidir.";
+  if (alertsState === "error") {
+    return "No se pudo comprobar si queda algo por decidir: ábrela y decídelo ahí.";
   }
   return undefined;
 }
@@ -223,7 +232,7 @@ export function deriveFirstSession(input: FirstSessionInput): FirstSessionState 
   const contractDone = progress("contract") === "done";
   const scheduleDone = progress("schedule") === "done";
   const budgetDone = progress("budget") === "done";
-  const reviewIsDone = reviewDone(checklist, pendingDecisions, selective);
+  const reviewIsDone = reviewDone(checklist, pendingDecisions, selective, alertsState);
   const wbsDone = input.wbsApproved === true;
   const procurementDone = (input.packageCount ?? 0) > 0;
 
@@ -236,7 +245,7 @@ export function deriveFirstSession(input: FirstSessionInput): FirstSessionState 
     procurement: procurementDone,
   };
 
-  const reviewHintText = reviewHint(checklist, pendingDecisions);
+  const reviewHintText = reviewHint(checklist, pendingDecisions, alertsState);
 
   const definitions: Array<Omit<FirstSessionStep, "state">> = [
     documentStep("contract", projectId, progress("contract"), alertsState),

@@ -241,6 +241,54 @@ describe("primera sesión del comprador", () => {
     expect(failed.complete).toBe(false);
   });
 
+  it("con los tres documentos listos, la estructura aprobada y un paquete, la lectura en curso impide completar", () => {
+    // Sin la lectura de decisiones hecha, `selective` llega como false y todo lo demás está listo:
+    // la guía no puede anunciar la primera sesión completada.
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractReady, scheduleReady, budgetReady],
+      alertsState: "loading",
+      wbsApproved: true,
+      packageCount: 1,
+    });
+
+    expect(step(session, "review").state).not.toBe("done");
+    expect(step(session, "review").hint).toBe("Comprobando si queda algo por decidir.");
+    expect(session.complete).toBe(false);
+  });
+
+  it("con lo mismo y la lectura caída tampoco se completa, y el paso lo dice", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractReady, scheduleReady, budgetReady],
+      alertsState: "error",
+      wbsApproved: true,
+      packageCount: 1,
+    });
+
+    expect(step(session, "review").state).not.toBe("done");
+    expect(step(session, "review").hint).toBe(
+      "No se pudo comprobar si queda algo por decidir: ábrela y decídelo ahí.",
+    );
+    expect(session.complete).toBe(false);
+  });
+
+  it("con la lectura hecha y sin decisiones pendientes sí se completa", () => {
+    const session = deriveFirstSession({
+      projectId: "p1",
+      documents: [contractReady, scheduleReady, budgetReady],
+      alertsState: "ready",
+      selective: true,
+      pendingDecisions: 0,
+      wbsApproved: true,
+      packageCount: 1,
+    });
+
+    expect(step(session, "review").state).toBe("done");
+    expect(session.complete).toBe(true);
+    expect(session.doneCount).toBe(6);
+  });
+
   it("un documento que no está sí se pide: el botón sube ese tipo", () => {
     const session = deriveFirstSession({ projectId: "p1", documents: [] });
 
