@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+import structlog
+from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +34,8 @@ _OUTCOME_EVENT_TYPES = (
     "revision.analysis_failed",
 )
 _REVISION_SETTLED_EVENT_TYPES = ("revision.analyzed", *_OUTCOME_EVENT_TYPES)
+
+logger = structlog.get_logger()
 
 
 def _timeline_visible() -> ColumnElement[bool]:
@@ -64,6 +68,28 @@ class SqlAlchemyProjectEventRepository(IProjectEventRepository):
 
     @staticmethod
     def _to_domain(orm: ProjectEventORM) -> ProjectEvent:
+        refs: list[EvidenceRef] = []
+        dropped = 0
+        for raw in orm.evidence_refs or []:
+            if not isinstance(raw, dict):
+                dropped += 1
+                continue
+            try:
+                refs.append(EvidenceRef.model_validate(raw))
+            except ValidationError:
+                # Rows appended straight through the ORM before the reference
+                # shape was enforced (the source-discrepancy producer stored
+                # document/revision keys only). The event itself is still the
+                # append-only fact: drop the unusable reference instead of
+                # failing every later read of this project's events.
+                dropped += 1
+        if dropped:
+            logger.warning(
+                "project_event_evidence_refs_dropped",
+                event_id=str(orm.event_id),
+                event_type=orm.event_type,
+                dropped=dropped,
+            )
         return ProjectEvent(
             event_id=orm.event_id,
             project_id=orm.project_id,
@@ -73,7 +99,7 @@ class SqlAlchemyProjectEventRepository(IProjectEventRepository):
             actor=orm.actor,
             confidence=orm.confidence,
             source_revision_id=orm.source_revision_id,
-            evidence_refs=[EvidenceRef.model_validate(ref) for ref in (orm.evidence_refs or []) if isinstance(ref, dict)],
+            evidence_refs=refs,
             occurred_at=orm.occurred_at,
             created_at=orm.created_at,
         )

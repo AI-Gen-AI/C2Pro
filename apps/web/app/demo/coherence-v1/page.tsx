@@ -3,9 +3,13 @@
 /**
  * Test Suite ID: TS-E2E-COH-V1-09
  * Demo route for Coherence v1 customer-facing QA scenarios.
+ *
+ * La portada enlaza aquí desde «Ver demo ilustrativa», así que lo que se ve por
+ * defecto es una demostración presentable en español: los mandos de QA (cambiar
+ * de escenario y la previsualización del correo) solo aparecen con ?qa=1.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertReviewCenter } from "@/components/features/alerts/AlertReviewCenter";
 import { CoherenceClient } from "@/components/coherence/CoherenceClient";
 import type { DashboardSummary } from "@/lib/api/contracts";
@@ -67,66 +71,85 @@ const HISTORICAL_V0_SUMMARY: DashboardSummary = {
 
 export default function DemoCoherenceV1Page() {
   const [summary, setSummary] = useState<DashboardSummary>(CONTRACT_ONLY_SUMMARY);
+  const [showQa, setShowQa] = useState(false);
+
+  // window.location en un efecto, no useSearchParams: la página es cliente y así
+  // no hace falta envolverla en Suspense para el prerenderizado.
+  useEffect(() => {
+    setShowQa(new URLSearchParams(window.location.search).get("qa") === "1");
+  }, []);
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
-            Demo / Coherence v1
+            Demostración · Coherencia
           </p>
-          <h1 className="text-2xl font-semibold">Customer QA Scenario</h1>
+          <h1 className="text-2xl font-semibold">Coherencia del proyecto</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Datos de ejemplo: ni los documentos ni las cifras pertenecen a un
+            cliente real.
+          </p>
         </div>
-        <button
-          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
-          type="button"
-          onClick={() => setSummary(FULL_TRIPLET_SUMMARY)}
-        >
-          Supply schedule and budget
-        </button>
-        <button
-          className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-background px-4 text-sm font-semibold"
-          type="button"
-          onClick={() => setSummary(HISTORICAL_V0_SUMMARY)}
-        >
-          Show v0 historical row
-        </button>
+        {showQa ? (
+          <>
+            <button
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground"
+              type="button"
+              onClick={() => setSummary(FULL_TRIPLET_SUMMARY)}
+            >
+              Añadir cronograma y presupuesto
+            </button>
+            <button
+              className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-background px-4 text-sm font-semibold"
+              type="button"
+              onClick={() => setSummary(HISTORICAL_V0_SUMMARY)}
+            >
+              Ver fila histórica v0
+            </button>
+          </>
+        ) : null}
       </div>
 
       <CoherenceClient summary={summary} />
 
-      <section
-        aria-label="Email template preview"
-        className="rounded-md border bg-card p-5 text-sm shadow-sm"
-      >
-        <p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
-          Email template preview
-        </p>
-        <h2 className="mt-1 text-lg font-semibold">Coherence Score v1 is active</h2>
-        <p className="mt-2 text-muted-foreground">
-          New scores use weighted finding severity, confidence, and project scope. Contract-only
-          uploads now produce AUDIT_INCOMPLETE until schedule and budget evidence are supplied.
-        </p>
-      </section>
+      {showQa ? (
+        <section
+          aria-label="Previsualización del correo"
+          className="rounded-md border bg-card p-5 text-sm shadow-sm"
+        >
+          <p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
+            Previsualización del correo
+          </p>
+          <h2 className="mt-1 text-lg font-semibold">El índice de coherencia v1 está activo</h2>
+          <p className="mt-2 text-muted-foreground">
+            Las puntuaciones nuevas ponderan la gravedad de cada hallazgo, su
+            confianza y el alcance del proyecto. Un proyecto con solo el contrato
+            queda como auditoría incompleta hasta que lleguen el cronograma y el
+            presupuesto.
+          </p>
+        </section>
+      ) : null}
 
       <AlertReviewCenter
         projectId="proj_demo_001"
         alerts={[
           {
-            id: "audit-incomplete",
-            title: "AUDIT_INCOMPLETE: schedule and budget evidence missing",
+            id: "auditoria-incompleta",
+            title: "Falta la evidencia de cronograma y presupuesto",
             severity: "medium",
             status: summary.coherence_score == null ? "pending" : "approved",
-            clauseId: "audit-meta",
-            assignee: "project.manager",
+            clauseId: "Sin cláusula",
+            assignee: "Jefatura de proyecto",
           },
           {
-            id: "legal-302",
-            title: "Unlimited IP indemnity conflicts with licensor cap",
+            id: "indemnizacion-302",
+            title: "La indemnización por propiedad intelectual no tiene tope y choca con el límite del licenciante",
             severity: "high",
             status: "pending",
-            clauseId: "clause-302",
-            assignee: "legal.owner",
+            clauseId: "Cláusula 302",
+            assignee: "Asesoría jurídica",
           },
         ]}
       />

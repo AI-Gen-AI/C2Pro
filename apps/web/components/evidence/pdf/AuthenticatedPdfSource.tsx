@@ -3,6 +3,7 @@
 import { useAuth } from "@clerk/nextjs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { env } from "@/config/env";
+import { resolveDirectBackendBaseUrl } from "@/lib/api/direct-backend";
 import { useAuthStore } from "@/stores/auth";
 
 type Props = {
@@ -10,21 +11,48 @@ type Props = {
   children: (source: string) => ReactNode;
 };
 
+type DownloadTarget = {
+  /** Validated URL to fetch. */
+  url: string;
+  /** True when the URL is the same-origin `/api` proxy: the bytes would travel through Vercel. */
+  proxied: boolean;
+};
+
 // Only forward a bearer to the configured API's document-download endpoint.
-function downloadUrl(url: string): string {
+function downloadTarget(url: string): DownloadTarget {
   const target = new URL(url, window.location.origin);
   const base = new URL(env.API_BASE_URL, window.location.origin);
   const prefix = base.pathname.replace(/\/$/, "");
   const path = target.pathname.slice(prefix.length);
   if (
-    target.origin !== base.origin ||
     target.username || target.password ||
+    target.origin !== base.origin ||
     !target.pathname.startsWith(prefix + "/") ||
     !/^\/documents\/[^/]+\/download$/.test(path)
   ) {
     throw new Error("Invalid PDF download URL");
   }
-  return target.href;
+  return { url: target.href, proxied: target.origin === window.location.origin };
+}
+
+/**
+ * The backend's own URL for the same document, when one is configured.
+ *
+ * A PDF opened through the Next `/api` proxy pays its bytes twice: backend→Vercel
+ * (Fast Origin Transfer) and Vercel→browser. A scanned contract is tens of MB, so a
+ * handful of views a day eats the whole monthly transfer allowance. Reading it straight
+ * from the backend keeps those bytes off Vercel. Null means "keep using the proxy".
+ */
+async function directTargetFor(target: DownloadTarget): Promise<string | null> {
+  if (!target.proxied) return target.url;
+  const base = await resolveDirectBackendBaseUrl();
+  if (!/^https?:\/\//i.test(base)) return null;
+  const parsed = new URL(target.url);
+  const prefix = new URL(env.API_BASE_URL, window.location.origin).pathname.replace(/\/$/, "");
+  const direct = new URL(base.replace(/\/+$/, "") + parsed.pathname.slice(prefix.length));
+  if (direct.origin !== new URL(base).origin) return null;
+  direct.search = parsed.search;
+  return direct.href;
 }
 
 type GetToken = ReturnType<typeof useAuth>["getToken"];
@@ -108,11 +136,11 @@ export function clearPdfCache() {
 }
 
 function startDownload(
-  key: string, target: string, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
+  key: string, target: DownloadTarget, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
 ): CacheEntry {
   const controller = new AbortController();
   const entry: CacheEntry = {
-    scope, url: target, objectUrl: null, controller, bytes: 0, listeners: new Set(),
+    scope, url: target.url, objectUrl: null, controller, bytes: 0, listeners: new Set(),
     promise: Promise.resolve(""),
   };
   let stall: ReturnType<typeof setTimeout> | null = null;
@@ -133,13 +161,40 @@ function startDownload(
       if (controller.signal.aborted) throw timedOut ? new PdfTimeout() : new Error("aborted");
       if (!token) throw new Error("Missing session");
       touch();
-      const response = await fetch(target, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-        credentials: "same-origin",
-        redirect: "error",
-        signal: controller.signal,
-      });
+      const tenantId = useAuthStore.getState().tenantId;
+      const attempt = (href: string) =>
+        fetch(href, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            ...(tenantId ? { "X-Tenant-ID": tenantId } : {}),
+          },
+          cache: "no-store",
+          credentials: "same-origin",
+          redirect: "error",
+          signal: controller.signal,
+        });
+      const direct = await directTargetFor(target);
+      // La recuperación es el proxy del mismo origen, y solo sirve si es una URL distinta: cuando la
+      // API ya es absoluta y de otro origen, `directTargetFor` devuelve la misma URL y reintentar no
+      // aporta nada. Se usa como mucho una vez, para que una entrega no acabe en tres peticiones.
+      const fallback = direct && direct !== target.url ? target.url : null;
+      let usedFallback = false;
+      let response: Response;
+      try {
+        response = await attempt(direct ?? target.url);
+      } catch (error) {
+        if (!fallback || controller.signal.aborted) throw error;
+        // The backend refused the cross-origin call (CORS) or the network failed: the
+        // document still has to open, so fall back to the same-origin proxy once.
+        usedFallback = true;
+        response = await attempt(fallback);
+      }
+      if (fallback && !usedFallback && response.status !== 200) {
+        // The cross-origin call reached the backend but did not return the file (403, 404,
+        // a redirect rule): retry once through the proxy before giving up on the document.
+        usedFallback = true;
+        response = await attempt(fallback);
+      }
       if (response.status !== 200) throw new Error("PDF download refused");
       touch();
       const blob = await readBody(response, controller.signal, (bytes) => {
@@ -167,13 +222,13 @@ function startDownload(
 }
 
 function getPdf(
-  target: string, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
+  target: DownloadTarget, scope: string, orgId: string | null | undefined, getToken: () => GetToken,
 ): CacheEntry {
-  const key = new URL(target).origin + new URL(target).pathname;
+  const key = new URL(target.url).origin + new URL(target.url).pathname;
   const existing = pdfCache.get(key);
   if (existing && existing.scope !== scope) clearPdfCache();
   const current = pdfCache.get(key);
-  if (current && current.url !== target) evict(key);
+  if (current && current.url !== target.url) evict(key);
   const hit = pdfCache.get(key);
   if (hit) {
     pdfCache.delete(key);
@@ -212,7 +267,7 @@ function ScopedPdfSource({
     let entry: CacheEntry | null = null;
     const onProgress = (received: number) => { if (active) setBytes(received); };
     try {
-      entry = getPdf(downloadUrl(url), scope, orgId, () => latestGetToken.current);
+      entry = getPdf(downloadTarget(url), scope, orgId, () => latestGetToken.current);
     } catch {
       setFailure("error");
       return () => { active = false; clearTimeout(slowTimer); };

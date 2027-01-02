@@ -375,11 +375,13 @@ describe("auth context: uploadDocument", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     docResponses = [];
-    fetchMock.mockImplementation((url: string) =>
-      String(url).includes("backend-url")
-        ? Promise.resolve(json(200, { apiBaseUrl: "https://api.test/api/v1" }))
-        : Promise.resolve(docResponses.shift()!()),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      const target = String(url);
+      if (target.includes("backend-url")) {
+        return Promise.resolve(json(200, { apiBaseUrl: "https://api.test/api/v1" }));
+      }
+      return Promise.resolve(docResponses.shift()!());
+    });
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => {

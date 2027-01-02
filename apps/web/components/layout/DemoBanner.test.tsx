@@ -28,13 +28,13 @@ describe("DemoBanner", () => {
       screen.getByRole("status", { name: /aviso del modo de demostración/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/demo workspace/i),
+      screen.getByText(/espacio de demostración/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/atlas plaza demo project, not a live customer workspace/i),
+      screen.getByText(/proyecto de demostración atlas plaza, no el espacio de trabajo de un cliente/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/no live uploads/i),
+      screen.getByText(/sin subidas reales/i),
     ).toBeInTheDocument();
   });
 

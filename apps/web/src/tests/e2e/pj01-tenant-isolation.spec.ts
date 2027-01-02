@@ -139,7 +139,7 @@ test.describe("TS-E2E-PJ01-002: PJ-01 browser isolation", () => {
     test.skip(!TENANT_B_EMAIL, "TENANT_ISOLATION_BROWSER_B_TO_A=NOT_RUN: no second independently authenticated Clerk tenant fixture");
     const context = await browser.newContext({ baseURL, storageState: EMPTY_SESSION });
     const page = await context.newPage();
-    await page.goto("/");
+    await page.goto("/sign-in");
     await clerk.signIn({ page, emailAddress: TENANT_B_EMAIL! });
 
     const projectResponse = page.waitForResponse(

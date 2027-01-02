@@ -14,6 +14,10 @@ the same append-only trigger:
   database trigger rejects it unless the actor is an assigned administrator and the referenced
   authorization is registered, not revoked and valid right now.
 
+A revocation also prevails over a project declared synthetic (ADR-038): once the project has any
+customer authorization history, the mark stops waiving the authorization, so the project needs a
+live grant again before its documents are sent.
+
 Usage
 -----
     # Read-only: show the project's current consent state
@@ -444,7 +448,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run(args: argparse.Namespace) -> int:
+async def _run_with_session(args: argparse.Namespace) -> int:
     from src.core.database import get_session_with_tenant
 
     tenant_id = UUID(str(args.tenant_id))
@@ -493,6 +497,21 @@ async def _run(args: argparse.Namespace) -> int:
             return 2
         print(json.dumps({"applied": True, **summary}, ensure_ascii=False))
         return 0
+
+
+async def _run(args: argparse.Namespace) -> int:
+    """Open the database for the whole command.
+
+    The session factory only exists after ``init_db()``: without it every call fails with
+    "Database not initialized" before reaching PostgreSQL, so the command never runs.
+    """
+    from src.core.database import close_db, init_db
+
+    await init_db()
+    try:
+        return await _run_with_session(args)
+    finally:
+        await close_db()
 
 
 def main(argv: list[str] | None = None) -> int:

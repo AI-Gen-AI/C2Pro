@@ -16,6 +16,7 @@ import type {
 import { reviewResourceApiV1ApprovalsResourceTypeResourceIdPatch } from "@/lib/api/generated/approvals/approvals";
 import { createHighlight, getHighlightColor } from "@/types/highlight";
 import { apiClient, handleAuthErrorStatus } from "./client";
+import { resolveDirectBackendBaseUrl } from "./direct-backend";
 import {
   AuthContextChangedError,
   explicitCredentialsMatchSession,
@@ -248,22 +249,85 @@ async function resolveUploadBaseUrl(): Promise<string> {
   // In UAT/production with a configured absolute API base, the backend URL is
   // already known. Avoid the optional same-origin runtime lookup, which is not
   // mounted on some Vercel preview deployments and otherwise creates a 404.
-  if (/^https?:\/\//i.test(env.API_BASE_URL)) {
-    return env.API_BASE_URL;
-  }
+  return resolveDirectBackendBaseUrl();
+}
 
-  try {
-    const res = await fetch("/api/runtime/backend-url", { cache: "no-store" });
-    if (res.ok) {
-      const data = (await res.json()) as { apiBaseUrl?: string | null };
-      if (data.apiBaseUrl && /^https?:\/\//i.test(data.apiBaseUrl)) {
-        return data.apiBaseUrl;
-      }
-    }
-  } catch {
-    // Network/parse failure — fall back to the proxy below.
+/**
+ * Lo que se le dice a la persona cuando la subida se quedó sin respuesta.
+ *
+ * No se reintenta y no se da por aceptada: sin respuesta no se sabe si el servidor guardó el
+ * archivo, reintentar puede crear un documento duplicado y dar por buena la subida podría atribuirse
+ * el documento de otra operación con el mismo nombre. Se pide revisar la lista, que se refresca.
+ */
+/** Un 5xx dice que el servidor falló, no si el archivo llegó a guardarse antes de fallar. */
+export const uploadUnknownStateAfterServerError = (status: number): string =>
+  `No sabemos si la subida llegó: el servidor falló con el código ${status}. Revisa la lista de documentos antes de volver a subir el archivo.`;
+
+export const UPLOAD_UNKNOWN_STATE_MESSAGE =
+  "No sabemos si la subida llegó: el servidor no respondió. Revisa la lista de documentos antes de volver a subir el archivo.";
+
+/**
+ * Error con nombre propio para que la interfaz distinga «no sabemos» de un fallo con código: en el
+ * primer caso se refresca el registro y no se cierra el diálogo; en el segundo se informa y ya está.
+ */
+export const UPLOAD_ACCEPTED_UNREADABLE_MESSAGE =
+  "El servidor aceptó la subida, pero no se pudo leer su respuesta. Revisa la lista de documentos antes de volver a subir el archivo.";
+
+/**
+ * El servidor contestó 2xx (aceptada) pero el cuerpo no se pudo leer. No es un fallo: la subida
+ * está aceptada y el archivo llegó. Lo que falta es el identificador del documento, así que se dice
+ * eso y se pide mirar la lista, en vez de dar la subida por fallida e invitar a repetirla.
+ */
+export class UploadAcceptedWithoutDetailsError extends Error {
+  constructor(cause?: unknown) {
+    super(UPLOAD_ACCEPTED_UNREADABLE_MESSAGE, { cause });
+    this.name = "UploadAcceptedWithoutDetailsError";
   }
-  return env.API_BASE_URL;
+}
+
+export class UploadUnknownStateError extends Error {
+  constructor(cause?: unknown, message: string = UPLOAD_UNKNOWN_STATE_MESSAGE) {
+    super(message, { cause });
+    this.name = "UploadUnknownStateError";
+  }
+}
+
+type UploadedDocument = { id: string; task_id: string | null };
+
+function postUpload(
+  url: string,
+  headers: Record<string, string>,
+  body: FormData,
+): Promise<Response> {
+  return fetch(url, { method: "POST", headers, body });
+}
+
+async function throwUploadFailure(
+  response: Response,
+  requestKey: string,
+  explicitIsCurrentSession: boolean,
+): Promise<never> {
+  if (explicitIsCurrentSession) {
+    handleAuthErrorStatus(response.status, requestKey);
+  }
+  if (response.status === 413) {
+    throw new Error(
+      "El archivo es demasiado grande para subirlo (413). Usa un archivo más pequeño.",
+    );
+  }
+  // Un 5xx no dice si el archivo llegó a guardarse antes de que el servidor fallara. Se trata como
+  // el estado incierto de una respuesta perdida: mismo camino, mensaje propio y sin invitar a
+  // reintentar, porque repetir puede duplicar un documento que ya está guardado.
+  if (response.status >= 500) {
+    throw new UploadUnknownStateError(
+      new Error(`La subida falló con el código ${response.status}.`),
+      uploadUnknownStateAfterServerError(response.status),
+    );
+  }
+  const errorData = await response
+    .json()
+    .catch(() => ({ detail: `La subida falló con el código ${response.status}.` }));
+  throw new Error(errorData.detail || `La subida falló con el código ${response.status}.`);
 }
 
 /**
@@ -281,7 +345,7 @@ export async function uploadDocument(
     token?: string | null;
     tenantId?: string | null;
   },
-): Promise<{ id: string; task_id: string | null }> {
+): Promise<UploadedDocument> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("document_type", documentType);
@@ -309,7 +373,16 @@ export async function uploadDocument(
 
   const uploadBaseUrl = await resolveUploadBaseUrl();
   const uploadUrl = `${uploadBaseUrl}/projects/${projectId}/documents`;
-  let response = await fetch(uploadUrl, { method: "POST", headers, body: formData });
+
+  let response: Response;
+  try {
+    response = await postUpload(uploadUrl, headers, formData);
+  } catch (error) {
+    // Sin código HTTP no se sabe qué pasó en el servidor. No se reintenta (duplicaría el
+    // documento si la primera sí se guardó) ni se da por aceptada (podría ser el documento de
+    // otra subida con el mismo nombre).
+    throw new UploadUnknownStateError(error);
+  }
 
   // Expired Clerk token: refresh once and replay (FormData is re-sendable). No timeout here:
   // uploads can legitimately run long.
@@ -321,11 +394,15 @@ export async function uploadDocument(
     }
     if (outcome.kind === "ok") {
       // Same context: re-send ALL original identity headers (X-Tenant-ID included), new token only.
-      response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { ...headers, Authorization: `Bearer ${outcome.token}` },
-        body: formData,
-      });
+      try {
+        response = await postUpload(
+          uploadUrl,
+          { ...headers, Authorization: `Bearer ${outcome.token}` },
+          formData,
+        );
+      } catch (error) {
+        throw new UploadUnknownStateError(error);
+      }
       if (response.status === 401 && requestKey !== getAuthContextKey()) {
         throw new AuthContextChangedError();
       }
@@ -333,21 +410,15 @@ export async function uploadDocument(
   }
 
   if (!response.ok) {
-    if (explicitIsCurrentSession) {
-      handleAuthErrorStatus(response.status, requestKey);
-    }
-    if (response.status === 413) {
-      throw new Error(
-        "File is too large to upload (413). Please use a smaller file.",
-      );
-    }
-    const errorData = await response
-      .json()
-      .catch(() => ({ detail: `Upload failed: ${response.status}` }));
-    throw new Error(errorData.detail || `Upload failed: ${response.status}`);
+    return throwUploadFailure(response, requestKey, explicitIsCurrentSession);
   }
 
-  return response.json();
+  try {
+    return (await response.json()) as UploadedDocument;
+  } catch (error) {
+    // 2xx con cuerpo ilegible: aceptada, sin detalles.
+    throw new UploadAcceptedWithoutDetailsError(error);
+  }
 }
 
 /**

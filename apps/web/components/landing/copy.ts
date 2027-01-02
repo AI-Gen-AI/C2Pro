@@ -152,11 +152,13 @@ export type LandingCopy = {
 
 const aiGenLinks = {
   home: "https://www.ai-gen.ai",
-  services: "https://www.ai-gen.ai/services",
+  services: "https://www.ai-gen.ai/consultoria-ia",
   lab: "https://www.ai-gen.ai/lab",
-  dossier: "https://www.ai-gen.ai/dossier",
+  // No hay dossier publicado: /dossier redirige a la portada. El pie enlaza al
+  // formulario real en su lugar.
+  contact: "https://www.ai-gen.ai/hablemos",
   about: "https://www.ai-gen.ai/about",
-  diagnostic: "https://www.ai-gen.ai/services#solicitud",
+  diagnostic: "https://www.ai-gen.ai/hablemos",
   legal: "https://www.ai-gen.ai/aviso-legal",
   privacy: "https://www.ai-gen.ai/privacidad",
   cookies: "https://www.ai-gen.ai/cookies",
@@ -188,19 +190,19 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
     },
     console: {
       barTitle: "C2Pro · Workspace del proyecto",
-      badges: ["Vista ilustrativa", "Human approval queue"],
+      badges: ["Vista ilustrativa", "Cola de aprobación humana"],
       rows: [
-        { name: "Contrato_principal.pdf", status: "Evidence linked", tone: "neutral" },
+        { name: "Contrato_principal.pdf", status: "Evidencia vinculada", tone: "neutral" },
         { name: "Cronograma_obra.pdf", status: "2 desviaciones", tone: "warning" },
         { name: "Presupuesto_v3.xlsx", status: "Desviación 2,8 %", tone: "risk" },
         { name: "Oferta_proveedor_A.pdf", status: "Sin incidencias", tone: "success" },
       ],
-      evidenceKey: "Coherencia · Presupuesto · DET-BUD-SUM",
+      evidenceKey: "Coherencia · Presupuesto",
       quote:
         "«La suma de partidas (636 M) difiere del total declarado (654 M): desviación del 2,8 %.»",
       tags: ["Contrato", "Cronograma", "Presupuesto"],
       foot: "Validación · Especialista en compras",
-      footBadge: "Pending approval",
+      footBadge: "Pendiente de aprobación",
     },
     dimensions: {
       eyebrow: "Auditoría tridimensional",
@@ -350,7 +352,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
           links: [
             { label: "Advisory", href: aiGenLinks.services },
             { label: "AI-Gen Lab", href: aiGenLinks.lab },
-            { label: "Dossier", href: aiGenLinks.dossier },
+            { label: "Hablemos", href: aiGenLinks.contact },
             { label: "Nosotros", href: aiGenLinks.about },
           ],
         },
@@ -405,7 +407,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
         { name: "Budget_v3.xlsx", status: "2.8 % deviation", tone: "risk" },
         { name: "Supplier_offer_A.pdf", status: "No issues", tone: "success" },
       ],
-      evidenceKey: "Coherence · Budget · DET-BUD-SUM",
+      evidenceKey: "Coherence · Budget",
       quote:
         "“The sum of line items (636 M) differs from the declared total (654 M): a 2.8 % deviation.”",
       tags: ["Contract", "Schedule", "Budget"],
@@ -557,7 +559,7 @@ export const landingCopy: Record<LandingLocale, LandingCopy> = {
           links: [
             { label: "Advisory", href: aiGenLinks.services },
             { label: "AI-Gen Lab", href: aiGenLinks.lab },
-            { label: "Dossier", href: aiGenLinks.dossier },
+            { label: "Talk to us", href: aiGenLinks.contact },
             { label: "Nosotros", href: aiGenLinks.about },
           ],
         },

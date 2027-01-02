@@ -293,13 +293,20 @@ export default function ProjectDocumentsPage() {
       const formData = new FormData();
       formData.append('file', versionFile);
       await apiClient.patch(`/documents/${versionTarget.id}/file`, formData);
-      setVersionTarget(null);
-      setVersionFile(null);
-      await refetch();
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo subir la nueva versión.'));
+      return;
     } finally {
       setIsUploadingVersion(false);
+    }
+    // La versión ya está subida: si el refresco falla se dice que no se pudo leer la lista, no que
+    // no se pudo subir. Un «no se pudo subir» aquí invita a repetir y duplica la revisión.
+    setVersionTarget(null);
+    setVersionFile(null);
+    try {
+      await refetch();
+    } catch {
+      showToast('La nueva versión se subió, pero no se pudo actualizar la lista. Recarga la página.');
     }
   };
 
@@ -307,12 +314,21 @@ export default function ProjectDocumentsPage() {
     setRetryingDocumentId(docId);
     try {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
-      await refetch();
+      try {
+        await refetch();
+      } catch {
+        showToast('El reintento se pidió, pero no se pudo actualizar la lista. Recarga la página.');
+      }
     } catch (error) {
       const status = (error as { response?: { status?: number } } | null)?.response?.status;
       if (status === 409) {
         showToast('Este documento ya no admite el reintento. Revisa su estado.');
-        await refetch();
+        // El aviso útil ya está dado: un refresco que falle no añade otro encima.
+        try {
+          await refetch();
+        } catch {
+          // sin aviso nuevo
+        }
       } else {
         showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
       }
@@ -324,7 +340,7 @@ export default function ProjectDocumentsPage() {
   const handleUploadComplete = () => {
     setUploadDialogOpen(false);
     setDefaultUploadType(null);
-    refetch();
+    return refetch();
   };
 
   const handleOpenUploadDialog = (type?: ApiDocumentType) => {
@@ -344,7 +360,11 @@ export default function ProjectDocumentsPage() {
       await deleteDocument.mutateAsync({ documentId: documentToDelete.id });
       setDeleteDialogOpen(false);
       setDocumentToDelete(null);
-      refetch();
+      // El borrado ya está hecho: si el refresco falla, se dice que no se pudo leer la lista, no que
+      // no se pudo borrar.
+      await refetch().catch(() => {
+        showToast('El documento se borró, pero no se pudo actualizar la lista. Recarga la página.');
+      });
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo eliminar el documento.'));
     } finally {
@@ -438,6 +458,8 @@ export default function ProjectDocumentsPage() {
     setRetryingList(true);
     try {
       await refetch();
+    } catch {
+      // El hook ya deja el motivo en `error`: aquí solo se evita que el rechazo se escape.
     } finally {
       setRetryingList(false);
     }
@@ -566,7 +588,7 @@ export default function ProjectDocumentsPage() {
             maxFileSizeBytes={50 * 1024 * 1024}
             defaultType={defaultUploadType ?? undefined}
             onUploadComplete={handleUploadComplete}
-            onPartialUploadAccepted={() => void refetch()}
+            onPartialUploadAccepted={() => refetch()}
           />
         </DialogContent>
       </Dialog>
