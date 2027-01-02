@@ -309,7 +309,7 @@ class TestRLSPolicyCompleteness:
         result = await rls_session.execute(
             text(
                 """
-                SELECT tablename, policyname, qual
+                SELECT tablename, policyname, qual, with_check
                 FROM pg_policies
                 WHERE schemaname = 'public'
                   AND tablename = ANY(:tables)
@@ -320,13 +320,24 @@ class TestRLSPolicyCompleteness:
         policies = result.fetchall()
         assert len(policies) > 0, "No RLS policies found for TASK-1491 tables"
 
-        for tablename, policyname, qual in policies:
-            assert "NULLIF" in qual.upper(), (
-                f"Policy '{policyname}' on '{tablename}' missing NULLIF fail-closed pattern"
+        for tablename, policyname, qual, with_check in policies:
+            # An INSERT-only policy carries no USING qual: its condition lives
+            # in WITH CHECK. Reading only `qual` crashed with AttributeError on
+            # the first such policy, so this check had never actually looked at
+            # the pattern it claims to verify.
+            expressions = [
+                expression for expression in (qual, with_check) if expression is not None
+            ]
+            assert expressions, (
+                f"Policy '{policyname}' on '{tablename}' has neither USING nor WITH CHECK"
             )
-            assert "current_setting('app.current_tenant'" in qual, (
-                f"Policy '{policyname}' on '{tablename}' not using app.current_tenant GUC"
-            )
+            for expression in expressions:
+                assert "NULLIF" in expression.upper(), (
+                    f"Policy '{policyname}' on '{tablename}' missing NULLIF fail-closed pattern"
+                )
+                assert "current_setting('app.current_tenant'" in expression, (
+                    f"Policy '{policyname}' on '{tablename}' not using app.current_tenant GUC"
+                )
 
     @pytest.mark.asyncio
     async def test_009_policy_naming_convention(
