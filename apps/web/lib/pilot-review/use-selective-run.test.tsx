@@ -45,6 +45,24 @@ describe("useSelectiveRun (selective_reviews[] per document and revision)", () =
     expect(result.current.pendingDecisions).toBe(sum);
   });
 
+  it("sin red la consulta queda pendiente sin buscar, y eso sigue siendo «sin lectura»", () => {
+    // React Query en pausa (sin red): `isPending` es true, `isFetching` false y `isLoading` false.
+    // Con `isLoading` la guía daba la lectura por hecha y podía completarse la primera sesión.
+    alertsMock.mockReturnValue({ data: undefined, isPending: true, isFetching: false, isLoading: false });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.selective).toBe(false);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("con datos leídos deja de estar pendiente", () => {
+    alertsMock.mockReturnValue({ data: { items: [] }, isPending: false, isFetching: false, isLoading: false });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(false);
+  });
+
   it("counts only findings that need a decision", () => {
     alertsMock.mockReturnValue({ data: b1List(8), isLoading: false });
     const { result } = renderHook(() => useSelectiveRun("p1"));

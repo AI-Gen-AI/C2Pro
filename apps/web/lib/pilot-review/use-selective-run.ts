@@ -23,6 +23,7 @@ const NONE: ReadonlyMap<string, SelectiveDocumentState> = new Map();
  */
 export function useSelectiveRun(projectId: string): {
   selective: boolean;
+  /** No hay lectura todavía: `isPending`, no `isLoading`. */
   isLoading: boolean;
   /** La lectura de alertas falló: sin datos no se puede afirmar que no quede ninguna decisión. */
   isError: boolean;
@@ -58,7 +59,10 @@ export function useSelectiveRun(projectId: string): {
     : [...byDocument.values()].reduce((sum, state) => sum + (state.pendingDecisions ?? 0), 0);
   return {
     selective: byDocument.size > 0,
-    isLoading: query.isLoading,
+    // `isLoading` es `isPending && isFetching`: sin red la petición queda en pausa, `isFetching` es
+    // falso y `isLoading` también, así que «no hay lectura todavía» se colaba como «leído». Lo que
+    // la guía necesita saber es si hay datos, y eso es `isPending`.
+    isLoading: query.isPending,
     isError: query.isError,
     byDocument,
     pendingDecisions: total,
