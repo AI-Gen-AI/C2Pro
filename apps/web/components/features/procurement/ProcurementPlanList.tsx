@@ -8,6 +8,7 @@ import type {
   PurchaseDeadlineView,
 } from "@/lib/api/generated/models";
 import { ProcurementNeedDate } from "./ProcurementNeedDate";
+import { ProcurementPackageActivityLink } from "./ProcurementPackageActivityLink";
 import { ProcurementPackageCriticality } from "./ProcurementPackageCriticality";
 import { SOURCING_LABELS } from "./procurement-labels";
 import {
@@ -41,7 +42,9 @@ const GRID =
  * lee de forma opcional: la pantalla ya marca el límite estimado sin tocar tipos generados.
  */
 function isEstimatedLimit(deadline: PurchaseDeadlineView | undefined): boolean {
-  return (deadline as { is_estimate?: boolean } | undefined)?.is_estimate === true;
+  return (
+    (deadline as { is_estimate?: boolean } | undefined)?.is_estimate === true
+  );
 }
 
 type StatusContext = {
@@ -104,6 +107,12 @@ function PackageDetails({
             projectId={context.projectId}
             packageId={item.id}
             cacheScope={context.cacheScope}
+          />
+          <ProcurementPackageActivityLink
+            item={item}
+            projectId={context.projectId}
+            canEdit={context.canEdit}
+            refresh={context.refresh}
           />
           <ProcurementPackageCriticality
             item={item}
@@ -337,7 +346,8 @@ export function ProcurementPlanList({
                               ) : null}
                               <p className="text-xs text-muted-foreground">
                                 {isEstimatedLimit(deadline)
-                                  ? "Fecha estimada por C2Pro, sin confirmar. " + remaining(deadline.days_remaining)
+                                  ? "Fecha estimada por C2Pro, sin confirmar. " +
+                                    remaining(deadline.days_remaining)
                                   : remaining(deadline.days_remaining)}
                               </p>
                             </>

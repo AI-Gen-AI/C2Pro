@@ -6,7 +6,7 @@ These routes cannot approve the budget, dates, Health, or a second WBS tree.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -26,6 +26,8 @@ from src.core.database import get_session_with_tenant
 from src.core.tenants.types import require_tenant_id
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
 from src.documents.adapters.storage.factory import build_storage_service
+from src.health.adapters.b10_source_receipts import read_health_source_receipts
+from src.procurement.adapters.persistence.approved_need_date import schedule_baselines
 
 router = APIRouter(prefix="/projects", tags=["Structured WBS links"])
 _PATH = "/{project_id}/structured-wbs/canonical-links"
@@ -170,4 +172,78 @@ async def list_structured_wbs_links(
     ]
 
 
-__all__ = ["router", "ApproveStructuredWBSLinkRequest", "CurrentStructuredWBSLinkResponse"]
+_ACTIVITIES_PATH = "/{project_id}/structured-wbs/schedule-activities"
+
+
+class ScheduleActivityResponse(BaseModel):
+    """Una fila del cronograma aprobado, tal y como se elige en el detalle del paquete."""
+
+    activity: str
+    needed_on_site: date
+    row_locator: str
+
+
+class ApprovedScheduleActivitiesResponse(BaseModel):
+    """La línea base aprobada y sus filas. Sin línea base aprobada, `activities` va vacío."""
+
+    document_id: UUID | None = None
+    revision_id: UUID | None = None
+    blob_hash: str | None = None
+    activities: list[ScheduleActivityResponse] = []
+
+
+@router.get(
+    _ACTIVITIES_PATH,
+    response_model=ApprovedScheduleActivitiesResponse,
+    responses={401: {"description": "Authentication required"}, 404: {"description": "Project not found"}},
+    summary="Read the rows of the approved schedule baseline, for linking a package",
+)
+async def list_approved_schedule_activities(
+    project_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_structured_link_session),
+) -> ApprovedScheduleActivitiesResponse:
+    """Solo lectura: no aprueba nada y no escribe.
+
+    El selector del paquete necesita la actividad, su fecha y el localizador de la fila, más la
+    identidad exacta de la fuente (documento, revisión y huella) que exige el POST de aprobación.
+    Se leen del recibo aprobado vigente, que es la misma fuente que usa el plazo del paquete.
+    """
+
+    tenant_id = require_tenant_id(current_user.tenant_id)
+    try:
+        receipts = schedule_baselines(
+            await read_health_source_receipts(session, tenant_id, project_id, datetime.now(UTC))
+        )
+    except Exception as exc:  # noqa: BLE001 - el proyecto se comprueba con la misma consulta
+        raise HTTPException(status_code=404, detail="Project not found") from exc
+    if not receipts:
+        return ApprovedScheduleActivitiesResponse()
+    if len(receipts) != 1:
+        # Dos líneas base aprobadas: no se elige por el comprador, se le dice que las hay.
+        raise HTTPException(
+            status_code=409,
+            detail="Hay más de una línea base de cronograma aprobada en el proyecto",
+        )
+    (receipt,) = receipts
+    return ApprovedScheduleActivitiesResponse(
+        document_id=receipt.document_id,
+        revision_id=receipt.evidence.revision_id,
+        blob_hash=receipt.source.blob_sha256,
+        activities=[
+            ScheduleActivityResponse(
+                activity=row.key, needed_on_site=row.date, row_locator=row.locator,
+            )
+            for row in receipt.source.health_schedule_rows
+            if row.basis == "reference"
+        ],
+    )
+
+
+__all__ = [
+    "router",
+    "ApproveStructuredWBSLinkRequest",
+    "CurrentStructuredWBSLinkResponse",
+    "ApprovedScheduleActivitiesResponse",
+    "ScheduleActivityResponse",
+]

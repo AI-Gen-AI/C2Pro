@@ -10615,6 +10615,59 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project_id}/structured-wbs/schedule-activities": {
+      "get": {
+        "tags": ["Structured WBS links"],
+        "summary": "Read the rows of the approved schedule baseline, for linking a package",
+        "description": "Solo lectura: no aprueba nada y no escribe.\n\nEl selector del paquete necesita la actividad, su fecha y el localizador de la fila, más la\nidentidad exacta de la fuente (documento, revisión y huella) que exige el POST de aprobación.\nSe leen del recibo aprobado vigente, que es la misma fuente que usa el plazo del paquete.",
+        "operationId": "list_approved_schedule_activities_api_v1_projects__project_id__structured_wbs_schedule_activities_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedScheduleActivitiesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -30922,6 +30975,77 @@
         "type": "object",
         "required": ["status", "source_domain", "evidence_tier"],
         "title": "WbsSection"
+      },
+      "ApprovedScheduleActivitiesResponse": {
+        "properties": {
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "revision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision Id"
+          },
+          "blob_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blob Hash"
+          },
+          "activities": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleActivityResponse"
+            },
+            "type": "array",
+            "title": "Activities",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "ApprovedScheduleActivitiesResponse",
+        "description": "La línea base aprobada y sus filas. Sin línea base aprobada, `activities` va vacío."
+      },
+      "ScheduleActivityResponse": {
+        "properties": {
+          "activity": {
+            "type": "string",
+            "title": "Activity"
+          },
+          "needed_on_site": {
+            "type": "string",
+            "format": "date",
+            "title": "Needed On Site"
+          },
+          "row_locator": {
+            "type": "string",
+            "title": "Row Locator"
+          }
+        },
+        "type": "object",
+        "required": ["activity", "needed_on_site", "row_locator"],
+        "title": "ScheduleActivityResponse",
+        "description": "Una fila del cronograma aprobado, tal y como se elige en el detalle del paquete."
       }
     },
     "securitySchemes": {

@@ -67,7 +67,9 @@ def _at_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def _schedule_baselines(receipts: tuple[UseReceipt, ...]) -> list[UseReceipt]:
+def schedule_baselines(receipts: tuple[UseReceipt, ...]) -> list[UseReceipt]:
+    """Los recibos aprobados con papel de línea base de cronograma."""
+
     return [r for r in receipts if r.source.family == "schedule" and isinstance(r.source.health_use, ScheduleBaselineUse)]
 
 
@@ -101,7 +103,7 @@ async def resolve_linked_approved_need_date(
         or _at_utc(link.approved_at) > cutoff
     ):
         return NeedDateMissing.UNVERIFIED_LINK
-    receipts = _schedule_baselines(await read_health_source_receipts(
+    receipts = schedule_baselines(await read_health_source_receipts(
         session, tenant_id, project_id, cutoff, lock_artifacts=True,
     ))
     if not receipts:
