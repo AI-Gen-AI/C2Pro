@@ -154,8 +154,9 @@ la aplicación:
   `tenants/{tenant}/projects/{project}/documents/{document}/revisions/{sha256}{ext}`.
   Una revisión nueva no sobrescribe, mueve ni borra la anterior; los documentos
   anteriores a las revisiones conservan su clave heredada `{id}{ext}`.
-- Al ser contenido direccionado, una copia incremental es idempotente: volver a
-  subir el mismo objeto no cambia nada.
+- La copia incremental **no** se decide comparando los ficheros: `age` produce
+  bytes distintos cada vez que cifra el mismo original. Se decide por el
+  manifiesto: qué huella del original ya está copiada y cuál no.
 
 Que la clave lleve la huella no basta para copiar sin parar la aplicación. Para
 eso hacen falta estas condiciones:
@@ -182,16 +183,24 @@ Requisitos de la solución futura. No está hecha: el diseño vive en su propio
 issue (#1619) y nada de esto se considera operativo sin evidencia de recuperación
 y una estimación de coste aprobada.
 
-1. Cada `storage_url` del volcado queda asociado a una clave y a un SHA-256
-   comprobado en el destino; si falta una sola, la copia falla y se avisa.
-2. Cada objeto se cifra **antes** de subirlo al bucket de copias, con la clave
-   privada fuera de Cloudflare y de Railway (`age` por objeto). Las dos opciones
-   no son equivalentes: con cifrado del lado del servidor la clave la tiene
-   Cloudflare y puede leer el contenido, que es justo lo que se quiere evitar.
-   Qué protege y qué no: esto protege **la copia**; los originales de
-   `c2pro-documents` no llevan ese cifrado, así que el original sigue dependiendo
-   del control de acceso del bucket y de sus credenciales.
-3. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
+1. **El manifiesto guarda dos huellas por objeto**: la del original, calculada
+   al leerlo y **antes** de cifrarlo, y la del fichero cifrado que se sube, con
+   su tamaño. Cada `storage_url` del volcado queda asociado a esa entrada; si
+   falta una sola, la copia falla y se avisa.
+2. **Cada objeto se cifra antes de subirlo**, con la clave privada fuera de
+   Cloudflare y de Railway (`age` por objeto). Las dos opciones no son
+   equivalentes: con cifrado del lado del servidor la clave la tiene Cloudflare y
+   puede leer el contenido, que es justo lo que se quiere evitar. Qué protege y
+   qué no: esto protege **la copia**; los originales de `c2pro-documents` no
+   llevan ese cifrado, así que el original sigue dependiendo del control de
+   acceso del bucket y de sus credenciales.
+3. **Qué se comprueba y dónde.** En el destino está el objeto cifrado, así que su
+   huella no es la del documento. Al copiar se comprueba que la huella del
+   original coincide con la registrada en el manifiesto y que el objeto cifrado
+   llegó entero al destino. La prueba completa es al restaurar: se descifra y se
+   comprueba la huella del original. Por eso el ensayo de recuperación es
+   obligatorio y no un extra.
+4. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
    limitado al bucket de copias.
 
 Las claves nuevas ya llevan el SHA-256 del contenido en el nombre, así que ese
