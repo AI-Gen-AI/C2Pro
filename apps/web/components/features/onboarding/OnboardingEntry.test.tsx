@@ -68,5 +68,7 @@ describe("JAN-FS-04 - primera pantalla del comprador", () => {
     expect(screen.getByRole("button", { name: /reintentar/i })).toBeInTheDocument();
     // El fallo del ejemplo no puede tapar el camino del comprador.
     expect(screen.getByTestId("first-session-create-project")).toBeInTheDocument();
+    // Y no se ofrecen dos botones para lo mismo: el del ejemplo deja su sitio al reintento.
+    expect(screen.queryByTestId("first-session-sample-project")).not.toBeInTheDocument();
   });
 });

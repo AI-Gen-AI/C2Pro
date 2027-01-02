@@ -75,28 +75,29 @@ export function OnboardingEntry({
         </div>
       ) : null}
 
-      <div className="space-y-2 border-t border-border/60 pt-4">
-        <p className="text-sm font-medium">¿Prefieres verlo primero con datos de ejemplo?</p>
-        <button
-          type="button"
-          data-testid="first-session-sample-project"
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground sm:w-auto"
-          onClick={onStartSampleProject}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onStartSampleProject();
-            }
-          }}
-        >
-          Ver un proyecto de ejemplo
-        </button>
-        <p role="status" className="text-xs text-muted-foreground">
-          {isFailed
-            ? "No se pudo preparar el proyecto de ejemplo."
-            : "El ejemplo no lleva tus datos y no crea un proyecto de cliente."}
-        </p>
-      </div>
+      {/* Con el ejemplo fallido, su reintento ocupa este sitio: dos botones para lo mismo sobran. */}
+      {isFailed ? null : (
+        <div className="space-y-2 border-t border-border/60 pt-4">
+          <p className="text-sm font-medium">¿Prefieres verlo primero con datos de ejemplo?</p>
+          <button
+            type="button"
+            data-testid="first-session-sample-project"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground sm:w-auto"
+            onClick={onStartSampleProject}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onStartSampleProject();
+              }
+            }}
+          >
+            Ver un proyecto de ejemplo
+          </button>
+          <p role="status" className="text-xs text-muted-foreground">
+            El ejemplo no lleva tus datos y no crea un proyecto de cliente.
+          </p>
+        </div>
+      )}
 
       {isFailed ? (
         <div className="space-y-2">

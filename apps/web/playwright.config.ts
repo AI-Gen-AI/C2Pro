@@ -74,6 +74,10 @@ export default defineConfig({
         ...redBacklogSpecs,
         // Owned by "visual-regression": its baselines are named for that project.
         /core-pages\.visual\.spec\.ts$/,
+        // JAN-FS-03: firma en vivo y exige el inquilino SIN proyectos (la bienvenida del panel solo
+        // sale así). Con la sesión restaurada no probaría lo que dice probar; tiene su proyecto y su
+        // carril aislado.
+        /(^|[\\/])buyer-first-session-guided\.spec\.ts$/,
       ],
       use: {
         ...devices["Desktop Chrome"],
@@ -90,6 +94,21 @@ export default defineConfig({
       },
       dependencies: ["setup"],
       metadata: { phase: "red", type: "e2e", description: "Unbuilt-feature TDD backlog; not acceptance" },
+    },
+    {
+      // JAN-FS-03 primera sesión guiada: firma en vivo como P0b/PJ-01 (sin sesión guardada) y exige
+      // el inquilino SIN proyectos, porque la bienvenida del panel solo sale así. Corre sola, en su
+      // carril aislado, antes de cualquier sembrado que cree un proyecto.
+      name: "primera-sesion",
+      testMatch: [/(^|[\\/])buyer-first-session-guided\.spec\.ts$/],
+      use: { ...devices["Desktop Chrome"] },
+      dependencies: ["global-setup"],
+      metadata: {
+        suite: "JAN-FS-03",
+        type: "e2e",
+        priority: "p0",
+        description: "Primera sesión guiada del comprador: alta desde el panel, proyecto creado por el asistente y guía pulsada paso a paso",
+      },
     },
     {
       // PJ-01 First Real User Journey. Like P0b: NO storageState — the journey performs the
