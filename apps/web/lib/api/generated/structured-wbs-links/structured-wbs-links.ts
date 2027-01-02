@@ -55,6 +55,7 @@ import type {
 
 import type {
   ApproveStructuredWBSLinkRequest,
+  ApprovedScheduleActivitiesResponse,
   CurrentStructuredWBSLinkResponse,
   HTTPValidationError,
   ListStructuredWbsLinksApiV1ProjectsProjectIdStructuredWbsCanonicalLinksGetParams,
@@ -451,6 +452,255 @@ export function useListStructuredWbsLinksApiV1ProjectsProjectIdStructuredWbsCano
     getListStructuredWbsLinksApiV1ProjectsProjectIdStructuredWbsCanonicalLinksGetQueryOptions(
       projectId,
       params,
+      options,
+    );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+/**
+ * Solo lectura: no aprueba nada y no escribe.
+ *
+ * El selector del paquete necesita la actividad, su fecha y el localizador de la fila, más la
+ * identidad exacta de la fuente (documento, revisión y huella) que exige el POST de aprobación.
+ * Se leen del recibo aprobado vigente, que es la misma fuente que usa el plazo del paquete.
+ * @summary Read the rows of the approved schedule baseline, for linking a package
+ */
+export const listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet =
+  (projectId: string, signal?: AbortSignal) => {
+    return orvalApiClient<ApprovedScheduleActivitiesResponse>({
+      url: `/api/v1/projects/${projectId}/structured-wbs/schedule-activities`,
+      method: "GET",
+      signal,
+    });
+  };
+
+export const getListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryKey =
+  (projectId: string) => {
+    return [
+      `/api/v1/projects/${projectId}/structured-wbs/schedule-activities`,
+    ] as const;
+  };
+
+export const getListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryOptions =
+  <
+    TData = Awaited<
+      ReturnType<
+        typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+      >
+    >,
+    TError = void | HTTPValidationError,
+  >(
+    projectId: string,
+    options?: {
+      query?: Partial<
+        UseQueryOptions<
+          Awaited<
+            ReturnType<
+              typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+            >
+          >,
+          TError,
+          TData
+        >
+      >;
+    },
+  ) => {
+    const { query: queryOptions } = options ?? {};
+
+    const queryKey =
+      queryOptions?.queryKey ??
+      getListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryKey(
+        projectId,
+      );
+
+    const queryFn: QueryFunction<
+      Awaited<
+        ReturnType<
+          typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+        >
+      >
+    > = ({ signal }) =>
+      listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet(
+        projectId,
+        signal,
+      );
+
+    return {
+      queryKey,
+      queryFn,
+      enabled: projectId !== null && projectId !== undefined,
+      ...queryOptions,
+    } as UseQueryOptions<
+      Awaited<
+        ReturnType<
+          typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+        >
+      >,
+      TError,
+      TData
+    > & { queryKey: DataTag<QueryKey, TData, TError> };
+  };
+
+export type ListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+      >
+    >
+  >;
+export type ListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryError =
+  void | HTTPValidationError;
+
+export function useListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<
+              typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+            >
+          >,
+          TError,
+          Awaited<
+            ReturnType<
+              typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+            >
+          >
+        >,
+        "initialData"
+      >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the rows of the approved schedule baseline, for linking a package
+ */
+
+export function useListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet<
+  TData = Awaited<
+    ReturnType<
+      typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+    >
+  >,
+  TError = void | HTTPValidationError,
+>(
+  projectId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<
+            typeof listApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGet
+          >
+        >,
+        TError,
+        TData
+      >
+    >;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions =
+    getListApprovedScheduleActivitiesApiV1ProjectsProjectIdStructuredWbsScheduleActivitiesGetQueryOptions(
+      projectId,
       options,
     );
 
