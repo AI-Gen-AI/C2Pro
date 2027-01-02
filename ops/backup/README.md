@@ -210,16 +210,24 @@ estimación de coste aprobada:
    pasada en el mismo disparo, y la hora del **volcado** en el `.meta.json`, que
    es el instante que la restauración tiene que respetar (con prefijo fijo no hay
    prefijo distinto que anotar).
-7. **Verificación de correspondencia completa, no una muestra**: recorrer las
-   claves que referencia la base volcada (cada `storage_url`) y exigir que
-   existan en el destino. Si falta una, la copia falla y se avisa, en vez de
-   dejar una restauración incompleta silenciosa. Además, comparar número de
-   objetos y bytes del prefijo con el listado del origen y comprobar el SHA-256
-   de una muestra (la clave ya lleva la huella en el nombre).
-8. **Restauración**: primero los objetos al bucket de destino, después la base, y
-   comprobar que cada `storage_url` de la base restaurada tiene su objeto. Si el
-   bucket guarda versiones, restaurar la versión anterior o igual al instante del
-   volcado que anota el `.meta.json`, no la última.
+7. **Verificación de correspondencia completa, no una muestra, con manifiesto.**
+   Recorrer las claves que referencia la base volcada (cada `storage_url`) y
+   exigir que existan en el destino; si falta una, la copia falla y se avisa, en
+   vez de dejar una restauración incompleta silenciosa. De cada clave se anota en
+   un **manifiesto** junto al volcado (`<volcado>.objects.json`): la clave, el
+   `versionId` que tiene en ese momento en el destino y el SHA-256 de sus bytes.
+   Además, comparar número de objetos y bytes del prefijo con el listado del
+   origen y comprobar el SHA-256 de una muestra (la clave ya lleva la huella en
+   el nombre).
+8. **Restauración: por el manifiesto, no por una hora.** Primero los objetos al
+   bucket de destino, después la base, y comprobar que cada `storage_url` de la
+   base restaurada tiene su objeto. La versión que se restaura es **la que nombra
+   el manifiesto** de ese volcado, con su `versionId` y su SHA-256 comprobados.
+   Un corte por hora no sirve: un objeto creado después de la primera pasada y
+   copiado en la segunda tiene su primera versión en el destino **después** del
+   instante del volcado, así que una regla de «versión anterior o igual al
+   volcado» lo dejaría fuera aunque la copia lo tenga. El manifiesto lo nombra
+   igual, y la restauración lo encuentra.
 
 Coste: con prefijo fijo, el gasto es el almacenamiento de una segunda copia del
 bucket, sin egreso (R2 no lo cobra). Con prefijos fechados, multiplíquese por los

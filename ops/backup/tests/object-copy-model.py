@@ -42,26 +42,55 @@ class Source:
 
 @dataclass
 class Destination:
-    objects: dict[str, bytes] = field(default_factory=dict)
+    """Bucket de copias: clave -> versiones, cada una con su número y su instante."""
+
+    objects: dict[str, list[tuple[int, float, bytes]]] = field(default_factory=dict)
+    clock: float = 0.0
 
     def sync_from(self, source: Source, include_versions: bool = False) -> None:
         keys = source.all_version_keys() if include_versions else source.keys()
         for key in keys:
             payloads = source.versions.get(key) or []
-            if payloads:
-                self.objects[key] = payloads[-1]
+            if not payloads:
+                continue
+            versions = self.objects.setdefault(key, [])
+            latest = payloads[-1]
+            if versions and versions[-1][2] == latest:
+                continue
+            self.clock += 1.0
+            versions.append((len(versions) + 1, self.clock, latest))
+
+    def at(self, key: str, moment: float) -> bytes | None:
+        """La última versión anterior o igual a ``moment`` (la regla por hora)."""
+        for version_id, captured_at, payload in reversed(self.objects.get(key, [])):
+            if captured_at <= moment:
+                return payload
+        return None
+
+    def by_manifest(self, key: str, version_id: int) -> bytes | None:
+        for candidate, _captured_at, payload in self.objects.get(key, []):
+            if candidate == version_id:
+                return payload
+        return None
 
 
 def dump(source: Source, destination: Destination, name: str) -> set[str]:
     """Volcado de la base: referencia las claves vivas en ese instante."""
-    snapshot = set(source.keys())
-    destination.objects.setdefault(f"_snapshot/{name}", b",".join(k.encode() for k in sorted(snapshot)))
-    return snapshot
+    return set(source.keys())
+
+
+def manifest(destination: Destination, snapshot: set[str]) -> dict[str, int]:
+    """Manifiesto del volcado: clave -> versionId que tiene en el destino ahora mismo."""
+    return {
+        key: destination.objects[key][-1][0]
+        for key in sorted(snapshot)
+        if destination.objects.get(key)
+    }
 
 
 def verify(snapshot: set[str], destination: Destination) -> list[str]:
     """Correspondencia completa: toda clave del snapshot tiene bytes en el destino."""
-    return sorted(key for key in snapshot if key not in destination.objects)
+    return sorted(key for key in snapshot if not destination.objects.get(key))
 
 
 def scenario_old_order() -> list[str]:
@@ -89,6 +118,32 @@ def scenario_copy_dump_copy() -> list[str]:
     return verify(snapshot, destination)
 
 
+def scenario_restore_by_dump_instant() -> list[str]:
+    """Restaurar «la versión anterior o igual al volcado» con un objeto creado entre pasadas."""
+    source = Source()
+    destination = Destination()
+    destination.sync_from(source)          # primera pasada: nada que copiar
+    source.put("doc/C", b"C")
+    snapshot = dump(source, destination, "instant")
+    moment = destination.clock             # instante del volcado
+    destination.sync_from(source)          # segunda pasada: C llega DESPUÉS del volcado
+    return sorted(
+        key for key in snapshot if destination.at(key, moment) is None
+    )
+
+
+def scenario_restore_by_manifest() -> list[str]:
+    """Restaurar por el manifiesto del volcado: nombra la versión que sí existe."""
+    source = Source()
+    destination = Destination()
+    destination.sync_from(source)
+    source.put("doc/C", b"C")
+    snapshot = dump(source, destination, "manifest")
+    destination.sync_from(source)
+    entries = manifest(destination, snapshot)
+    return sorted(key for key in snapshot if destination.by_manifest(key, entries.get(key, 0)) is None)
+
+
 def scenario_residual_window(versioning: bool) -> list[str]:
     """Objeto creado después de la primera pasada y borrado antes de la segunda."""
     source = Source(versioning=versioning)
@@ -105,6 +160,8 @@ def main() -> int:
     checks = [
         ("orden antiguo (volcado y sync después)", scenario_old_order(), ["doc/A"]),
         ("orden corregido (copia, volcado, copia)", scenario_copy_dump_copy(), []),
+        ("restaurar por la hora del volcado", scenario_restore_by_dump_instant(), ["doc/C"]),
+        ("restaurar por el manifiesto", scenario_restore_by_manifest(), []),
         ("ventana sin versionado en origen", scenario_residual_window(False), ["doc/C"]),
         ("ventana con versionado en origen", scenario_residual_window(True), []),
     ]
@@ -118,6 +175,8 @@ def main() -> int:
     print("el orden copia -> volcado -> copia cubre el borrado entre volcado y copia;")
     print("y la ventana que queda solo la cierra el versionado del ORIGEN, o la")
     print("verificación, que falla la copia en vez de prometer una restauración completa.")
+    print("La restauración va por el manifiesto del volcado, no por una hora: la")
+    print("versión de un objeto copiado en la segunda pasada nace después del volcado.")
     return 1 if failed else 0
 
 
