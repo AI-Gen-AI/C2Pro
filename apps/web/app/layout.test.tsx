@@ -52,6 +52,7 @@ describe("RootLayout local fonts", () => {
   it("applies local font variables to the html element", () => {
     const element = RootLayout({ children: <div>App Content</div> });
     expect(element.type).toBe("html");
+    expect(element.props.lang).toBe("es");
     expect(element.props.className).toContain("--font-sans");
     expect(element.props.className).toContain("--font-mono");
 

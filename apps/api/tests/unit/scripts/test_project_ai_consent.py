@@ -8,8 +8,10 @@ que el camino bueno registre autorizacion, asignacion y evento en ese orden.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import sys
+import types
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -292,3 +294,43 @@ async def test_a_revocation_records_its_reason_and_the_operator() -> None:
     assert params["kind"] == "revoke"
     assert params["reason"] == "customer_withdrew"
     assert params["operator"] == "g2-operador"
+
+
+@pytest.mark.asyncio
+async def test_the_command_initializes_the_database_before_opening_a_session(monkeypatch) -> None:
+    """Sin init_db() la fábrica de sesiones no existe y el comando no llega a la base."""
+    order: list[str] = []
+
+    async def fake_init_db() -> None:
+        order.append("init_db")
+
+    async def fake_close_db() -> None:
+        order.append("close_db")
+
+    @contextlib.asynccontextmanager
+    async def fake_sessions(tenant):
+        order.append("session")
+        yield object()
+
+    fake_database = types.ModuleType("src.core.database")
+    fake_database.init_db = fake_init_db  # type: ignore[attr-defined]
+    fake_database.close_db = fake_close_db  # type: ignore[attr-defined]
+    fake_database.get_session_with_tenant = fake_sessions  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "src.core.database", fake_database)
+
+    assert (
+        await consent._run(
+            _args(
+                show=False,
+                dry_run=True,
+                confirm=False,
+                register_authorization=True,
+                evidence_locator="DPA-2026-014#3.2",
+                verified_by="ops:g2",
+                valid_from="2026-12-01T00:00:00+00:00",
+                valid_until="2027-12-01T00:00:00+00:00",
+            )
+        )
+        == 0
+    )
+    assert order == ["init_db", "session", "close_db"]

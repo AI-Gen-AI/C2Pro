@@ -17,6 +17,10 @@ type LandingHeaderProps = Readonly<{
 
 export function LandingHeader({ copy, locale }: LandingHeaderProps) {
   const [open, setOpen] = useState(false);
+  const a11y =
+    locale === "es"
+      ? { nav: "Principal", mobileNav: "Principal móvil", menu: "Menú", close: "Cerrar menú" }
+      : { nav: "Main", mobileNav: "Main mobile", menu: "Menu", close: "Close menu" };
 
   useEffect(() => {
     if (!open) return;
@@ -53,7 +57,7 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
         >
           · {copy.microTag}
         </a>
-        <nav aria-label="Principal" className="hidden items-center gap-7 md:flex">
+        <nav aria-label={a11y.nav} className="hidden items-center gap-7 md:flex">
           {copy.nav.map((item) => (
             <a
               className="text-sm text-brand-slate hover:text-brand-accent-ink"
@@ -75,25 +79,25 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
         </div>
         <button
           aria-expanded={open}
-          aria-label="Menu"
+          aria-label={a11y.menu}
           className="inline-flex h-10 w-10 items-center justify-center rounded-[14px] border border-brand-line text-brand-ink md:hidden"
           onClick={() => setOpen((value) => !value)}
           type="button"
         >
-          <span className="sr-only">Menu</span>
+          <span className="sr-only">{a11y.menu}</span>
           <span className={cn("block h-0.5 w-5 bg-current", open && "rotate-45")} />
         </button>
       </div>
       {open ? (
         <div
-          aria-label="Menu"
+          aria-label={a11y.menu}
           className="fixed inset-x-0 top-20 z-50 border-b border-brand-line bg-brand-alabaster px-6 py-6 shadow-lg md:hidden"
           role="dialog"
         >
           <div className="mb-6 flex items-center justify-between">
             <span className="font-brand-display text-xl font-medium">C2Pro</span>
             <button
-              aria-label="Close menu"
+              aria-label={a11y.close}
               className="rounded-[14px] border border-brand-line px-3 py-2 text-sm"
               onClick={() => setOpen(false)}
               type="button"
@@ -101,7 +105,7 @@ export function LandingHeader({ copy, locale }: LandingHeaderProps) {
               ×
             </button>
           </div>
-          <nav aria-label="Principal mobile" className="grid gap-4">
+          <nav aria-label={a11y.mobileNav} className="grid gap-4">
             {copy.nav.map((item) => (
               <a
                 className="text-lg text-brand-ink"
