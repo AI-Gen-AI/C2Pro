@@ -50,6 +50,7 @@ export interface PackageTimingView {
   order_evidence_ref?: string | null;
   steps?: PackageTimingStepView[];
   confirmed?: boolean;
+  confirmation_current?: boolean;
   confirmed_at?: string | null;
   confirmed_by?: string | null;
 }

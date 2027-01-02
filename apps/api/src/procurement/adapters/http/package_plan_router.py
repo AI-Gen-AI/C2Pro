@@ -579,6 +579,9 @@ class PackageTimingView(_Strict):
     order_evidence_ref: str | None = None
     steps: list[PackageTimingStepView] = []
     confirmed: bool = False
+    # Confirmado, pero ¿sigue respaldándolo el cronograma aprobado vigente? Si no, el plan ya
+    # no da la fecha por buena y la pantalla no puede decir «confirmado» a secas.
+    confirmation_current: bool = False
     confirmed_at: AwareDatetime | None = None
     confirmed_by: UUID | None = None
 
@@ -636,6 +639,7 @@ def _timing_view(row: Mapping[str, Any]) -> PackageTimingView:
         order_evidence_ref=row["route_order_evidence_ref"],
         steps=[PackageTimingStepView(**step) for step in (row.get("route_steps") or [])],
         confirmed=row["timing_confirmed_at"] is not None and row["timing_confirmed_by"] is not None,
+        confirmation_current=bool(row.get("timing_confirmation_current", False)),
         confirmed_at=row["timing_confirmed_at"],
         confirmed_by=row["timing_confirmed_by"],
     )

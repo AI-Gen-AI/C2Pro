@@ -22025,6 +22025,11 @@
             "title": "Confirmed",
             "default": false
           },
+          "confirmation_current": {
+            "type": "boolean",
+            "title": "Confirmation Current",
+            "default": false
+          },
           "confirmed_at": {
             "anyOf": [
               {

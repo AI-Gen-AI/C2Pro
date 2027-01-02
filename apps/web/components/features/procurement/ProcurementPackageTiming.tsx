@@ -228,7 +228,9 @@ export function ProcurementPackageTiming({
           <p role="status" className="text-xs text-muted-foreground">
             {onSite ? `Fecha necesaria en obra: ${onSite}. ` : "Sin fecha confirmada. "}
             {timing.data.confirmed
-              ? `Confirmado${confirmedAt ? ` el ${confirmedAt}` : ""}.`
+              ? timing.data.confirmation_current
+                ? `Confirmado${confirmedAt ? ` el ${confirmedAt}` : ""}.`
+                : "Confirmado, pero la confirmación ha caducado: el cronograma aprobado cambió. Vuelve a vincular la actividad y a confirmar."
               : "Sin confirmar."}{" "}
             Versión {timing.data.version}.
           </p>
@@ -346,7 +348,12 @@ export function ProcurementPackageTiming({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={busy || timing.data.confirmed || timing.data.version === 0 || dirty}
+                disabled={
+                  busy ||
+                  (timing.data.confirmed && timing.data.confirmation_current) ||
+                  timing.data.version === 0 ||
+                  dirty
+                }
                 onClick={() => confirm.mutate()}
               >
                 Confirmar el plazo
