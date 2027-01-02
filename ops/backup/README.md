@@ -146,7 +146,8 @@ Sin esos objetos, una restauración deja la base con documentos cuyos bytes no
 existen: cualquier lectura, reproceso o descarga falla, y el fallo aparece
 tarde, cuando alguien abre el documento.
 
-Qué hay en ese bucket, y por qué se puede copiar sin parar la aplicación:
+Qué hay en ese bucket, y qué condiciones hay que cumplir para copiarlo sin parar
+la aplicación:
 
 - Cada revisión vive en una clave inmutable direccionada por el SHA-256 de su
   contenido (`apps/api/src/documents/domain/storage_keys.py:1-13`):
@@ -155,6 +156,18 @@ Qué hay en ese bucket, y por qué se puede copiar sin parar la aplicación:
   anteriores a las revisiones conservan su clave heredada `{id}{ext}`.
 - Al ser contenido direccionado, una copia incremental es idempotente: volver a
   subir el mismo objeto no cambia nada.
+
+Que la clave lleve la huella no basta para copiar sin parar la aplicación. Para
+eso hacen falta estas condiciones:
+
+- Copiar los objetos **después** de cerrar el volcado, para que todo lo que ese
+  volcado referencia ya esté subido cuando se copie.
+- No dar la copia por buena hasta encontrar en el destino **todos** los objetos
+  que el volcado referencia, cada uno con su SHA-256. Si falta uno, la copia
+  falla y se avisa; no se da por hecha a medias.
+- Tratar aparte las claves heredadas `{id}{ext}`, que sí pueden sobrescribirse, y
+  los borrados ocurridos entre el volcado y la copia: si falta un objeto o su
+  huella no coincide, la copia falla y se avisa.
 
 **R2 no ofrece versionado de bucket.** La tabla de compatibilidad de la API S3 de
 Cloudflare marca `PutBucketVersioning` y `GetBucketVersioning` como no
@@ -171,9 +184,13 @@ y una estimación de coste aprobada.
 
 1. Cada `storage_url` del volcado queda asociado a una clave y a un SHA-256
    comprobado en el destino; si falta una sola, la copia falla y se avisa.
-2. Los objetos copiados tienen una confidencialidad equivalente a la del volcado
-   (que va cifrado con `age`): cifrado del lado del servidor de R2 con clave
-   gestionada, o `age` por objeto con la clave fuera de R2.
+2. Cada objeto se cifra **antes** de subirlo al bucket de copias, con la clave
+   privada fuera de Cloudflare y de Railway (`age` por objeto). Las dos opciones
+   no son equivalentes: con cifrado del lado del servidor la clave la tiene
+   Cloudflare y puede leer el contenido, que es justo lo que se quiere evitar.
+   Qué protege y qué no: esto protege **la copia**; los originales de
+   `c2pro-documents` no llevan ese cifrado, así que el original sigue dependiendo
+   del control de acceso del bucket y de sus credenciales.
 3. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
    limitado al bucket de copias.
 
