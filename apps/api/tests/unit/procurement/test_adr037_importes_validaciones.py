@@ -4,18 +4,26 @@ Solo pruebas: no cambia nada de producción. Cubre las validaciones que la panta
 disparar con datos mal formados y el camino seco del sembrado de la demo.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 
 from src.procurement.domain.package_cost_summary import CostLineError, from_budget_rows
+from src.procurement.domain.package_deadlines import (
+    NotApplicable,
+    OnSiteDate,
+    ProcurementDuration,
+    ProcurementTimingOrigin,
+    TimingEvidence,
+)
 from src.procurement.domain.package_milestone_alerts import (
     PackageMilestone,
     ProcurementBandConfig,
 )
-from src.procurement.domain.plan_timing_confirmation import ApprovedActivity, purchase_limit
+from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
+from src.procurement.domain.plan_timing_confirmation import ApprovedActivity
 
 
 def _milestone(**overrides):
@@ -104,44 +112,39 @@ class TestApprovedActivity:
             _activity(locator="")
 
 
+NOT_APPLICABLE = NotApplicable(TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "etapa:no-aplica"))
+
+
+def _limite(*, on_site: date | None, days: int) -> object:
+    return supply_buy_by(
+        SupplyPath(
+            needed_on_site=(
+                OnSiteDate(on_site, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "obra:1"))
+                if on_site is not None
+                else None
+            ),
+            fabrication=NOT_APPLICABLE,
+            inspection_or_fat=NOT_APPLICABLE,
+            transport=ProcurementDuration(days, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1")),
+            customs=NOT_APPLICABLE,
+            purchase_cycle=ProcurementDuration(0, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "ciclo:1")),
+            predecessors={"fabrication": (), "inspection_or_fat": (), "transport": (), "customs": ()},
+            order_evidence=TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "orden:1"),
+        )
+    )
+
+
 class TestPurchaseLimit:
-    """«Comprar antes de» solo existe con fecha, plazo y confirmación firmes."""
+    """«Comprar antes de» es una sola regla: sin fecha en obra no hay límite."""
 
     def test_sin_fecha_en_obra_no_hay_limite(self):
-        assert (
-            purchase_limit(
-                required_on_site=None,
-                lead_days=10,
-                confirmed_at=datetime(2026, 12, 1, tzinfo=UTC),
-                confirmed_by=uuid4(),
-            )
-            is None
-        )
+        assert _limite(on_site=None, days=10).limit is None
 
     def test_un_plazo_negativo_se_rechaza(self):
         with pytest.raises(ValueError):
-            purchase_limit(
-                required_on_site=date(2027, 3, 1),
-                lead_days=-1,
-                confirmed_at=datetime(2026, 12, 1, tzinfo=UTC),
-                confirmed_by=uuid4(),
-            )
-
-    def test_una_confirmacion_sin_zona_se_rechaza(self):
-        with pytest.raises(ValueError):
-            purchase_limit(
-                required_on_site=date(2027, 3, 1),
-                lead_days=10,
-                confirmed_at=datetime(2026, 12, 1),
-                confirmed_by=uuid4(),
-            )
+            ProcurementDuration(-1, TimingEvidence(ProcurementTimingOrigin.USER_CONFIRMED, "plazo:1"))
 
     def test_con_todo_confirmado_el_limite_es_la_fecha_menos_el_plazo(self):
-        limit = purchase_limit(
-            required_on_site=date(2027, 3, 1),
-            lead_days=10,
-            confirmed_at=datetime(2026, 12, 1, tzinfo=UTC),
-            confirmed_by=uuid4(),
-        )
+        limit = _limite(on_site=date(2027, 3, 1), days=10).limit
         assert limit is not None
         assert limit.value == date(2027, 2, 19)

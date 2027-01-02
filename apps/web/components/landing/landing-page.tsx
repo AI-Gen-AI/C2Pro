@@ -3,6 +3,7 @@
  * Backlog Task: TASK-FRT-200, TASK-FRT-202
  */
 import { landingCopy, type LandingLocale } from "./copy";
+import { LocaleLang } from "./locale-lang";
 import { landingFontClasses } from "./fonts";
 import { LandingJsonLd } from "./json-ld";
 import { Reveal } from "./reveal";
@@ -23,7 +24,11 @@ export function LandingPage({ locale }: LandingPageProps) {
   const copy = landingCopy[locale];
 
   return (
-    <div className={`${landingFontClasses} bg-brand-alabaster text-brand-ink`}>
+    <div
+      className={`${landingFontClasses} bg-brand-alabaster text-brand-ink`}
+      lang={locale}
+    >
+      <LocaleLang locale={locale} />
       <LandingJsonLd locale={locale} />
       <LandingHeader copy={copy.header} locale={locale} />
       <main>

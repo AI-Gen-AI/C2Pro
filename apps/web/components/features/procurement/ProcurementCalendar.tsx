@@ -128,6 +128,11 @@ export function ProcurementCalendar({ plan }: { plan: ProcurementPlanView }) {
                     {DAY.format(new Date(`${deadline.buy_by}T00:00:00Z`))}
                   </time>
                 ) : null}
+                {(deadline as { is_estimate?: boolean }).is_estimate === true ? (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                    Estimado
+                  </span>
+                ) : null}
                 {band ? (
                   <span className={`rounded-full px-2 py-0.5 text-xs ${band[1]}`}>{band[0]}</span>
                 ) : null}

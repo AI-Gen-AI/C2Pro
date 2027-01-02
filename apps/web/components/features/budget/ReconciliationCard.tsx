@@ -42,12 +42,13 @@ export function ReconciliationCard({ category }: ReconciliationCardProps) {
     return (
       <Card data-testid="budget-reconciliation-unavailable">
         <CardHeader className="pb-3">
-          <CardTitle>Budget line reconciliation unavailable</CardTitle>
+          <CardTitle>Conciliación de partidas no disponible</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            Not evaluated, pending a structured budget model. Budget line items are not
-            reconciled against the procurement BOM, which is not budget truth.
+            Sin evaluar: falta un modelo de presupuesto estructurado. Las partidas
+            del presupuesto no se concilian con el listado de compras, que no es la
+            verdad del presupuesto.
           </p>
         </CardContent>
       </Card>
@@ -65,26 +66,29 @@ export function ReconciliationCard({ category }: ReconciliationCardProps) {
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Budget reconciliation</CardTitle>
+            <CardTitle>Conciliación del presupuesto</CardTitle>
             <p className="mt-1 text-sm text-muted-foreground">
-              Backend DET-BUD totals from structured budget evidence.
+              Totales calculados a partir de la evidencia estructurada del
+              presupuesto.
             </p>
           </div>
-          <Badge variant="secondary">{formatPercent(reconciliation.deltaPercent)}% delta</Badge>
+          <Badge variant="secondary">
+            {formatPercent(reconciliation.deltaPercent)} % de desviación
+          </Badge>
         </div>
       </CardHeader>
       <CardContent>
         <div className="grid gap-3 md:grid-cols-3">
-          <BudgetFigure label="Stated total" value={reconciliation.statedTotal} />
+          <BudgetFigure label="Total declarado" value={reconciliation.statedTotal} />
           <BudgetFigure
-            label="Computed from line items"
+            label="Suma de partidas"
             value={reconciliation.computedTotal}
           />
-          <BudgetFigure label="Contract base" value={reconciliation.contractTotal} />
+          <BudgetFigure label="Base del contrato" value={reconciliation.contractTotal} />
         </div>
         {reconciliation.sourceLabel ? (
           <p className="mt-4 text-xs text-muted-foreground">
-            Source: {reconciliation.sourceLabel}
+            Fuente: {buyerFacingSource(reconciliation.sourceLabel)}
           </p>
         ) : null}
       </CardContent>
@@ -184,6 +188,19 @@ function readNumber(record: Record<string, unknown>, keys: string[]) {
   return undefined;
 }
 
+/**
+ * El backend identifica la comprobación con su código de regla (DET-BUD-SUM y
+ * compañía). Un comprador no lee códigos internos: se nombra la comprobación en
+ * castellano y se deja el código para la traza técnica.
+ */
+const RULE_CODE = /^[A-Z]{2,}(?:-[A-Z0-9]+)+$/;
+
+function buyerFacingSource(label: string) {
+  return RULE_CODE.test(label)
+    ? "comprobación automática del presupuesto"
+    : label;
+}
+
 function readSource(record: Record<string, unknown>) {
   for (const key of SOURCE_KEYS) {
     const value = record[key];
@@ -202,13 +219,13 @@ function calculateDeltaPercent(statedTotal: number, computedTotal: number) {
 }
 
 function formatAmount(value: number) {
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("es-ES", {
     maximumFractionDigits: 0,
   }).format(value);
 }
 
 function formatPercent(value: number) {
-  return new Intl.NumberFormat("en-US", {
+  return new Intl.NumberFormat("es-ES", {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   }).format(value);

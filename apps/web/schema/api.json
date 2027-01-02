@@ -1313,7 +1313,7 @@
       "get": {
         "tags": ["Project AI authorization"],
         "summary": "Read Project Ai Authorization",
-        "description": "The project's AI consent state, as the administration screen needs it.\n\n``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the\nlast decision is a grant whose customer authorization is still valid, ``revoked`` after a\nrevocation, and ``expired`` when the grant's authorization is no longer valid. An unknown\nproject answers 404 rather than disclosing whether it exists in another tenant.",
+        "description": "The project's AI consent state, as the administration screen needs it.\n\n``effective`` is derived, never stored: ``never`` when no decision exists, ``granted`` when the\nlast decision is a grant whose customer authorization is still valid, ``revoked`` after a\nrevocation, ``expired`` when the grant's authorization is no longer valid, and ``synthetic``\nwhen the project is declared synthetic and has no customer authorization history, so its\ndocuments need nothing from the client (ADR-038). An unknown project answers 404 rather than\ndisclosing whether it exists in another tenant.",
         "operationId": "read_project_ai_authorization_api_v1_projects__project_id__document_ai_authorization_get",
         "security": [
           {
@@ -10127,6 +10127,56 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/procurement-plan/contracted-parts": {
+      "get": {
+        "tags": ["procurement-plan"],
+        "summary": "Read Contracted Parts",
+        "description": "Partidas contratadas del proyecto, para elegir de dónde cuelga una línea de coste.",
+        "operationId": "read_contracted_parts_api_v1_projects__project_id__procurement_plan_contracted_parts_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractedParts"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/costs": {
       "get": {
         "tags": ["procurement-plan"],
@@ -10365,6 +10415,193 @@
           },
           "404": {
             "description": "That cost line is not linked to this package"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts": {
+      "get": {
+        "tags": ["procurement-plan"],
+        "summary": "Read Package Contracted Parts",
+        "description": "Partidas contratadas que cuelgan de este paquete, para elegirlas en el editor.",
+        "operationId": "read_package_contracted_parts_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractedParts"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["procurement-plan"],
+        "summary": "Link Package Contracted Part",
+        "operationId": "link_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractedPartLink"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractedParts"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found"
+          },
+          "409": {
+            "description": "That part is already linked to this package"
+          },
+          "422": {
+            "description": "The project has no contracted part with that code"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/procurement-plan/packages/{package_id}/contracted-parts/{item_code}": {
+      "delete": {
+        "tags": ["procurement-plan"],
+        "summary": "Unlink Package Contracted Part",
+        "operationId": "unlink_package_contracted_part_api_v1_projects__project_id__procurement_plan_packages__package_id__contracted_parts__item_code__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "package_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Package Id"
+            }
+          },
+          {
+            "name": "item_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Code"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "That part is not linked to this package"
+          },
+          "409": {
+            "description": "That part still has cost lines linked"
           },
           "422": {
             "description": "Validation Error",
@@ -14686,6 +14923,65 @@
         "type": "object",
         "required": ["role", "contract_revision_id", "scope_key", "tax_basis"],
         "title": "ContractedBudgetUse"
+      },
+      "ContractedPart": {
+        "properties": {
+          "item_code": {
+            "type": "string",
+            "title": "Item Code"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["item_code", "amount", "currency"],
+        "title": "ContractedPart"
+      },
+      "ContractedPartLink": {
+        "properties": {
+          "item_code": {
+            "type": "string",
+            "title": "Item Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["item_code"],
+        "title": "ContractedPartLink"
+      },
+      "ContractedParts": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ContractedPart"
+            },
+            "type": "array",
+            "title": "Parts",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ContractedParts"
       },
       "ControlCheck": {
         "properties": {
@@ -21882,6 +22178,33 @@
             "type": "integer",
             "title": "Assigned Admins",
             "default": 0
+          },
+          "synthetic_declared": {
+            "type": "boolean",
+            "title": "Synthetic Declared",
+            "default": false
+          },
+          "synthetic_declared_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Declared At"
+          },
+          "synthetic_declared_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Declared By"
           }
         },
         "additionalProperties": false,

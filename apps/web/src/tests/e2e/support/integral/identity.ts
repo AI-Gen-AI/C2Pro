@@ -44,7 +44,7 @@ export async function signInTenantB(browser: Browser, baseURL: string, emailAddr
   const context = await browser.newContext({ baseURL, storageState: EMPTY_SESSION });
   const page = await context.newPage();
   await setupClerkTestingToken({ page });
-  await page.goto("/");
+  await page.goto("/sign-in");
   await clerk.loaded({ page });
   await clerk.signIn({ page, emailAddress });
   await page.waitForFunction(() => Boolean(window.Clerk?.organization), undefined, { timeout: 60_000 });

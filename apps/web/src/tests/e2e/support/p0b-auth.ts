@@ -394,7 +394,10 @@ export async function signInWithClerk(
   observation?: AuthObservation,
 ): Promise<void> {
   await setupClerkTestingToken({ page });
-  await page.goto("/");
+  // El acceso es la página con Clerk: la portada ya no lo carga (ver
+  // lib/marketing-routes.ts). Se entra por /sign-in, que además es donde la
+  // persona real inicia sesión.
+  await page.goto("/sign-in");
   await clerk.loaded({ page });
 
   await clerk.signIn({ page, emailAddress: E2E_USER_EMAIL });
@@ -429,9 +432,9 @@ export async function requireExpectedOrganization(
     observation,
   );
 
-  // AuthSync (root layout, so mounted on "/" too) calls setActive() when exactly
-  // one membership exists. Observe that landing; do NOT activate it here, which
-  // would mask the seam this gate exists to prove.
+  // AuthSync (montado en toda ruta con Clerk, incluida /sign-in) llama a
+  // setActive() cuando hay exactamente una pertenencia. Observa esa transición;
+  // NO la actives aquí, que enmascararía la costura que esta puerta demuestra.
   await page
     .waitForFunction(() => Boolean(window.Clerk?.organization), undefined, {
       timeout: ORGANIZATION_SYNC_TIMEOUT_MS,

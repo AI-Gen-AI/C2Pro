@@ -36,6 +36,14 @@ const COVERAGE = {
 const GRID =
   "grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.55fr)] sm:gap-3";
 
+/**
+ * El contrato regenerado añadirá `is_estimate` a `PurchaseDeadlineView`. Hasta que llegue, se
+ * lee de forma opcional: la pantalla ya marca el límite estimado sin tocar tipos generados.
+ */
+function isEstimatedLimit(deadline: PurchaseDeadlineView | undefined): boolean {
+  return (deadline as { is_estimate?: boolean } | undefined)?.is_estimate === true;
+}
+
 type StatusContext = {
   projectId: string;
   asOf: string;
@@ -144,6 +152,7 @@ function CoverageRow({
     ? packages.get(first.package_id)?.reference
     : undefined;
   const overdue = (first?.days_remaining ?? 0) < 0;
+  const estimated = isEstimatedLimit(first);
   return (
     <details
       className="min-w-0 px-3 py-2 text-sm"
@@ -165,12 +174,19 @@ function CoverageRow({
         {first?.buy_by && reference ? (
           <p
             className={
-              overdue ? "font-semibold text-red-800" : "text-muted-foreground"
+              overdue && !estimated
+                ? "font-semibold text-red-800"
+                : "text-muted-foreground"
             }
           >
-            {overdue ? "Vencido" : "Próximo límite"}:{" "}
-            <TimeStamp date={first.buy_by} /> ({reference}) ·{" "}
-            {remaining(first.days_remaining)}
+            {overdue && !estimated ? "Vencido" : "Próximo límite"}:{" "}
+            <TimeStamp date={first.buy_by} /> ({reference})
+            {estimated ? (
+              <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                Estimado
+              </span>
+            ) : null}{" "}
+            · {remaining(first.days_remaining)}
           </p>
         ) : node.outstanding_package_ids.length > 0 ? (
           <p className="text-muted-foreground">
@@ -187,8 +203,15 @@ function CoverageRow({
                   {item.reference} · {item.name}{" "}
                   {date ? (
                     <>
-                      <TimeStamp date={date} /> (
-                      {remaining(deadlines.get(id)?.days_remaining)})
+                      <TimeStamp date={date} />
+                      {isEstimatedLimit(deadlines.get(id)) ? (
+                        <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                          Estimado
+                        </span>
+                      ) : null}
+                      {remaining(deadlines.get(id)?.days_remaining)
+                        ? ` (${remaining(deadlines.get(id)?.days_remaining)})`
+                        : null}
                     </>
                   ) : (
                     "· Sin fecha confirmada"
@@ -307,8 +330,15 @@ export function ProcurementPlanList({
                           {deadline?.buy_by ? (
                             <>
                               <TimeStamp date={deadline.buy_by} />
+                              {isEstimatedLimit(deadline) ? (
+                                <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                                  Estimado
+                                </span>
+                              ) : null}
                               <p className="text-xs text-muted-foreground">
-                                {remaining(deadline.days_remaining)}
+                                {isEstimatedLimit(deadline)
+                                  ? "Fecha estimada por C2Pro, sin confirmar. " + remaining(deadline.days_remaining)
+                                  : remaining(deadline.days_remaining)}
                               </p>
                             </>
                           ) : (

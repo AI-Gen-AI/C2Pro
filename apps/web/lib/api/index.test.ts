@@ -247,6 +247,43 @@ describe("API wrapper contracts", () => {
     );
   });
 
+  it("reads every page of the project document list, not only the first", async () => {
+    mockedApiClient.get
+      .mockResolvedValueOnce({
+        data: { items: [{ id: "document-1" }], total_count: 3, skip: 0, limit: 20 },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          items: [{ id: "document-2" }, { id: "document-3" }],
+          total_count: 3,
+          skip: 1,
+          limit: 100,
+        },
+      });
+
+    await expect(getProjectDocuments("project-1")).resolves.toEqual([
+      { id: "document-1" },
+      { id: "document-2" },
+      { id: "document-3" },
+    ]);
+    expect(mockedApiClient.get).toHaveBeenNthCalledWith(
+      2,
+      "/projects/project-1/documents",
+      { params: { skip: 1, limit: 100 } },
+    );
+  });
+
+  it("stops paging when a page comes back empty instead of trusting total_count", async () => {
+    mockedApiClient.get
+      .mockResolvedValueOnce({
+        data: { items: [{ id: "document-1" }], total_count: 9, skip: 0, limit: 20 },
+      })
+      .mockResolvedValueOnce({ data: { items: [], total_count: 9, skip: 1, limit: 100 } });
+
+    await expect(getProjectDocuments("project-1")).resolves.toEqual([{ id: "document-1" }]);
+    expect(mockedApiClient.get).toHaveBeenCalledTimes(2);
+  });
+
   it("builds direct document download URLs from the configured API base", () => {
     expect(getDocumentDownloadUrl("doc-1")).toBe(
       "https://api.example.com/api/v1/documents/doc-1/download",

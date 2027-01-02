@@ -42,13 +42,20 @@ def _clean_code(value: str, field: str) -> str:
     return code
 
 
+def to_cents(value: Decimal) -> Decimal:
+    """El dinero sale siempre con dos decimales, aunque la base guarde seis."""
+
+    return value.quantize(CENTS, rounding=ROUND_HALF_UP)
+
+
 def _clean_amount(value: Decimal) -> Decimal:
     if not isinstance(value, Decimal):
         raise CostLineError("amounts require Decimal, never float")
-    if not value.is_finite() or value < 0:
-        raise CostLineError("amounts require a finite non-negative Decimal")
-    # El dinero sale siempre con dos decimales, aunque la base guarde seis.
-    return value.quantize(CENTS, rounding=ROUND_HALF_UP)
+    if not value.is_finite():
+        raise CostLineError("amounts require a finite Decimal")
+    # Un ajuste negativo es un importe legítimo del presupuesto: el importador y la tabla lo
+    # admiten, y tiene que sumar como cualquier otro en vez de tumbar la lectura entera.
+    return to_cents(value)
 
 
 @dataclass(frozen=True, slots=True)

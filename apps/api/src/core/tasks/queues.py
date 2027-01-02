@@ -154,6 +154,7 @@ TASK_QUEUES: dict[str, str] = {
     "project_graph.reconcile_trusted_projections": QUEUE_MAINTENANCE,
     "project_graph.reevaluate_exhausted": QUEUE_MAINTENANCE,
     "materialization.reconcile_pending": QUEUE_MAINTENANCE,
+    "ops.heartbeat": QUEUE_MAINTENANCE,
 }
 
 _LIMITS_BY_QUEUE: dict[str, TimeLimits] = {

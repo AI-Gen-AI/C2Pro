@@ -34,6 +34,12 @@ const EMPTY: PackageCosts = {
   unbudgeted_cost: null,
 };
 
+/** Las partidas contratadas del proyecto, tal como las devuelve la ruta. */
+const PARTS = [
+  { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" },
+  { item_code: "3.3", description: null, amount: "2500.00", currency: "EUR" },
+];
+
 describe("importes de compras", () => {
   it("enseña los cinco números con la moneda y el signo de las comparaciones", () => {
     render(<ProcurementCostsTable packages={[{ package_id: "p1", reference: "C-01", costs: COSTS }]} nodes={[]} />);
@@ -131,21 +137,125 @@ describe("edición de los importes del paquete", () => {
     expect(onSaveAmount).toHaveBeenCalledWith(null, "EUR");
   });
 
-  it("enlaza una línea de coste a su partida contratada", async () => {
+  it("enlaza una línea de coste a la partida elegida en el selector", async () => {
     const onLinkCostLine = vi.fn();
     render(
       <PackageCostsEditor
         reference="C-01"
         costs={COSTS}
+        contractedParts={PARTS}
         onSaveAmount={vi.fn()}
         onLinkCostLine={onLinkCostLine}
         onUnlinkCostLine={vi.fn()}
       />,
     );
     await userEvent.type(screen.getByLabelText("Código de la línea de coste"), "3.2.2");
-    await userEvent.type(screen.getByLabelText("Partida contratada"), "3.2");
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
     await userEvent.click(screen.getByRole("button", { name: "Enlazar línea" }));
     expect(onLinkCostLine).toHaveBeenCalledWith("3.2.2", "3.2");
+  });
+
+  it("no deja enlazar la línea a una partida que no cuelga del paquete", async () => {
+    const onLinkCostLine = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={PARTS}
+        packageContractedParts={["3.3"]}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={onLinkCostLine}
+        onUnlinkCostLine={vi.fn()}
+        onLinkContractedPart={vi.fn()}
+        onUnlinkContractedPart={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Código de la línea de coste"), "3.2.2");
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+
+    expect(screen.getByRole("button", { name: "Enlazar línea" })).toBeDisabled();
+    expect(
+      screen.getByText(/esa partida no está enlazada a este paquete/i),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Enlazar línea" }));
+    expect(onLinkCostLine).not.toHaveBeenCalled();
+  });
+
+  it("el selector enseña el código, el nombre y el importe de cada partida contratada", () => {
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={PARTS}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    const select = screen.getByLabelText("Partida contratada");
+    expect(select.tagName).toBe("SELECT");
+    const options = within(select).getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual([
+      "Sin partida contratada",
+      "3.2 · Estructura · 1.000,00 EUR",
+      "3.3 · 2.500,00 EUR",
+    ]);
+  });
+
+  it("mientras no llegan las partidas el selector está apagado y lo dice", () => {
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={null}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    const select = screen.getByLabelText("Partida contratada");
+    expect(select).toBeDisabled();
+    expect(within(select).getByRole("option")).toHaveTextContent("Cargando partidas…");
+  });
+
+  it("si falla la lectura de partidas lo dice y deja escribir el código", async () => {
+    const onLinkCostLine = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={null}
+        contractedPartsError
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={onLinkCostLine}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No se pudieron leer las partidas contratadas del proyecto",
+    );
+    const field = screen.getByLabelText("Partida contratada");
+    expect(field.tagName).toBe("INPUT");
+    await userEvent.type(screen.getByLabelText("Código de la línea de coste"), "3.2.2");
+    await userEvent.type(field, "3.2");
+    await userEvent.click(screen.getByRole("button", { name: "Enlazar línea" }));
+    expect(onLinkCostLine).toHaveBeenCalledWith("3.2.2", "3.2");
+  });
+
+  it("si el proyecto no tiene partidas contratadas lo dice, no pinta un selector vacío", () => {
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={COSTS}
+        contractedParts={[]}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/no tiene partidas: la línea se guarda sin partida/)).toBeInTheDocument();
+    const options = within(screen.getByLabelText("Partida contratada")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Sin partida contratada"]);
   });
 
   it("permite enlazar una línea sin partida contratada", async () => {
@@ -154,6 +264,7 @@ describe("edición de los importes del paquete", () => {
       <PackageCostsEditor
         reference="C-01"
         costs={COSTS}
+        contractedParts={PARTS}
         onSaveAmount={vi.fn()}
         onLinkCostLine={onLinkCostLine}
         onUnlinkCostLine={vi.fn()}
@@ -265,3 +376,56 @@ describe("moneda de cada línea de coste", () => {
     expect(screen.getByText(/sin partida contratada · sin dato/)).toBeInTheDocument();
   });
 });
+
+describe("partida contratada del paquete", () => {
+  const part = { item_code: "3.2", description: "Estructura", amount: "1000.00", currency: "EUR" };
+
+  it("ofrece añadir al paquete la partida que aún no cuelga de él", async () => {
+    const onLink = vi.fn();
+    const onUnlink = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={EMPTY}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+        contractedParts={[part]}
+        packageContractedParts={[]}
+        onLinkContractedPart={onLink}
+        onUnlinkContractedPart={onUnlink}
+      />,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+    await userEvent.click(screen.getByRole("button", { name: "Añadir al paquete" }));
+
+    expect(onLink).toHaveBeenCalledWith("3.2");
+    expect(onUnlink).not.toHaveBeenCalled();
+  });
+
+  it("cuando la partida ya cuelga del paquete, ofrece quitarla", async () => {
+    const onLink = vi.fn();
+    const onUnlink = vi.fn();
+    render(
+      <PackageCostsEditor
+        reference="C-01"
+        costs={EMPTY}
+        onSaveAmount={vi.fn()}
+        onLinkCostLine={vi.fn()}
+        onUnlinkCostLine={vi.fn()}
+        contractedParts={[part]}
+        packageContractedParts={["3.2"]}
+        onLinkContractedPart={onLink}
+        onUnlinkContractedPart={onUnlink}
+      />,
+    );
+
+    await userEvent.selectOptions(screen.getByLabelText("Partida contratada"), "3.2");
+    await userEvent.click(screen.getByRole("button", { name: "Quitar del paquete" }));
+
+    expect(onUnlink).toHaveBeenCalledWith("3.2");
+    expect(onLink).not.toHaveBeenCalled();
+  });
+});
+

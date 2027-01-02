@@ -96,8 +96,11 @@ export function useProjectDocuments(projectId: string | null): UseProjectDocumen
     hasData: documentsQuery.data !== undefined,
     loading: documentsQuery.isLoading,
     error,
+    // `throwOnError` es lo que hace que un fallo del GET llegue a quien espera el refresco:
+    // TanStack Query resuelve por defecto aunque la consulta falle, y entonces el llamante no
+    // puede distinguir «lista actualizada» de «no se pudo leer la lista».
     refetch: async () => {
-      await documentsQuery.refetch();
+      await documentsQuery.refetch({ throwOnError: true });
     },
   };
 }

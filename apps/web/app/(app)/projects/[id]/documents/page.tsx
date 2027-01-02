@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Eye, FileText, ListRestart, Loader2, RefreshCw, Search, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { statusToToken } from '@/lib/ui/severity-tokens';
@@ -55,6 +55,13 @@ const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
   needs_changes: 'Requiere cambios',
   failed_retryable: 'Análisis no completado',
   error: 'Error',
+};
+
+/** La guía de primera sesión enlaza con el tipo ya elegido: ?subir=contrato, cronograma o presupuesto. */
+const UPLOAD_PARAM_TYPES: Record<string, ApiDocumentType> = {
+  contrato: 'contract',
+  cronograma: 'schedule',
+  presupuesto: 'budget',
 };
 
 function processingFailureTitle(code?: string, detail?: string): string | undefined {
@@ -207,6 +214,19 @@ export default function ProjectDocumentsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
   const [defaultUploadType, setDefaultUploadType] = useState<ApiDocumentType | null>(null);
+  // La guía de primera sesión llega con el tipo ya elegido (?subir=contrato): abre el diálogo de
+  // subida con ese tipo. El parámetro se retira de la URL para que cerrar el diálogo no lo reabra.
+  const searchParams = useSearchParams();
+  const uploadParam = searchParams.get('subir');
+  useEffect(() => {
+    if (!uploadParam) return;
+    const requestedType = UPLOAD_PARAM_TYPES[uploadParam];
+    if (requestedType) {
+      setDefaultUploadType(requestedType);
+      setUploadDialogOpen(true);
+    }
+    router.replace(`/projects/${projectId}/documents`, { scroll: false });
+  }, [uploadParam, projectId, router]);
   const [versionTarget, setVersionTarget] = useState<{ id: string; name: string } | null>(null);
   const [versionFile, setVersionFile] = useState<File | null>(null);
   const [isUploadingVersion, setIsUploadingVersion] = useState(false);
@@ -273,13 +293,20 @@ export default function ProjectDocumentsPage() {
       const formData = new FormData();
       formData.append('file', versionFile);
       await apiClient.patch(`/documents/${versionTarget.id}/file`, formData);
-      setVersionTarget(null);
-      setVersionFile(null);
-      await refetch();
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo subir la nueva versión.'));
+      return;
     } finally {
       setIsUploadingVersion(false);
+    }
+    // La versión ya está subida: si el refresco falla se dice que no se pudo leer la lista, no que
+    // no se pudo subir. Un «no se pudo subir» aquí invita a repetir y duplica la revisión.
+    setVersionTarget(null);
+    setVersionFile(null);
+    try {
+      await refetch();
+    } catch {
+      showToast('La nueva versión se subió, pero no se pudo actualizar la lista. Recarga la página.');
     }
   };
 
@@ -287,12 +314,21 @@ export default function ProjectDocumentsPage() {
     setRetryingDocumentId(docId);
     try {
       await apiClient.post(`/projects/${projectId}/documents/${docId}/reprocess`);
-      await refetch();
+      try {
+        await refetch();
+      } catch {
+        showToast('El reintento se pidió, pero no se pudo actualizar la lista. Recarga la página.');
+      }
     } catch (error) {
       const status = (error as { response?: { status?: number } } | null)?.response?.status;
       if (status === 409) {
         showToast('Este documento ya no admite el reintento. Revisa su estado.');
-        await refetch();
+        // El aviso útil ya está dado: un refresco que falle no añade otro encima.
+        try {
+          await refetch();
+        } catch {
+          // sin aviso nuevo
+        }
       } else {
         showToast('No se pudo reintentar el procesamiento. Inténtalo más tarde.');
       }
@@ -304,7 +340,7 @@ export default function ProjectDocumentsPage() {
   const handleUploadComplete = () => {
     setUploadDialogOpen(false);
     setDefaultUploadType(null);
-    refetch();
+    return refetch();
   };
 
   const handleOpenUploadDialog = (type?: ApiDocumentType) => {
@@ -324,7 +360,11 @@ export default function ProjectDocumentsPage() {
       await deleteDocument.mutateAsync({ documentId: documentToDelete.id });
       setDeleteDialogOpen(false);
       setDocumentToDelete(null);
-      refetch();
+      // El borrado ya está hecho: si el refresco falla, se dice que no se pudo leer la lista, no que
+      // no se pudo borrar.
+      await refetch().catch(() => {
+        showToast('El documento se borró, pero no se pudo actualizar la lista. Recarga la página.');
+      });
     } catch (error) {
       showToast(mutationFailureMessage(error, 'No se pudo eliminar el documento.'));
     } finally {
@@ -418,6 +458,8 @@ export default function ProjectDocumentsPage() {
     setRetryingList(true);
     try {
       await refetch();
+    } catch {
+      // El hook ya deja el motivo en `error`: aquí solo se evita que el rechazo se escape.
     } finally {
       setRetryingList(false);
     }
@@ -546,7 +588,7 @@ export default function ProjectDocumentsPage() {
             maxFileSizeBytes={50 * 1024 * 1024}
             defaultType={defaultUploadType ?? undefined}
             onUploadComplete={handleUploadComplete}
-            onPartialUploadAccepted={() => void refetch()}
+            onPartialUploadAccepted={() => refetch()}
           />
         </DialogContent>
       </Dialog>
