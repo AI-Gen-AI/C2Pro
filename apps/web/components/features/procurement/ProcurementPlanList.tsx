@@ -8,6 +8,7 @@ import type {
   PurchaseDeadlineView,
 } from "@/lib/api/generated/models";
 import { ProcurementNeedDate } from "./ProcurementNeedDate";
+import { ProcurementPackageTiming } from "./ProcurementPackageTiming";
 import { ProcurementPackageCriticality } from "./ProcurementPackageCriticality";
 import { SOURCING_LABELS } from "./procurement-labels";
 import {
@@ -104,6 +105,13 @@ function PackageDetails({
             projectId={context.projectId}
             packageId={item.id}
             cacheScope={context.cacheScope}
+          />
+          <ProcurementPackageTiming
+            projectId={context.projectId}
+            packageId={item.id}
+            cacheScope={context.cacheScope}
+            canEdit={context.canEdit}
+            refresh={context.refresh}
           />
           <ProcurementPackageCriticality
             item={item}
