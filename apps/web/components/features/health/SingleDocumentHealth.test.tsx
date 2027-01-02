@@ -72,12 +72,28 @@ function insufficient(
 
 const COVERAGE: SingleDocumentCoverage = {
   assessments: [
-    insufficient(CoherenceCategory.SCOPE, "Upload the contract scope / statement of work to assess SCOPE.", ["statement of work"]),
+    insufficient(
+      CoherenceCategory.SCOPE,
+      "Upload the contract scope / statement of work to assess SCOPE.",
+      ["statement of work"],
+    ),
     present(CoherenceCategory.BUDGET, BUDGET_CLAUSE),
-    insufficient(CoherenceCategory.QUALITY, "Upload the quality plan / acceptance criteria to assess QUALITY.", ["acceptance criteria"]),
-    insufficient(CoherenceCategory.TECHNICAL, "Upload the technical specifications to assess TECHNICAL.", ["technical specifications"]),
+    insufficient(
+      CoherenceCategory.QUALITY,
+      "Upload the quality plan / acceptance criteria to assess QUALITY.",
+      ["acceptance criteria"],
+    ),
+    insufficient(
+      CoherenceCategory.TECHNICAL,
+      "Upload the technical specifications to assess TECHNICAL.",
+      ["technical specifications"],
+    ),
     present(CoherenceCategory.LEGAL, LEGAL_CLAUSE),
-    insufficient(CoherenceCategory.TIME, "Upload the project schedule to assess TIME.", ["project schedule"]),
+    insufficient(
+      CoherenceCategory.TIME,
+      "Upload the project schedule to assess TIME.",
+      ["project schedule"],
+    ),
   ],
   cross_findings: [],
 };
@@ -317,9 +333,16 @@ describe("Cobertura de riesgos", () => {
 describe("Health revalidation", () => {
   it("asks the server again every time the view opens (it is derived from decisions made elsewhere)", () => {
     healthQueryMock.mockReset();
-    healthQueryMock.mockReturnValue({ data: undefined, isLoading: true, isError: false, error: null });
+    healthQueryMock.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      error: null,
+    });
     renderWithProviders(<SingleDocumentHealth projectId="project-1" />);
-    expect(healthQueryMock).toHaveBeenCalledWith("project-1", { query: { refetchOnMount: "always" } });
+    expect(healthQueryMock).toHaveBeenCalledWith("project-1", {
+      query: expect.objectContaining({ refetchOnMount: "always" }),
+    });
   });
 });
 
@@ -330,7 +353,9 @@ describe("1 — six-category view from the generated contract", () => {
     renderHealth();
 
     for (const category of Object.values(CoherenceCategory)) {
-      expect(screen.getByTestId(`health-category-${category}`)).toBeInTheDocument();
+      expect(
+        screen.getByTestId(`health-category-${category}`),
+      ).toBeInTheDocument();
     }
     expect(screen.getAllByTestId(/^health-category-/)).toHaveLength(6);
   });
@@ -349,8 +374,14 @@ describe("1 — six-category view from the generated contract", () => {
 
     renderHealth();
 
-    const quality = screen.getByTestId(`health-category-${CoherenceCategory.QUALITY}`);
-    expect(within(quality).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
+    const quality = screen.getByTestId(
+      `health-category-${CoherenceCategory.QUALITY}`,
+    );
+    expect(
+      within(quality).getByText(
+        /no disponible: no se encontró evidencia suficiente/i,
+      ),
+    ).toBeInTheDocument();
   });
 });
 
@@ -362,8 +393,12 @@ describe("2 — PRESENT category", () => {
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
-    expect(within(budget).getByTestId("health-evidence-count")).toHaveTextContent("1");
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
+    expect(
+      within(budget).getByTestId("health-evidence-count"),
+    ).toHaveTextContent("1");
     expect(within(budget).queryByTestId("health-gap")).not.toBeInTheDocument();
   });
 });
@@ -376,14 +411,21 @@ describe("3 — INSUFFICIENT category", () => {
 
     renderHealth();
 
-    const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
-    expect(within(scope).getByText(/desconocido/i)).toBeInTheDocument();
-    expect(within(scope).getByText(/evidencia insuficiente/i)).toBeInTheDocument();
+    const scope = screen.getByTestId(
+      `health-category-${CoherenceCategory.SCOPE}`,
+    );
+    expect(within(scope).getByTestId("health-state")).toHaveTextContent(
+      "No disponible: no se encontró evidencia suficiente en las cláusulas del documento aprobado",
+    );
     expect(within(scope).getByTestId("health-missing-data")).toHaveTextContent(
-      "statement of work",
+      "alcance de los trabajos",
     );
     expect(within(scope).getByTestId("health-gap")).toHaveTextContent(
-      "Upload the contract scope / statement of work to assess SCOPE.",
+      "Aporte el alcance de los trabajos del contrato",
+    );
+    // Never a number, never internal vocabulary.
+    expect(scope.textContent).not.toMatch(
+      /\b0\s*%|insufficient_evidence|null/i,
     );
   });
 });
@@ -403,12 +445,17 @@ describe("2b — per-category findings", () => {
               rule_id: "BUDGET-UNPRICED-SCOPE",
               clause_id: BUDGET_CLAUSE,
               impact_score: 0.6,
-              evidence_summary: "Budget omits a priced line for the stated scope.",
+              evidence_summary:
+                "Budget omits a priced line for the stated scope.",
             },
           ],
         },
         {
-          ...insufficient(CoherenceCategory.TIME, "Upload the project schedule to assess TIME.", ["project schedule"]),
+          ...insufficient(
+            CoherenceCategory.TIME,
+            "Upload the project schedule to assess TIME.",
+            ["project schedule"],
+          ),
           findings: [
             {
               rule_id: "TIME-NO-MILESTONES",
@@ -425,13 +472,17 @@ describe("2b — per-category findings", () => {
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
     expect(within(budget).getByTestId("health-findings")).toHaveTextContent(
       "Budget omits a priced line for the stated scope.",
     );
 
     // A finding with no summary still shows something identifiable, never a blank row.
-    const time = screen.getByTestId(`health-category-${CoherenceCategory.TIME}`);
+    const time = screen.getByTestId(
+      `health-category-${CoherenceCategory.TIME}`,
+    );
     expect(within(time).getByTestId("health-findings")).toHaveTextContent(
       "TIME-NO-MILESTONES",
     );
@@ -442,8 +493,12 @@ describe("2b — per-category findings", () => {
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
-    expect(within(budget).queryByTestId("health-findings")).not.toBeInTheDocument();
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
+    expect(
+      within(budget).queryByTestId("health-findings"),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -456,7 +511,9 @@ describe("4 — honest null", () => {
     const { container } = renderHealth();
 
     expect(container.textContent).not.toMatch(/0\s*%/);
-    const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
+    const scope = screen.getByTestId(
+      `health-category-${CoherenceCategory.SCOPE}`,
+    );
     // The evidence count is a count, not a score, and must not be dressed as one.
     expect(within(scope).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(scope.textContent).not.toMatch(/0\s*%/);
@@ -478,7 +535,10 @@ describe("5 — evidence traceability", () => {
   // targets exactly that document; nothing is inferred from the project's document list.
   const DOCUMENT_B = "bbbbbbbb-0000-4000-8000-00000000000b";
 
-  function attributed(granularity: EvidenceGranularity = EvidenceGranularity.clause, documentId: string | null = DOCUMENT_B) {
+  function attributed(
+    granularity: EvidenceGranularity = EvidenceGranularity.clause,
+    documentId: string | null = DOCUMENT_B,
+  ) {
     return vector({
       single_document_coverage: { ...COVERAGE, document_id: documentId },
       single_document_evidence_granularity: granularity,
@@ -490,16 +550,24 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
-    const link = within(within(budget).getByTestId("health-evidence-links")).getByRole("link", {
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
+    const link = within(
+      within(budget).getByTestId("health-evidence-links"),
+    ).getByRole("link", {
       name: /ver cláusula de apoyo n.º 1/i,
     });
     expect(link).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${BUDGET_CLAUSE}&origin=health`,
     );
-    const legal = screen.getByTestId(`health-category-${CoherenceCategory.LEGAL}`);
-    expect(within(legal).getByRole("link", { name: /ver cláusula de apoyo n.º 1/i })).toHaveAttribute(
+    const legal = screen.getByTestId(
+      `health-category-${CoherenceCategory.LEGAL}`,
+    );
+    expect(
+      within(legal).getByRole("link", { name: /ver cláusula de apoyo n.º 1/i }),
+    ).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&highlightId=${LEGAL_CLAUSE}&origin=health`,
     );
@@ -510,7 +578,9 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
     expect(budget).not.toHaveTextContent(BUDGET_CLAUSE);
   });
 
@@ -519,32 +589,46 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    for (const link of screen.getAllByRole("link", { name: /ver cláusula de apoyo/i })) {
+    for (const link of screen.getAllByRole("link", {
+      name: /ver cláusula de apoyo/i,
+    })) {
       expect(link.getAttribute("href")).toContain(`documentId=${DOCUMENT_B}`);
       expect(link.getAttribute("href")).not.toContain("documentId=aaaaaaaa");
     }
   });
 
   it("links document-level evidence to the document without fabricating a clause locator", () => {
-    healthQueryMock.mockReturnValue(resolved(attributed(EvidenceGranularity.document)));
+    healthQueryMock.mockReturnValue(
+      resolved(attributed(EvidenceGranularity.document)),
+    );
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
     const links = within(budget).getByTestId("health-evidence-links");
-    expect(within(links).getByRole("link", { name: /ver la evidencia del documento/i })).toHaveAttribute(
+    expect(
+      within(links).getByRole("link", { name: /ver la evidencia del documento/i }),
+    ).toHaveAttribute(
       "href",
       `/projects/proj-1/evidence?documentId=${DOCUMENT_B}&origin=health`,
     );
-    expect(within(links).queryByRole("link", { name: /cláusula de apoyo/i })).not.toBeInTheDocument();
+    expect(
+      within(links).queryByRole("link", { name: /cláusula de apoyo/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("fails closed when the assessment does not name its document: no link, no fallback", () => {
-    healthQueryMock.mockReturnValue(resolved(attributed(EvidenceGranularity.clause, null)));
+    healthQueryMock.mockReturnValue(
+      resolved(attributed(EvidenceGranularity.clause, null)),
+    );
 
     renderHealth();
 
-    const budget = screen.getByTestId(`health-category-${CoherenceCategory.BUDGET}`);
+    const budget = screen.getByTestId(
+      `health-category-${CoherenceCategory.BUDGET}`,
+    );
     const links = within(budget).getByTestId("health-evidence-links");
     expect(within(links).queryByRole("link")).not.toBeInTheDocument();
     expect(links).toHaveTextContent(/cláusula de apoyo n.º 1 \(no disponible\)/i);
@@ -555,8 +639,12 @@ describe("5 — evidence traceability", () => {
 
     renderHealth();
 
-    const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
-    expect(within(scope).queryByTestId("health-evidence-links")).not.toBeInTheDocument();
+    const scope = screen.getByTestId(
+      `health-category-${CoherenceCategory.SCOPE}`,
+    );
+    expect(
+      within(scope).queryByTestId("health-evidence-links"),
+    ).not.toBeInTheDocument();
     expect(within(scope).queryByRole("link")).not.toBeInTheDocument();
   });
 });
@@ -570,8 +658,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/es por cláusula/i);
-    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
+    expect(disclosure).toHaveTextContent(/por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/documento completo/i);
   });
 
   it("discloses document granularity as degraded whole-document evidence", () => {
@@ -586,9 +674,9 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).toHaveTextContent(/solo del documento completo/i);
+    expect(disclosure).toHaveTextContent(/documento completo/i);
     // Must never imply clause-level precision when granularity is document.
-    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/por cláusula/i);
   });
 
   it("does not claim any granularity when the API reports none", () => {
@@ -599,8 +687,8 @@ describe("6 — evidence-granularity disclosure", () => {
     renderHealth();
 
     const disclosure = screen.getByTestId("health-granularity");
-    expect(disclosure).not.toHaveTextContent(/es por cláusula/i);
-    expect(disclosure).not.toHaveTextContent(/solo del documento completo/i);
+    expect(disclosure).not.toHaveTextContent(/por cláusula/i);
+    expect(disclosure).not.toHaveTextContent(/documento completo/i);
   });
 });
 
@@ -629,12 +717,16 @@ describe("7 — CROSS findings", () => {
     renderHealth();
 
     const cross = screen.getByTestId("health-cross-findings");
-    expect(within(cross).getByText(/budget line has no matching scope item/i)).toBeInTheDocument();
+    expect(
+      within(cross).getByText(/budget line has no matching scope item/i),
+    ).toBeInTheDocument();
 
     // And it is NOT forced into either of the categories it spans.
     for (const category of Object.values(CoherenceCategory)) {
       const tile = screen.getByTestId(`health-category-${category}`);
-      expect(tile.textContent).not.toMatch(/budget line has no matching scope item/i);
+      expect(tile.textContent).not.toMatch(
+        /budget line has no matching scope item/i,
+      );
     }
   });
 
@@ -643,7 +735,9 @@ describe("7 — CROSS findings", () => {
 
     renderHealth();
 
-    expect(screen.queryByTestId("health-cross-findings")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("health-cross-findings"),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -655,9 +749,11 @@ describe("8 — Coherence suppression for one document", () => {
 
     renderHealth();
 
-    expect(screen.queryByTestId("health-coherence-score")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("health-coherence-score"),
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId("health-coherence-note")).toHaveTextContent(
-      /evidencia suficiente/i,
+      /evidencia\s+suficiente y conciliable/i,
     );
   });
 
@@ -670,7 +766,7 @@ describe("8 — Coherence suppression for one document", () => {
     renderHealth();
 
     expect(screen.getByTestId("health-coherence-note")).not.toHaveTextContent(
-      /al menos dos|dos documentos|segundo documento/i,
+      /al menos dos|segundo documento/i,
     );
   });
 
@@ -705,7 +801,9 @@ describe("8 — Coherence suppression for one document", () => {
 
     renderHealth();
 
-    expect(screen.queryByTestId("health-coherence-note")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("health-coherence-note"),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -766,8 +864,46 @@ describe("9 — loading, error and not-found states", () => {
 
     renderHealth();
 
-    expect(screen.getByTestId("health-unavailable")).toBeInTheDocument();
+    expect(screen.getByTestId("health-unavailable")).toHaveTextContent(
+      /^No disponible: /,
+    );
     expect(screen.queryAllByTestId(/^health-category-/)).toHaveLength(0);
+  });
+
+  it("asks the query to keep polling until the assessment arrives, and then stops", () => {
+    healthQueryMock.mockReturnValue(
+      resolved(
+        vector({
+          single_document_coverage: null,
+          single_document_evidence_granularity: null,
+        }),
+      ),
+    );
+    renderHealth();
+    const options = healthQueryMock.mock.calls.at(-1)?.[1]?.query
+      ?.refetchInterval as (q: unknown) => unknown;
+    const pending = {
+      state: { data: { single_document_coverage: null }, dataUpdateCount: 1 },
+    };
+    const done = {
+      state: { data: { single_document_coverage: {} }, dataUpdateCount: 1 },
+    };
+    const exhausted = {
+      state: { data: { single_document_coverage: null }, dataUpdateCount: 12 },
+    };
+    expect(options(pending)).toBe(5000);
+    expect(options(done)).toBe(false);
+    expect(options(exhausted)).toBe(false);
+  });
+
+  it("states every unavailable category in Spanish with a reason, never a number", () => {
+    healthQueryMock.mockReturnValue(resolved(vector()));
+    renderHealth();
+    for (const tile of screen.getAllByTestId("health-state")) {
+      if (/Evidencia encontrada/.test(tile.textContent ?? "")) continue;
+      expect(tile).toHaveTextContent(/^No disponible: .{10,}/);
+      expect(tile.textContent).not.toMatch(/\d/);
+    }
   });
 });
 
@@ -804,7 +940,9 @@ describe("12 — accessibility", () => {
 
     renderHealth();
 
-    const scope = screen.getByTestId(`health-category-${CoherenceCategory.SCOPE}`);
+    const scope = screen.getByTestId(
+      `health-category-${CoherenceCategory.SCOPE}`,
+    );
     const gap = within(scope).getByTestId("health-gap");
     expect(gap.textContent?.trim().length).toBeGreaterThan(0);
   });

@@ -57,6 +57,7 @@ celery_app = Celery(
         "src.core.tasks.deadline_alerts",
         "src.core.tasks.project_graph_tasks",
         "src.core.tasks.approved_evaluation",
+        "src.core.tasks.approved_health_assessment",
         "src.core.tasks.materialization_tasks",
         "src.core.tasks.ops_heartbeat",
         "src.core.tasks.temporal_tasks",

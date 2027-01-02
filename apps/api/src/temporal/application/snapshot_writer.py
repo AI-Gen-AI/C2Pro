@@ -194,6 +194,21 @@ class SnapshotWriter:
         )
         report = await self._b10.evaluate(project_id, tenant_id, snapshot_cutoff(now))
         health_vector = health_vector.model_copy(update={"b10": report})
+        counts_out: dict[str, object] = dict(counts)
+        carried_key = (prior_snapshot.counts if prior_snapshot else {}).get(
+            "health_approved_revision_id"
+        )
+        if (
+            resolved_assessment.lineage is AssessmentLineage.NO_NEW_ANALYSIS
+            and resolved_assessment.coverage is not None
+            and carried_key is not None
+        ):
+            # Only a coverage CARRIED FORWARD from the previous snapshot belongs to the approved
+            # revision that key names. A coverage from a NEW analysis (``RESOLVED``) is another
+            # document's: inheriting the key would let Health present that coverage as the
+            # approved contract's. Without the key, ``is_assessed`` is false and the next Health
+            # GET re-assesses the contract.
+            counts_out["health_approved_revision_id"] = carried_key
         snapshot = ProjectSnapshot(
             snapshot_id=uuid4(),
             project_id=project_id,
@@ -202,7 +217,7 @@ class SnapshotWriter:
             trigger=trigger,
             health_vector=health_vector.model_dump(mode="json"),
             coherence_subscore=None,
-            counts=counts,
+            counts=counts_out,
             totals=totals,
             source_event_id=source_event_id,
             created_at=now,

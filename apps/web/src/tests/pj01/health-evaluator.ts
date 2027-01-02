@@ -230,7 +230,7 @@ export function evaluateEvidenceLanding(
 }
 
 const FABRICATED_ZERO = /(^|[^\d.])0(?:\.0+)?\s*%|\bscore:?\s*0(?:\.0+)?\b/i;
-const UNKNOWN_LABEL = /desconocido\s*\/\s*evidencia insuficiente/i;
+const UNKNOWN_LABEL = /no disponible:/i;
 
 /** Judge the text a user reads on one Health category tile. */
 export function evaluateHealthTileText(category: string, state: string, text: string): HealthViolation[] {
@@ -243,7 +243,7 @@ export function evaluateHealthTileText(category: string, state: string, text: st
       {
         code: "UNKNOWN_NOT_LABELLED",
         category,
-        detail: `${category} lacks evidence but does not say "Desconocido / evidencia insuficiente"`,
+        detail: `${category} lacks evidence but does not say "No disponible: <motivo>"`,
       },
     ];
   }

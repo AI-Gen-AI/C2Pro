@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -315,6 +316,85 @@ async def test_present_empty_canonical_state_keeps_its_distinct_null_explanation
     ]
 
 
+def _prior_with_assessment(project_id: UUID, tenant_id: UUID, counts: dict) -> ProjectSnapshot:
+    from src.coherence.models import Clause as CoverageClause
+    from src.health.application.health_engine import assemble_health_vector
+    from src.health.application.single_document_coverage import assess_single_document_coverage
+    from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+
+    coverage = assess_single_document_coverage(
+        [CoverageClause(id="c-0", text="The Contractor shall pay 100 EUR.", data={})],
+        [],
+        granularity=EvidenceGranularity.CLAUSE,
+    )
+    vector = assemble_health_vector(
+        project_id,
+        tenant_id,
+        signals=[],
+        prior_composite=None,
+        single_document_coverage=coverage,
+        single_document_evidence_granularity=EvidenceGranularity.CLAUSE,
+        single_document_classification_method_version=HEALTH_METHOD_CLAUSE_V2,
+    )
+    return ProjectSnapshot(
+        snapshot_id=uuid4(),
+        project_id=project_id,
+        tenant_id=tenant_id,
+        captured_at=datetime(2026, 6, 15, 9, 0, 0),
+        trigger=SnapshotTrigger.GRAPH_COMPLETED,
+        health_vector=vector.model_dump(mode="json"),
+        coherence_subscore=None,
+        counts=counts,
+        totals={},
+        source_event_id=None,
+        created_at=datetime(2026, 6, 15, 9, 0, 0),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("carried_key", ["revision-1", None])
+async def test_a_carried_assessment_carries_the_approved_revision_key_with_it(carried_key) -> None:
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    counts = {"health_approved_revision_id": carried_key} if carried_key else {}
+    snapshot_repo = _SnapshotRepo([_prior_with_assessment(project_id, tenant_id, counts)])
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=snapshot_repo,
+        clock=_now,
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.SCHEDULED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is not None
+    assert snapshot.counts.get("health_approved_revision_id") == carried_key
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_assessment_drops_the_approved_revision_key() -> None:
+    from src.temporal.application.snapshot_writer import SnapshotWriter
+
+    project_id, tenant_id = uuid4(), uuid4()
+    prior = _prior_with_assessment(project_id, tenant_id, {"health_approved_revision_id": "revision-1"})
+    prior.health_vector["single_document_coverage"] = None  # nothing valid to carry forward
+    writer = SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=_SnapshotRepo([prior]),
+        clock=_now,
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.SCHEDULED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is None
+    assert "health_approved_revision_id" not in snapshot.counts
+
+
 def _excluded(n: int = 1):
     from src.project_state.domain.coverage import ExcludedRisk
 
@@ -477,3 +557,55 @@ async def test_b10_pins_cutoff_and_does_not_change_v0_composite() -> None:
     assert audit["cost"]["score"] == 0
     assert audit["cost"]["inputs"]["contracted"]["source"]["revision_id"] == str(before)
     assert audit["cost"]["inputs"]["forecast"]["source"]["revision_id"] == str(after)
+
+
+def _assessment_of_another_document():
+    """Una cobertura real, del análisis nuevo, que no es la del contrato aprobado."""
+    from src.coherence.models import Clause as CoverageClause
+    from src.health.application.single_document_coverage import assess_single_document_coverage
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+
+    return assess_single_document_coverage(
+        [CoverageClause(id="b-0", text="The Supplier shall deliver 5 units.", data={})],
+        [],
+        granularity=EvidenceGranularity.CLAUSE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_new_analysis_does_not_inherit_the_approved_revision_key(monkeypatch) -> None:
+    """Contrato A evaluado y después un análisis nuevo B: la cobertura de B no es de A.
+
+    El snapshot se queda con la cobertura del análisis nuevo y SIN la clave del contrato
+    aprobado, así que `is_assessed` es falso para A y el siguiente GET de Salud reevalúa A.
+    Heredar la clave presentaba la cobertura de B como la del contrato A.
+    """
+    from src.health.domain.analysis_assessment import HEALTH_METHOD_CLAUSE_V2
+    from src.health.domain.single_document_coverage import EvidenceGranularity
+    from src.temporal.application import snapshot_writer as sw
+
+    project_id, tenant_id = uuid4(), uuid4()
+    prior = _prior_with_assessment(
+        project_id, tenant_id, {"health_approved_revision_id": "contract-A"}
+    )
+    writer = sw.SnapshotWriter(
+        project_state_repository=_ProjectStateRepo(_state(project_id, tenant_id)),
+        snapshot_repository=_SnapshotRepo([prior]),
+        clock=_now,
+    )
+    resolution = sw.ResolvedAssessment(
+        lineage=sw.AssessmentLineage.RESOLVED,
+        coverage=_assessment_of_another_document(),
+        granularity=EvidenceGranularity.CLAUSE,
+        method_version=HEALTH_METHOD_CLAUSE_V2,
+    )
+    monkeypatch.setattr(
+        writer, "_resolve_single_document_coverage", AsyncMock(return_value=resolution)
+    )
+
+    snapshot = await writer.write_snapshot(
+        project_id=project_id, tenant_id=tenant_id, trigger=SnapshotTrigger.GRAPH_COMPLETED
+    )
+
+    assert snapshot.health_vector["single_document_coverage"] is not None
+    assert "health_approved_revision_id" not in snapshot.counts

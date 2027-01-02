@@ -139,6 +139,7 @@ TASK_QUEUES: dict[str, str] = {
     "documents.analyze_document_n4_only_pilot": QUEUE_ANALYSIS,
     "project_graph.run": QUEUE_ANALYSIS,
     "coherence.evaluate_approved_revision": QUEUE_ANALYSIS,
+    "health.assess_approved_revision": QUEUE_ANALYSIS,
     "materialization.materialize_trusted_artifact": QUEUE_ANALYSIS,
     "temporal.recompute_legacy_changes": QUEUE_ANALYSIS,
     # maintenance (beat reconcilers, snapshots, HITL reconcile)
