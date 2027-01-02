@@ -95,6 +95,14 @@ def main() -> int:
         default="",
         help="Why the new skips in this run are acceptable; required when there are new ones.",
     )
+    parser.add_argument(
+        "--skip-why-file",
+        default="",
+        help=(
+            "JSON object mapping a substring of a skip reason to why that group of skips is "
+            "accepted, so each group carries its own written justification."
+        ),
+    )
     parser.add_argument("--note", default=None, help="Replace the baseline note.")
     args = parser.parse_args()
 
@@ -122,9 +130,29 @@ def main() -> int:
         for test in new_skips:
             print(f"refusing to record a new skip without --accept-new: {test}")
         return 1
-    if new_skips and not args.skip_why.strip():
-        for test in new_skips:
-            print(f"refusing to record a new skip without --skip-why: {test}")
+    overrides: dict[str, str] = {}
+    if args.skip_why_file:
+        raw = _read(_safe_path(args.skip_why_file, "skip reasons"), "skip reasons", required=True)
+        if not isinstance(raw, dict):
+            raise SystemExit(
+                "record_security_suite_baseline: the skip reasons file must be a JSON object "
+                "mapping a substring of the skip reason to its justification"
+            )
+        overrides = {str(key): str(value) for key, value in raw.items()}
+
+    def why_for(test: dict[str, Any]) -> str:
+        detail = test.get("detail") or ""
+        for needle, why in overrides.items():
+            if needle in detail:
+                return why
+        return args.skip_why.strip()
+
+    unexplained = [
+        test for test in skips if not why_for(test) and test["test"] not in previous_skips
+    ]
+    if unexplained:
+        for test in unexplained:
+            print(f"refusing to record a new skip without a written why: {test['test']}")
         return 1
 
     today = date.today().isoformat()
@@ -148,7 +176,7 @@ def main() -> int:
             "test": test["test"],
             "phase": test.get("phase", ""),
             "detail": test.get("detail", ""),
-            "why": previous_skips.get(test["test"], {}).get("why", args.skip_why.strip()),
+            "why": previous_skips.get(test["test"], {}).get("why", why_for(test)),
         }
         for test in sorted(skips, key=lambda t: t["test"])
     ]

@@ -351,7 +351,7 @@ def test_recorder_requires_accept_new_and_a_reason_for_new_skips(tmp_path: Path)
 
     no_why = _run_recorder(tmp_path, report, _baseline(), "--accept-new")
     assert no_why.returncode == 1
-    assert "without --skip-why" in no_why.stdout
+    assert "without a written why" in no_why.stdout
 
     accepted = _run_recorder(
         tmp_path, report, _baseline(), "--accept-new", "--skip-why", "needs a DSN"
@@ -360,6 +360,17 @@ def test_recorder_requires_accept_new_and_a_reason_for_new_skips(tmp_path: Path)
     recorded = json.loads((tmp_path / "baseline.json").read_text(encoding="utf-8"))
     assert recorded["skips"][0]["test"] == entry["test"]
     assert recorded["skips"][0]["why"] == "needs a DSN"
+
+    # A group of skips can carry its own justification instead of the fallback.
+    (tmp_path / "why.json").write_text(
+        json.dumps({"needs a DSN": "the job provides it in its own step"}), encoding="utf-8"
+    )
+    grouped = _run_recorder(
+        tmp_path, report, _baseline(), "--accept-new", "--skip-why-file", "why.json"
+    )
+    assert grouped.returncode == 0, grouped.stdout + grouped.stderr
+    recorded = json.loads((tmp_path / "baseline.json").read_text(encoding="utf-8"))
+    assert recorded["skips"][0]["why"] == "the job provides it in its own step"
 
 
 def test_recorder_drops_entries_that_no_longer_fail(tmp_path: Path) -> None:
