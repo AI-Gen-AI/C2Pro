@@ -99,6 +99,7 @@ class DemoPackage:
     steps: tuple[RouteStep, ...]
 
 
+# RAMA NEGATIVA: P-02 y P-03 sin la etapa «customs», a proposito.
 PACKAGES: tuple[DemoPackage, ...] = (
     DemoPackage(
         reference="P-01",
@@ -137,13 +138,6 @@ PACKAGES: tuple[DemoPackage, ...] = (
                 ("fabrication",),
             ),
             RouteStep("transport", 10, "approved_source", "Ficha demo: transporte a obra", ("fabrication",)),
-            RouteStep(
-                "customs",
-                0,
-                "supplier_confirmed",
-                "No aplica: suministro nacional, sin despacho de aduana",
-                ("transport",),
-            ),
         ),
     ),
     DemoPackage(
@@ -163,13 +157,6 @@ PACKAGES: tuple[DemoPackage, ...] = (
                 ("fabrication",),
             ),
             RouteStep("transport", 5, "c2pro_estimate", "Ficha demo: transporte local", ("fabrication",)),
-            RouteStep(
-                "customs",
-                0,
-                "c2pro_estimate",
-                "No aplica: suministro nacional, sin despacho de aduana",
-                ("transport",),
-            ),
         ),
     ),
 )
