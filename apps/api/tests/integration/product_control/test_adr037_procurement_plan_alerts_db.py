@@ -90,16 +90,35 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
                 for reference, on_site in (("PKG-TIGHT", today + timedelta(days=60)),
                                            ("PKG-LATE", today - timedelta(days=5))):
                     package = created[reference]
+                    # La confirmación se apoya en un vínculo aprobado del nodo y la línea base
+                    # del paquete: sin él, el plan ya no da la fecha por buena.
+                    link_event = uuid4()
+                    await db.execute(text("""
+                        INSERT INTO project_events (event_id, project_id, tenant_id, event_type,
+                                                    payload, evidence_refs, occurred_at)
+                        SELECT :event, p.project_id, p.tenant_id, 'schedule.link.approved',
+                               jsonb_build_object(
+                                   'wbs_node_id', p.wbs_node_id::text,
+                                   'wbs_baseline_id', (SELECT b.id::text FROM wbs_baselines b
+                                                        WHERE b.tenant_id = p.tenant_id
+                                                          AND b.project_id = p.project_id
+                                                        ORDER BY b.baseline_no DESC LIMIT 1)),
+                               '[]'::jsonb, now()
+                        FROM procurement_packages p
+                        WHERE p.tenant_id = :tenant AND p.project_id = :project AND p.id = :package
+                    """), {"event": link_event, "tenant": owner.tenant, "project": owner.project,
+                           "package": package})
                     await db.execute(text("""
                         UPDATE procurement_packages
                         SET required_on_site = :on_site, timing_confirmed_at = :confirmed_at,
                             timing_confirmed_by = :confirmed_by,
                             route_order_evidence_origin = 'user_confirmed',
-                            route_order_evidence_ref = 'dossier sintético'
+                            route_order_evidence_ref = 'dossier sintético',
+                            need_activity_link_event_id = :link
                         WHERE tenant_id = :tenant AND project_id = :project AND id = :package
                     """), {"on_site": on_site, "confirmed_at": datetime.now(UTC),
                            "confirmed_by": editor.user_id, "tenant": owner.tenant,
-                           "project": owner.project, "package": package})
+                           "project": owner.project, "package": package, "link": link_event})
                     # El recorrido va completo y con su orden guardado: sin él el plan no calcula
                     # plazo (no suma etapas en serie a ciegas). Las tres etapas que no aplican van
                     # a 0 días, así que la cadena sigue siendo de 40.
