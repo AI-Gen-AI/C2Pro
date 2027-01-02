@@ -53,6 +53,16 @@ from src.procurement.domain.package_deadlines import (
     TimingEvidence,
 )
 from src.procurement.domain.package_milestone_alerts import MilestoneBand
+from src.procurement.domain.plan_timing_confirmation import (
+    ActivityEvidenceConflict,
+    ApprovedActivity,
+    PackageTimingRevision,
+    PlanTimingValues,
+    TimingRevisionConflict,
+    TimingScope,
+    confirm_timing,
+    edit_timing,
+)
 from src.procurement.domain.package_status_risk import PackageStatus
 from src.procurement.domain.plan_buy_by import SupplyPath, supply_buy_by
 from src.procurement.domain.plan_milestone_alerts import (
@@ -531,6 +541,252 @@ async def preview_need_date(
     if result.link_evidence.wbs_baseline_id != package["baseline_id"]:
         return NeedDatePreview(missing_reason=NeedDateMissing.UNVERIFIED_LINK)
     return NeedDatePreview(needed_on_site=result.value, activity=result.milestone_key, row_locator=result.row_locator)
+
+
+class PackageTimingStep(_Strict):
+    stage: Literal["fabrication", "transport", "inspection_or_fat", "customs"]
+    calendar_days: int = Field(ge=0)
+    evidence_origin: ProcurementTimingOrigin
+    evidence_ref: str = Field(min_length=1, max_length=255)
+    # Vacío es «arranca en la adjudicación»; None es «orden desconocido» (ADR-037 D4).
+    predecessors: list[Literal["fabrication", "transport", "inspection_or_fat", "customs"]] | None = None
+
+
+class PackageTimingView(_Strict):
+    # Versión de las revisiones guardadas: la fila nace en 1 aunque no haya ninguna, así que
+    # lo que se compara y se enseña es timing_version - 1 (0 = sin revisiones).
+    version: int
+    required_on_site: date | None = None
+    activity_key: str | None = None
+    activity_locator: str | None = None
+    link_event_id: UUID | None = None
+    order_evidence_origin: ProcurementTimingOrigin | None = None
+    order_evidence_ref: str | None = None
+    steps: list[PackageTimingStep] = []
+    confirmed: bool = False
+    confirmed_at: AwareDatetime | None = None
+    confirmed_by: UUID | None = None
+
+
+class SavePackageTiming(_Strict):
+    expected_version: int = Field(ge=0)
+    # La fecha no viaja en el formulario: el servidor la resuelve desde este vínculo aprobado.
+    link_event_id: UUID
+    steps: list[PackageTimingStep] = []
+    order_evidence_origin: ProcurementTimingOrigin | None = None
+    order_evidence_ref: str | None = None
+
+    @model_validator(mode="after")
+    def _order_evidence_together(self) -> SavePackageTiming:
+        if (self.order_evidence_origin is None) != (self.order_evidence_ref is None):
+            raise ValueError("el origen y la referencia de la evidencia del orden van juntos")
+        return self
+
+
+class ConfirmPackageTiming(_Strict):
+    expected_version: int = Field(ge=0)
+
+
+def _timing_view(row: Mapping[str, Any]) -> PackageTimingView:
+    return PackageTimingView(
+        version=int(row["timing_version"]) - 1,
+        required_on_site=row["required_on_site"],
+        activity_key=row["need_activity_key"],
+        activity_locator=row["need_activity_locator"],
+        link_event_id=row["need_activity_link_event_id"],
+        order_evidence_origin=(
+            ProcurementTimingOrigin(row["route_order_evidence_origin"])
+            if row["route_order_evidence_origin"]
+            else None
+        ),
+        order_evidence_ref=row["route_order_evidence_ref"],
+        steps=[PackageTimingStep(**step) for step in (row.get("route_steps") or [])],
+        confirmed=row["timing_confirmed_at"] is not None and row["timing_confirmed_by"] is not None,
+        confirmed_at=row["timing_confirmed_at"],
+        confirmed_by=row["timing_confirmed_by"],
+    )
+
+
+async def _approved_activity(
+    repo: PackagePlanRepository, package: Mapping[str, Any], link_event_id: UUID, reader: StructuredRowReader,
+) -> ApprovedActivity:
+    """Re-resuelve la actividad en el servidor; la fecha del formulario no se acepta nunca."""
+
+    result = await resolve_linked_approved_need_date(
+        repo.db, reader=reader, tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+        wbs_node_id=package["wbs_node_id"], link_event_id=link_event_id, cutoff=datetime.now(UTC),
+    )
+    if isinstance(result, NeedDateMissing):
+        raise HTTPException(422, f"La actividad aprobada no se puede verificar: {result.value}")
+    if result.link_evidence.wbs_baseline_id != package["baseline_id"]:
+        raise HTTPException(422, "El vínculo no pertenece a la línea base aprobada del paquete")
+    return ApprovedActivity(
+        tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+        schedule_revision_id=result.approval.revision_id,
+        link_event_id=result.link_evidence.event_id,
+        wbs_baseline_id=result.link_evidence.wbs_baseline_id,
+        wbs_node_id=result.link_evidence.wbs_node_id,
+        activity_key=result.milestone_key, locator=result.row_locator, approved_start=result.value,
+    )
+
+
+def _stored_revision(
+    repo: PackagePlanRepository, current: Mapping[str, Any], activity: ApprovedActivity,
+) -> PackageTimingRevision | None:
+    """La revisión guardada, para que las reglas comprueben la versión; None si no hay ninguna.
+
+    Solo aportan la versión y el ámbito: la evidencia que se valida es la que acaba de
+    resolver el servidor, no lo que hubiera guardado.
+    """
+
+    if current["need_activity_key"] is None:
+        return None
+    return PackageTimingRevision(
+        scope=TimingScope(tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+                          package_id=current["id"]),
+        version=int(current["timing_version"]) - 1,
+        values=PlanTimingValues(required_on_site=current["required_on_site"]),
+        activity=activity,
+        confirmed_by=current["timing_confirmed_by"], confirmed_at=current["timing_confirmed_at"],
+    )
+
+
+def _timing_values(current: Mapping[str, Any], activity: ApprovedActivity, body: SavePackageTiming) -> dict[str, Any]:
+    # El orden lo confirma quien edita salvo que venga con evidencia de origen aprobado.
+    origin = body.order_evidence_origin or ProcurementTimingOrigin.USER_CONFIRMED
+    reference = body.order_evidence_ref or f"purchase-plan-timing:{current['id']}"
+    return {
+        "required_on_site": activity.approved_start,
+        "need_activity_key": activity.activity_key,
+        "need_activity_locator": activity.locator,
+        "need_activity_link_event_id": activity.link_event_id,
+        "order_origin": origin.value, "order_ref": reference,
+    }
+
+
+def _timing_steps(body: SavePackageTiming) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": uuid4(), "stage": step.stage, "calendar_days": step.calendar_days,
+            "evidence_origin": step.evidence_origin.value, "evidence_ref": step.evidence_ref,
+            "predecessors": step.predecessors,
+        }
+        for step in body.steps
+    ]
+
+
+@router.get("/packages/{package_id}/timing", response_model=PackageTimingView,
+            responses={404: {"description": "Package not found"}})
+async def read_package_timing(
+    package_id: UUID, response: Response,
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+) -> PackageTimingView:
+    response.headers["Cache-Control"] = "private, no-store"
+    current = await repo.read_timing(package_id)
+    if current is None:
+        raise HTTPException(404, "Package not found")
+    return _timing_view(current)
+
+
+@router.put("/packages/{package_id}/timing", response_model=PackageTimingView,
+            dependencies=[Depends(require_package_plan_editor)],
+            responses={404: {"description": "Package not found"},
+                       409: {"description": "La versión del plazo cambió mientras editabas"},
+                       422: {"description": "La actividad aprobada no se puede verificar"}})
+async def save_package_timing(
+    package_id: UUID, body: SavePackageTiming, actor: User = Depends(get_current_user),
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+    reader: StructuredRowReader = Depends(get_need_date_reader),
+) -> PackageTimingView:
+    """Guarda un borrador del plazo: etapas, su orden y la actividad aprobada que fija la fecha."""
+
+    package = await _locked_package(repo, package_id)
+    current = await repo.read_timing(package_id)
+    assert current is not None
+    activity = await _approved_activity(repo, package, body.link_event_id, reader)
+    try:
+        edit_timing(
+            scope=TimingScope(tenant_id=repo.scope["tenant"], project_id=repo.scope["project"],
+                              package_id=package_id),
+            previous=_stored_revision(repo, current, activity), expected_version=body.expected_version,
+            values=PlanTimingValues(required_on_site=activity.approved_start), approved_activity=activity,
+        )
+    except TimingRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ActivityEvidenceConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not await repo.save_timing(
+        package_id, expected_version=int(current["timing_version"]),
+        values=_timing_values(current, activity, body), steps=_timing_steps(body), actor_id=actor.id,
+    ):
+        raise HTTPException(409, "La versión del plazo cambió mientras editabas")
+    await repo.db.commit()
+    saved = await repo.read_timing(package_id)
+    assert saved is not None
+    return _timing_view(saved)
+
+
+@router.post("/packages/{package_id}/timing/confirm", response_model=PackageTimingView,
+             dependencies=[Depends(require_package_plan_editor)],
+             responses={404: {"description": "Package not found"},
+                        409: {"description": "El borrador cambió o ya estaba confirmado"},
+                        422: {"description": "La actividad aprobada cambió o no se puede verificar"}})
+async def confirm_package_timing(
+    package_id: UUID, body: ConfirmPackageTiming, actor: User = Depends(get_current_user),
+    repo: PackagePlanRepository = Depends(get_package_plan_repository),
+    reader: StructuredRowReader = Depends(get_need_date_reader),
+) -> PackageTimingView:
+    """Confirma el plazo guardado. Nadie se confirma a sí mismo: exige actividad vigente."""
+
+    package = await _locked_package(repo, package_id)
+    current = await repo.read_timing(package_id)
+    assert current is not None
+    if current["need_activity_link_event_id"] is None:
+        raise HTTPException(409, "No hay ningún plazo guardado que confirmar")
+    activity = await _approved_activity(repo, package, current["need_activity_link_event_id"], reader)
+    # La revisión del calendario no se persiste: el resolutor la fija ahora. Lo que sí está
+    # guardado y se compara es la clave, el localizador y la fecha, que es lo que la firma.
+    if (current["need_activity_key"], current["need_activity_locator"], current["required_on_site"]) != (
+        activity.activity_key, activity.locator, activity.approved_start
+    ):
+        raise HTTPException(422, "La actividad aprobada ya no coincide con la guardada; vuelve a guardar el plazo")
+    draft = _stored_revision(repo, current, activity)
+    assert draft is not None
+    try:
+        confirmed = confirm_timing(
+            draft, expected_version=body.expected_version, current_activity=activity,
+            authorized_editor_id=actor.id, confirmed_at=datetime.now(UTC),
+        )
+    except TimingRevisionConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ActivityEvidenceConflict as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not await repo.save_timing(
+        package_id, expected_version=int(current["timing_version"]),
+        values={
+            "required_on_site": current["required_on_site"],
+            "need_activity_key": current["need_activity_key"],
+            "need_activity_locator": current["need_activity_locator"],
+            "need_activity_link_event_id": current["need_activity_link_event_id"],
+            "order_origin": current["route_order_evidence_origin"],
+            "order_ref": current["route_order_evidence_ref"],
+        },
+        steps=[
+            {**step, "id": uuid4()} for step in [
+                {"stage": s["stage"], "calendar_days": s["calendar_days"], "evidence_origin": s["evidence_origin"],
+                 "evidence_ref": s["evidence_ref"], "predecessors": s["predecessors"]}
+                for s in (current.get("route_steps") or [])
+            ]
+        ],
+        actor_id=actor.id, confirmed_at=confirmed.confirmed_at, confirmed_by=confirmed.confirmed_by,
+    ):
+        raise HTTPException(409, "La versión del plazo cambió mientras confirmabas")
+    await repo.db.commit()
+    saved = await repo.read_timing(package_id)
+    assert saved is not None
+    return _timing_view(saved)
 
 
 @router.post("/packages", status_code=status.HTTP_201_CREATED, response_model=ProcurementPackageView,

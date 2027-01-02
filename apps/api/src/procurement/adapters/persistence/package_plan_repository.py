@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from datetime import date
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -143,6 +143,28 @@ ORDER BY item_code
 """)
 
 
+_TIMING_ROW = """
+WITH current_wbs AS (
+    SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
+    ORDER BY baseline_no DESC LIMIT 1
+)
+SELECT p.id, p.wbs_node_id, b.id AS baseline_id, p.required_on_site,
+       p.need_activity_key, p.need_activity_locator, p.need_activity_link_event_id,
+       p.route_order_evidence_origin, p.route_order_evidence_ref,
+       p.timing_confirmed_at, p.timing_confirmed_by, p.timing_version,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'stage', s.stage, 'calendar_days', s.calendar_days,
+            'evidence_origin', s.evidence_origin, 'evidence_ref', s.evidence_ref,
+            'predecessors', s.predecessors) ORDER BY s.stage)
+           FROM procurement_package_route_steps s
+          WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id),
+        '[]'::jsonb) AS route_steps
+FROM procurement_packages p
+CROSS JOIN current_wbs b
+WHERE p.id=:package AND p.tenant_id=:tenant AND p.project_id=:project
+"""
+
+
 class PackagePlanRepository:
     def __init__(self, db: AsyncSession, tenant_id: UUID, project_id: UUID) -> None:
         self.db = db
@@ -228,6 +250,64 @@ class PackagePlanRepository:
                "effective_on": effective_on, "actor": actor_id})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    # --- Plazo del paquete: escritura y confirmación (ADR-037 D3/D4, #1620) -------------
+
+    async def read_timing(self, package_id: UUID) -> dict[str, Any] | None:
+        """El plazo guardado tal cual, con sus etapas y su versión, o None si no hay paquete."""
+
+        result = await self.db.execute(_TIMING_ROW, {**self.scope, "package": package_id})
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def save_timing(
+        self, package_id: UUID, *, expected_version: int, values: Mapping[str, Any],
+        steps: Sequence[Mapping[str, Any]], actor_id: UUID,
+        confirmed_at: datetime | None = None, confirmed_by: UUID | None = None,
+    ) -> bool:
+        """Guarda una revisión del plazo. False si la versión cambió desde que se leyó.
+
+        La cabecera se actualiza en una sola sentencia con la versión esperada en el WHERE:
+        si otra edición se adelantó, no se toca ninguna fila y el llamante responde 409. Las
+        etapas se reemplazan en la misma transacción, así que nunca hay cabecera y etapas de
+        revisiones distintas.
+        """
+
+        await self.db.execute(text(
+            "SELECT id FROM projects WHERE tenant_id=:tenant AND id=:project FOR KEY SHARE"
+        ), self.scope)
+        changed = await self.db.scalar(text("""
+            UPDATE procurement_packages
+               SET required_on_site = :required_on_site,
+                   need_activity_key = :need_activity_key,
+                   need_activity_locator = :need_activity_locator,
+                   need_activity_link_event_id = :need_activity_link_event_id,
+                   route_order_evidence_origin = :order_origin,
+                   route_order_evidence_ref = :order_ref,
+                   timing_confirmed_at = :confirmed_at,
+                   timing_confirmed_by = :confirmed_by,
+                   timing_version = :new_version
+             WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+               AND timing_version = :expected_version
+            RETURNING id
+        """), {**self.scope, "package": package_id, "expected_version": expected_version,
+               "new_version": expected_version + 1, **values,
+               "confirmed_at": confirmed_at, "confirmed_by": confirmed_by})
+        if changed is None:
+            return False
+        await self.db.execute(text("""
+            DELETE FROM procurement_package_route_steps
+            WHERE tenant_id=:tenant AND project_id=:project AND package_id=:package
+        """), {**self.scope, "package": package_id})
+        if steps:
+            await self.db.execute(text("""
+                INSERT INTO procurement_package_route_steps
+                    (id, tenant_id, project_id, package_id, stage, calendar_days,
+                     evidence_origin, evidence_ref, predecessors, recorded_by)
+                VALUES (:id, :tenant, :project, :package, :stage, :calendar_days,
+                        :evidence_origin, :evidence_ref, :predecessors, :recorded_by)
+            """), [{**self.scope, "package": package_id, "recorded_by": actor_id, **step} for step in steps])
+        return True
 
     # --- Approved cost baseline and purchased amount (C2 entrega 2b) -------------------
 
