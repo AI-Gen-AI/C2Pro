@@ -156,8 +156,9 @@ async def test_an_approved_specification_after_a_contract_keeps_the_contract_cov
 
     # Se aprueba después una especificación: es la última aprobación, no un contrato.
     specification = ApprovedRevision(uuid4(), uuid4())
-    monkeypatch.setattr(ara, "latest_approval", AsyncMock(return_value=specification))
     monkeypatch.setattr(ara, "latest_contract_approval", AsyncMock(return_value=approval))
+    # El módulo ya no consulta «lo último aprobado»: solo el último contrato.
+    assert not hasattr(ara, "latest_approval")
 
     assert await ara.run_assessment(db, project, tenant, specification) == "superseded"
 
