@@ -15,13 +15,20 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
+from src.wbs.application.governed_change_service import AddNode, NodeSpec
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
     _recreate_scratch_database,
 )
 from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope
-from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import (
+    _approve,
+    _baseline_one,
+    _cmd,
+    _new,
+    _submit,
+)
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -432,15 +439,20 @@ async def test_the_confirmation_expires_when_the_wbs_is_approved_again(tmp_path)
             vigente = await repo.read_timing(package_id)
             assert vigente is not None and vigente["timing_confirmation_current"] is True
 
-        # Se aprueba una WBS nueva del proyecto: el vínculo era de la línea base anterior.
+        # Se aprueba una WBS nueva del proyecto: el vínculo era de la línea base anterior. El nodo
+        # del paquete sigue en ella, así que lo único que cambia es la línea base.
         async with sessionmaker() as db:
-            await _baseline_one(db, scope)
-            await db.commit()
+            change_set_id = await _new(db, scope, "Baseline 2")
+            await _cmd(db, scope, change_set_id, AddNode(NodeSpec("Mechanical", "3")))
+            await _submit(db, scope, change_set_id)
+            await _approve(db, scope, change_set_id)
 
         async with sessionmaker() as db:
             repo = PackagePlanRepository(db, scope.tenant, scope.project)
             stale = await repo.read_timing(package_id)
             assert stale is not None
+            assert stale["baseline_id"] != baseline_id
+            assert stale["wbs_node_id"] == node_id
             assert stale["timing_confirmed_at"] is not None
             assert stale["timing_confirmation_current"] is False
             snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
