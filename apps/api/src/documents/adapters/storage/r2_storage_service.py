@@ -9,14 +9,16 @@ when R2/S3 storage is unavailable.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
+from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol, cast
+from typing import Any, BinaryIO, Protocol, TypeVar, cast
 from uuid import UUID
 
 import structlog
-from anyio import CancelScope, NamedTemporaryFile, to_thread
+from anyio import AsyncFile, CancelScope, NamedTemporaryFile, to_thread
 
 from src.config import settings
 from src.core.exceptions import StorageError
@@ -31,6 +33,46 @@ from src.documents.domain.storage_keys import is_document_object_prefix
 from src.documents.ports.storage_service import IStorageService
 
 logger = structlog.get_logger()
+
+
+_T = TypeVar("_T")
+
+
+async def _finish_io(task: asyncio.Task[_T]) -> _T:
+    """Retain ownership of in-flight I/O through repeated cancellation."""
+    with CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+    return task.result()
+
+
+async def _owned_io(
+    operation: Coroutine[Any, Any, _T],
+    discard: Callable[[_T], Coroutine[Any, Any, None]] | None = None,
+) -> _T:
+    """Do not abandon a thread operation or its late-acquired resource."""
+    task = asyncio.create_task(operation)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            try:
+                result = await _finish_io(task)
+                if discard is not None:
+                    await _finish_io(asyncio.create_task(discard(result)))
+            except (Exception, asyncio.CancelledError) as exc:
+                logger.warning("r2_cancelled_io_cleanup_failed", error_type=type(exc).__name__)
+        raise
+
+
+async def _discard_temporary_file(tmp: AsyncFile[bytes]) -> None:
+    try:
+        await tmp.aclose()
+    finally:
+        Path(cast(str, tmp.name)).unlink(missing_ok=True)
 
 
 class _R2Client(Protocol):
@@ -150,37 +192,36 @@ class R2StorageService(IStorageService):
         if callable(close):
             with CancelScope(shield=True):
                 if inspect.iscoroutinefunction(close):
-                    await close()
+                    await _owned_io(close())
                 else:
-                    await to_thread.run_sync(close)
+                    await _owned_io(to_thread.run_sync(close))
 
     @staticmethod
     async def _copy_download_body(body: Any, suffix: str) -> Path:
         read = getattr(body, "read", None)
         if not callable(read):
             raise StorageError("R2 response body is not readable")
-        temporary_path: Path | None = None
+        manager = NamedTemporaryFile(delete=False, suffix=suffix)
+        tmp = await _owned_io(manager.__aenter__(), _discard_temporary_file)
+        temporary_path = Path(cast(str, tmp.name))
         try:
-            async with NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                # NamedTemporaryFile always creates a named path, not a file descriptor.
-                temporary_path = Path(cast(str, tmp.name))
-                try:
-                    while True:
-                        if inspect.iscoroutinefunction(read):
-                            chunk = await read(1024 * 1024)
-                        else:
-                            chunk = await to_thread.run_sync(read, 1024 * 1024)
-                        if not chunk:
-                            break
-                        await tmp.write(chunk)
-                finally:
-                    with CancelScope(shield=True):
-                        await tmp.aclose()
+            try:
+                while True:
+                    if inspect.iscoroutinefunction(read):
+                        chunk = await read(1024 * 1024)
+                    else:
+                        # Finish a pending synchronous read before closing its body.
+                        chunk = await _owned_io(to_thread.run_sync(read, 1024 * 1024))
+                    if not chunk:
+                        break
+                    await _owned_io(tmp.write(chunk))
+            finally:
+                with CancelScope(shield=True):
+                    await _owned_io(tmp.aclose())
             return temporary_path
         except BaseException:
-            if temporary_path is not None:
-                with suppress(OSError):
-                    temporary_path.unlink(missing_ok=True)
+            with suppress(OSError):
+                temporary_path.unlink(missing_ok=True)
             raise
 
     async def _download_key(self, key: str) -> Path:
