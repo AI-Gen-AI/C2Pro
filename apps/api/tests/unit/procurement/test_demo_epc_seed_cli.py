@@ -51,7 +51,7 @@ class FakeSession:
         reference = (params or {}).get("reference")
         if "wbs_node_id FROM procurement_packages" in sql:
             return None if reference == self.missing_package else uuid4()
-        if "schedule.link.approved" in sql:
+        if "FROM public.project_events le" in sql:
             return None if self.missing_link else uuid4()
         return None
 

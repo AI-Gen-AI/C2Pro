@@ -276,7 +276,7 @@ _APPROVED_LINK = """
 SELECT le.event_id, le.source_revision_id
   FROM public.project_events le
  WHERE le.tenant_id = :tenant AND le.project_id = :project
-   AND le.event_type = 'schedule.link.approved'
+   AND le.event_type = :link_event_type
    AND le.source_revision_id IS NOT NULL
    AND (le.payload->>'wbs_node_id')::uuid = :node
  ORDER BY le.occurred_at DESC
@@ -338,7 +338,12 @@ def plan() -> list[dict[str, Any]]:
 async def _approved_link(session: Any, *, tenant: UUID, project: UUID, node: UUID) -> UUID:
     from sqlalchemy import text
 
-    link = await session.scalar(text(_APPROVED_LINK), {"tenant": tenant, "project": project, "node": node})
+    from src.analysis.application.canonical_structured_wbs_links import EVENTS
+
+    link = await session.scalar(text(_APPROVED_LINK), {
+        "tenant": tenant, "project": project, "node": node,
+        "link_event_type": EVENTS["schedule"],
+    })
     if link is None:
         raise DemoSeedRefused(
             "el paquete no tiene vínculo con un cronograma aprobado: ejecuta antes "
