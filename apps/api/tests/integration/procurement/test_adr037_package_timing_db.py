@@ -312,5 +312,83 @@ async def test_the_confirmation_expires_when_a_newer_revision_of_the_schedule_is
             ambiguous = await repo.read_timing(package_id)
             assert ambiguous is not None
             assert ambiguous["timing_confirmation_current"] is False
+            # Dos líneas base aprobadas no rompen la lectura del plan: la fecha simplemente
+            # deja de contar, que es lo que ya hace el servicio que confirma.
+            snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
+            row = {str(item["id"]): item for item in snapshot["packages"]}[str(package_id)]
+            assert row.get("timing_confirmation_current") is False
+    finally:
+        await engine.dispose()
+
+
+async def test_the_confirmation_expires_when_the_package_moves_node(tmp_path):
+    """El vínculo es de un nodo: si el paquete se va a otro, la fecha vieja no cuenta."""
+
+    from tests.integration.product_control.approved_schedule_fixture import approved_schedule
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    _alembic("upgrade", "head")
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with sessionmaker() as db:
+            scope = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, scope)
+            node_id = nodes["2"]
+            otro = nodes["1.1"]
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            package_id = uuid4()
+            await repo.create(package_id, {
+                "reference": "RV-NODO", "name": "Estructura metálica", "wbs_node_id": node_id,
+                "incoterm_code": None, "incoterm_place": None,
+            }, [])
+            baseline_id = (await repo.read_timing(package_id))["baseline_id"]
+            approved = await approved_schedule(
+                db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
+                actor=scope.author.user_id, node=node_id, baseline=baseline_id,
+            )
+            assert await repo.save_timing(
+                package_id, expected_version=1, values=_values(package_id, approved["link_event_id"]),
+                steps=_steps(), actor_id=scope.author.user_id,
+                confirmed_at=datetime.now(UTC), confirmed_by=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            vigente = await repo.read_timing(package_id)
+            assert vigente is not None and vigente["timing_confirmation_current"] is True
+
+        # El paquete se va a otro nodo de la misma WBS: el vínculo ya no es el suyo.
+        async with sessionmaker() as db:
+            await db.execute(text(
+                "UPDATE procurement_packages SET wbs_node_id = :nodo"
+                " WHERE tenant_id = :tenant AND project_id = :project AND id = :package"
+            ), {"nodo": otro, "tenant": scope.tenant, "project": scope.project, "package": package_id})
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            moved = await repo.read_timing(package_id)
+            assert moved is not None
+            assert moved["timing_confirmed_at"] is not None
+            assert moved["timing_confirmation_current"] is False
+            snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
+            row = {str(item["id"]): item for item in snapshot["packages"]}[str(package_id)]
+            assert row.get("timing_confirmation_current") is False
+
+        # Y vuelve: el vínculo sigue siendo el del nodo de antes.
+        async with sessionmaker() as db:
+            await db.execute(text(
+                "UPDATE procurement_packages SET wbs_node_id = :nodo"
+                " WHERE tenant_id = :tenant AND project_id = :project AND id = :package"
+            ), {"nodo": node_id, "tenant": scope.tenant, "project": scope.project, "package": package_id})
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            back = await repo.read_timing(package_id)
+            assert back is not None and back["timing_confirmation_current"] is True
     finally:
         await engine.dispose()

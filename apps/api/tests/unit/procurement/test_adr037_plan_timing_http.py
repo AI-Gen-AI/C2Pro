@@ -23,7 +23,7 @@ def _row(**over):
         "required_on_site": None, "need_activity_key": None, "need_activity_locator": None,
         "need_activity_link_event_id": None, "route_order_evidence_origin": None,
         "route_order_evidence_ref": None, "timing_confirmed_at": None, "timing_confirmed_by": None,
-        "timing_version": 1, "route_steps": [],
+        "timing_confirmation_current": False, "timing_version": 1, "route_steps": [],
     }
     row.update(over)
     return row

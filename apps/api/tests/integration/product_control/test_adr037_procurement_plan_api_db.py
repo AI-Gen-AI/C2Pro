@@ -489,8 +489,8 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                 # deja de dar la fecha por buena, que es la regla que se prueba aquí al lado.
                 approved = await approved_schedule(
                     db, sessionmaker, tmp_path, tenant=owner.tenant, project=owner.project,
-                    actor=owner.author.user_id, node=package["wbs"]["node_id"],
-                    baseline=package["wbs"]["baseline_id"],
+                    actor=owner.author.user_id, node=UUID(package["wbs"]["node_id"]),
+                    baseline=UUID(package["wbs"]["baseline_id"]),
                 )
                 link_event = approved["link_event_id"]
                 await db.execute(text("""

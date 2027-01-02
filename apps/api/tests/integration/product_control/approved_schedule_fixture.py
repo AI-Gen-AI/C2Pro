@@ -23,6 +23,8 @@ from src.analysis.application.canonical_structured_wbs_links import (
 from src.analysis.application.structured_source_trust import RequestStructuredSourceTrustService
 from src.core.auth.models import Tenant, User, UserRole
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
+from src.documents.adapters.persistence.models import DocumentORM
+from src.documents.domain.models import DocumentType
 from src.health.domain.source_approval import MilestoneLink, ScheduleBaselineUse
 from tests.modules.integration.test_adr032_structured_source_trust_pg import (
     _decide,
@@ -90,11 +92,24 @@ async def approved_schedule(
         .where(Tenant.id == tenant)
         .values(settings={"hitl_project_authorization": {"mode": "off"}})
     )
+    # Quien pide la aprobación tiene que ser una persona autenticada.
+    await db.execute(
+        update(User).where(User.id == actor).values(clerk_user_id=f"clerk-requester-{actor.hex}")
+    )
     await db.commit()
     world = {"tenant": tenant, "project": project, "actor": actor, "node": node}
     storage = _Storage()
     if document is None:
         document = await _document(db, world, tmp_path, storage, family="schedule")
+        # El hito se ancla a un contrato del proyecto, que es otro documento.
+        contract = await _document(db, world, tmp_path, storage, family="schedule")
+        await db.execute(
+            update(DocumentORM).where(DocumentORM.id == contract["document"]).values(
+                document_type=DocumentType.CONTRACT
+            )
+        )
+        document["contract"] = contract["document"]
+        await db.commit()
     else:
         # Una revisión más del mismo documento: mismo nombre, contenido distinto.
         path = tmp_path / f"schedule-{uuid4().hex[:6]}.xlsx"
@@ -103,7 +118,7 @@ async def approved_schedule(
         storage.mapping[key] = path
         from datetime import UTC, datetime
 
-        from src.documents.adapters.persistence.models import DocumentRevisionORM
+        from src.temporal.adapters.persistence.models import DocumentRevisionORM
 
         now = datetime.now(UTC).replace(tzinfo=None)
         await db.execute(
@@ -128,7 +143,7 @@ async def approved_schedule(
             tenant_id=tenant, document_id=document["document"], revision_id=document["revision"],
             actor_user_id=actor, idempotency_key=f"plan-req-{uuid4()}",
             reason="Human requests approval of the baseline",
-            health_use=_role(document["document"]),
+            health_use=_role(document["contract"]),
         )
         await session.commit()
     await _decide(

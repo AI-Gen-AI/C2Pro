@@ -237,7 +237,7 @@ describe("Plazo del paquete", () => {
 
     expect(await screen.findByText(/Confirmado el/)).toBeVisible();
     expect(screen.queryByText(/ya no es válida/)).toBeNull();
-    expect(screen.getByText(/Fecha necesaria en obra: 2027-03-15\./)).toBeVisible();
+    expect(screen.getByText(/Fecha necesaria en obra: 15 mar 2027\./)).toBeVisible();
     expect(screen.getByRole("button", { name: "Confirmar el plazo" })).toBeDisabled();
   });
 
@@ -259,7 +259,7 @@ describe("Plazo del paquete", () => {
 
     expect(await screen.findByText(/La confirmación ya no es válida/)).toBeVisible();
     expect(
-      screen.getByText(/Fecha necesaria en obra: 2027-03-15 \(sin respaldo del cronograma aprobado\)\./),
+      screen.getByText(/Fecha necesaria en obra: 15 mar 2027 \(sin respaldo del cronograma aprobado\)\./),
     ).toBeVisible();
     expect(screen.queryByText(/Confirmado el/)).toBeNull();
     // Se puede volver a confirmar en cuanto se elija la actividad: el botón no queda muerto.

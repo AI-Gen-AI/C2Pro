@@ -57,8 +57,8 @@ _TIMING_CONFIRMATION_CURRENT = ("""
                 AND le.tenant_id = p.tenant_id AND le.project_id = p.project_id
                 AND (le.payload->>'wbs_node_id')::uuid = p.wbs_node_id
                 AND (le.payload->>'wbs_baseline_id')::uuid = b.id
-                AND le.source_revision_id = (SELECT receipt.document_revision_id
-                                               FROM (_RECEIPT_) AS receipt))
+                AND le.source_revision_id IN (SELECT receipt.document_revision_id
+                                                FROM (_RECEIPT_) AS receipt))
  -- Y el cronograma aprobado vigente tiene que ser exactamente uno: si el proyecto tiene dos
  -- líneas base aprobadas, el servicio que confirma se niega y el plan tampoco da la fecha.
  AND 1 = (SELECT count(*) FROM (_RECEIPT_) AS receipt))
