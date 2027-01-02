@@ -1,5 +1,6 @@
 """Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
 
+import json
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -484,14 +485,26 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                     """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
                            "package": package["id"], "stage": stage, "days": days,
                            "predecessors": predecessors, "actor": owner.author.user_id})
+                # Una confirmación siempre se apoya en un vínculo aprobado: sin él, el plan
+                # deja de dar la fecha por buena, que es la regla que se prueba aquí al lado.
+                link_event = uuid4()
+                await db.execute(text("""
+                    INSERT INTO project_events (event_id, project_id, tenant_id, event_type, payload,
+                                                evidence_refs, occurred_at)
+                    VALUES (:event, :project, :tenant, 'schedule.link.approved', :payload,
+                            '[]'::jsonb, now())
+                """), {"event": link_event, "project": owner.project, "tenant": owner.tenant,
+                       "payload": json.dumps({"wbs_node_id": str(package["wbs"]["node_id"]),
+                                              "wbs_baseline_id": str(package["wbs"]["baseline_id"])})})
                 await db.execute(text("""
                     UPDATE procurement_packages
                     SET required_on_site = :on_site, timing_confirmed_at = now(), timing_confirmed_by = :actor,
                         route_order_evidence_origin = 'user_confirmed',
-                        route_order_evidence_ref = 'confirmacion sintetica'
+                        route_order_evidence_ref = 'confirmacion sintetica',
+                        need_activity_link_event_id = :link
                     WHERE id = :package
                 """), {"on_site": today + timedelta(days=45), "actor": owner.author.user_id,
-                       "package": package["id"]})
+                       "package": package["id"], "link": link_event})
                 await db.commit()
 
             plan_url = f"/projects/{owner.project}/procurement-plan"
