@@ -27,7 +27,7 @@ const VISIBLE_DOCUMENT_TYPE: Record<string, string> = {
 };
 
 /** Cuánto se espera la respuesta de la subida antes de darla por perdida y fallar. */
-const UPLOAD_RESPONSE_TIMEOUT_MS = 30_000;
+const UPLOAD_RESPONSE_TIMEOUT_MS = 120_000;
 
 type UploadBody = { id?: string; document_id?: string; task_id?: string | null; document_type?: string };
 
