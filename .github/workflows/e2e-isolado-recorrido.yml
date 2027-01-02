@@ -141,12 +141,6 @@ jobs:
           asyncio.run(main())
           PY
 
-      # El proyecto Demo-EPC-01 del recorrido M-5 (WBS aprobada, paquetes con fecha en obra,
-      # recorrido acreditado, importe comprado y una alerta). Todo ficticio.
-      - name: Seed the synthetic Demo-EPC-01 project
-        working-directory: apps/api
-        run: python -m tests.e2e_seed.seed_demo_epc_01 --confirm
-
       - name: Start the E2E backend
         run: |
           python -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP" \
@@ -197,6 +191,50 @@ jobs:
         working-directory: apps/web
         run: pnpm build
 
+      # JAN-FS-03: la primera sesión guiada del comprador. La bienvenida del panel solo sale cuando el
+      # inquilino NO tiene ningún proyecto, y el sembrado del inquilino crea uno (el del recorrido
+      # wedge): por eso se vacían los proyectos aquí, en una base desechable, y por eso esta prueba va
+      # antes de sembrar Demo-EPC-01 y antes de M-5b. Deja un proyecto suyo creado por la interfaz,
+      # que no estorba a los otros dos recorridos.
+      - name: Dejar el inquilino sin proyectos para la primera sesión
+        working-directory: apps/api
+        run: |
+          python - <<'PY'
+          import asyncio
+
+          from sqlalchemy import text
+
+          from src.core.database import close_db, get_raw_session, init_db
+
+
+          async def main() -> None:
+              await init_db()
+              try:
+                  async with get_raw_session() as db:
+                      await db.execute(text("TRUNCATE TABLE projects CASCADE"))
+                      await db.commit()
+                      print("inquilino sin proyectos")
+              finally:
+                  await close_db()
+
+
+          asyncio.run(main())
+          PY
+
+      - name: JAN-FS-03 primera sesión guiada del comprador
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_WEBSERVER_MODE: production
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/primera-sesion-results.json
+        run: ./node_modules/.bin/playwright test --project=primera-sesion --workers=1 --reporter=list,json
+
+      # El proyecto Demo-EPC-01 del recorrido M-5 (WBS aprobada, paquetes con fecha en obra,
+      # recorrido acreditado, importe comprado y una alerta). Todo ficticio. Va DESPUÉS de la primera
+      # sesión, que necesita el inquilino vacío, y antes de M-5, que lo lee.
+      - name: Seed the synthetic Demo-EPC-01 project
+        working-directory: apps/api
+        run: python -m tests.e2e_seed.seed_demo_epc_01 --confirm
+
       # M-5: el recorrido sobre el proyecto sembrado Demo-EPC-01, con sus importes.
       - name: Recorrido M-5 sobre Demo-EPC-01
         id: demo_epc_01
@@ -222,7 +260,7 @@ jobs:
         if: always()
         working-directory: apps/web
         run: |
-          for report in playwright-report/buyer-journey-results.json playwright-report/buyer-journey-empty-results.json; do
+          for report in playwright-report/primera-sesion-results.json playwright-report/buyer-journey-results.json playwright-report/buyer-journey-empty-results.json; do
             if [ -f "$report" ]; then
               echo "===== $report"
               jq -r '"pruebas=\(.stats.expected) inesperadas=\(.stats.unexpected) omitidas=\(.stats.skipped) duración=\(.stats.duration)ms", (.suites[]?.specs[]? | "  - \(.title): \(.ok)" )' "$report" || cat "$report"
@@ -246,5 +284,6 @@ jobs:
           path: |
             apps/web/playwright-report
             apps/web/test-results
+            apps/web/capturas
           if-no-files-found: warn
           retention-days: 14

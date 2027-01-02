@@ -32,7 +32,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { signInWithClerk } from "./support/p0b-auth";
 
-const CAPTURES_DIR = path.join("test-results", "primera-sesion");
+// Fuera de "test-results" a propósito: Playwright vacía ese directorio al empezar cada ejecución y
+// el carril lanza tres seguidas (esta, M-5 y M-5b). Las capturas tienen que sobrevivir a las otras dos.
+const CAPTURES_DIR = path.join("capturas", "primera-sesion");
 
 const runTag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
 const projectName = `Primera sesión ${runTag}`;
