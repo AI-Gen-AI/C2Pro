@@ -69,7 +69,7 @@ jobs:
       # defecto los puertos 3000 y 3001 (apps/api/src/config.py). La web del carril vive en el
       # 3100, así que sin esto el servidor guarda el fichero y el navegador no puede leer la
       # respuesta («Failed to fetch»). Mismo ajuste que ci.yml y el Nightly.
-      CORS_ORIGINS: '["http://localhost:3100"]'
+      # RAMA NEGATIVA: CORS_ORIGINS se omite a proposito. La subida debe fallar.
     services:
       redis:
         image: redis:7-alpine
