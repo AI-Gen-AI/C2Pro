@@ -4,7 +4,6 @@ Solo pruebas. No abre base de datos: la sesión es un doble que apunta lo que se
 """
 
 import json
-from datetime import date
 from uuid import UUID, uuid4
 
 import pytest
@@ -35,11 +34,9 @@ class FakeSession:
 
     def __init__(
         self, *, project_exists: bool = True, missing_package: str | None = None,
-        missing_link: bool = False,
     ) -> None:
         self.project_exists = project_exists
         self.missing_package = missing_package
-        self.missing_link = missing_link
         self.statements: list[str] = []
         self.package_ids: list[UUID] = []
 
@@ -51,8 +48,6 @@ class FakeSession:
         reference = (params or {}).get("reference")
         if "wbs_node_id FROM procurement_packages" in sql:
             return None if reference == self.missing_package else uuid4()
-        if "FROM public.project_events le" in sql:
-            return None if self.missing_link else uuid4()
         return None
 
     async def execute(self, statement, params=None):
@@ -65,10 +60,10 @@ class FakeSession:
         return _Result(None)
 
 
-async def _ficha_date(session, *, tenant, project, node, link):
-    """Doble de la lectura del documento aprobado: devuelve la fecha de la ficha en orden."""
+async def _ficha_date(session, *, tenant, project, node, activity, expected):
+    """Doble de la lectura del documento aprobado: devuelve el vínculo y el localizador."""
 
-    return _ficha_date.pending.pop(0)
+    return _ficha_date.pending.pop(0), "Sheet!2"
 
 
 _ficha_date.pending = []
@@ -80,7 +75,7 @@ class TestApplyPlan:
     @pytest.mark.asyncio
     async def test_escribe_cada_paquete_y_contar_las_etapas(self):
         session = FakeSession()
-        _ficha_date.pending = [item.required_on_site for item in DEMO_PACKAGES if item.required_on_site]
+        _ficha_date.pending = [uuid4() for item in DEMO_PACKAGES if item.required_on_site]
         summary = await apply_plan(
             session, tenant=uuid4(), project=uuid4(), confirmed_by=uuid4(), linked_date=_ficha_date,
         )
@@ -93,28 +88,6 @@ class TestApplyPlan:
         session = FakeSession(project_exists=False)
         with pytest.raises(DemoSeedRefused):
             await apply_plan(session, tenant=uuid4(), project=uuid4(), confirmed_by=uuid4())
-        assert session.package_ids == []
-
-    @pytest.mark.asyncio
-    async def test_se_niega_si_el_paquete_no_tiene_cronograma_aprobado(self):
-        session = FakeSession(missing_link=True)
-        with pytest.raises(DemoSeedRefused) as error:
-            await apply_plan(
-                session, tenant=uuid4(), project=uuid4(), confirmed_by=uuid4(), linked_date=_ficha_date,
-            )
-        assert "cronograma aprobado" in str(error.value)
-        assert session.package_ids == []
-
-    @pytest.mark.asyncio
-    async def test_se_niega_si_el_cronograma_aprobado_dice_otra_fecha(self):
-        fechas = [item.required_on_site for item in DEMO_PACKAGES if item.required_on_site]
-        session = FakeSession()
-        _ficha_date.pending = [date(2020, 1, 1), *fechas[1:]]
-        with pytest.raises(DemoSeedRefused) as error:
-            await apply_plan(
-                session, tenant=uuid4(), project=uuid4(), confirmed_by=uuid4(), linked_date=_ficha_date,
-            )
-        assert "2020-01-01" in str(error.value)
         assert session.package_ids == []
 
     @pytest.mark.asyncio

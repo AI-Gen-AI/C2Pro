@@ -265,22 +265,22 @@ UPDATE public.procurement_packages
        amount_currency = :currency,
        route_order_evidence_origin = :order_origin,
        route_order_evidence_ref = :order_reference,
-       need_activity_link_event_id = :link_event
+       need_activity_link_event_id = :link_event,
+       need_activity_locator = :locator
  WHERE tenant_id = :tenant AND project_id = :project AND reference = :reference
 RETURNING id, wbs_node_id
 """
 
 # El vínculo aprobado de ese nodo: lo crea el sembrado del cronograma con los servicios de
 # producción. Aquí sólo se lee; un evento escrito a mano no acredita nada.
-_APPROVED_LINK = """
-SELECT le.event_id, le.source_revision_id
+_APPROVED_LINKS = """
+SELECT le.event_id
   FROM public.project_events le
  WHERE le.tenant_id = :tenant AND le.project_id = :project
    AND le.event_type = :link_event_type
    AND le.source_revision_id IS NOT NULL
    AND (le.payload->>'wbs_node_id')::uuid = :node
  ORDER BY le.occurred_at DESC
- LIMIT 1
 """
 
 _UPSERT_STAGE = """
@@ -335,44 +335,53 @@ def plan() -> list[dict[str, Any]]:
     ]
 
 
-async def _approved_link(session: Any, *, tenant: UUID, project: UUID, node: UUID) -> UUID:
+async def _link_for_activity(
+    session: Any, *, tenant: UUID, project: UUID, node: UUID, activity: str, expected: date,
+) -> tuple[UUID, str]:
+    """El vínculo de ESE paquete, no el último del nodo.
+
+    Dos paquetes pueden colgar del mismo nodo, y entonces hay varios vínculos con la misma
+    línea base. Se elige el que resuelve a la actividad de la ficha y a su fecha, y se devuelve
+    también el localizador de la fila, que es lo que la pantalla necesita para confirmar.
+    """
+
     from sqlalchemy import text
 
+    from scripts.seed_demo_epc_schedule import _reader
     from src.analysis.application.canonical_structured_wbs_links import EVENTS
-
-    link = await session.scalar(text(_APPROVED_LINK), {
-        "tenant": tenant, "project": project, "node": node,
-        "link_event_type": EVENTS["schedule"],
-    })
-    if link is None:
-        raise DemoSeedRefused(
-            "el paquete no tiene vínculo con un cronograma aprobado: ejecuta antes "
-            "scripts/seed_demo_epc_schedule.py"
-        )
-    return link
-
-
-async def _linked_date(session: Any, *, tenant: UUID, project: UUID, node: UUID, link: UUID) -> date:
-    """La fecha que el plan leería de ese vínculo, con el mismo servicio que usa la API."""
-
-    from datetime import UTC, datetime
-
-    from src.analysis.application.canonical_structured_wbs_links import ImmutableXLSXRowReader
-    from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
-    from src.documents.adapters.storage.factory import build_storage_service
     from src.procurement.adapters.persistence.approved_need_date import (
         ApprovedNeedDate,
         resolve_linked_approved_need_date,
     )
 
-    result = await resolve_linked_approved_need_date(
-        session, reader=ImmutableXLSXRowReader(build_storage_service(), ExcelFileParser()),
-        tenant_id=tenant, project_id=project, wbs_node_id=node, link_event_id=link,
-        cutoff=datetime.now(UTC),
+    links = (
+        await session.execute(
+            text(_APPROVED_LINKS),
+            {"tenant": tenant, "project": project, "node": node, "link_event_type": EVENTS["schedule"]},
+        )
+    ).scalars().all()
+    if not links:
+        raise DemoSeedRefused(
+            "el paquete no tiene vínculo con un cronograma aprobado: ejecuta antes "
+            "scripts/seed_demo_epc_schedule.py"
+        )
+    reader = _reader()
+    for link in links:
+        result = await resolve_linked_approved_need_date(
+            session, reader=reader, tenant_id=tenant, project_id=project, wbs_node_id=node,
+            link_event_id=link, cutoff=datetime.now(UTC),
+        )
+        if isinstance(result, ApprovedNeedDate) and result.milestone_key == activity:
+            if result.value != expected:
+                raise DemoSeedRefused(
+                    f"el cronograma aprobado dice {result.value.isoformat()} para {activity} y la"
+                    f" ficha {expected.isoformat()}"
+                )
+            return link, result.row_locator
+    raise DemoSeedRefused(
+        f"ningún vínculo aprobado del nodo resuelve a la actividad {activity}: el cronograma no"
+        " tiene esa fila"
     )
-    if not isinstance(result, ApprovedNeedDate):
-        raise DemoSeedRefused(f"el vínculo aprobado no da una fecha utilizable: {result.value}")
-    return result.value
 
 
 async def apply_plan(
@@ -387,7 +396,7 @@ async def apply_plan(
 
     from sqlalchemy import text
 
-    resolve_date = linked_date or _linked_date
+    resolve_date = linked_date or _link_for_activity
 
     scope = {"tenant": tenant, "project": project}
     if not await session.scalar(
@@ -399,7 +408,7 @@ async def apply_plan(
     for item in DEMO_PACKAGES:
         # El plazo de este paquete sale del vínculo con el cronograma aprobado, no de un evento
         # escrito a mano: si no hay vínculo, o la fecha no coincide con la ficha, se para.
-        link = None
+        link = locator = None
         if item.activity_key is not None and item.required_on_site is not None:
             node = await session.scalar(
                 text(
@@ -410,13 +419,10 @@ async def apply_plan(
             )
             if node is None:
                 raise DemoSeedRefused(f"el paquete {item.reference} no existe en el proyecto")
-            link = await _approved_link(session, tenant=tenant, project=project, node=node)
-            linked = await resolve_date(session, tenant=tenant, project=project, node=node, link=link)
-            if linked != item.required_on_site:
-                raise DemoSeedRefused(
-                    f"{item.reference}: el cronograma aprobado dice {linked.isoformat()} y la ficha"
-                    f" {item.required_on_site.isoformat()}"
-                )
+            link, locator = await resolve_date(
+                session, tenant=tenant, project=project, node=node,
+                activity=item.activity_key, expected=item.required_on_site,
+            )
         row = (
             await session.execute(
                 text(_UPDATE_PACKAGE),
@@ -436,6 +442,7 @@ async def apply_plan(
                     "order_origin": item.order_origin,
                     "order_reference": item.order_reference,
                     "link_event": link,
+                    "locator": locator,
                 },
             )
         ).one_or_none()

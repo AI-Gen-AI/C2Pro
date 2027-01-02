@@ -12,8 +12,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from tests.integration.procurement.test_adr037_package_timing_db import _probe_role
 
-from scripts.seed_demo_epc_packages_timing import DEMO_PACKAGES, apply_plan
+from scripts.seed_demo_epc_packages_timing import DEMO_PACKAGES, DemoSeedRefused, apply_plan
 from scripts.seed_demo_epc_schedule import apply_schedule
 from src.core.auth.models import UserRole
 from src.documents.adapters.persistence.models import DocumentORM
@@ -94,6 +95,14 @@ async def test_the_demo_schedule_is_approved_and_feeds_the_package_deadlines(tmp
                 }, [])
             await db.commit()
 
+        # Sin cronograma aprobado, el sembrado de plazos se niega: no se inventa el vínculo.
+        async with sessionmaker() as db:
+            with pytest.raises(DemoSeedRefused):
+                await apply_plan(
+                    db, tenant=scope.tenant, project=scope.project, confirmed_by=scope.author.user_id,
+                )
+            await db.rollback()
+
         # El cronograma: subido, aprobado y enlazado por los servicios de producción.
         async with sessionmaker() as db:
             cronograma = await apply_schedule(
@@ -121,7 +130,49 @@ async def test_the_demo_schedule_is_approved_and_feeds_the_package_deadlines(tmp
                 assert plazo is not None
                 assert plazo["required_on_site"] == item.required_on_site
                 assert plazo["need_activity_key"] == item.activity_key
+                assert plazo["need_activity_locator"].startswith("Sheet!")
                 # La fecha cuenta porque el vínculo apunta al cronograma aprobado vigente.
                 assert plazo["timing_confirmation_current"] is True
+        # Repetir el sembrado del cronograma no escribe nada: ya está aprobado el mismo.
+        async with sessionmaker() as db:
+            repetido = await apply_schedule(
+                db, tenant=scope.tenant, project=scope.project,
+                requested_by=scope.author.user_id, approved_by=aprobador.user_id,
+            )
+        assert repetido.get("already_approved") is True
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            for item in con_fecha:
+                paquete = await db.scalar(text(
+                    "SELECT id FROM procurement_packages WHERE tenant_id = :tenant"
+                    " AND project_id = :project AND reference = :reference"
+                ), {"tenant": scope.tenant, "project": scope.project, "reference": item.reference})
+                plazo = await repo.read_timing(paquete)
+                assert plazo is not None
+                assert plazo["required_on_site"] == item.required_on_site
+                assert plazo["timing_confirmation_current"] is True
+
+        # Y con un rol sujeto a RLS: todo va en una transacción, así que el `SET LOCAL` no se
+        # pierde y el contrato se ve. Con la versión que hacía varios `commit()`, aquí decía
+        # «el proyecto no tiene contrato».
+        probe_dsn = await _probe_role_from(sessionmaker)
+        probe = create_async_engine(probe_dsn.replace("postgresql://", "postgresql+asyncpg://", 1))
+        probe_maker = async_sessionmaker(probe, expire_on_commit=False)
+        try:
+            async with probe_maker() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                                 {"t": str(scope.tenant)})
+                rls = await apply_schedule(
+                    db, tenant=scope.tenant, project=scope.project,
+                    requested_by=scope.author.user_id, approved_by=aprobador.user_id,
+                )
+                assert rls.get("already_approved") is True
+        finally:
+            await probe.dispose()
     finally:
         await engine.dispose()
+
+
+async def _probe_role_from(sessionmaker) -> str:
+    async with sessionmaker() as db:
+        return await _probe_role(db)
