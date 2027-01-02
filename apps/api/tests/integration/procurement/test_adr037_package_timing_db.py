@@ -392,3 +392,59 @@ async def test_the_confirmation_expires_when_the_package_moves_node(tmp_path):
             assert back is not None and back["timing_confirmation_current"] is True
     finally:
         await engine.dispose()
+
+
+async def test_the_confirmation_expires_when_the_wbs_is_approved_again(tmp_path):
+    """La línea base también cuenta: una WBS nueva aprobada invalida el vínculo de la anterior."""
+
+    from tests.integration.product_control.approved_schedule_fixture import approved_schedule
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    _alembic("upgrade", "head")
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with sessionmaker() as db:
+            scope = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, scope)
+            node_id = nodes["2"]
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            package_id = uuid4()
+            await repo.create(package_id, {
+                "reference": "RV-WBS", "name": "Estructura metálica", "wbs_node_id": node_id,
+                "incoterm_code": None, "incoterm_place": None,
+            }, [])
+            baseline_id = (await repo.read_timing(package_id))["baseline_id"]
+            approved = await approved_schedule(
+                db, sessionmaker, tmp_path, tenant=scope.tenant, project=scope.project,
+                actor=scope.author.user_id, node=node_id, baseline=baseline_id,
+            )
+            assert await repo.save_timing(
+                package_id, expected_version=1, values=_values(package_id, approved["link_event_id"]),
+                steps=_steps(), actor_id=scope.author.user_id,
+                confirmed_at=datetime.now(UTC), confirmed_by=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            vigente = await repo.read_timing(package_id)
+            assert vigente is not None and vigente["timing_confirmation_current"] is True
+
+        # Se aprueba una WBS nueva del proyecto: el vínculo era de la línea base anterior.
+        async with sessionmaker() as db:
+            await _baseline_one(db, scope)
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            stale = await repo.read_timing(package_id)
+            assert stale is not None
+            assert stale["timing_confirmed_at"] is not None
+            assert stale["timing_confirmation_current"] is False
+            snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
+            row = {str(item["id"]): item for item in snapshot["packages"]}[str(package_id)]
+            assert row.get("timing_confirmation_current") is False
+    finally:
+        await engine.dispose()
