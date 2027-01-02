@@ -18,9 +18,10 @@ contenido es ficticio. Sin ``--confirm`` no escribe nada.
 
 Uso::
 
-    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+    cd apps/api
+    python -m scripts.seed_demo_epc_packages_timing \
         --tenant-id <UUID> --project-id <UUID> --dry-run
-    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+    python -m scripts.seed_demo_epc_packages_timing \
         --tenant-id <UUID> --project-id <UUID> --confirm
 
 Códigos de salida: 0 correcto (o simulación), 1 argumentos o datos inválidos, 2 el
@@ -264,9 +265,23 @@ UPDATE public.procurement_packages
        amount = :amount,
        amount_currency = :currency,
        route_order_evidence_origin = :order_origin,
-       route_order_evidence_ref = :order_reference
+       route_order_evidence_ref = :order_reference,
+       need_activity_link_event_id = :link_event,
+       need_activity_locator = :locator
  WHERE tenant_id = :tenant AND project_id = :project AND reference = :reference
-RETURNING id
+RETURNING id, wbs_node_id
+"""
+
+# El vínculo aprobado de ese nodo: lo crea el sembrado del cronograma con los servicios de
+# producción. Aquí sólo se lee; un evento escrito a mano no acredita nada.
+_APPROVED_LINKS = """
+SELECT le.event_id
+  FROM public.project_events le
+ WHERE le.tenant_id = :tenant AND le.project_id = :project
+   AND le.event_type = :link_event_type
+   AND le.source_revision_id IS NOT NULL
+   AND (le.payload->>'wbs_node_id')::uuid = :node
+ ORDER BY le.occurred_at DESC
 """
 
 _UPSERT_STAGE = """
@@ -321,8 +336,68 @@ def plan() -> list[dict[str, Any]]:
     ]
 
 
-async def apply_plan(session: Any, *, tenant: UUID, project: UUID, confirmed_by: UUID) -> dict[str, Any]:
+async def _link_for_activity(
+    session: Any, *, tenant: UUID, project: UUID, node: UUID, activity: str, expected: date,
+) -> tuple[UUID, str]:
+    """El vínculo de ESE paquete, no el último del nodo.
+
+    Dos paquetes pueden colgar del mismo nodo, y entonces hay varios vínculos con la misma
+    línea base. Se elige el que resuelve a la actividad de la ficha y a su fecha, y se devuelve
+    también el localizador de la fila, que es lo que la pantalla necesita para confirmar.
+    """
+
     from sqlalchemy import text
+
+    from scripts.seed_demo_epc_schedule import _reader
+    from src.analysis.application.canonical_structured_wbs_links import EVENTS
+    from src.procurement.adapters.persistence.approved_need_date import (
+        ApprovedNeedDate,
+        resolve_linked_approved_need_date,
+    )
+
+    links = (
+        await session.execute(
+            text(_APPROVED_LINKS),
+            {"tenant": tenant, "project": project, "node": node, "link_event_type": EVENTS["schedule"]},
+        )
+    ).scalars().all()
+    if not links:
+        raise DemoSeedRefused(
+            "el paquete no tiene vínculo con un cronograma aprobado: ejecuta antes "
+            "scripts/seed_demo_epc_schedule.py"
+        )
+    reader = _reader()
+    for link in links:
+        result = await resolve_linked_approved_need_date(
+            session, reader=reader, tenant_id=tenant, project_id=project, wbs_node_id=node,
+            link_event_id=link, cutoff=datetime.now(UTC),
+        )
+        if isinstance(result, ApprovedNeedDate) and result.milestone_key == activity:
+            if result.value != expected:
+                raise DemoSeedRefused(
+                    f"el cronograma aprobado dice {result.value.isoformat()} para {activity} y la"
+                    f" ficha {expected.isoformat()}"
+                )
+            return link, result.row_locator
+    raise DemoSeedRefused(
+        f"ningún vínculo aprobado del nodo resuelve a la actividad {activity}: el cronograma no"
+        " tiene esa fila"
+    )
+
+
+async def apply_plan(
+    session: Any, *, tenant: UUID, project: UUID, confirmed_by: UUID,
+    linked_date: Any = None,
+) -> dict[str, Any]:
+    """Escribe el plazo de cada paquete sobre el vínculo aprobado del cronograma.
+
+    ``linked_date`` sólo existe para las pruebas: por defecto la fecha se resuelve con el mismo
+    servicio que usa la API, leyendo el documento aprobado.
+    """
+
+    from sqlalchemy import text
+
+    resolve_date = linked_date or _link_for_activity
 
     scope = {"tenant": tenant, "project": project}
     if not await session.scalar(
@@ -332,27 +407,49 @@ async def apply_plan(session: Any, *, tenant: UUID, project: UUID, confirmed_by:
     updated: list[str] = []
     stages = 0
     for item in DEMO_PACKAGES:
-        package_id = await session.scalar(
-            text(_UPDATE_PACKAGE),
-            {
-                **scope,
-                "reference": item.reference,
-                "required_on_site": item.required_on_site,
-                "confirmed_by": confirmed_by if item.confirmed_at else None,
-                "confirmed_at": (
-                    datetime.combine(item.confirmed_at, datetime.min.time(), tzinfo=UTC)
-                    if item.confirmed_at
-                    else None
+        # El plazo de este paquete sale del vínculo con el cronograma aprobado, no de un evento
+        # escrito a mano: si no hay vínculo, o la fecha no coincide con la ficha, se para.
+        link = locator = None
+        if item.activity_key is not None and item.required_on_site is not None:
+            node = await session.scalar(
+                text(
+                    "SELECT wbs_node_id FROM procurement_packages"
+                    " WHERE tenant_id = :tenant AND project_id = :project AND reference = :reference"
                 ),
-                "activity_key": item.activity_key,
-                "amount": item.amount,
-                "currency": item.currency,
-                "order_origin": item.order_origin,
-                "order_reference": item.order_reference,
-            },
-        )
-        if package_id is None:
+                {**scope, "reference": item.reference},
+            )
+            if node is None:
+                raise DemoSeedRefused(f"el paquete {item.reference} no existe en el proyecto")
+            link, locator = await resolve_date(
+                session, tenant=tenant, project=project, node=node,
+                activity=item.activity_key, expected=item.required_on_site,
+            )
+        row = (
+            await session.execute(
+                text(_UPDATE_PACKAGE),
+                {
+                    **scope,
+                    "reference": item.reference,
+                    "required_on_site": item.required_on_site,
+                    "confirmed_by": confirmed_by if item.confirmed_at else None,
+                    "confirmed_at": (
+                        datetime.combine(item.confirmed_at, datetime.min.time(), tzinfo=UTC)
+                        if item.confirmed_at
+                        else None
+                    ),
+                    "activity_key": item.activity_key,
+                    "amount": item.amount,
+                    "currency": item.currency,
+                    "order_origin": item.order_origin,
+                    "order_reference": item.order_reference,
+                    "link_event": link,
+                    "locator": locator,
+                },
+            )
+        ).one_or_none()
+        if row is None:
             raise DemoSeedRefused(f"el paquete {item.reference} no existe en el proyecto")
+        package_id = row.id
         for stage in item.stages:
             await session.execute(
                 text(_UPSERT_STAGE),
