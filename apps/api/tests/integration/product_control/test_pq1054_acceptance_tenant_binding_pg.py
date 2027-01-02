@@ -26,7 +26,7 @@ asyncpg = pytest.importorskip("asyncpg")
 _DSN = os.environ.get("C2PRO_MIGRATED_TEST_DSN")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires PostgreSQL *_test DSN"),
+    pytest.mark.skipif(not _DSN, reason="requires PostgreSQL *_test DSN (C2PRO_MIGRATED_TEST_DSN)"),
 ]
 
 _VERSIONS = Path(__file__).resolve().parents[3] / "alembic" / "versions"

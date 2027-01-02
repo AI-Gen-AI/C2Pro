@@ -28,7 +28,7 @@ from tests.integration.analysis.test_legacy_shared_reservations_pg import _seed
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires isolated migrated *_test database"),
+    pytest.mark.skipif(not _DSN, reason="requires isolated migrated *_test database (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

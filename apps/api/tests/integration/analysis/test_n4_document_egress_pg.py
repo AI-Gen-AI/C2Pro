@@ -30,7 +30,7 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.skipif(
         not os.environ.get("C2PRO_N4_SCRATCH_DSN"),
-        reason="requires disposable migrated PostgreSQL",
+        reason="requires disposable migrated PostgreSQL (C2PRO_N4_SCRATCH_DSN)",
     ),
 ]
 

@@ -15,7 +15,7 @@ from tests.integration.product_control.test_adr025_canonical_wbs_migrated_schema
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL"),
+    pytest.mark.skipif(not DSN, reason="requires migrated PostgreSQL (C2PRO_MIGRATED_TEST_DSN)"),
 ]
 
 

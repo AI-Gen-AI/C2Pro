@@ -43,7 +43,7 @@ from tests.support.document_egress_fakes import (
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

@@ -25,7 +25,7 @@ from tests.integration.analysis.test_n4_window_runner_pg import (
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires migrated disposable *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

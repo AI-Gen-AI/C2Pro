@@ -32,7 +32,7 @@ from tests.integration.analysis.test_n4_incremental_store_pg import (
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="scratch DB *_test required"),
+    pytest.mark.skipif(not _DSN, reason="scratch DB *_test required (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 

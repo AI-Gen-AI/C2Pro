@@ -23,7 +23,7 @@ asyncpg = pytest.importorskip("asyncpg")
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not SCRATCH_DSN, reason="requires disposable *_test scratch database"),
+    pytest.mark.skipif(not SCRATCH_DSN, reason="requires disposable *_test scratch database (C2PRO_MIGRATION_SCRATCH_DSN)"),
 ]
 
 _ROLE = "c2pro_hitl_finding_rls_probe"

@@ -43,7 +43,7 @@ from tests.integration.analysis.test_n4_incremental_store_pg import (
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL"),
+    pytest.mark.skipif(not _DSN, reason="requires disposable upgraded *_test PostgreSQL (C2PRO_N4_SCRATCH_DSN)"),
 ]
 _SOURCE = "Synthetic contractor obligation for unit and ledger verification."
 

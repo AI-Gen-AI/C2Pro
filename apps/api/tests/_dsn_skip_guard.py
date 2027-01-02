@@ -28,7 +28,14 @@ the code review of the workflow that sets it.
 
 Only skips whose reason names a ``*_DSN`` variable are affected. A skip for
 any other reason -- Docker unavailable, a missing optional package, a real
-model not installed -- is left exactly as it was.
+model not installed -- is left exactly as it was. ``C2PRO_REQUIRE_X_DSN=1`` is
+a flag that asks for a DSN, not a DSN, so naming it in a reason does not make
+the skip look database-gated.
+
+The reason naming its variable is what makes a skip visible here at all, so it
+is not left to discipline: ``tests/unit/scripts/test_dsn_skip_reasons.py``
+reads every skip in the tree and fails when a condition depends on a ``*_DSN``
+variable that its reason does not name.
 """
 
 from __future__ import annotations
@@ -46,7 +53,9 @@ SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
 # A DSN environment variable named in a skip reason: P0_SEC_ADMIN_DSN,
 # C2PRO_MIGRATION_SCRATCH_DSN, ... Deliberately not "any DSN": SENTRY_DSN is an
 # SDK configuration value, not a database, and no skip in this repo gates on it.
-_DSN_VARIABLE = re.compile(r"\b([A-Z][A-Z0-9_]*_DSN)\b")
+# ``C2PRO_REQUIRE_X_DSN=1`` asks for a DSN; it is not one, so a reason naming it
+# must not be read as a database dependency.
+_DSN_VARIABLE = re.compile(r"\b((?!C2PRO_REQUIRE_)[A-Z][A-Z0-9_]*_DSN)\b")
 
 _TRUE = {"1", "true", "yes", "on"}
 _REPORT = "report"

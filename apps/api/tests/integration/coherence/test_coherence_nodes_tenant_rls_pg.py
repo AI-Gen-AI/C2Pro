@@ -43,7 +43,7 @@ _PROBE_PASSWORD = uuid4().hex
 
 pytestmark = [
     pytest.mark.asyncio,
-    pytest.mark.skipif(not _DSN, reason="requires isolated migrated *_test database"),
+    pytest.mark.skipif(not _DSN, reason="requires isolated migrated *_test database (C2PRO_N4_SCRATCH_DSN)"),
 ]
 
 
