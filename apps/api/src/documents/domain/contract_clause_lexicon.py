@@ -62,6 +62,36 @@ CLAUSE_TYPE_TERMS: Mapping[str, Terms] = {
     },
 }
 
+# A clause that SETS the execution deadline ("el plazo de ejecución de las obras será de 18 meses") is a
+# DELIVERY clause even when it names a SCOPE word (#1131). One that only MENTIONS it ("durante todo el
+# plazo de ejecución, la adjudicataria deberá mantener...") is not: it keeps the fixed order. Spanish
+# only, written for folded text (lowercase, no accents).
+_DEADLINE_KINDS = r"(?:\s+(?:maximo|minimo|total|global|parcial|previsto|contractual))?"
+DEADLINE_PHRASE = (
+    rf"\bplazo{_DEADLINE_KINDS}\s+de\s+(?:ejecucion|entrega)\b"
+    r"|\bfecha(?:\s+(?:limite|maxima|prevista))?\s+de\s+finalizacion\b"
+)
+DEADLINE_QUANTITY = (
+    r"(?:\d+|una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|dieciocho|veinte"
+    r"|veinticuatro|treinta|sesenta|noventa)\s*(?:\(\s*\w+\s*\)\s*)?(?:dias?|semanas?|mes(?:es)?|anos?)\b"
+    r"|\b\d{1,2}\s+de\s+[a-z]+\s+de\s+\d{4}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b"
+)
+# Before a phrase that opens its sentence: numbering, a short heading and the article.
+DEADLINE_OPENING = r"(?:(?:clausula|articulo)\s+\w+\s*[.:)-]*\s*|[\d.]+[.)-]*\s*)?(?:plazos?\s*[.:-]\s*)?(?:el|la)?"
+# After it: a verb or a mark that gives the value.
+DEADLINE_STATEMENT = (
+    r"^(?:\s+de\s+(?:las?|los?)\s+\w+)?\s*[:(-]|\b(?:sera|es|queda|quedara|comenzara|empezara|contara|finaliza|finalizara)\b"
+    r"|\bse\s+(?:fija|establece|estima)\b"
+)
+# Verbs that give a deadline when the phrase does not open the sentence.
+DEADLINE_GIVEN_BY = r"\b(?:tendran?|tienen?|contaran?\s+con)\s+(?:un|el)$|\bse\s+(?:fija|establece|estima)\b[^,;]{0,60}$"
+WORKS_WITHIN_DEADLINE = (
+    rf"\bobras?\b[^.;]{{0,80}}\b(?:ejecut|realiz|termin|finaliz)[a-z]*\s+en\s+(?:un|el)\s+plazo"
+    rf"{_DEADLINE_KINDS}\s+de\s+(?:{DEADLINE_QUANTITY})"
+)
+# A heading ("Plazo de ejecución de las obras") has no verb; longer text needs one to set a deadline.
+DEADLINE_HEADING_MAX_WORDS = 6
+
 # Words that tell which role a percentage plays in a penalty clause. Both roles are read inside ONE
 # sentence that itself names a penalty (a PENALTY term above). A term claims only the nearest
 # percentage: a DAILY term may sit before or after its number ("0,1% diario", "tasa diaria del 0,1%"),

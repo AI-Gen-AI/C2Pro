@@ -17,6 +17,12 @@ from src.documents.domain.contract_clause_lexicon import (
     CAP_STOP_WORDS,
     CLAUSE_TYPE_ORDER,
     CLAUSE_TYPE_TERMS,
+    DEADLINE_GIVEN_BY,
+    DEADLINE_HEADING_MAX_WORDS,
+    DEADLINE_OPENING,
+    DEADLINE_PHRASE,
+    DEADLINE_QUANTITY,
+    DEADLINE_STATEMENT,
     DELAY_TERMS,
     OTHER_PERIOD_ADJECTIVES,
     OTHER_PERIOD_NOUNS,
@@ -35,6 +41,7 @@ from src.documents.domain.contract_clause_lexicon import (
     RATIO_DAILY_TERMS,
     SHARED_SUBJECT_CONJUNCTIONS,
     THRESHOLD_TERMS,
+    WORKS_WITHIN_DEADLINE,
     Terms,
 )
 
@@ -57,11 +64,48 @@ def _all_terms(terms: Terms) -> Iterable[str]:
         yield from language_terms
 
 
+def _matches_any(folded: str, terms: Terms) -> bool:
+    return any(_term_pattern(term).search(folded) for term in _all_terms(terms))
+
+
+def _sets_deadline(sentence: str, phrase: re.Match[str]) -> bool:
+    """The sentence gives the deadline a value or is its heading, rather than just mentioning it."""
+    before, after = sentence[: phrase.start()].strip(), sentence[phrase.end() :]
+    has_quantity = re.search(DEADLINE_QUANTITY, sentence) is not None
+    if re.fullmatch(DEADLINE_OPENING, before):
+        is_heading = len(after.split()) <= DEADLINE_HEADING_MAX_WORDS
+        return is_heading or has_quantity or re.search(DEADLINE_STATEMENT, after) is not None
+    return has_quantity and re.search(DEADLINE_GIVEN_BY, before) is not None
+
+
+def _deadline_is_the_subject(folded: str) -> bool:
+    """The first sentence about scope or deadline sets a deadline (#1131)."""
+    for raw in re.split(r"(?<!\d)[.;]\s+|\n\s*\n", folded):
+        sentence = " ".join(raw.split())
+        if re.match(r"(?:[\d.]+[.)-]*\s*)?(?:objeto|alcance)\b", sentence):
+            return False
+        if re.search(WORKS_WITHIN_DEADLINE, sentence):
+            return True
+        phrases = list(re.finditer(DEADLINE_PHRASE, sentence))
+        if phrases:
+            return any(_sets_deadline(sentence, phrase) for phrase in phrases)
+        if _matches_any(sentence, CLAUSE_TYPE_TERMS["SCOPE"]):
+            return False
+    return False
+
+
 def infer_clause_type_name(text: str) -> str | None:
-    """Name of the first clause type (in ``CLAUSE_TYPE_ORDER``) with a matching term, or None."""
+    """Name of the first clause type (in ``CLAUSE_TYPE_ORDER``) with a matching term, or None.
+
+    Before the SCOPE step, a clause that SETS the execution deadline is DELIVERY even if it names a SCOPE
+    word ("el plazo de ejecución de las obras será de 18 meses"); one that only mentions it ("durante todo
+    el plazo de ejecución...") follows the order (#1131). PENALTY/PAYMENT/WARRANTY are always tried first.
+    """
     folded = fold(text)
     for name in CLAUSE_TYPE_ORDER:
-        if any(_term_pattern(term).search(folded) for term in _all_terms(CLAUSE_TYPE_TERMS[name])):
+        if name == "SCOPE" and _deadline_is_the_subject(folded):
+            return "DELIVERY"
+        if _matches_any(folded, CLAUSE_TYPE_TERMS[name]):
             return name
     return None
 

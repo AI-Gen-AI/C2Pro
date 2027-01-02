@@ -287,8 +287,128 @@ def test_priority_order_is_penalty_payment_warranty_scope_delivery() -> None:
     assert _infer_contract_clause_type("Penalización y garantía de las obras") is ClauseType.PENALTY
     assert _infer_contract_clause_type("Pago de las obras") is ClauseType.PAYMENT
     assert _infer_contract_clause_type("Garantía de las obras") is ClauseType.WARRANTY
-    assert _infer_contract_clause_type("El plazo de ejecución de las obras") is ClauseType.SCOPE
+    # #1131: the clause's SUBJECT is the deadline, not the scope word it qualifies ("las obras"/"obras").
+    assert _infer_contract_clause_type("El plazo de ejecución de las obras") is ClauseType.DELIVERY
     assert _infer_contract_clause_type("El plazo de ejecución") is ClauseType.DELIVERY
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # #1131: "El plazo de ejecución de las obras será de 18 meses" (the reported example).
+        ("El plazo de ejecución de las obras será de 18 meses.", ClauseType.DELIVERY),
+        (
+            "PLAZO DE EJECUCIÓN DE LAS OBRAS: 18 meses desde el acta de replanteo.",
+            ClauseType.DELIVERY,
+        ),
+        ("El plazo de entrega de las obras será de 18 meses.", ClauseType.DELIVERY),
+        (
+            "Fecha de finalización de las obras: 31 de diciembre de 2027.",
+            ClauseType.DELIVERY,
+        ),
+    ],
+)
+def test_deadline_subject_wins_over_a_scope_word_in_the_same_clause(
+    text: str, expected: ClauseType
+) -> None:
+    assert _infer_contract_clause_type(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # The exception only applies once PENALTY/PAYMENT/WARRANTY have failed to match (#1131).
+        (
+            "Penalización por demora en el plazo de ejecución de las obras: 0,1% diario.",
+            ClauseType.PENALTY,
+        ),
+        (
+            "El pago se realizará al cumplirse el plazo de ejecución de las obras.",
+            ClauseType.PAYMENT,
+        ),
+        (
+            "Garantía. El plazo de ejecución de las obras no afecta al plazo de garantía.",
+            ClauseType.WARRANTY,
+        ),
+    ],
+)
+def test_deadline_subject_phrase_does_not_override_penalty_payment_or_warranty(
+    text: str, expected: ClauseType
+) -> None:
+    assert _infer_contract_clause_type(text) is expected
+
+
+# Public tender wording from the independent review of #1616 (excerpts).
+_QUALITY_DURING_TERM = (
+    "Durante todo el plazo de ejecución, la adjudicataria deberá mantener los niveles de calidad del "
+    "servicio objeto del contrato."
+)
+_STAFF_DURING_TERM = (
+    "Deberá mantener, durante todo el plazo de ejecución del contrato, a la plantilla inicial adscrita al "
+    "objeto del contrato."
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Las obras tendrán un plazo de ejecución de 18 meses.",
+        "El plazo total de ejecución de las obras será de 18 meses.",
+        "El plazo máximo de ejecución de las obras será de ocho (8) meses.",
+        "Se establece en dos meses (2) el plazo máximo de ejecución de las obras.",
+        "Las obras deberán ser ejecutadas en el plazo máximo de ocho (8) meses.",
+        "Plazo de ejecución de las obras",
+        "4.2 Plazo de ejecución de las obras: según el programa de trabajos aprobado por la dirección.",
+        "El plazo de ejecución de las\nobras será de 18 meses.",
+        "Plazo. La fecha de finalización de las obras será el 30 de junio de 2027.",
+    ],
+)
+def test_a_clause_that_sets_the_deadline_is_delivery(text: str) -> None:
+    assert _infer_contract_clause_type(text) is ClauseType.DELIVERY
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _QUALITY_DURING_TERM,
+        _STAFF_DURING_TERM,
+        "El contratista entregará la documentación de las obras antes de la fecha de finalización.",
+        "El plazo de ejecución no exime al contratista de conservar las obras en buen estado hasta su recepción.",
+        "Durante el plazo de ejecución de 18 meses el contratista mantendrá la señalización de las obras.",
+        "Objeto: ejecución de las obras, con un plazo de ejecución de 18 meses.",
+        "The works include temporary access.",
+        "The completion of the works is 30 June 2027.",
+    ],
+)
+def test_a_clause_that_only_mentions_the_deadline_stays_scope(text: str) -> None:
+    assert _infer_contract_clause_type(text) is ClauseType.SCOPE
+
+
+@pytest.mark.parametrize("text", [_QUALITY_DURING_TERM, _STAFF_DURING_TERM])
+def test_an_obligation_during_the_term_keeps_its_deliverables(text: str) -> None:
+    data = _data(text)
+    assert data["deliverables"]
+    assert "status" not in data
+
+
+def test_setting_a_deadline_does_not_stamp_a_status() -> None:
+    assert "status" not in _data("Las obras tendrán un plazo de ejecución de 18 meses.")
+
+
+def test_a_scope_clause_that_mentions_the_deadline_later_stays_scope() -> None:
+    text = "Objeto del contrato: ejecución de las obras de urbanización. El plazo de ejecución será de 18 meses."
+    assert _infer_contract_clause_type(text) is ClauseType.SCOPE
+
+
+def test_a_real_scope_clause_without_a_deadline_subject_stays_scope() -> None:
+    # No "plazo de ejecución"/"plazo de entrega"/"fecha de finalización" phrase: SCOPE is unaffected.
+    assert (
+        _infer_contract_clause_type(
+            "Objeto. El contratista ejecutará las obras de urbanización descritas en el proyecto."
+        )
+        is ClauseType.SCOPE
+    )
+    assert _infer_contract_clause_type("Alcance de las obras.") is ClauseType.SCOPE
 
 
 def test_spanish_delivery_clauses_do_not_become_at_risk() -> None:
