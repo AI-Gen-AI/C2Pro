@@ -38,13 +38,14 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { PackageTimingStepStage } from "./packageTimingStepStage";
-import type { ProcurementTimingOrigin } from "./procurementTimingOrigin";
 
 export interface PackageTimingStep {
   stage: PackageTimingStepStage;
-  /** @minimum 0 */
+  /**
+   * @minimum 0
+   * @maximum 3650
+   */
   calendar_days: number;
-  evidence_origin: ProcurementTimingOrigin;
   /**
    * @minLength 1
    * @maxLength 255

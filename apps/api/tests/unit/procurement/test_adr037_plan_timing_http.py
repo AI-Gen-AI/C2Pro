@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from src.procurement.adapters.http import package_plan_router as plan
 from src.procurement.adapters.persistence.approved_need_date import NeedDateMissing
@@ -59,7 +60,6 @@ async def test_saving_takes_the_date_from_the_approved_activity(monkeypatch):
     resolved = _resolved(baseline_id=current["baseline_id"])
     monkeypatch.setattr(plan, "resolve_linked_approved_need_date", AsyncMock(return_value=resolved))
     steps = [plan.PackageTimingStep(stage="fabrication", calendar_days=45,
-                                    evidence_origin=plan.ProcurementTimingOrigin.APPROVED_SOURCE,
                                     evidence_ref="contrato.pdf:3", predecessors=[])]
 
     result = await plan.save_package_timing(
@@ -70,6 +70,7 @@ async def test_saving_takes_the_date_from_the_approved_activity(monkeypatch):
     assert kwargs["values"]["required_on_site"] == APPROVED_START
     assert kwargs["values"]["need_activity_key"] == "ACT-1"
     assert kwargs["values"]["order_origin"] == "user_confirmed"
+    assert kwargs["steps"][0]["evidence_origin"] == "user_confirmed"
     assert kwargs["steps"][0]["stage"] == "fabrication"
     assert kwargs["steps"][0]["predecessors"] == []
     assert kwargs["expected_version"] == 1
@@ -165,3 +166,43 @@ async def test_nothing_to_confirm_when_no_timing_was_saved(monkeypatch):
 
     assert exc_info.value.status_code == 409
     resolve.assert_not_awaited()
+
+
+def _step(**over):
+    base = {"stage": "fabrication", "calendar_days": 10, "evidence_ref": "contrato.pdf:3"}
+    base.update(over)
+    return plan.PackageTimingStep(**base)
+
+
+@pytest.mark.parametrize("case", ["duplicada", "depende_de_si", "depende_de_fuera", "dias_de_mas", "referencia_vacia"])
+def test_what_the_database_would_reject_is_rejected_here_with_422(case):
+    """Las restricciones de la base no pueden llegar como un 500."""
+
+    # Cada caso se construye al pedirlo: si se construyeran todos de golpe, el primero que
+    # no valida tumbaría el resto antes de llegar a su comprobación.
+    build = {
+        "duplicada": lambda: [_step(), _step(calendar_days=5)],
+        "depende_de_si": lambda: [_step(predecessors=["fabrication"])],
+        "depende_de_fuera": lambda: [_step(predecessors=["transport"])],
+        "dias_de_mas": lambda: [_step(calendar_days=3651)],
+        "referencia_vacia": lambda: [_step(evidence_ref="   ")],
+    }[case]
+    with pytest.raises(ValidationError):
+        plan.SavePackageTiming(expected_version=0, link_event_id=uuid4(), steps=build())
+
+
+async def test_without_an_answer_about_the_order_no_order_evidence_is_signed(monkeypatch):
+    current = _row()
+    repo = _repo(current=current)
+    monkeypatch.setattr(plan, "resolve_linked_approved_need_date",
+                        AsyncMock(return_value=_resolved(baseline_id=current["baseline_id"])))
+    # Ninguna etapa dice de qué depende: el orden queda desconocido, no «confirmado».
+    steps = [_step(stage="fabrication"), _step(stage="transport")]
+
+    await plan.save_package_timing(current["id"], _body(steps=steps),
+                                   actor=SimpleNamespace(id=uuid4()), repo=repo, reader=object())
+
+    kwargs = repo.save_timing.await_args.kwargs
+    assert kwargs["values"]["order_origin"] is None
+    assert kwargs["values"]["order_ref"] is None
+    assert all(step["predecessors"] is None for step in kwargs["steps"])

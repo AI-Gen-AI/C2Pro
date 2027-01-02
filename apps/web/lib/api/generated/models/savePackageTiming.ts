@@ -38,13 +38,10 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { PackageTimingStep } from "./packageTimingStep";
-import type { ProcurementTimingOrigin } from "./procurementTimingOrigin";
 
 export interface SavePackageTiming {
   /** @minimum 0 */
   expected_version: number;
   link_event_id: string;
   steps?: PackageTimingStep[];
-  order_evidence_origin?: ProcurementTimingOrigin | null;
-  order_evidence_ref?: string | null;
 }

@@ -68,6 +68,17 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
   );
 }
 
+async function answerOrder(user: ReturnType<typeof userEvent.setup>) {
+  for (const label of [
+    "Depende de Fabricación",
+    "Depende de Transporte",
+    "Depende de Inspección o FAT",
+    "Depende de Aduana",
+  ]) {
+    await user.selectOptions(screen.getByLabelText(label), "adjudicacion");
+  }
+}
+
 async function fillReferences(user: ReturnType<typeof userEvent.setup>) {
   for (const label of [
     "Referencia de Fabricación",
@@ -123,6 +134,7 @@ describe("Plazo del paquete", () => {
       LINK,
     );
     await fillReferences(user);
+    await answerOrder(user);
     await user.click(screen.getByRole("button", { name: "Guardar el plazo" }));
 
     await waitFor(() => expect(save).toHaveBeenCalled());
@@ -138,6 +150,7 @@ describe("Plazo del paquete", () => {
       "customs",
     ]);
     expect(body.steps[0].evidence_ref).toBe("No aplica");
+    expect(body.steps[0].predecessors).toEqual([]);
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
@@ -165,6 +178,7 @@ describe("Plazo del paquete", () => {
       LINK,
     );
     await fillReferences(user);
+    await answerOrder(user);
     await user.click(screen.getByRole("button", { name: "Guardar el plazo" }));
 
     expect(
@@ -202,4 +216,84 @@ describe("Plazo del paquete", () => {
     expect(await screen.findByText(/Plazo confirmado/)).toBeVisible();
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
+
+
+  it("no deja guardar mientras no se haya respondido de qué depende cada etapa", async () => {
+    read.mockResolvedValue(timing());
+    const { user } = mount();
+
+    await open(user);
+    await screen.findByText(/Sin fecha confirmada/);
+    await user.selectOptions(
+      screen.getByLabelText("Actividad aprobada que fija la fecha"),
+      LINK,
+    );
+    await fillReferences(user);
+
+    expect(
+      await screen.findByText(/Dinos de qué depende cada etapa/),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Guardar el plazo" })).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("un orden sin responder sigue sin responder al abrir y guardar", async () => {
+    read.mockResolvedValue(
+      timing({
+        version: 1,
+        required_on_site: "2027-03-15",
+        link_event_id: LINK,
+        steps: [
+          {
+            stage: "fabrication",
+            calendar_days: 45,
+            evidence_origin: "user_confirmed",
+            evidence_ref: "contrato.pdf:3",
+            predecessors: null,
+          },
+        ],
+      }),
+    );
+    const { user } = mount();
+
+    await open(user);
+    expect(await screen.findByLabelText("Depende de Fabricación")).toHaveValue(
+      "sin-responder",
+    );
+  });
+
+  it("no confirma mientras haya cambios sin guardar", async () => {
+    read.mockResolvedValue(
+      timing({
+        version: 1,
+        required_on_site: "2027-03-15",
+        link_event_id: LINK,
+        steps: [
+          {
+            stage: "fabrication",
+            calendar_days: 45,
+            evidence_origin: "user_confirmed",
+            evidence_ref: "contrato.pdf:3",
+            predecessors: [],
+          },
+        ],
+      }),
+    );
+    const { user } = mount();
+
+    await open(user);
+    const confirmButton = await screen.findByRole("button", {
+      name: "Confirmar el plazo",
+    });
+    expect(confirmButton).toBeEnabled();
+
+    await user.clear(screen.getByLabelText("Días de Fabricación"));
+    await user.type(screen.getByLabelText("Días de Fabricación"), "50");
+
+    expect(
+      screen.getByRole("button", { name: "Confirmar el plazo" }),
+    ).toBeDisabled();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
 });

@@ -15019,10 +15019,9 @@ components:
           title: Stage
         calendar_days:
           type: integer
+          maximum: 3650.0
           minimum: 0.0
           title: Calendar Days
-        evidence_origin:
-          $ref: '#/components/schemas/ProcurementTimingOrigin'
         evidence_ref:
           type: string
           maxLength: 255
@@ -15045,7 +15044,6 @@ components:
       required:
       - stage
       - calendar_days
-      - evidence_origin
       - evidence_ref
       title: PackageTimingStep
     PackageTimingView:
@@ -17521,15 +17519,6 @@ components:
           type: array
           title: Steps
           default: []
-        order_evidence_origin:
-          anyOf:
-          - $ref: '#/components/schemas/ProcurementTimingOrigin'
-          - type: 'null'
-        order_evidence_ref:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Order Evidence Ref
       additionalProperties: false
       type: object
       required:

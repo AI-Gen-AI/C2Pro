@@ -33,7 +33,8 @@ type DraftStep = {
   days: string;
   origin: ProcurementTimingOrigin;
   reference: string;
-  predecessors: PackageTimingStepStage[];
+  // null es «no lo hemos preguntado todavía»: no se firma un orden que nadie ha dicho.
+  predecessors: PackageTimingStepStage[] | null;
 };
 
 type Draft = Record<PackageTimingStepStage, DraftStep>;
@@ -42,7 +43,7 @@ const EMPTY: DraftStep = {
   days: "0",
   origin: "c2pro_estimate",
   reference: "",
-  predecessors: [],
+  predecessors: null,
 };
 
 function emptyDraft(): Draft {
@@ -61,7 +62,7 @@ function draftFrom(steps: PackageTimingStep[]): Draft {
       days: String(step.calendar_days),
       origin: step.evidence_origin,
       reference: step.evidence_ref,
-      predecessors: step.predecessors ?? [],
+      predecessors: step.predecessors ?? null,
     };
   }
   return draft;
@@ -100,6 +101,7 @@ export function ProcurementPackageTiming({
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [linkEventId, setLinkEventId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
 
   const timing = useQuery({
     queryKey: ["procurement-timing", cacheScope, projectId, packageId],
@@ -121,6 +123,7 @@ export function ProcurementPackageTiming({
     if (version === undefined) return;
     setDraft(draftFrom(timing.data?.steps ?? []));
     setLinkEventId(timing.data?.link_event_id ?? "");
+    setDirty(false);
   }, [version, timing.data]);
 
   const save = useMutation({
@@ -141,6 +144,7 @@ export function ProcurementPackageTiming({
       );
     },
     onSuccess: async () => {
+      setDirty(false);
       setMessage("Plazo guardado, sin confirmar.");
       await refresh();
       await timing.refetch();
@@ -176,10 +180,24 @@ export function ProcurementPackageTiming({
     predecessors: draft[stage].predecessors,
   }));
   const missingReference = steps.find((step) => !step.evidence_ref);
+  const missingOrder = steps.some((step) => step.predecessors === null);
   const busy = save.isPending || confirm.isPending;
 
   function update(stage: PackageTimingStepStage, patch: Partial<DraftStep>) {
+    setDirty(true);
     setDraft((current) => ({ ...current, [stage]: { ...current[stage], ...patch } }));
+  }
+
+  function orderValue(step: DraftStep): string {
+    if (step.predecessors === null) return "sin-responder";
+    return step.predecessors.length ? step.predecessors[0] : "adjudicacion";
+  }
+
+  function setOrder(stage: PackageTimingStepStage, value: string) {
+    update(stage, {
+      predecessors:
+        value === "sin-responder" ? null : value === "adjudicacion" ? [] : [value as PackageTimingStepStage],
+    });
   }
 
   const onSite = formatDate(timing.data?.required_on_site);
@@ -238,7 +256,7 @@ export function ProcurementPackageTiming({
             className="space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!linkEventId || missingReference) return;
+              if (!linkEventId || missingReference || missingOrder) return;
               save.mutate(steps);
             }}
           >
@@ -251,7 +269,10 @@ export function ProcurementPackageTiming({
                 className="block max-w-full rounded-md border bg-background p-2"
                 value={linkEventId}
                 disabled={busy}
-                onChange={(event) => setLinkEventId(event.target.value)}
+                onChange={(event) => {
+                  setDirty(true);
+                  setLinkEventId(event.target.value);
+                }}
               >
                 <option value="">Selecciona una actividad del cronograma</option>
                 {options.map((item) => (
@@ -272,6 +293,7 @@ export function ProcurementPackageTiming({
                 <tr>
                   <th scope="col">Etapa</th>
                   <th scope="col">Días</th>
+                  <th scope="col">Depende de</th>
                   <th scope="col">Evidencia</th>
                   <th scope="col">Referencia</th>
                 </tr>
@@ -292,6 +314,23 @@ export function ProcurementPackageTiming({
                         disabled={busy}
                         onChange={(event) => update(stage, { days: event.target.value })}
                       />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <select
+                        className="rounded-md border bg-background p-1"
+                        aria-label={`Depende de ${label}`}
+                        value={orderValue(draft[stage])}
+                        disabled={busy}
+                        onChange={(event) => setOrder(stage, event.target.value)}
+                      >
+                        <option value="sin-responder">Sin responder</option>
+                        <option value="adjudicacion">Arranca en la adjudicación</option>
+                        {STAGES.filter((other) => other.stage !== stage).map((other) => (
+                          <option key={other.stage} value={other.stage}>
+                            Después de {other.label.toLowerCase()}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="py-1 pr-2">
                       <select
@@ -328,13 +367,16 @@ export function ProcurementPackageTiming({
             </table>
 
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy || !linkEventId || Boolean(missingReference)}>
+              <Button
+                type="submit"
+                disabled={busy || !linkEventId || Boolean(missingReference) || missingOrder}
+              >
                 Guardar el plazo
               </Button>
               <Button
                 type="button"
                 variant="secondary"
-                disabled={busy || timing.data.confirmed}
+                disabled={busy || timing.data.confirmed || timing.data.version === 0 || dirty}
                 onClick={() => confirm.mutate()}
               >
                 Confirmar el plazo
@@ -348,6 +390,17 @@ export function ProcurementPackageTiming({
             {missingReference ? (
               <p className="text-xs text-muted-foreground">
                 Cada etapa necesita su referencia; escribe «No aplica» si no la tiene.
+              </p>
+            ) : null}
+            {missingOrder ? (
+              <p className="text-xs text-muted-foreground">
+                Dinos de qué depende cada etapa. Si arranca en la adjudicación, elígela;
+                mientras no lo digas, el plazo no se puede calcular bien.
+              </p>
+            ) : null}
+            {dirty && !missingReference && !missingOrder ? (
+              <p className="text-xs text-muted-foreground">
+                Hay cambios sin guardar: guarda antes de confirmar.
               </p>
             ) : null}
           </form>

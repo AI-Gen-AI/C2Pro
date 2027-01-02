@@ -545,10 +545,11 @@ async def preview_need_date(
 
 class PackageTimingStep(_Strict):
     stage: Literal["fabrication", "transport", "inspection_or_fat", "customs"]
-    calendar_days: int = Field(ge=0)
-    evidence_origin: ProcurementTimingOrigin
-    evidence_ref: str = Field(min_length=1, max_length=255)
-    # Vacío es «arranca en la adjudicación»; None es «orden desconocido» (ADR-037 D4).
+    # Un plazo de obra por etapa por encima de diez años no es un dato: es un error de tecleo.
+    calendar_days: int = Field(ge=0, le=3650)
+    # Se recorta antes de validar: la base exige el valor sin espacios alrededor.
+    evidence_ref: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+    # None es «orden desconocido» (ADR-037 D4) y [] es «arranca en la adjudicación».
     predecessors: list[Literal["fabrication", "transport", "inspection_or_fat", "customs"]] | None = None
 
 
@@ -573,13 +574,19 @@ class SavePackageTiming(_Strict):
     # La fecha no viaja en el formulario: el servidor la resuelve desde este vínculo aprobado.
     link_event_id: UUID
     steps: list[PackageTimingStep] = []
-    order_evidence_origin: ProcurementTimingOrigin | None = None
-    order_evidence_ref: str | None = None
+    # La procedencia no la declara el cliente: lo que se escribe en este formulario es
+    # siempre `user_confirmed` (ADR-037 D4). Aquí solo se dice si el orden se ha respondido.
 
     @model_validator(mode="after")
-    def _order_evidence_together(self) -> SavePackageTiming:
-        if (self.order_evidence_origin is None) != (self.order_evidence_ref is None):
-            raise ValueError("el origen y la referencia de la evidencia del orden van juntos")
+    def _one_row_per_stage(self) -> SavePackageTiming:
+        stages = [step.stage for step in self.steps]
+        if len(stages) != len(set(stages)):
+            raise ValueError("cada etapa del recorrido aparece una sola vez")
+        for step in self.steps:
+            if step.predecessors and step.stage in step.predecessors:
+                raise ValueError(f"la etapa {step.stage} no puede depender de sí misma")
+            if step.predecessors and not set(step.predecessors) <= set(stages):
+                raise ValueError("una etapa depende de otra que no está en el recorrido")
         return self
 
 
@@ -651,25 +658,34 @@ def _stored_revision(
     )
 
 
+def _order_answered(steps: Sequence[PackageTimingStep]) -> bool:
+    """El orden está respondido cuando cada etapa dice de qué depende, aunque sea de nada."""
+
+    return bool(steps) and all(step.predecessors is not None for step in steps)
+
+
 def _timing_values(current: Mapping[str, Any], activity: ApprovedActivity, body: SavePackageTiming) -> dict[str, Any]:
-    # El orden lo confirma quien edita salvo que venga con evidencia de origen aprobado.
-    origin = body.order_evidence_origin or ProcurementTimingOrigin.USER_CONFIRMED
-    reference = body.order_evidence_ref or f"purchase-plan-timing:{current['id']}"
+    # Sin respuesta sobre el orden no se guarda evidencia de orden: el plan sabrá que no la hay.
+    answered = _order_answered(body.steps)
+    origin = ProcurementTimingOrigin.USER_CONFIRMED if answered else None
+    reference = f"purchase-plan-timing:{current['id']}" if answered else None
     return {
         "required_on_site": activity.approved_start,
         "need_activity_key": activity.activity_key,
         "need_activity_locator": activity.locator,
         "need_activity_link_event_id": activity.link_event_id,
-        "order_origin": origin.value, "order_ref": reference,
+        "order_origin": origin.value if origin is not None else None, "order_ref": reference,
     }
 
 
 def _timing_steps(body: SavePackageTiming) -> list[dict[str, Any]]:
+    # Lo que se teclea aquí lo confirma quien edita: nunca se marca como aprobado por la
+    # fuente ni por el proveedor, aunque el cliente lo pida.
     return [
         {
             "id": uuid4(), "stage": step.stage, "calendar_days": step.calendar_days,
-            "evidence_origin": step.evidence_origin.value, "evidence_ref": step.evidence_ref,
-            "predecessors": step.predecessors,
+            "evidence_origin": ProcurementTimingOrigin.USER_CONFIRMED.value,
+            "evidence_ref": step.evidence_ref, "predecessors": step.predecessors,
         }
         for step in body.steps
     ]
@@ -720,10 +736,13 @@ async def save_package_timing(
         values=_timing_values(current, activity, body), steps=_timing_steps(body), actor_id=actor.id,
     ):
         raise HTTPException(409, "La versión del plazo cambió mientras editabas")
-    await repo.db.commit()
+    # Se lee antes del commit: el tenant se fija con `SET LOCAL` y, al cerrar la transacción,
+    # la política RLS esconde la fila recién escrita y la respuesta saldría vacía.
     saved = await repo.read_timing(package_id)
     assert saved is not None
-    return _timing_view(saved)
+    view = _timing_view(saved)
+    await repo.db.commit()
+    return view
 
 
 @router.post("/packages/{package_id}/timing/confirm", response_model=PackageTimingView,
@@ -783,10 +802,11 @@ async def confirm_package_timing(
         actor_id=actor.id, confirmed_at=confirmed.confirmed_at, confirmed_by=confirmed.confirmed_by,
     ):
         raise HTTPException(409, "La versión del plazo cambió mientras confirmabas")
-    await repo.db.commit()
     saved = await repo.read_timing(package_id)
     assert saved is not None
-    return _timing_view(saved)
+    view = _timing_view(saved)
+    await repo.db.commit()
+    return view
 
 
 @router.post("/packages", status_code=status.HTTP_201_CREATED, response_model=ProcurementPackageView,

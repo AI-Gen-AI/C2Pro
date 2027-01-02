@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
@@ -134,3 +135,78 @@ async def test_the_saved_deadline_round_trips_and_a_stale_version_never_overwrit
             assert confirmed["timing_confirmed_at"] is not None
     finally:
         await engine.dispose()
+
+
+PROBE_ROLE = "c2pro_timing_probe"
+PROBE_PASSWORD = "probe-only-for-this-test"
+
+
+async def _probe_role(db) -> str:
+    """Un rol de conexión sin privilegios: con el superusuario, RLS no se aplica y no se prueba nada."""
+
+    await db.execute(text(f"DROP ROLE IF EXISTS {PROBE_ROLE}"))
+    await db.execute(text(f"CREATE ROLE {PROBE_ROLE} LOGIN PASSWORD '{PROBE_PASSWORD}'"))
+    await db.execute(text(
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON public.procurement_packages, "
+        f"public.procurement_package_route_steps, public.projects, public.wbs_baselines, "
+        f"public.wbs_baseline_nodes, public.users TO {PROBE_ROLE}"
+    ))
+    await db.commit()
+    return SCRATCH_DSN.replace("postgresql://postgres:postgres@", f"postgresql://{PROBE_ROLE}:{PROBE_PASSWORD}@")
+
+
+async def test_the_deadline_is_read_inside_the_transaction_because_rls_hides_it_after():
+    """El tenant se fija con `SET LOCAL`: al cerrar la transacción, RLS esconde la fila escrita.
+
+    Por eso las rutas leen antes del `commit`. Con el superusuario esto no se ve, así que la
+    prueba se conecta con un rol sin privilegios.
+    """
+
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    _alembic("upgrade", "head")
+    admin = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    admin_maker = async_sessionmaker(admin, expire_on_commit=False)
+    probe = None
+    link_event_id = uuid4()
+    try:
+        async with admin_maker() as db:
+            scope = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, scope)
+            node_id = next(iter(nodes.values()))
+            probe_dsn = await _probe_role(db)
+        probe = create_async_engine(probe_dsn.replace("postgresql://", "postgresql+asyncpg://", 1))
+        maker = async_sessionmaker(probe, expire_on_commit=False)
+
+        async with maker() as db:
+            await db.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                             {"t": str(scope.tenant)})
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            package_id = uuid4()
+            await repo.create(package_id, {
+                "reference": "RV-RLS", "name": "Estructura metálica", "wbs_node_id": node_id,
+                "incoterm_code": None, "incoterm_place": None,
+            }, [])
+            assert await repo.save_timing(
+                package_id, expected_version=1, values=_values(package_id, link_event_id),
+                steps=_steps(), actor_id=scope.author.user_id,
+            )
+            # Dentro de la transacción, con el tenant puesto, la fila se lee.
+            inside = await repo.read_timing(package_id)
+            assert inside is not None and inside["required_on_site"] == ON_SITE
+            await db.commit()
+            # Cerrada la transacción, el `SET LOCAL` se fue: sin tenant, RLS no deja ver nada.
+            assert await repo.read_timing(package_id) is None
+
+        # Y lo guardado está: lo ve quien vuelve a abrir con el tenant puesto.
+        async with maker() as db:
+            await db.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
+                             {"t": str(scope.tenant)})
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            stored = await repo.read_timing(package_id)
+            assert stored is not None
+            assert (stored["required_on_site"], stored["timing_version"]) == (ON_SITE, 2)
+    finally:
+        if probe is not None:
+            await probe.dispose()
+        await admin.dispose()
