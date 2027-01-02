@@ -123,6 +123,116 @@ Guardarraíles, para que nadie restaure encima de la base buena por error:
 - La base destino tiene que estar vacía de tablas, salvo `--force`.
 - `--no-owner` y `--clean` existen para casos concretos (clúster sin los roles
   originales, o rehacer una base de ensayo); no se usan por defecto.
+- **El destino necesita las extensiones que usa el origen.** El volcado crea
+  `vector` (pgvector) y `pg_stat_statements`, y `pg_restore` va con
+  `--exit-on-error`: sin esos módulos la restauración se para. La imagen del
+  servicio de copias es `postgres:18-bookworm`, que **no** trae pgvector; para
+  restaurar hace falta una imagen que sí lo traiga
+  (`pgvector/pgvector:0.8.7-pg18-bookworm`) o instalar la extensión en el
+  destino.
+- **Los roles del origen no viajan en el volcado.** Lleva dueños y ACL, pero no
+  crea roles: en la copia del piloto el que falta en un clúster nuevo es
+  `c2pro_admin_ops`, y sin él `pg_restore` se para con
+  `role "c2pro_admin_ops" does not exist` aunque la restauración vaya en una sola
+  transacción. Dos salidas: `--no-owner` (que en `restore.sh` implica también
+  `--no-privileges`, y por tanto pierde dueños y privilegios) o crear los roles
+  sin acceso y repetir.
+
+## Qué no cubre esta copia: los documentos
+
+El volcado es de la base. Los ficheros de los documentos viven en el bucket R2
+`c2pro-documents` (`apps/api/src/config.py:253-259`), que no entra en la copia.
+Sin esos objetos, una restauración deja la base con documentos cuyos bytes no
+existen: cualquier lectura, reproceso o descarga falla, y el fallo aparece
+tarde, cuando alguien abre el documento.
+
+Qué hay en ese bucket, y qué condiciones hay que cumplir para copiarlo sin parar
+la aplicación:
+
+- Cada revisión vive en una clave inmutable direccionada por el SHA-256 de su
+  contenido (`apps/api/src/documents/domain/storage_keys.py:1-13`):
+  `tenants/{tenant}/projects/{project}/documents/{document}/revisions/{sha256}{ext}`.
+  Una revisión nueva no sobrescribe, mueve ni borra la anterior; los documentos
+  anteriores a las revisiones conservan su clave heredada `{id}{ext}`.
+- La copia incremental **no** se decide comparando los ficheros: `age` produce
+  bytes distintos cada vez que cifra el mismo original. Se decide por el
+  manifiesto: qué huella del original ya está copiada y cuál no.
+
+Que la clave lleve la huella no basta para copiar sin parar la aplicación. Para
+eso hacen falta estas condiciones:
+
+- Copiar los objetos **después** de cerrar el volcado, para que todo lo que ese
+  volcado referencia ya esté subido cuando se copie.
+- No dar la copia por buena hasta encontrar en el destino **todos** los objetos
+  que el volcado referencia. En destino se comprueban la presencia, el tamaño y
+  el SHA-256 del fichero **cifrado**; el SHA-256 del **original** se comprueba al
+  leerlo, antes de cifrar, y otra vez al restaurar, después de descifrar. Si falta
+  uno, la copia falla y se avisa; no se da por hecha a medias.
+- Tratar aparte las claves heredadas `{id}{ext}` y los borrados ocurridos entre el
+  volcado y la copia: si falta un objeto o su huella no coincide, la copia falla y
+  se avisa. Que la clave heredada se pueda sobrescribir no lo impide el nombre,
+  pero la aplicación ya no escribe en esas claves (ver más abajo), así que a
+  efectos de la copia son objetos que sólo hay que leer.
+
+**R2 no ofrece versionado de bucket.** La tabla de compatibilidad de la API S3 de
+Cloudflare marca `PutBucketVersioning` y `GetBucketVersioning` como no
+implementadas, y las notas de versión no lo anuncian (consultado el 2 de enero de
+2027: <https://developers.cloudflare.com/r2/api/s3/api/> y
+<https://developers.cloudflare.com/r2/platform/release-notes/>). Cualquier diseño
+que se apoye en versiones o en un `versionId` no se puede ejecutar en R2: no se
+puede activar, no hay `versionId` que anotar y no protege de un borrado ni de una
+sobrescritura.
+
+Requisitos de la solución futura. No está hecha: el diseño vive en su propio
+issue (#1619) y nada de esto se considera operativo sin evidencia de recuperación
+y una estimación de coste aprobada.
+
+1. **El manifiesto guarda dos huellas por objeto**: la del original, calculada
+   al leerlo y **antes** de cifrarlo, y la del fichero cifrado que se sube, con
+   su tamaño. La lista de objetos es la **unión, sin repetidos**, de todos los
+   `document_revisions.blob_key` y de los `documents.storage_url` del volcado:
+   `storage_url` solo apunta a la revisión vigente (`storage_keys.py:10-11`,
+   «never read as history»), y las anteriores solo están en
+   `document_revisions`. Cada una de esas claves queda asociada a su entrada; si
+   falta una sola, la copia falla y se avisa.
+2. **Cada objeto se cifra antes de subirlo**, con la clave privada fuera de
+   Cloudflare y de Railway (`age` por objeto). Las dos opciones no son
+   equivalentes: con cifrado del lado del servidor la clave la tiene Cloudflare y
+   puede leer el contenido, que es justo lo que se quiere evitar. Qué protege y
+   qué no: esto protege **la copia**; los originales de `c2pro-documents` no
+   llevan ese cifrado, así que el original sigue dependiendo del control de
+   acceso del bucket y de sus credenciales.
+3. **Qué se comprueba y dónde.** En el destino está el objeto cifrado, así que su
+   huella no es la del documento. Al copiar se comprueba que el objeto cifrado
+   llegó entero (presencia, tamaño y SHA-256 del cifrado) y que la huella del
+   original coincide con la esperada. La prueba completa es al restaurar: se
+   descifra y se comprueba la huella del original. Por eso el ensayo de
+   recuperación es obligatorio y no un extra.
+
+   **De dónde sale la huella esperada**, siempre leída del mismo volcado y en
+   este orden:
+
+   - si hay fila en `document_revisions` con esa `blob_key`, su `blob_hash`
+     (`reupload_document_use_case.py:88-113` crea esa fila con la clave
+     heredada);
+   - si no la hay y `storage_url` es la clave heredada, `documents.file_hash`;
+   - si `file_hash` es nulo (la columna llegó en `20260406_0001`), **no hay
+     huella previa**: se anota la observada al copiar y se marca «sin huella
+     previa». Eso acredita que la copia no cambia desde entonces, no que el
+     original fuera el que se subió. Esos casos se cuentan y se declaran aparte;
+     no pasan por verificados.
+
+   «Calculada al copiar» no sirve como huella esperada: se compararía consigo
+   misma.
+4. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
+   limitado al bucket de copias.
+
+Las claves nuevas ya llevan el SHA-256 del contenido en el nombre, así que ese
+diseño puede partir de clave y huella, sin versiones. Las claves heredadas
+`{id}{ext}` necesitan el tratamiento aparte del punto 3: la aplicación ya no
+escribe en ellas (`storage_keys.py:13-14`; `upload_file` no tiene llamadas en
+`apps/api/src`), así que no se sobrescriben aunque el nombre lo permitiría.
+
 
 ## Ensayo local (evidencia)
 
@@ -239,7 +349,11 @@ privados.
 - **Cifrado en origen con age.** R2 no ve el contenido en claro y la clave
   privada nunca está en Railway. No se usa cifrado del lado del servidor de R2
   porque no añade nada sobre esto.
-- **El volcado incluye dueños y privilegios** tal cual están en el origen. Para
-  restaurar en un clúster sin esos roles hace falta `--no-owner`.
+- **El volcado incluye dueños y privilegios** tal cual están en el origen, pero
+  no los roles. En un clúster sin ellos hay dos caminos: `--no-owner` (que
+  implica `--no-privileges`) o crear los roles vacíos y repetir la restauración.
+- **La copia es solo de la base.** Los ficheros de los documentos viven en el
+  bucket R2 `c2pro-documents` y no entran en el volcado: ver «Qué no cubre esta
+  copia».
 - **La base del piloto es Postgres de Railway.** Si el piloto pasa a Supabase
   gestionado, el script sigue valiendo cambiando solo `BACKUP_DATABASE_URL`.
