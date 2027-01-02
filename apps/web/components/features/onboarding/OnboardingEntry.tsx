@@ -52,9 +52,9 @@ export function OnboardingEntry({
 
       <ul aria-label="Lo que necesitas" className="space-y-2">
         {WHAT_YOU_NEED.map((item) => (
-          <li key={item.name} className="flex gap-2 text-sm">
-            <span className="shrink-0 font-medium">{item.name}</span>
-            <span className="text-muted-foreground">{item.detail}</span>
+          <li key={item.name} className="space-y-0.5 text-sm">
+            <span className="block font-medium">{item.name}</span>
+            <span className="block text-muted-foreground">{item.detail}</span>
           </li>
         ))}
       </ul>
