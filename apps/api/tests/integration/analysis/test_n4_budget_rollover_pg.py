@@ -211,7 +211,9 @@ def _probe_dsn() -> str:
     netloc = f"{_PROBE_ROLE}:{_PROBE_PASSWORD}@{parsed.hostname}"
     if parsed.port:
         netloc += f":{parsed.port}"
-    return urlunparse(parsed._replace(netloc=netloc))
+    # El motor asíncrono necesita el driver en el esquema; con `postgresql://` busca
+    # psycopg2, que no está en la imagen de CI.
+    return urlunparse(parsed._replace(scheme="postgresql+asyncpg", netloc=netloc))
 
 
 async def _probe_engine():
