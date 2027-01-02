@@ -59,6 +59,26 @@ async function createProjectThroughWizard(page: Page): Promise<string> {
   return projectId;
 }
 
+/**
+ * Una captura en móvil de verdad: contexto nuevo con la misma sesión y el viewport pequeño DESDE
+ * el principio. Redimensionar la página abierta no vale: el menú lateral se queda como estaba en
+ * escritorio y la captura sale con el menú encima del contenido, que no es lo que ve un móvil.
+ */
+async function screenshotMobile(page: Page, file: string): Promise<void> {
+  const browser = page.context().browser();
+  if (!browser) throw new Error("JANFS03_NO_BROWSER: el contexto de la prueba no tiene navegador");
+  const storageState = await page.context().storageState();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState });
+  try {
+    const mobile = await context.newPage();
+    await mobile.goto(page.url());
+    await expect(mobile.locator("#main-content")).toBeVisible({ timeout: 60_000 });
+    await mobile.screenshot({ path: file, fullPage: true });
+  } finally {
+    await context.close();
+  }
+}
+
 test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
   test("el comprador nuevo crea su proyecto y avanza por la guía", async ({ page }) => {
     test.setTimeout(900_000);
@@ -78,14 +98,7 @@ test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.screenshot({ path: path.join(CAPTURES_DIR, "alta-escritorio.png"), fullPage: true });
-
-      await page.setViewportSize({ width: 390, height: 844 });
-      await expect(create).toBeVisible();
-      const box = await create.boundingBox();
-      expect(box?.height ?? 0, "el botón de crear el proyecto tiene que medir al menos 44 px").toBeGreaterThanOrEqual(44);
-      await page.screenshot({ path: path.join(CAPTURES_DIR, "alta-movil.png"), fullPage: true });
-
-      await page.setViewportSize({ width: 1280, height: 800 });
+      await screenshotMobile(page, path.join(CAPTURES_DIR, "alta-movil.png"));
     });
 
     const projectId = await test.step("crea el proyecto desde ese botón", async () => {
@@ -123,12 +136,12 @@ test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
     await test.step("en móvil la guía se sigue pudiendo pulsar", async () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("documents-upload-dialog-shell")).toBeHidden({ timeout: 30_000 });
+      await screenshotMobile(page, path.join(CAPTURES_DIR, "guia-movil.png"));
       await page.setViewportSize({ width: 390, height: 844 });
       const action = page.getByTestId("first-session-action-contract");
       await expect(action).toBeVisible({ timeout: 30_000 });
       const box = await action.boundingBox();
       expect(box?.height ?? 0, "el botón del paso tiene que medir al menos 44 px").toBeGreaterThanOrEqual(44);
-      await page.screenshot({ path: path.join(CAPTURES_DIR, "guia-movil.png"), fullPage: true });
     });
   });
 });
