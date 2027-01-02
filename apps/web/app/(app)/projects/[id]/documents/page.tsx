@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Eye, FileText, ListRestart, Loader2, RefreshCw, Search, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { statusToToken } from '@/lib/ui/severity-tokens';
@@ -55,6 +55,13 @@ const LIFECYCLE_LABELS: Record<DocumentLifecycleStatus, string> = {
   needs_changes: 'Requiere cambios',
   failed_retryable: 'Análisis no completado',
   error: 'Error',
+};
+
+/** La guía de primera sesión enlaza con el tipo ya elegido: ?subir=contrato, cronograma o presupuesto. */
+const UPLOAD_PARAM_TYPES: Record<string, ApiDocumentType> = {
+  contrato: 'contract',
+  cronograma: 'schedule',
+  presupuesto: 'budget',
 };
 
 function processingFailureTitle(code?: string, detail?: string): string | undefined {
@@ -207,6 +214,19 @@ export default function ProjectDocumentsPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [retryingDocumentId, setRetryingDocumentId] = useState<string | null>(null);
   const [defaultUploadType, setDefaultUploadType] = useState<ApiDocumentType | null>(null);
+  // La guía de primera sesión llega con el tipo ya elegido (?subir=contrato): abre el diálogo de
+  // subida con ese tipo. El parámetro se retira de la URL para que cerrar el diálogo no lo reabra.
+  const searchParams = useSearchParams();
+  const uploadParam = searchParams.get('subir');
+  useEffect(() => {
+    if (!uploadParam) return;
+    const requestedType = UPLOAD_PARAM_TYPES[uploadParam];
+    if (requestedType) {
+      setDefaultUploadType(requestedType);
+      setUploadDialogOpen(true);
+    }
+    router.replace(`/projects/${projectId}/documents`, { scroll: false });
+  }, [uploadParam, projectId, router]);
   const [versionTarget, setVersionTarget] = useState<{ id: string; name: string } | null>(null);
   const [versionFile, setVersionFile] = useState<File | null>(null);
   const [isUploadingVersion, setIsUploadingVersion] = useState(false);

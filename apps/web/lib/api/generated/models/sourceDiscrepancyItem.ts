@@ -49,7 +49,7 @@ export interface SourceDiscrepancyItem {
   compared_values: SourceDiscrepancyItemComparedValues;
   /**
    * @minItems 2
-   * @maxItems 2
+   * @maxItems 3
    */
-  sources: [SourceDiscrepancyEvidence, SourceDiscrepancyEvidence];
+  sources: SourceDiscrepancyEvidence[];
 }

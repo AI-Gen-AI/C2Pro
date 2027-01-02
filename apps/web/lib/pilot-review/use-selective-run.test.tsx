@@ -45,6 +45,73 @@ describe("useSelectiveRun (selective_reviews[] per document and revision)", () =
     expect(result.current.pendingDecisions).toBe(sum);
   });
 
+  it("sin red la consulta queda pendiente sin buscar, y eso sigue siendo «sin lectura»", () => {
+    // React Query en pausa (sin red): `isPending` es true, `isFetching` false y `isLoading` false.
+    // Con `isLoading` la guía daba la lectura por hecha y podía completarse la primera sesión.
+    alertsMock.mockReturnValue({ data: undefined, isPending: true, isFetching: false, isLoading: false });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.selective).toBe(false);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("con datos leídos deja de estar pendiente", () => {
+    alertsMock.mockReturnValue({ data: { items: [] }, isPending: false, isFetching: false, isLoading: false });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("una consulta deshabilitada tampoco cuenta como leída", () => {
+    // Deshabilitada y en pausa comparten forma: `isPending` true, `isFetching` false, `isLoading`
+    // false. Las dos son «no hay lectura», que es lo que la guía necesita saber.
+    alertsMock.mockReturnValue({
+      data: undefined,
+      isPending: true,
+      isFetching: false,
+      isLoading: false,
+      isError: false,
+      fetchStatus: "idle",
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(true);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("un error inicial sin datos es un error, no una lista vacía", () => {
+    alertsMock.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isFetching: false,
+      isLoading: false,
+      isError: true,
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isError).toBe(true);
+    expect(result.current.selective).toBe(false);
+    expect(result.current.pendingDecisions).toBeNull();
+  });
+
+  it("con datos previos y el refresco caído hay lectura, pero marcada como error", () => {
+    // Aquí sí hay lectura (la anterior): deja de estar pendiente, y el error es lo que impide que
+    // la guía dé la revisión por hecha. Son dos hechos distintos y se exponen por separado.
+    alertsMock.mockReturnValue({
+      data: { items: [] },
+      isPending: false,
+      isFetching: false,
+      isLoading: false,
+      isError: true,
+    });
+    const { result } = renderHook(() => useSelectiveRun("p1"));
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isError).toBe(true);
+  });
+
   it("counts only findings that need a decision", () => {
     alertsMock.mockReturnValue({ data: b1List(8), isLoading: false });
     const { result } = renderHook(() => useSelectiveRun("p1"));
