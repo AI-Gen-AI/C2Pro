@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthenticatedPdfSource, PDF_STALL_TIMEOUT_MS, clearPdfCache } from "./AuthenticatedPdfSource";
+import { env } from "@/config/env";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = vi.hoisted(() => ({
@@ -9,6 +10,11 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock("@clerk/nextjs", () => ({ useAuth: () => auth }));
 vi.mock("@/config/env", () => ({ env: { API_BASE_URL: "/api" } }));
+
+const directBase = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock("@/lib/api/direct-backend", () => ({
+  resolveDirectBackendBaseUrl: directBase.resolve,
+}));
 
 const fetchPdf = vi.fn();
 const createUrl = vi.fn();
@@ -25,6 +31,7 @@ beforeEach(() => {
   revokeUrl.mockReset();
   vi.stubGlobal("fetch", fetchPdf);
   vi.stubGlobal("URL", Object.assign(class extends URL {}, {createObjectURL:createUrl, revokeObjectURL:revokeUrl}));
+  directBase.resolve.mockReset().mockResolvedValue("/api");
   useAuthStore.getState().setAuth({token:"initial",tenantId:"tenant-a"});
 });
 afterEach(() => {cleanup();clearPdfCache();useAuthStore.getState().clear();vi.unstubAllGlobals();});
@@ -159,6 +166,83 @@ describe("viewer-scoped authenticated PDF", () => {
     expect(createUrl).toHaveBeenCalledTimes(1);
     expect(revokeUrl).not.toHaveBeenCalled();
   });
+  it("reads the PDF straight from the backend when an absolute API base is known", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    render(viewer());
+    await screen.findByTestId("source");
+    expect(fetchPdf).toHaveBeenCalledTimes(1);
+    expect(fetchPdf.mock.calls[0][0]).toBe(
+      "https://api.pilot.example.com/api/v1/documents/synthetic/download?revision_id=r1",
+    );
+  });
+  it("falls back to the same-origin proxy when the backend refuses the direct call", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    fetchPdf
+      .mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); })
+      .mockImplementationOnce(async () => ({status:200, blob:async()=>new Blob(["%PDF-1.7 synthetic"],{type:"application/pdf"})}));
+    render(viewer());
+    await screen.findByTestId("source");
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(fetchPdf.mock.calls[0][0]).toBe(
+      "https://api.pilot.example.com/api/v1/documents/synthetic/download?revision_id=r1",
+    );
+    expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+    expect(createUrl).toHaveBeenCalledTimes(1);
+  });
+  it("no repite la petición al proxy cuando ya se usó como recuperación", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    fetchPdf
+      .mockImplementationOnce(async () => { throw new TypeError("Failed to fetch"); })
+      .mockImplementationOnce(async () => ({status:403}));
+    render(viewer());
+    await screen.findByRole("alert");
+    // Dos peticiones en total: la directa y un solo reintento por el proxy. Nunca tres.
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+  });
+
+  it("un error HTTP del destino directo reintenta una sola vez por el proxy", async () => {
+    directBase.resolve.mockResolvedValue("https://api.pilot.example.com/api/v1");
+    fetchPdf
+      .mockImplementationOnce(async () => ({status:403}))
+      .mockImplementationOnce(async () => ({status:200, blob:async()=>new Blob(["%PDF-1.7 synthetic"],{type:"application/pdf"})}));
+    render(viewer());
+    await screen.findByTestId("source");
+    expect(fetchPdf).toHaveBeenCalledTimes(2);
+    expect(fetchPdf.mock.calls[1][0]).toBe(new URL(url, window.location.origin).href);
+  });
+
+  it("con la API en otro origen y una respuesta distinta de 200 hace una sola petición", async () => {
+    // La API configurada es absoluta y de otro origen: la descarga no pasa por el proxy de Vercel,
+    // así que no hay destino alternativo al que reintentar. Un 500 se queda en un solo intento.
+    const external = "https://api.pilot.example.com/api/v1";
+    // El objeto de configuración es de solo lectura para el resto del código; aquí se cambia a
+    // propósito y se restaura al final de la prueba.
+    const mutableEnv = env as unknown as { API_BASE_URL: string };
+    const previous = mutableEnv.API_BASE_URL;
+    mutableEnv.API_BASE_URL = external;
+    directBase.resolve.mockResolvedValue(external);
+    const absolute = external + "/documents/synthetic/download?revision_id=r1";
+    fetchPdf.mockImplementationOnce(async () => ({status:500}));
+    try {
+      render(viewer(absolute));
+      await screen.findByRole("alert");
+      expect(fetchPdf).toHaveBeenCalledTimes(1);
+      expect(fetchPdf.mock.calls[0][0]).toBe(absolute);
+    } finally {
+      mutableEnv.API_BASE_URL = previous;
+    }
+  });
+
+  it("sin destino alternativo no duplica la petición", async () => {
+    // Sin base absoluta no hay destino directo: una sola petición, y un error HTTP no se reintenta.
+    directBase.resolve.mockResolvedValue("/api");
+    fetchPdf.mockImplementationOnce(async () => ({status:403}));
+    render(viewer());
+    await screen.findByRole("alert");
+    expect(fetchPdf).toHaveBeenCalledTimes(1);
+  });
+
   it("F6: clearPdfCache (project change) revokes the object URL and the next view downloads again", async () => {
     const view = render(viewer());
     await screen.findByTestId("source");
