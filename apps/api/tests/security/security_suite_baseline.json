@@ -1,138 +1,205 @@
 {
-  "schema": 1,
-  "note": "Failures that already reproduce on integration/journey-v1 when the whole tests/security directory entered the PR gate (2027-01-02). Every entry is a defect someone still has to fix, not a permission to ignore it: the gate prints all of them in the check summary, and any failure NOT listed here blocks the PR. Remove an entry as soon as its test goes green -- security_suite_gate.py reports stale entries every run.",
+  "schema": 2,
+  "note": "Failures that already reproduce on integration/journey-v1 when the whole tests/security directory entered the PR gate (2027-01-02), plus the skips that were already there. Each entry documents one specific failure: its phase and the signature of its failure line, so a different failure on the same test blocks instead of inheriting the exemption. Every entry is a defect someone still has to fix, not a permission to ignore it. Re-record with scripts/record_security_suite_baseline.py; it keeps the written reasons, refuses to add a new failure without --accept-new, and drops entries that no longer fail.",
   "entries": [
     {
       "test": "tests/security/test_jwt_validation.py::test_protected_endpoint_with_jwt_for_non_existent_tenant",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "El endpoint protegido responde 401 con 'Invalid tenant' y la prueba sigue esperando 'Invalid authentication context'. Deriva entre la expectativa y el mensaje real de src/core/auth/dependencies.py:295 (tenant_not_found).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_delete_blocked_cross_tenant",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_insert_with_wrong_tenant_rejected",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_select_isolation",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_update_blocked_cross_tenant",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_admin_mode_when_no_tenant_context",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_delete_blocked_cross_tenant",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_insert_with_wrong_tenant_rejected",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_select_isolation",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_update_blocked_cross_tenant",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_rls_is_enabled_on_project_state_tables",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_rls_policies_exist_on_project_state_tables",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_001_all_task_1491_tables_have_rls_enabled",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_002_all_task_1491_tables_have_policies",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_003_no_coalesce_in_task_1491_policies",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_004_procurement_budget_items_has_project_id",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_005_extractions_has_project_id",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_006_force_rls_on_task_1491_tables",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_007_no_orphaned_tables_in_system",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_008_all_policies_use_fail_closed_pattern",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_009_policy_naming_convention",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_010_project_id_indexes_exist",
+      "phase": "",
+      "signature": "",
+      "detail": "",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     }
-  ]
+  ],
+  "skips": []
 }
