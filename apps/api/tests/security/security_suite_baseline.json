@@ -1,5 +1,343 @@
 {
-  "schema": 1,
-  "note": "Failures that already reproduce on integration/journey-v1 when the whole tests/security directory entered the PR gate (2027-01-02). Every entry is a defect someone still has to fix, not a permission to ignore it: the gate prints all of them in the check summary, and any failure NOT listed here blocks the PR. Remove an entry as soon as its test goes green -- security_suite_gate.py reports stale entries every run. Empty since 2027-01-02: the 22 entries recorded when the gate opened are fixed in this branch (project_state fixture, 5432 -> test database in test_rls_task_1491, and the jwt detail the endpoint really answers).",
-  "entries": []
+  "schema": 2,
+  "note": "Failures that already reproduce on integration/journey-v1 when the whole tests/security directory entered the PR gate (2027-01-02), plus the skips that were already there. On this branch the failure list is empty: the 22 entries this gate found are fixed here, and a failure that comes back blocks as a new one. Each skip keeps the written why that justifies it; a skip that is not listed, or whose reason changed, blocks. Re-record with scripts/record_security_suite_baseline.py, which keeps the written reasons and refuses to add a new failure or skip without --accept-new.",
+  "entries": [],
+  "skips": [
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25RuntimePrincipalExactContract::test_live_catalog_rules_if_available",
+      "phase": "call",
+      "detail": "Skipped: ADMIN_OPS_DATABASE_URL not configured locally.",
+      "why": "La variable no existe en este carril; la prueba de operaciones de administracion corre donde si esta configurada."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25RuntimePrincipalExactContract::test_live_target_effective_acl_if_available",
+      "phase": "call",
+      "detail": "Skipped: ADMIN_OPS_DATABASE_URL not configured locally.",
+      "why": "La variable no existe en este carril; la prueba de operaciones de administracion corre donde si esta configurada."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25TenantIsolation::test_app_cannot_cross_tenant_list",
+      "phase": "call",
+      "detail": "Skipped: Test DB uses owner role bypassing RLS",
+      "why": "La base de pruebas compartida conecta como propietario, que se salta RLS por definicion: la comprobacion real la hacen los modulos que usan una base migrada con rol sin privilegios."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25TenantIsolation::test_app_cannot_cross_tenant_retry",
+      "phase": "call",
+      "detail": "Skipped: Test DB uses owner role bypassing RLS",
+      "why": "La base de pruebas compartida conecta como propietario, que se salta RLS por definicion: la comprobacion real la hacen los modulos que usan una base migrada con rol sin privilegios."
+    },
+    {
+      "test": "tests/security/test_document_artifacts_rls.py::test_document_artifacts_cross_tenant_isolation",
+      "phase": "call",
+      "detail": "tests/security/test_document_artifacts_rls.py:85: in test_document_artifacts_cross_tenant_isolation pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_document_revisions_rls.py::test_cross_tenant_isolation_document_revisions",
+      "phase": "call",
+      "detail": "tests/security/test_document_revisions_rls.py:134: in test_cross_tenant_isolation_document_revisions pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_clerk_bootstrap_lookup_works_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_clerk_bootstrap_policy_denies_fallback_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_register_and_login_work_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_checkpoint_rls_remains_enabled_without_policies",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[DELETE FROM public.checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[DELETE FROM public.checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.category_centroids(category) VALUES ('poison')-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.category_centroids(category) VALUES ('poison')-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.checkpoints(thread_id,checkpoint_id,checkpoint) VALUES ('t','c','{}'::jsonb)-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.checkpoints(thread_id,checkpoint_id,checkpoint) VALUES ('t','c','{}'::jsonb)-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.evidence_claims(tenant_id,project_id) VALUES (gen_random_uuid(),gen_random_uuid())-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.evidence_claims(tenant_id,project_id) VALUES (gen_random_uuid(),gen_random_uuid())-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[TRUNCATE public.checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[TRUNCATE public.checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[UPDATE public.checkpoints SET type='x'-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[UPDATE public.checkpoints SET type='x'-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_read_document_revisions[anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_read_document_revisions[authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[category_centroids-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[category_centroids-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_blobs-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_blobs-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_migrations-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_migrations-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_writes-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_writes-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_claims-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_claims-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_extraction_events-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_extraction_events-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_06-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_06-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_07-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_07-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_08-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_08-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_default-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_default-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_new_objects_do_not_inherit_external_grants",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_no_external_table_grants_remain",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_service_role_grants_are_preserved",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_snapshot_leaves_have_rls_and_no_inherited_fail_open_policy",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_project_events_rls.py::test_cross_tenant_isolation_project_events",
+      "phase": "call",
+      "detail": "tests/security/test_project_events_rls.py:78: in test_cross_tenant_isolation_project_events pytest.xfail(\"test role is superuser; RLS enforced under non-superuser app role in prod.\") E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_project_snapshots_rls.py::test_cross_tenant_isolation_project_snapshots",
+      "phase": "call",
+      "detail": "tests/security/test_project_snapshots_rls.py:78: in test_cross_tenant_isolation_project_snapshots pytest.xfail(\"test role is superuser; RLS enforced under non-superuser app role in prod.\") E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_project_state_rls.py::test_cross_tenant_isolation",
+      "phase": "call",
+      "detail": "tests/security/test_project_state_rls.py:136: in test_cross_tenant_isolation pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod. Cross-tenant isolation via middleware + GUC works correctly with non-superuser connections.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_allows_only_current_tenant_rows",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_blocks_rows_with_unknown_tenant_context",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_blocks_rows_without_tenant_context",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    }
+  ]
 }
