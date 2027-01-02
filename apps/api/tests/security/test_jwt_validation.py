@@ -144,8 +144,11 @@ async def test_protected_endpoint_with_jwt_for_non_existent_tenant(
 
     # === Assert ===
     # Expect a 401 Unauthorized error because the tenant does not exist.
+    # The detail is asserted exactly: src/core/auth/dependencies.py answers
+    # "Invalid tenant" for this case (it logs tenant_not_found and raises with
+    # that detail), not the older generic "Invalid authentication context".
     assert response.status_code == 401
-    assert "Invalid authentication context" in response.json()["detail"]
+    assert response.json()["detail"] == "Invalid tenant"
 
 
 @pytest.mark.asyncio

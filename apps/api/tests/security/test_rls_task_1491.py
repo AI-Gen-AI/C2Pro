@@ -24,14 +24,11 @@ Test Matrix:
 Suite ID: TS-DB-MIG-RLS-002
 """
 
-
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
-
-from src.config import settings
 
 # All tables that should have RLS after TASK-1491
 RLS_TABLES_TASK_1491 = [
@@ -51,20 +48,21 @@ RLS_TABLES_TASK_1491 = [
 
 
 @pytest_asyncio.fixture
-async def raw_engine():
-    """Create a raw async engine for testing.
+async def raw_engine(migrated_database_url: str):
+    """Async engine on the migrated database from ``tests/security/conftest.py``.
 
-    Uses main DB (5432/c2pro) since RLS tests require the full schema.
+    Function-scoped on purpose: the engine's connections belong to the test's
+    own event loop, and only the (synchronous) database provisioning is shared
+    across the session.
     """
-    db_url = settings.database_url
-    if "5433" in db_url:
-        db_url = db_url.replace("5433/c2pro_test", "5432/c2pro")
     engine = create_async_engine(
-        db_url.replace("postgresql://", "postgresql+asyncpg://"),
+        migrated_database_url.replace("postgresql://", "postgresql+asyncpg://"),
         echo=False,
     )
-    yield engine
-    await engine.dispose()
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
 
 
 @pytest_asyncio.fixture
@@ -79,9 +77,7 @@ class TestRLSPolicyCompleteness:
     """Tests for RLS policy completeness on TASK-1491 tables."""
 
     @pytest.mark.asyncio
-    async def test_001_all_task_1491_tables_have_rls_enabled(
-        self, rls_session: AsyncSession
-    ):
+    async def test_001_all_task_1491_tables_have_rls_enabled(self, rls_session: AsyncSession):
         """Verify all TASK-1491 tables have RLS enabled."""
         result = await rls_session.execute(
             text(
@@ -102,9 +98,7 @@ class TestRLSPolicyCompleteness:
         )
 
     @pytest.mark.asyncio
-    async def test_002_all_task_1491_tables_have_policies(
-        self, rls_session: AsyncSession
-    ):
+    async def test_002_all_task_1491_tables_have_policies(self, rls_session: AsyncSession):
         """Verify all TASK-1491 tables have at least one RLS policy."""
         result = await rls_session.execute(
             text(
@@ -123,14 +117,12 @@ class TestRLSPolicyCompleteness:
         assert not missing, f"SECURITY GAP: Tables without RLS policies: {missing}"
 
     @pytest.mark.asyncio
-    async def test_003_no_coalesce_in_task_1491_policies(
-        self, rls_session: AsyncSession
-    ):
+    async def test_003_no_coalesce_in_task_1491_policies(self, rls_session: AsyncSession):
         """Verify no TASK-1491 policies use the dangerous COALESCE pattern."""
         result = await rls_session.execute(
             text(
                 """
-                SELECT tablename, policyname, qual
+                SELECT tablename, policyname, concat_ws(' ', qual, with_check)
                 FROM pg_policies
                 WHERE schemaname = 'public'
                   AND tablename = ANY(:tables)
@@ -147,9 +139,7 @@ class TestRLSPolicyCompleteness:
                 )
 
     @pytest.mark.asyncio
-    async def test_004_procurement_budget_items_has_project_id(
-        self, rls_session: AsyncSession
-    ):
+    async def test_004_procurement_budget_items_has_project_id(self, rls_session: AsyncSession):
         """Verify procurement_budget_items now has project_id column."""
         result = await rls_session.execute(
             text(
@@ -167,9 +157,7 @@ class TestRLSPolicyCompleteness:
         )
 
     @pytest.mark.asyncio
-    async def test_005_extractions_has_project_id(
-        self, rls_session: AsyncSession
-    ):
+    async def test_005_extractions_has_project_id(self, rls_session: AsyncSession):
         """Verify extractions now has project_id column."""
         result = await rls_session.execute(
             text(
@@ -187,9 +175,7 @@ class TestRLSPolicyCompleteness:
         )
 
     @pytest.mark.asyncio
-    async def test_006_force_rls_on_task_1491_tables(
-        self, rls_session: AsyncSession
-    ):
+    async def test_006_force_rls_on_task_1491_tables(self, rls_session: AsyncSession):
         """Verify FORCE ROW LEVEL SECURITY is enabled on TASK-1491 tables."""
         result = await rls_session.execute(
             text(
@@ -207,9 +193,7 @@ class TestRLSPolicyCompleteness:
             assert force_rls, f"{tablename} missing FORCE ROW LEVEL SECURITY"
 
     @pytest.mark.asyncio
-    async def test_007_no_orphaned_tables_in_system(
-        self, rls_session: AsyncSession
-    ):
+    async def test_007_no_orphaned_tables_in_system(self, rls_session: AsyncSession):
         """Verify no tables with project_id lack RLS protection."""
         result = await rls_session.execute(
             text(
@@ -232,14 +216,12 @@ class TestRLSPolicyCompleteness:
         )
 
     @pytest.mark.asyncio
-    async def test_008_all_policies_use_fail_closed_pattern(
-        self, rls_session: AsyncSession
-    ):
+    async def test_008_all_policies_use_fail_closed_pattern(self, rls_session: AsyncSession):
         """Verify all TASK-1491 policies use the fail-closed NULLIF pattern."""
         result = await rls_session.execute(
             text(
                 """
-                SELECT tablename, policyname, qual
+                SELECT tablename, policyname, qual, with_check
                 FROM pg_policies
                 WHERE schemaname = 'public'
                   AND tablename = ANY(:tables)
@@ -250,18 +232,27 @@ class TestRLSPolicyCompleteness:
         policies = result.fetchall()
         assert len(policies) > 0, "No RLS policies found for TASK-1491 tables"
 
-        for tablename, policyname, qual in policies:
-            assert "NULLIF" in qual.upper(), (
-                f"Policy '{policyname}' on '{tablename}' missing NULLIF fail-closed pattern"
+        for tablename, policyname, qual, with_check in policies:
+            # An INSERT-only policy carries no USING qual: its condition lives
+            # in WITH CHECK. Reading only `qual` crashed with AttributeError on
+            # the first such policy, so this check had never actually looked at
+            # the pattern it claims to verify.
+            expressions = [
+                expression for expression in (qual, with_check) if expression is not None
+            ]
+            assert expressions, (
+                f"Policy '{policyname}' on '{tablename}' has neither USING nor WITH CHECK"
             )
-            assert "current_setting('app.current_tenant'" in qual, (
-                f"Policy '{policyname}' on '{tablename}' not using app.current_tenant GUC"
-            )
+            for expression in expressions:
+                assert "NULLIF" in expression.upper(), (
+                    f"Policy '{policyname}' on '{tablename}' missing NULLIF fail-closed pattern"
+                )
+                assert "current_setting('app.current_tenant'" in expression, (
+                    f"Policy '{policyname}' on '{tablename}' not using app.current_tenant GUC"
+                )
 
     @pytest.mark.asyncio
-    async def test_009_policy_naming_convention(
-        self, rls_session: AsyncSession
-    ):
+    async def test_009_policy_naming_convention(self, rls_session: AsyncSession):
         """Verify all TASK-1491 policies follow naming convention."""
         result = await rls_session.execute(
             text(
@@ -281,9 +272,7 @@ class TestRLSPolicyCompleteness:
             )
 
     @pytest.mark.asyncio
-    async def test_010_project_id_indexes_exist(
-        self, rls_session: AsyncSession
-    ):
+    async def test_010_project_id_indexes_exist(self, rls_session: AsyncSession):
         """Verify project_id indexes exist for RLS performance."""
         result = await rls_session.execute(
             text(
