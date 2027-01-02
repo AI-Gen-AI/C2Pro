@@ -80,17 +80,17 @@ describe("useSelectiveRun (selective_reviews[] per document and revision)", () =
     expect(result.current.pendingDecisions).toBeNull();
   });
 
-  it("un error inicial sin datos sigue siendo «sin lectura», no una lista vacía", () => {
+  it("un error inicial sin datos es un error, no una lista vacía", () => {
     alertsMock.mockReturnValue({
       data: undefined,
-      isPending: true,
+      isPending: false,
       isFetching: false,
       isLoading: false,
       isError: true,
     });
     const { result } = renderHook(() => useSelectiveRun("p1"));
 
-    expect(result.current.isLoading).toBe(true);
+    expect(result.current.isLoading).toBe(false);
     expect(result.current.isError).toBe(true);
     expect(result.current.selective).toBe(false);
     expect(result.current.pendingDecisions).toBeNull();
