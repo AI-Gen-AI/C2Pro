@@ -133,10 +133,6 @@ celery_app.conf.update(
         },
         # The accounting month changes and every N4 analysis stops with
         # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
-        # Carry the configured caps over; never invent one. Daily, so a missed
-        # beat or a deploy on the 1st still provisions before the first run.
-        # The accounting month changes and every N4 analysis stops with
-        # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
         # Carry the configured caps over; never invent one. A crontab on the
         # first days of the month, not a 24 h interval: an interval restarts on
         # every deploy, so a deploy on the 1st could push the first run past the

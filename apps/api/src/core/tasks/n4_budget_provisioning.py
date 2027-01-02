@@ -57,8 +57,12 @@ ROLLOVER_SCOPE_KINDS: tuple[str, ...] = ("TENANT", "PROJECT", "DOCUMENT")
 
 _DB_PERIOD_SQL = text("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM')")
 
-#: ``public.tenants`` carries no tenant RLS policy: it is the only place the
-#: sweep can list tenants from without a tenant context.
+#: ``public.tenants`` sí tiene RLS (``20260205_0001_enable_rls_policies.py:43``),
+#: pero su política de SELECT es permisiva cuando no hay tenant en la sesión
+#: (``id = COALESCE(NULLIF(current_setting('app.current_tenant', true), '')::uuid, id)``):
+#: sin contexto se ven todas las filas y con contexto, solo la del tenant. Por eso
+#: el barrido lee los tenants al principio, antes de fijar ninguno; si se leyera
+#: después del primer ``set_config``, solo vería ese.
 _TENANTS_SQL = text("SELECT id FROM public.tenants ORDER BY id")
 
 _SET_TENANT_SQL = text("SELECT set_config('app.current_tenant', :tenant, false)")

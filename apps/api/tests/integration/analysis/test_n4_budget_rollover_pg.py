@@ -11,15 +11,17 @@ una sola vez y que un tope borrado a propósito no reaparezca.
 
 from __future__ import annotations
 
+import asyncio
 import os
-from urllib.parse import urlparse
+from typing import Any
+from urllib.parse import urlparse, urlunparse
 from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from src.core.tasks.n4_budget_provisioning import provision_period
+from src.core.tasks.n4_budget_provisioning import provision_all_tenants, provision_period
 
 _DSN = os.environ.get("C2PRO_N4_SCRATCH_DSN", "")
 if _DSN:
@@ -197,3 +199,96 @@ async def test_the_rollover_marker_is_invisible_outside_its_tenant() -> None:
         await engine.dispose()
         await _cleanup(tenant)
         await _cleanup(other)
+
+
+#: Rol de prueba sin privilegios: dueño y superusuario se saltan RLS y no probarían nada.
+_PROBE_ROLE = "n4_rollover_probe"
+_PROBE_PASSWORD = uuid4().hex
+
+
+def _probe_dsn() -> str:
+    parsed = urlparse(_DSN)
+    netloc = f"{_PROBE_ROLE}:{_PROBE_PASSWORD}@{parsed.hostname}"
+    if parsed.port:
+        netloc += f":{parsed.port}"
+    return urlunparse(parsed._replace(netloc=netloc))
+
+
+async def _probe_engine():
+    conn = await asyncpg.connect(_DSN)
+    try:
+        await conn.execute(
+            f"""
+            DO $do$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{_PROBE_ROLE}') THEN
+                    CREATE ROLE {_PROBE_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+            END $do$
+            """
+        )
+        await conn.execute(f"ALTER ROLE {_PROBE_ROLE} PASSWORD '{_PROBE_PASSWORD}'")
+        await conn.execute(f"GRANT USAGE ON SCHEMA public TO {_PROBE_ROLE}")
+        await conn.execute(f"GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO {_PROBE_ROLE}")
+    finally:
+        await conn.close()
+    return create_async_engine(_probe_dsn(), pool_pre_ping=True)
+
+
+async def test_the_sweep_lists_every_tenant_with_an_unprivileged_role() -> None:
+    """`public.tenants` tiene RLS: con un rol sujeto a ella el barrido no puede quedarse ciego."""
+
+    first, second = uuid4(), uuid4()
+    await _seed_tenant_and_previous_cap(first)
+    await _seed_tenant_and_previous_cap(second)
+    engine = await _probe_engine()
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            outcome = await provision_all_tenants(session, current_period=CURRENT)
+            await session.commit()
+
+        assert outcome["status"] == "ok", outcome
+        assert outcome["tenants"] >= 2, outcome
+        assert await _count_current(first) == 1
+        assert await _count_current(second) == 1
+    finally:
+        await engine.dispose()
+        await _cleanup(first)
+        await _cleanup(second)
+
+
+async def test_two_simultaneous_runs_of_the_same_period_provision_once() -> None:
+    """Dos ejecuciones a la vez: una copia de los topes y una marca, sin duplicar."""
+
+    tenant = uuid4()
+    await _seed_tenant_and_previous_cap(tenant)
+    engine = await _probe_engine()
+    try:
+
+        async def run_once() -> dict[str, Any]:
+            async with AsyncSession(engine, expire_on_commit=False) as session:
+                result = await provision_period(session, tenant_id=tenant, current_period=CURRENT)
+                await session.commit()
+                return result
+
+        first, second = await asyncio.gather(run_once(), run_once())
+
+        assert first["status"] in {"ok", "already_provisioned"}, first
+        assert second["status"] in {"ok", "already_provisioned"}, second
+        assert await _count_current(tenant) == 1
+
+        conn = await asyncpg.connect(_DSN)
+        try:
+            await conn.execute("SELECT set_config('app.current_tenant', $1, false)", str(tenant))
+            markers = await conn.fetchval(
+                "SELECT count(*) FROM public.n4_budget_rollovers "
+                "WHERE tenant_id = $1 AND period_key = $2",
+                tenant,
+                CURRENT,
+            )
+        finally:
+            await conn.close()
+        assert markers == 1, f"la marca del periodo quedó duplicada: {markers}"
+    finally:
+        await engine.dispose()
+        await _cleanup(tenant)
