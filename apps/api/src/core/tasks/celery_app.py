@@ -27,6 +27,11 @@ from src.core.tasks.redis_urls import (
     resolve_result_backend_url,
 )
 
+try:  # the test suite replaces `celery` with a stub module with no subpackages
+    from celery.schedules import crontab as _crontab
+except ImportError:  # pragma: no cover - only the isolated test SDK does this
+    _crontab = None
+
 # --- Celery Application Instance ---
 
 # How to run a worker for this app:
@@ -64,6 +69,7 @@ celery_app = Celery(
         "src.core.tasks.snapshot_retention",
         "src.core.tasks.hitl_resume_reconciler",
         "src.core.tasks.document_recovery",
+        "src.core.tasks.n4_budget_provisioning",
     ],
 )
 
@@ -124,6 +130,21 @@ celery_app.conf.update(
         "ops-heartbeat": {
             "task": "ops.heartbeat",
             "schedule": 60.0,
+        },
+        # The accounting month changes and every N4 analysis stops with
+        # BUDGET_OR_RESERVATION_UNAVAILABLE until the new period has caps.
+        # Carry the configured caps over; never invent one. A crontab on the
+        # first days of the month, not a 24 h interval: an interval restarts on
+        # every deploy, so a deploy on the 1st could push the first run past the
+        # first analysis of the month. Repeats on the 2nd and 3rd catch a missed
+        # beat; the task is idempotent per period.
+        "n4-budget-rollover-month-start": {
+            "task": "ops.provision_n4_budget_period",
+            "schedule": (
+                _crontab(minute=15, hour=3, day_of_month="1,2,3")
+                if _crontab is not None
+                else 86400.0
+            ),
         },
         "hitl-resume-reconcile": {
             "task": "hitl_resume.reconcile",
