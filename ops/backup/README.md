@@ -166,10 +166,18 @@ estimación de coste aprobada:
    accidental, que es el caso que la copia de la base no puede arreglar, y es lo
    que da punto en el tiempo sin duplicar objetos.
 2. **Sincronización periódica a un prefijo fijo** del bucket de copias, con el
-   mismo token y el mismo endpoint que ya usa `backup.sh`:
+   mismo endpoint que ya usa `backup.sh`:
    `aws s3 sync s3://c2pro-documents s3://c2pro-piloto-backups/documents/`.
    Con un prefijo fijo, `sync` solo sube lo que falta: la primera pasada es
    completa y las siguientes son baratas.
+   **El token de la copia no sirve para esto.** `BACKUP_AWS_ACCESS_KEY_ID` está
+   limitado al bucket de copias (tabla de variables de arriba y paso 1 de la
+   puesta en marcha), así que no puede leer `c2pro-documents`. Hace falta un
+   token propio con Object Read sobre el bucket de documentos y Object Read &
+   Write sobre el de copias, en sus dos variables (por ejemplo
+   `DOCUMENTS_AWS_ACCESS_KEY_ID` y `DOCUMENTS_AWS_SECRET_ACCESS_KEY`), y solo
+   para esta tarea: el que usa `backup.sh` no se amplía, y debe seguir sin poder
+   leer documentos.
 3. **Nada de un prefijo por fecha si se quiere que sea barato.** Con
    `documents/<UTC>/`, cada destino diario nace vacío y la pasada vuelve a subir
    todos los objetos: el coste es una copia completa por día, no una incremental.
