@@ -23,8 +23,6 @@ from src.analysis.application.canonical_structured_wbs_links import (
 from src.analysis.application.structured_source_trust import RequestStructuredSourceTrustService
 from src.core.auth.models import Tenant, User, UserRole
 from src.documents.adapters.parsers.excel_file_parser import ExcelFileParser
-from src.documents.adapters.persistence.models import DocumentORM
-from src.documents.domain.models import DocumentType
 from src.health.domain.source_approval import MilestoneLink, ScheduleBaselineUse
 from tests.modules.integration.test_adr032_structured_source_trust_pg import (
     _decide,
@@ -97,12 +95,6 @@ async def approved_schedule(
     storage = _Storage()
     if document is None:
         document = await _document(db, world, tmp_path, storage, family="schedule")
-        await db.execute(
-            update(DocumentORM).where(DocumentORM.id == document["document"]).values(
-                document_type=DocumentType.CONTRACT
-            )
-        )
-        await db.commit()
     else:
         # Una revisión más del mismo documento: mismo nombre, contenido distinto.
         path = tmp_path / f"schedule-{uuid4().hex[:6]}.xlsx"
