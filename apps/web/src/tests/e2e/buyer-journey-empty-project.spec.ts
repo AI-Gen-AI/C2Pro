@@ -377,6 +377,9 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
           `article[aria-label="${PACKAGE_REFERENCE}: ${PACKAGE_NAME}"]`,
         );
         await expect(packageCard, "el paquete debe estar en el plan").toBeVisible({ timeout: 30_000 });
+        // La consulta de fecha vive dentro del detalle del paquete, que arranca plegado: se abre
+        // como lo abriría el comprador antes de buscarla.
+        await packageCard.getByText(`Detalle de ${PACKAGE_REFERENCE}`, { exact: false }).click();
         const needDate = packageCard.getByRole("region", { name: "Fecha necesaria en obra" });
         await expect(
           needDate,
