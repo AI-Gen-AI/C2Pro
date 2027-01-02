@@ -1,0 +1,151 @@
+{
+  "project_metadata": {
+    "id": "SYN-0064",
+    "name": "Planta Desaladora Llano Verde 64",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Planta Desaladora Llano Verde 64 (Región Insular). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 29,276,328.79 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "key_deliveries": {
+        "inverter_ce1": "sintético inverter_ce1",
+        "bess_ce2_ce3": "sintético bess_ce2_ce3",
+        "modules_lot_1": "sintético modules_lot_1",
+        "modules_lot_2": "sintético modules_lot_2"
+      }
+    },
+    "budget_summary": {
+      "contract_total": 29276328.79,
+      "budget_total": 23713826.32,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 15117904.91
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 8595921.41
+        }
+      ],
+      "modules_total_eur": 14705505.67,
+      "socio_package_eur": 5356254.78,
+      "initial_module_request_eur": 15944595.38
+    }
+  },
+  "expected_output": {
+    "expert_score": 86,
+    "per_category_scores": {
+      "QUALITY": 92,
+      "TIME": 81,
+      "TECHNICAL": 89,
+      "SCOPE": 78,
+      "BUDGET": 67,
+      "LEGAL": 89
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Planta Desaladora Llano Verde 64 según el pliego sintético.",
+        "metadata": {
+          "delivery_term": "sintético delivery_term"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 18
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-03",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 0.5 % del importe del contrato."
+      },
+      {
+        "clause_code": "CL-QUALITY-04",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Planta Desaladora Llano Verde 64 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-BUDG-08",
+        "severity": "critical",
+        "category": "BUDGET",
+        "description": "Incoherencia sintética: el contrato fija 18 meses y el informe de riesgos amplía el plazo hasta 24 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "29,276,328.79",
+          "other_value": "4,338,751.93"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "18"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "24"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-TIME-04",
+        "severity": "warning",
+        "category": "TIME",
+        "description": "Incoherencia sintética: el contrato fija 18 meses y el informe de riesgos amplía el plazo hasta 24 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "29,276,328.79",
+          "other_value": "4,338,751.93"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "18"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "24"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "project_metadata": {
+    "id": "SYN-0048",
+    "name": "Depósito Regulador Barranco Sur 48",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Depósito Regulador Barranco Sur 48 (Región Insular). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 5,122,818.07 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "maintenance_period_months": 18,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 45
+    },
+    "budget_summary": {
+      "contract_total": 5122818.07,
+      "budget_total": 4200710.82,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 927883.99
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 1378589.61
+        },
+        {
+          "name": "Montaje electromecánico",
+          "cost": 795718.95
+        },
+        {
+          "name": "Puesta en marcha",
+          "cost": 1098518.27
+        }
+      ],
+      "total_value_eur": 782454.54,
+      "vat_included_eur": 1954738.13,
+      "guarantee_eur": 2365201.81,
+      "socio_sub_budget_total_eur": 2089910.56,
+      "partner_shares": {
+        "socio": 9.67,
+        "material_sheet": 4.3
+      }
+    }
+  },
+  "expected_output": {
+    "expert_score": 80,
+    "per_category_scores": {
+      "QUALITY": 75,
+      "TIME": 81,
+      "TECHNICAL": 67,
+      "SCOPE": 78,
+      "BUDGET": 72,
+      "LEGAL": 83
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Depósito Regulador Barranco Sur 48 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Insular"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Insular",
+          "duration_months": 36
+        }
+      },
+      {
+        "clause_code": "CL-QUALITY-03",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Depósito Regulador Barranco Sur 48 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Insular"
+        }
+      },
+      {
+        "clause_code": "CL-PENALTY-04",
+        "type": "penalty",
+        "text": "Cada mes de retraso genera una penalización del 0.5 % del importe del contrato.",
+        "metadata": {
+          "location": "Región Insular"
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "critical",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 36 meses y el informe de riesgos amplía el plazo hasta 45 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "5,122,818.07",
+          "other_value": "294,562.04"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "36"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "45"
+          }
+        ]
+      }
+    ]
+  }
+}

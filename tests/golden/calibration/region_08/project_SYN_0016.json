@@ -1,0 +1,48 @@
+{
+  "project_metadata": {
+    "id": "SYN-0016",
+    "name": "Planta de Biomasa Ribera Baja 16",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "pt"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Projeto Planta de Biomasa Ribera Baja 16 (Región Insular). O contratado assume a execução do escopo completo descrito no caderno de encargos. O valor do contrato é de 50,106,924.91 EUR sem IVA. O prazo de execução é de 24 meses a contar da assinatura do auto de consignação. Documento gerado para testes: não corresponde a nenhum projeto real.",
+    "risk_analysis_text": "RELATÓRIO DE RISCOS SINTÉTICO - Planta de Biomasa Ribera Baja 16. Identificam-se riscos de aprovisionamento que poderiam ampliar o prazo até 30 meses. O desvio de custo estimado é de 5,867,520.91 EUR.",
+    "budget_summary": {
+      "contract_total": 50106924.91,
+      "budget_total": 43593024.67,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferença sintética entre contrato e orçamento: margem normal.",
+      "total_value_brl": 3472182.23,
+      "budget_total_brl": 5413052.08
+    }
+  },
+  "expected_output": {
+    "expert_score": 85,
+    "per_category_scores": {
+      "QUALITY": 66,
+      "TIME": 69,
+      "TECHNICAL": 66,
+      "SCOPE": 83,
+      "BUDGET": 86,
+      "LEGAL": 67
+    },
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-SCOP-04",
+        "severity": "critical",
+        "category": "SCOPE",
+        "description": "Incoerência sintética: o contrato fixa 24 meses e o relatório de riscos amplia o prazo até 30 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "50,106,924.91",
+          "other_value": "5,867,520.91"
+        },
+        "conflicting_elements": []
+      }
+    ]
+  }
+}

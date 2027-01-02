@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0070",
+    "name": "Centro Logístico Peña Alta 70",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Centro Logístico Peña Alta 70 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 31,641,894.81 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Centro Logístico Peña Alta 70. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 45 meses. El desvío de coste estimado es de 3,616,668.58 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 45
+    },
+    "budget_summary": {
+      "contract_total": 31641894.81,
+      "budget_total": 27844867.43,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 12713789.05
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 15131078.38
+        }
+      ],
+      "total_value": 27844867.43
+    }
+  },
+  "expected_output": {
+    "expert_score": 82,
+    "per_category_scores": {
+      "QUALITY": 88,
+      "TIME": 64,
+      "TECHNICAL": 94,
+      "SCOPE": 81,
+      "BUDGET": 92,
+      "LEGAL": 64
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Peña Alta 70 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

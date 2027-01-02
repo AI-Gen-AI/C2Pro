@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0069",
+    "name": "Parque Eólico Llano Verde 69",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Llano Verde 69 (Región Centro). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 17,234,049.55 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Llano Verde 69. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 24 meses. El desvío de coste estimado es de 875,489.72 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 18,
+      "total_period_months": 30,
+      "contract_duration_months": 18,
+      "forecast_duration_months": 24
+    },
+    "budget_summary": {
+      "contract_total": 17234049.55,
+      "budget_total": 14993623.11,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 10056935.16
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 4936687.95
+        }
+      ],
+      "total_value": 14993623.11
+    }
+  },
+  "expected_output": {
+    "expert_score": 62,
+    "per_category_scores": {
+      "QUALITY": 87,
+      "TIME": 64,
+      "TECHNICAL": 72,
+      "SCOPE": 85,
+      "BUDGET": 82,
+      "LEGAL": 75
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Llano Verde 69 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Centro"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 18 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Centro",
+          "duration_months": 18
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

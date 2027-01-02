@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0001",
+    "name": "Parque Eólico Meseta Fría 01",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Meseta Fría 01 (Región Norte). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 44,780,663.28 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Meseta Fría 01. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 45 meses. El desvío de coste estimado es de 3,895,917.71 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 45
+    },
+    "budget_summary": {
+      "contract_total": 44780663.28,
+      "budget_total": 38063563.79,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 20873615.01
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 17189948.78
+        }
+      ],
+      "total_value": 38063563.79
+    }
+  },
+  "expected_output": {
+    "expert_score": 83,
+    "per_category_scores": {
+      "QUALITY": 80,
+      "TIME": 76,
+      "TECHNICAL": 75,
+      "SCOPE": 61,
+      "BUDGET": 66,
+      "LEGAL": 89
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Meseta Fría 01 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Norte"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Norte",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

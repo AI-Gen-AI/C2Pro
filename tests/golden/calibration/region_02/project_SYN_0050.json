@@ -1,0 +1,174 @@
+{
+  "project_metadata": {
+    "id": "SYN-0050",
+    "name": "Edificio Técnico Prado Largo 50",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Edificio Técnico Prado Largo 50 (Región Sur). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 36,132,772.88 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "start_date": "sintético start_date",
+      "tender_duration_months": 12,
+      "internal_duration_months": 18,
+      "duration_months": 12,
+      "critical_constraints": [
+        "sintético critical_constraints",
+        "sintético critical_constraints",
+        "sintético critical_constraints"
+      ],
+      "contract_duration_months": 12,
+      "forecast_duration_months": 21
+    },
+    "budget_summary": {
+      "contract_total": 36132772.88,
+      "budget_total": 32519495.59,
+      "currency": "EUR",
+      "budget_gap_classification": "incoherence",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: incoherencia entre contrato y presupuesto.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 16847274.93
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 15672220.66
+        }
+      ],
+      "tender_budget_pem": 74.7,
+      "internal_cost_estimate": 14158089.8,
+      "revenue_target": 97.7,
+      "margin_percent": 38.29
+    }
+  },
+  "expected_output": {
+    "expert_score": 87,
+    "per_category_scores": {
+      "QUALITY": 78,
+      "TIME": 89,
+      "TECHNICAL": 66,
+      "SCOPE": 73,
+      "BUDGET": 86,
+      "LEGAL": 71
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Prado Largo 50 según el pliego sintético.",
+        "metadata": {
+          "catenary_type": "llave en mano",
+          "voltage": "sintético voltage"
+        }
+      },
+      {
+        "clause_code": "CL-QUALITY-02",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Prado Largo 50 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-SCOPE-03",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Prado Largo 50 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-DEADLINE-04",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-BUDG-02",
+        "severity": "critical",
+        "category": "BUDGET",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 21 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "36,132,772.88",
+          "other_value": "1,933,103.35"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "21"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-03",
+        "severity": "warning",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 21 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "36,132,772.88",
+          "other_value": "1,933,103.35"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "21"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-TIME-06",
+        "severity": "high",
+        "category": "TIME",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 21 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "36,132,772.88",
+          "other_value": "1,933,103.35"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "21"
+          }
+        ]
+      }
+    ]
+  }
+}

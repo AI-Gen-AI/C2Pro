@@ -1,0 +1,48 @@
+{
+  "project_metadata": {
+    "id": "SYN-0098",
+    "name": "Parque Eólico Salto Chico 98",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Salto Chico 98 (Región Sur). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 55,286,533.48 EUR sin IVA. El plazo de ejecución es de 18 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Salto Chico 98. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 24 meses. El desvío de coste estimado es de 4,251,534.42 EUR.",
+    "budget_summary": {
+      "contract_total": 55286533.48,
+      "budget_total": 51969341.47,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "total_value_mxn": 18558011.73,
+      "budget_total_mxn": 10056509.13
+    }
+  },
+  "expected_output": {
+    "expert_score": 86,
+    "per_category_scores": {
+      "QUALITY": 65,
+      "TIME": 86,
+      "TECHNICAL": 76,
+      "SCOPE": 64,
+      "BUDGET": 60,
+      "LEGAL": 82
+    },
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-SCOP-08",
+        "severity": "critical",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 18 meses y el informe de riesgos amplía el plazo hasta 24 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "55,286,533.48",
+          "other_value": "4,251,534.42"
+        },
+        "conflicting_elements": []
+      }
+    ]
+  }
+}

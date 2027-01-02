@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0038",
+    "name": "Centro Logístico Fuente Seca 38",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Centro Logístico Fuente Seca 38 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 8,468,479.39 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Centro Logístico Fuente Seca 38. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 36 meses. El desvío de coste estimado es de 1,166,956.46 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 8468479.39,
+      "budget_total": 7282892.28,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 2559991.05
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 4722901.23
+        }
+      ],
+      "total_value": 7282892.28
+    }
+  },
+  "expected_output": {
+    "expert_score": 74,
+    "per_category_scores": {
+      "QUALITY": 73,
+      "TIME": 94,
+      "TECHNICAL": 89,
+      "SCOPE": 67,
+      "BUDGET": 78,
+      "LEGAL": 77
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Fuente Seca 38 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

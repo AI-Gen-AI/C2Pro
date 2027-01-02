@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0060",
+    "name": "Centro Logístico Valle Hondo 60",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Centro Logístico Valle Hondo 60 (Región Oeste). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 16,188,720.47 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Centro Logístico Valle Hondo 60. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 45 meses. El desvío de coste estimado es de 1,196,346.44 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 45
+    },
+    "budget_summary": {
+      "contract_total": 16188720.47,
+      "budget_total": 12950976.38,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 3798946.81
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 9152029.57
+        }
+      ],
+      "total_value": 12950976.38
+    }
+  },
+  "expected_output": {
+    "expert_score": 63,
+    "per_category_scores": {
+      "QUALITY": 77,
+      "TIME": 93,
+      "TECHNICAL": 75,
+      "SCOPE": 86,
+      "BUDGET": 63,
+      "LEGAL": 64
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Valle Hondo 60 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Oeste"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Oeste",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

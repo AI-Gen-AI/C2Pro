@@ -1,0 +1,48 @@
+{
+  "project_metadata": {
+    "id": "SYN-0083",
+    "name": "Nave Industrial Llano Verde 83",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "en"
+  },
+  "input_documents": {
+    "contract_text": "SYNTHETIC WORKS CONTRACT. Project Nave Industrial Llano Verde 83 (Región Este). The contractor shall deliver the complete scope described in the tender documents. The contract price is 27,007,727.48 EUR excluding VAT. The execution period is 18 months from the signing of the site handover. Generated test document: it does not describe any real project.",
+    "risk_analysis_text": "SYNTHETIC RISK REPORT - Nave Industrial Llano Verde 83. Supply risks are identified that could extend the schedule to 21 months. The estimated cost overrun is 2,290,255.29 EUR.",
+    "budget_summary": {
+      "contract_total": 27007727.48,
+      "budget_total": 24847109.28,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Synthetic difference between contract and budget: normal margin.",
+      "total_value_kwd": 6212575.74,
+      "budget_total_kwd": 4479766.14
+    }
+  },
+  "expected_output": {
+    "expert_score": 63,
+    "per_category_scores": {
+      "QUALITY": 80,
+      "TIME": 92,
+      "TECHNICAL": 74,
+      "SCOPE": 68,
+      "BUDGET": 70,
+      "LEGAL": 81
+    },
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-LEGA-04",
+        "severity": "critical",
+        "category": "LEGAL",
+        "description": "Synthetic inconsistency: the contract sets 18 months while the risk report extends the schedule to 21 months.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "27,007,727.48",
+          "other_value": "2,290,255.29"
+        },
+        "conflicting_elements": []
+      }
+    ]
+  }
+}

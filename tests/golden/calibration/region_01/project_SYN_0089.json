@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0089",
+    "name": "Subestación 220 kV Vega Norte 89",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Vega Norte 89 (Región Norte). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 28,459,714.03 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Vega Norte 89. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 15 meses. El desvío de coste estimado es de 3,318,402.66 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 12,
+      "total_period_months": 24,
+      "contract_duration_months": 12,
+      "forecast_duration_months": 15
+    },
+    "budget_summary": {
+      "contract_total": 28459714.03,
+      "budget_total": 25613742.63,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 13662560.3
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 11951182.33
+        }
+      ],
+      "total_value": 25613742.63
+    }
+  },
+  "expected_output": {
+    "expert_score": 64,
+    "per_category_scores": {
+      "QUALITY": 74,
+      "TIME": 91,
+      "TECHNICAL": 84,
+      "SCOPE": 83,
+      "BUDGET": 80,
+      "LEGAL": 78
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Vega Norte 89 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Norte"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Norte",
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

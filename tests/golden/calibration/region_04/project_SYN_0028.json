@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0028",
+    "name": "Hospital Comarcal Fuente Seca 28",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Hospital Comarcal Fuente Seca 28 (Región Oeste). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 8,662,675.27 EUR sin IVA. El plazo de ejecución es de 30 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Hospital Comarcal Fuente Seca 28. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 39 meses. El desvío de coste estimado es de 1,019,596.88 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 39
+    },
+    "budget_summary": {
+      "contract_total": 8662675.27,
+      "budget_total": 7536527.48,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 4603828.73
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 2932698.75
+        }
+      ],
+      "total_value": 7536527.48
+    }
+  },
+  "expected_output": {
+    "expert_score": 90,
+    "per_category_scores": {
+      "QUALITY": 90,
+      "TIME": 71,
+      "TECHNICAL": 94,
+      "SCOPE": 93,
+      "BUDGET": 84,
+      "LEGAL": 88
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Hospital Comarcal Fuente Seca 28 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Oeste"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 30 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Oeste",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

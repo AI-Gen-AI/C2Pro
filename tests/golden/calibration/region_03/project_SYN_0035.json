@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0035",
+    "name": "Subestación 220 kV Ribera Baja 35",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Subestación 220 kV Ribera Baja 35 (Región Este). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 34,981,408.27 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Subestación 220 kV Ribera Baja 35. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 33 meses. El desvío de coste estimado es de 4,533,590.51 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 33
+    },
+    "budget_summary": {
+      "contract_total": 34981408.27,
+      "budget_total": 32532709.69,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 11890196.58
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 20642513.11
+        }
+      ],
+      "total_value": 32532709.69
+    }
+  },
+  "expected_output": {
+    "expert_score": 93,
+    "per_category_scores": {
+      "QUALITY": 65,
+      "TIME": 60,
+      "TECHNICAL": 85,
+      "SCOPE": 90,
+      "BUDGET": 65,
+      "LEGAL": 91
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Subestación 220 kV Ribera Baja 35 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

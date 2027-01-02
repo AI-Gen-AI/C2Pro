@@ -1,0 +1,173 @@
+{
+  "project_metadata": {
+    "id": "SYN-0065",
+    "name": "Centro Logístico Ribera Baja 65",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Centro Logístico Ribera Baja 65 (Región Norte). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 19,656,308.42 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "schedule_summary": {
+      "lead_times": {
+        "contact_wire_weeks": 2,
+        "battery_chargers_weeks": "sintético battery_chargers_weeks",
+        "rectifiers_weeks": "sintético rectifiers_weeks"
+      }
+    },
+    "budget_summary": {
+      "contract_total": 19656308.42,
+      "budget_total": 17887240.66,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 5761454.5
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 12125786.16
+        }
+      ],
+      "contact_wire_material_eur": 7230591.96,
+      "rectifiers_total_equivalent_eur": 2714302.26,
+      "tendido_cable_reference_eur": 10124813.67,
+      "cash_flow_december_eur": 3529360.86
+    }
+  },
+  "expected_output": {
+    "expert_score": 94,
+    "per_category_scores": {
+      "QUALITY": 88,
+      "TIME": 62,
+      "TECHNICAL": 64,
+      "SCOPE": 70,
+      "BUDGET": 66,
+      "LEGAL": 79
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Ribera Baja 65 según el pliego sintético.",
+        "metadata": {
+          "approved_equipment": "sintético approved_equipment"
+        }
+      },
+      {
+        "clause_code": "CL-QUALITY-02",
+        "type": "quality",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Ribera Baja 65 según el pliego sintético."
+      },
+      {
+        "clause_code": "CL-DEADLINE-03",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "duration_months": 12
+        }
+      },
+      {
+        "clause_code": "CL-SCOPE-04",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Ribera Baja 65 según el pliego sintético."
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      },
+      {
+        "name": "Rol sintético 02",
+        "mention": "propiedad",
+        "role": "Client / Owner",
+        "quadrant": "Accountable"
+      },
+      {
+        "name": "Rol sintético 03",
+        "mention": "proveedor",
+        "role": "Supplier",
+        "quadrant": "Consulted"
+      },
+      {
+        "name": "Rol sintético 04",
+        "mention": "dirección facultativa",
+        "role": "Dirección facultativa",
+        "quadrant": "Informed"
+      }
+    ],
+    "coherence_alerts": [
+      {
+        "rule_id": "SYN-SCOP-05",
+        "severity": "critical",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 15 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "19,656,308.42",
+          "other_value": "2,297,822.45"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "15"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-01",
+        "severity": "critical",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 15 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "19,656,308.42",
+          "other_value": "2,297,822.45"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "15"
+          }
+        ]
+      },
+      {
+        "rule_id": "SYN-SCOP-01",
+        "severity": "warning",
+        "category": "SCOPE",
+        "description": "Incoherencia sintética: el contrato fija 12 meses y el informe de riesgos amplía el plazo hasta 15 meses.",
+        "evidence_verified": true,
+        "evidence": {
+          "doc": "informe sintético",
+          "contract_value": "19,656,308.42",
+          "other_value": "2,297,822.45"
+        },
+        "conflicting_elements": [
+          {
+            "source": "contract_text",
+            "identifier": "12"
+          },
+          {
+            "source": "risk_analysis_text",
+            "identifier": "15"
+          }
+        ]
+      }
+    ]
+  }
+}

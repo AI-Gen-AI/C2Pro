@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0029",
+    "name": "Parque Eólico Cerro Azul 29",
+    "type": "Industrial",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Parque Eólico Cerro Azul 29 (Región Centro). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 37,962,538.08 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Parque Eólico Cerro Azul 29. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 39 meses. El desvío de coste estimado es de 3,268,574.53 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 39
+    },
+    "budget_summary": {
+      "contract_total": 37962538.08,
+      "budget_total": 33407033.51,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 14938056.04
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 18468977.47
+        }
+      ],
+      "total_value": 33407033.51
+    }
+  },
+  "expected_output": {
+    "expert_score": 94,
+    "per_category_scores": {
+      "QUALITY": 93,
+      "TIME": 66,
+      "TECHNICAL": 83,
+      "SCOPE": 79,
+      "BUDGET": 82,
+      "LEGAL": 77
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Parque Eólico Cerro Azul 29 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Centro"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Centro",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

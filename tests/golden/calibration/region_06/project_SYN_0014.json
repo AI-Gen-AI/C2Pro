@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0014",
+    "name": "Hospital Comarcal Monte Claro 14",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "pt"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Projeto Hospital Comarcal Monte Claro 14 (Región Litoral). O contratado assume a execução do escopo completo descrito no caderno de encargos. O valor do contrato é de 5,989,481.82 EUR sem IVA. O prazo de execução é de 30 meses a contar da assinatura do auto de consignação. Documento gerado para testes: não corresponde a nenhum projeto real.",
+    "risk_analysis_text": "RELATÓRIO DE RISCOS SINTÉTICO - Hospital Comarcal Monte Claro 14. Identificam-se riscos de aprovisionamento que poderiam ampliar o prazo até 36 meses. O desvio de custo estimado é de 488,741.72 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 30,
+      "total_period_months": 42,
+      "contract_duration_months": 30,
+      "forecast_duration_months": 36
+    },
+    "budget_summary": {
+      "contract_total": 5989481.82,
+      "budget_total": 5150954.37,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferença sintética entre contrato e orçamento: margem normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 1782884.62
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 3368069.75
+        }
+      ],
+      "total_value": 5150954.37
+    }
+  },
+  "expected_output": {
+    "expert_score": 88,
+    "per_category_scores": {
+      "QUALITY": 78,
+      "TIME": 60,
+      "TECHNICAL": 93,
+      "SCOPE": 90,
+      "BUDGET": 64,
+      "LEGAL": 83
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "O contratado executará o escopo completo do projeto Hospital Comarcal Monte Claro 14 conforme o caderno sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "O prazo de execução é de 30 meses a contar do auto de consignação.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 30
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0078",
+    "name": "Estación Transformadora Ribera Baja 78",
+    "type": "Power Systems",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Estación Transformadora Ribera Baja 78 (Región Litoral). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 55,611,007.63 EUR sin IVA. El plazo de ejecución es de 24 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Estación Transformadora Ribera Baja 78. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 27 meses. El desvío de coste estimado es de 6,367,460.37 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 24,
+      "total_period_months": 36,
+      "contract_duration_months": 24,
+      "forecast_duration_months": 27
+    },
+    "budget_summary": {
+      "contract_total": 55611007.63,
+      "budget_total": 46157136.33,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 22937402.57
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 23219733.76
+        }
+      ],
+      "total_value": 46157136.33
+    }
+  },
+  "expected_output": {
+    "expert_score": 89,
+    "per_category_scores": {
+      "QUALITY": 84,
+      "TIME": 77,
+      "TECHNICAL": 95,
+      "SCOPE": 91,
+      "BUDGET": 84,
+      "LEGAL": 60
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Estación Transformadora Ribera Baja 78 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Litoral"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 24 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Litoral",
+          "duration_months": 24
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

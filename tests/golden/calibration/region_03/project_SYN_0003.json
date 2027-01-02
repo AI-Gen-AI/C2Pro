@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0003",
+    "name": "Edificio Técnico Campo Liso 03",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Edificio Técnico Campo Liso 03 (Región Este). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 42,335,884.24 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Edificio Técnico Campo Liso 03. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 42 meses. El desvío de coste estimado es de 4,360,596.08 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 42
+    },
+    "budget_summary": {
+      "contract_total": 42335884.24,
+      "budget_total": 38525654.66,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 13777061.57
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 24748593.09
+        }
+      ],
+      "total_value": 38525654.66
+    }
+  },
+  "expected_output": {
+    "expert_score": 93,
+    "per_category_scores": {
+      "QUALITY": 95,
+      "TIME": 66,
+      "TECHNICAL": 60,
+      "SCOPE": 86,
+      "BUDGET": 91,
+      "LEGAL": 84
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Edificio Técnico Campo Liso 03 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

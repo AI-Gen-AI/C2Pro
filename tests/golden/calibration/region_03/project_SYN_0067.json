@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0067",
+    "name": "Centro Logístico Río Turbio 67",
+    "type": "Infraestructura",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Centro Logístico Río Turbio 67 (Región Este). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 8,939,619.38 EUR sin IVA. El plazo de ejecución es de 36 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Centro Logístico Río Turbio 67. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 42 meses. El desvío de coste estimado es de 1,312,336.12 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 36,
+      "total_period_months": 48,
+      "contract_duration_months": 36,
+      "forecast_duration_months": 42
+    },
+    "budget_summary": {
+      "contract_total": 8939619.38,
+      "budget_total": 7866865.05,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 4159683.2
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 3707181.85
+        }
+      ],
+      "total_value": 7866865.05
+    }
+  },
+  "expected_output": {
+    "expert_score": 63,
+    "per_category_scores": {
+      "QUALITY": 74,
+      "TIME": 86,
+      "TECHNICAL": 60,
+      "SCOPE": 72,
+      "BUDGET": 60,
+      "LEGAL": 95
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Centro Logístico Río Turbio 67 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Este"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 36 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Este",
+          "duration_months": 36
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

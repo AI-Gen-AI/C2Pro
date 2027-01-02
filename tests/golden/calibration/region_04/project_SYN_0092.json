@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0092",
+    "name": "Estación Transformadora Río Turbio 92",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "es"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Proyecto Estación Transformadora Río Turbio 92 (Región Oeste). El contratista se compromete a ejecutar el alcance completo descrito en el pliego. El importe de adjudicación asciende a 12,222,542.40 EUR sin IVA. El plazo de ejecución es de 12 meses contados desde la firma del acta de replanteo. Documento generado para pruebas: no corresponde a ningún proyecto real.",
+    "risk_analysis_text": "INFORME DE RIESGOS SINTÉTICO - Estación Transformadora Río Turbio 92. Se identifican riesgos de aprovisionamiento que podrían ampliar el plazo hasta 18 meses. El desvío de coste estimado es de 1,544,929.36 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 12,
+      "total_period_months": 24,
+      "contract_duration_months": 12,
+      "forecast_duration_months": 18
+    },
+    "budget_summary": {
+      "contract_total": 12222542.4,
+      "budget_total": 10633611.89,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferencia sintética entre contrato y presupuesto: margen normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 4565081.05
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 6068530.84
+        }
+      ],
+      "total_value": 10633611.89
+    }
+  },
+  "expected_output": {
+    "expert_score": 69,
+    "per_category_scores": {
+      "QUALITY": 70,
+      "TIME": 95,
+      "TECHNICAL": 84,
+      "SCOPE": 78,
+      "BUDGET": 60,
+      "LEGAL": 85
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "El contratista ejecutará el alcance completo del proyecto Estación Transformadora Río Turbio 92 según el pliego sintético.",
+        "metadata": {
+          "location": "Región Oeste"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "El plazo de ejecución es de 12 meses desde el acta de replanteo.",
+        "metadata": {
+          "location": "Región Oeste",
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}

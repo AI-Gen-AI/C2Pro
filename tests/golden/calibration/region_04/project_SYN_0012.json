@@ -1,0 +1,76 @@
+{
+  "project_metadata": {
+    "id": "SYN-0012",
+    "name": "Planta de Biomasa Llano Verde 12",
+    "type": "Energía",
+    "complexity": "Complex",
+    "language": "pt"
+  },
+  "input_documents": {
+    "contract_text": "CONTRATO DE OBRA SINTÉTICO. Projeto Planta de Biomasa Llano Verde 12 (Región Oeste). O contratado assume a execução do escopo completo descrito no caderno de encargos. O valor do contrato é de 58,219,892.23 EUR sem IVA. O prazo de execução é de 12 meses a contar da assinatura do auto de consignação. Documento gerado para testes: não corresponde a nenhum projeto real.",
+    "risk_analysis_text": "RELATÓRIO DE RISCOS SINTÉTICO - Planta de Biomasa Llano Verde 12. Identificam-se riscos de aprovisionamento que poderiam ampliar o prazo até 18 meses. O desvio de custo estimado é de 5,391,162.02 EUR.",
+    "schedule_summary": {
+      "execution_period_months": 12,
+      "total_period_months": 24,
+      "contract_duration_months": 12,
+      "forecast_duration_months": 18
+    },
+    "budget_summary": {
+      "contract_total": 58219892.23,
+      "budget_total": 52397903.01,
+      "currency": "EUR",
+      "budget_gap_classification": "normal_margin",
+      "budget_gap_reason": "Diferença sintética entre contrato e orçamento: margem normal.",
+      "line_items": [
+        {
+          "name": "Obra civil",
+          "cost": 35977381.91
+        },
+        {
+          "name": "Equipos y materiales",
+          "cost": 16420521.1
+        }
+      ],
+      "total_value": 52397903.01
+    }
+  },
+  "expected_output": {
+    "expert_score": 85,
+    "per_category_scores": {
+      "QUALITY": 68,
+      "TIME": 81,
+      "TECHNICAL": 88,
+      "SCOPE": 87,
+      "BUDGET": 82,
+      "LEGAL": 80
+    },
+    "clauses": [
+      {
+        "clause_code": "CL-SCOPE-01",
+        "type": "scope",
+        "text": "O contratado executará o escopo completo do projeto Planta de Biomasa Llano Verde 12 conforme o caderno sintético.",
+        "metadata": {
+          "location": "Región Oeste"
+        }
+      },
+      {
+        "clause_code": "CL-DEADLINE-02",
+        "type": "deadline",
+        "text": "O prazo de execução é de 12 meses a contar do auto de consignação.",
+        "metadata": {
+          "location": "Región Oeste",
+          "duration_months": 12
+        }
+      }
+    ],
+    "stakeholders": [
+      {
+        "name": "Rol sintético 01",
+        "mention": "contratista",
+        "role": "Main Contractor",
+        "quadrant": "Responsible"
+      }
+    ],
+    "coherence_alerts": []
+  }
+}
