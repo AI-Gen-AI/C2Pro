@@ -158,17 +158,23 @@ async def seeded_db(test_engine, admin_conn: asyncpg.Connection):
         )
 
     # ÔöÇÔöÇ Seed tenants ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ
+    # ai_spend_reserved_usd is NOT NULL. The Alembic migration that added it
+    # (20261117_0001) also gave it a server default, but this fixture builds the
+    # schema with the ORM models, where the default is Python-side only: a raw
+    # INSERT that omits the column violates NOT NULL. Omitting it here is what
+    # kept all eleven RLS tests in this file failing in setup.
     await admin_conn.execute(
         """
         INSERT INTO tenants (
             id, name, slug, subscription_plan, subscription_status,
-            ai_budget_monthly, ai_spend_current, max_projects, max_users,
+            ai_budget_monthly, ai_spend_current, ai_spend_reserved_usd,
+            max_projects, max_users,
             max_storage_gb, settings, is_active, created_at, updated_at
         ) VALUES
             ($1, $3, $5, 'free', 'active',
-             50, 0, 5, 3, 10, '{}'::jsonb, true, now(), now()),
+             50, 0, 0, 5, 3, 10, '{}'::jsonb, true, now(), now()),
             ($2, $4, $6, 'free', 'active',
-             50, 0, 5, 3, 10, '{}'::jsonb, true, now(), now())
+             50, 0, 0, 5, 3, 10, '{}'::jsonb, true, now(), now())
         """,
         TENANT_A, TENANT_B,
         f"Tenant A ({slug_a})", f"Tenant B ({slug_b})",

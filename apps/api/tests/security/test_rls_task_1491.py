@@ -54,13 +54,16 @@ RLS_TABLES_TASK_1491 = [
 async def raw_engine():
     """Create a raw async engine for testing.
 
-    Uses main DB (5432/c2pro) since RLS tests require the full schema.
+    Uses the configured test database as-is. This fixture used to rewrite the
+    URL to 5432/c2pro on the theory that the RLS checks needed a "main"
+    database; nothing listens on 5432 in CI (docker-compose.test.yml publishes
+    the test PostgreSQL on 5433), so every check in this file failed with
+    "Connect call failed ('127.0.0.1', 5432)" the moment it was finally run.
+    The test database carries the full migrated schema, which is what these
+    catalog checks need, and none of them depends on which role owns the tables.
     """
-    db_url = settings.database_url
-    if "5433" in db_url:
-        db_url = db_url.replace("5433/c2pro_test", "5432/c2pro")
     engine = create_async_engine(
-        db_url.replace("postgresql://", "postgresql+asyncpg://"),
+        settings.database_url.replace("postgresql://", "postgresql+asyncpg://"),
         echo=False,
     )
     yield engine
