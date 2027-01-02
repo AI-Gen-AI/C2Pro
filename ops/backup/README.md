@@ -26,7 +26,6 @@ la otra mitad son los pasos del orquestador al final de este documento.
 | `tests/restore-scale-drill.sh` | El mismo ciclo con una base del tamaño de un piloto, para medir tiempos. |
 | `tests/seed-drill.sql` | Esquema y datos sintéticos del ensayo (con RLS). |
 | `tests/s3_stub.py` | Stub mínimo de S3 para el ensayo, sin salir de 127.0.0.1. |
-| `tests/object-copy-model.py` | Modelo sin red del orden copia/volcado/copia: fija qué claves del snapshot acaban con bytes y qué ventana queda. |
 | `evidence/` | Salida del ensayo ejecutado el 30/12/2026. |
 
 ## Definición del servicio en Railway
@@ -157,83 +156,31 @@ Qué hay en ese bucket, y por qué se puede copiar sin parar la aplicación:
 - Al ser contenido direccionado, una copia incremental es idempotente: volver a
   subir el mismo objeto no cambia nada.
 
-Propuesta para cubrirlo (no está hecho, es tarea aparte). Nada de esto se
-considera operativo sin evidencia de recuperación, inventario de versiones y una
-estimación de coste aprobada:
+**R2 no ofrece versionado de bucket.** La tabla de compatibilidad de la API S3 de
+Cloudflare marca `PutBucketVersioning` y `GetBucketVersioning` como no
+implementadas, y las notas de versión no lo anuncian (consultado el 2 de enero de
+2027: <https://developers.cloudflare.com/r2/api/s3/api/> y
+<https://developers.cloudflare.com/r2/platform/release-notes/>). Cualquier diseño
+que se apoye en versiones o en un `versionId` no se puede ejecutar en R2: no se
+puede activar, no hay `versionId` que anotar y no protege de un borrado ni de una
+sobrescritura.
 
-1. **Versionado del bucket** activado en R2, con una regla de ciclo de vida que
-   no borre versiones antiguas: protege de un borrado o una sobreescritura
-   accidental, que es el caso que la copia de la base no puede arreglar, y es lo
-   que da punto en el tiempo sin duplicar objetos.
-2. **Sincronización periódica a un prefijo fijo** del bucket de copias, con el
-   mismo endpoint que ya usa `backup.sh`:
-   `aws s3 sync s3://c2pro-documents s3://c2pro-piloto-backups/documents/`.
-   Con un prefijo fijo, `sync` solo sube lo que falta: la primera pasada es
-   completa y las siguientes son baratas.
-   **El token de la copia no sirve para esto.** `BACKUP_AWS_ACCESS_KEY_ID` está
-   limitado al bucket de copias (tabla de variables de arriba y paso 1 de la
-   puesta en marcha), así que no puede leer `c2pro-documents`. Hace falta un
-   token propio con Object Read sobre el bucket de documentos y Object Read &
-   Write sobre el de copias, en sus dos variables (por ejemplo
-   `DOCUMENTS_AWS_ACCESS_KEY_ID` y `DOCUMENTS_AWS_SECRET_ACCESS_KEY`), y solo
-   para esta tarea: el que usa `backup.sh` no se amplía, y debe seguir sin poder
-   leer documentos.
-3. **Nada de un prefijo por fecha si se quiere que sea barato.** Con
-   `documents/<UTC>/`, cada destino diario nace vacío y la pasada vuelve a subir
-   todos los objetos: el coste es una copia completa por día, no una incremental.
-   Si se quiere una foto por fecha, se presupuesta como tal (y se declara la
-   retención: cuántos días se conservan y cuánto ocupan); si se quiere barato, el
-   prefijo es fijo y las fotos las da el versionado del punto 1.
-4. **Confidencialidad de los objetos copiados.** El volcado de la base va cifrado
-   con `age`; los objetos **no**. Copiarlos deja los bytes en claro dentro de R2,
-   protegidos solo por el control de acceso del bucket y por el token. Para
-   igualar la garantía del volcado hay que elegir una: cifrado del lado del
-   servidor de R2 con clave gestionada, o cifrar cada objeto antes de subirlo
-   (`age` por objeto, con la misma clave o una dedicada, y la clave fuera de R2).
-5. **Consistencia con cargas y borrados concurrentes: el orden manda.** El
-   versionado del **destino** no crea una versión que nunca llegó. Si un objeto
-   que referencia el volcado se borra del origen antes de la primera
-   sincronización, el `sync` enumera el origen actual, no lo copia, y el destino
-   no lo tiene. La secuencia correcta es **copia de objetos, volcado de la base y
-   segunda pasada incremental de la copia**, en el mismo disparo: todo lo que el
-   volcado referencia existía antes de la segunda pasada, y lo que se borre entre
-   medias ya se copió en la primera. El modelo
-   [`tests/object-copy-model.py`](./tests/object-copy-model.py) fija los dos
-   casos sin red: con el orden antiguo (volcado y `sync` después) el resultado es
-   `missing=['doc/A']`; con el orden corregido, `missing=[]`.
-   Queda una ventana estrecha: un objeto creado después de la primera pasada y
-   borrado antes de la segunda. Solo la cierra el **versionado del bucket de
-   origen**, que deja los bytes accesibles para copiarlos; sin él, la
-   verificación del punto 7 falla la copia de esa noche. No se promete
-   recuperación completa sin una de las dos cosas.
-6. **Alineación con la copia de la base**: primera pasada, volcado y segunda
-   pasada en el mismo disparo, y la hora del **volcado** en el `.meta.json`, que
-   es el instante que la restauración tiene que respetar (con prefijo fijo no hay
-   prefijo distinto que anotar).
-7. **Verificación de correspondencia completa, no una muestra, con manifiesto.**
-   Recorrer las claves que referencia la base volcada (cada `storage_url`) y
-   exigir que existan en el destino; si falta una, la copia falla y se avisa, en
-   vez de dejar una restauración incompleta silenciosa. De cada clave se anota en
-   un **manifiesto** junto al volcado (`<volcado>.objects.json`): la clave, el
-   `versionId` que tiene en ese momento en el destino y el SHA-256 de sus bytes.
-   Además, comparar número de objetos y bytes del prefijo con el listado del
-   origen y comprobar el SHA-256 de una muestra (la clave ya lleva la huella en
-   el nombre).
-8. **Restauración: por el manifiesto, no por una hora.** Primero los objetos al
-   bucket de destino, después la base, y comprobar que cada `storage_url` de la
-   base restaurada tiene su objeto. La versión que se restaura es **la que nombra
-   el manifiesto** de ese volcado, con su `versionId` y su SHA-256 comprobados.
-   Un corte por hora no sirve: un objeto creado después de la primera pasada y
-   copiado en la segunda tiene su primera versión en el destino **después** del
-   instante del volcado, así que una regla de «versión anterior o igual al
-   volcado» lo dejaría fuera aunque la copia lo tenga. El manifiesto lo nombra
-   igual, y la restauración lo encuentra.
+Requisitos de la solución futura. No está hecha: el diseño vive en su propio
+issue (#1619) y nada de esto se considera operativo sin evidencia de recuperación
+y una estimación de coste aprobada.
 
-Coste: con prefijo fijo, el gasto es el almacenamiento de una segunda copia del
-bucket, sin egreso (R2 no lo cobra). Con prefijos fechados, multiplíquese por los
-días que se conserven. El volumen del piloto es pequeño, pero la diferencia entre
-las dos estrategias es un factor igual al número de copias retenidas, y por eso
-la retención se declara antes de elegir.
+1. Cada `storage_url` del volcado queda asociado a una clave y a un SHA-256
+   comprobado en el destino; si falta una sola, la copia falla y se avisa.
+2. Los objetos copiados tienen una confidencialidad equivalente a la del volcado
+   (que va cifrado con `age`): cifrado del lado del servidor de R2 con clave
+   gestionada, o `age` por objeto con la clave fuera de R2.
+3. El token que lee `c2pro-documents` es distinto del de `backup.sh`, que está
+   limitado al bucket de copias.
+
+Las claves nuevas ya llevan el SHA-256 del contenido en el nombre, así que ese
+diseño puede partir de clave y huella, sin versiones. Las claves heredadas
+`{id}{ext}` necesitan un tratamiento aparte.
+
 
 ## Ensayo local (evidencia)
 
