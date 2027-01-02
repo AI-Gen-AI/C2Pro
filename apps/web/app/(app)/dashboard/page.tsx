@@ -201,9 +201,10 @@ export default function AppDashboardPage() {
   if (!isLoading && projects.length === 0 && !loadError) {
     if (showOnboarding) {
       return (
-        <div className="flex min-h-[400px] flex-col items-center justify-center space-y-6 text-center py-12 max-w-lg mx-auto">
+        <div className="flex min-h-[400px] flex-col items-center justify-center space-y-6 py-12 max-w-lg mx-auto">
           <OnboardingEntry
             onStartSampleProject={handleStartSampleProject}
+            onCreateProject={() => router.push("/projects?create=1")}
             initialState={onboardingState}
             errorMessage={onboardingError}
           />
