@@ -25,12 +25,6 @@ on:
     branches:
       - "test/jan-p0-*"
   workflow_dispatch:
-    inputs:
-      gate:
-        description: "mock: adaptador sintético determinista (CI). real: puerta de egreso real (piloto)."
-        type: choice
-        options: [mock, real]
-        default: mock
 
 permissions:
   contents: read
@@ -71,6 +65,11 @@ jobs:
       STORAGE_PROVIDER: local
       LOCAL_STORAGE_PATH: /tmp/c2pro-storage
       BUYER_JOURNEY_AI_GATE: mock
+      # La subida no pasa por el proxy de Next: va directa al backend, y este solo admite por
+      # defecto los puertos 3000 y 3001 (apps/api/src/config.py). La web del carril vive en el
+      # 3100, así que sin esto el servidor guarda el fichero y el navegador no puede leer la
+      # respuesta («Failed to fetch»). Mismo ajuste que ci.yml y el Nightly.
+      CORS_ORIGINS: '["http://localhost:3100"]'
     services:
       redis:
         image: redis:7-alpine

@@ -111,6 +111,13 @@ PACKAGES: tuple[DemoPackage, ...] = (
             RouteStep("fabrication", 75, "approved_source", "Ficha demo: fabricación en taller"),
             RouteStep("transport", 20, "approved_source", "Ficha demo: transporte a obra", ("fabrication",)),
             RouteStep("inspection_or_fat", 5, "supplier_confirmed", "Ficha demo: inspección en fábrica", ("fabrication",)),
+            RouteStep(
+                "customs",
+                0,
+                "supplier_confirmed",
+                "No aplica: suministro nacional, sin despacho de aduana",
+                ("transport",),
+            ),
         ),
     ),
     DemoPackage(
@@ -122,7 +129,21 @@ PACKAGES: tuple[DemoPackage, ...] = (
         status=STATUS_PENDING_OFFERS,
         steps=(
             RouteStep("fabrication", 45, "supplier_confirmed", "Ficha demo: plazo de bombeo"),
+            RouteStep(
+                "inspection_or_fat",
+                0,
+                "supplier_confirmed",
+                "No aplica: la ficha no prevé inspección ni FAT",
+                ("fabrication",),
+            ),
             RouteStep("transport", 10, "approved_source", "Ficha demo: transporte a obra", ("fabrication",)),
+            RouteStep(
+                "customs",
+                0,
+                "supplier_confirmed",
+                "No aplica: suministro nacional, sin despacho de aduana",
+                ("transport",),
+            ),
         ),
     ),
     DemoPackage(
@@ -134,7 +155,21 @@ PACKAGES: tuple[DemoPackage, ...] = (
         status=STATUS_PENDING_OFFERS,
         steps=(
             RouteStep("fabrication", 15, "c2pro_estimate", "Ficha demo: estimación de suministro"),
+            RouteStep(
+                "inspection_or_fat",
+                0,
+                "c2pro_estimate",
+                "No aplica: la ficha no prevé inspección ni FAT",
+                ("fabrication",),
+            ),
             RouteStep("transport", 5, "c2pro_estimate", "Ficha demo: transporte local", ("fabrication",)),
+            RouteStep(
+                "customs",
+                0,
+                "c2pro_estimate",
+                "No aplica: suministro nacional, sin despacho de aduana",
+                ("transport",),
+            ),
         ),
     ),
 )

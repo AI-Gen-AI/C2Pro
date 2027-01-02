@@ -422,6 +422,11 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
               "de enlaces canónicos es de solo lectura y la consulta de fecha no guarda la actividad",
           });
         } else {
+          // Con fecha, la banda no puede quedarse sin evaluar: es lo que el comentario de cabecera
+          // promete exigir en cuanto la interfaz permita enlazar la actividad.
+          expect(bandText, "con «comprar antes de» hay banda de plazo, no «Sin evaluar»").not.toBe(
+            "Sin evaluar",
+          );
           testInfo.annotations.push({
             type: "compra",
             description: `«comprar antes de» con fecha (${buyBeforeText}) y banda «${bandText}»`,

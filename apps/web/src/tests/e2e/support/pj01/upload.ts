@@ -26,46 +26,10 @@ const VISIBLE_DOCUMENT_TYPE: Record<string, string> = {
   other: "Otro",
 };
 
-/** Cuánto se espera la respuesta antes de leer el documento persistido en su lugar. */
-const DROPPED_RESPONSE_MS = 30_000;
+/** Cuánto se espera la respuesta de la subida antes de darla por perdida y fallar. */
+const UPLOAD_RESPONSE_TIMEOUT_MS = 30_000;
 
 type UploadBody = { id?: string; document_id?: string; task_id?: string | null; document_type?: string };
-
-/**
- * La respuesta se perdió por una navegación: se pregunta al servidor por el documento que sí
- * persistió, con su tipo canónico y su tarea. La prueba no da por buena ninguna subida que no
- * exista de verdad en el proyecto.
- */
-async function readPersistedUpload(
-  page: Page,
-  recorder: Pj01RunRecorder,
-  projectId: string,
-  fileName: string,
-): Promise<UploadBody> {
-  const listed = await page.evaluate(async (id) => {
-    const token = await window.Clerk?.session?.getToken();
-    if (!token) throw new Error("UPLOAD_AUTH_CONTEXT_MISSING");
-    const response = await fetch(`/api/v1/projects/${id}/documents?limit=100`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) throw new Error(`UPLOAD_LIST_HTTP_${response.status}`);
-    const payload = (await response.json()) as {
-      items?: { id: string; filename: string; document_type: string; task_id?: string | null }[];
-    };
-    return payload.items ?? [];
-  }, projectId);
-  const match = listed.filter((item) => item.filename === fileName).at(-1);
-  if (!match) {
-    throw new Error(
-      `PJ01_UPLOAD_NOT_PERSISTED: ${fileName} no llegó ni como respuesta ni como documento del proyecto`,
-    );
-  }
-  recorder.violation(
-    "UPLOAD_RESPONSE_DROPPED",
-    `${fileName}: el navegador descartó la respuesta de la subida; el documento existe (${match.id})`,
-  );
-  return { id: match.id, document_type: match.document_type, task_id: match.task_id ?? null };
-}
 
 export interface UploadResult {
   documentId: string;
@@ -127,17 +91,20 @@ export async function uploadDocumentThroughUi(
     page.on("response", onResponse);
   });
   await page.getByRole("button", { name: /^subir 1 archivo$/i }).click();
-  // El navegador puede cerrar la petición al navegar y descartar la respuesta (CDP la pierde).
-  // En ese caso no se inventa nada: se lee el documento que el servidor sí persistió.
+  // Una subida sin respuesta es un fallo, no una tolerancia: el diálogo se queda abierto con
+  // «No se pudo completar la subida» a la vista y el recorrido no puede seguir como si nada.
   const accepted = await Promise.race([
     received,
-    new Promise<{ status: number; ok: boolean; retryAfter: string | null; requestId: string | null; body: Promise<UploadBody | null> }>(
-      (resolve) =>
-        setTimeout(
-          () =>
-            resolve({ status: 0, ok: true, retryAfter: null, requestId: null, body: Promise.resolve(null) }),
-          DROPPED_RESPONSE_MS,
-        ),
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () =>
+          reject(
+            new Error(
+              `PJ01_UPLOAD_NO_RESPONSE: ${fileName}: sin respuesta del servidor en ${UPLOAD_RESPONSE_TIMEOUT_MS} ms`,
+            ),
+          ),
+        UPLOAD_RESPONSE_TIMEOUT_MS,
+      ),
     ),
   ]);
   if (!accepted.ok) {
@@ -145,32 +112,13 @@ export async function uploadDocumentThroughUi(
       `PJ01_UPLOAD_REJECTED: HTTP ${accepted.status} for ${fileName} (retry-after=${accepted.retryAfter ?? "none"}, request-id=${accepted.requestId ?? "none"})`,
     );
   }
-  let body = await accepted.body;
+  // El diálogo se cierra cuando la subida se acepta. Si sigue abierto, la subida no está aceptada.
+  await expect(
+    surface,
+    "el diálogo de subida tiene que cerrarse cuando el servidor acepta el archivo",
+  ).toBeHidden({ timeout: 60_000 });
 
-  // El diálogo se cierra cuando la subida se acepta. Si no se cierra, hay dos casos muy distintos
-  // y no se pueden confundir: el servidor no guardó nada, o sí lo guardó y el navegador enseñó un
-  // fallo igualmente. Se pregunta al servidor antes de decidir.
-  try {
-    await expect(surface).toBeHidden({ timeout: 60_000 });
-  } catch {
-    const reason = await surface.innerText().catch(() => "(surface unavailable)");
-    const persisted = await readPersistedUpload(page, recorder, projectId, fileName).catch(() => null);
-    if (!persisted) {
-      throw new Error(`PJ01_UPLOAD_NOT_ACCEPTED: the upload dialog stayed open:\n${reason}`);
-    }
-    recorder.violation(
-      "UPLOAD_UI_FALSE_FAILURE",
-      `${fileName}: el servidor guardó el documento (${persisted.id}) pero la interfaz mostró un ` +
-        `fallo de subida y dejó el diálogo abierto. Lo que leyó la persona: ${reason.split("\n").at(-1)}`,
-    );
-    body = persisted;
-    await page.keyboard.press("Escape");
-    await expect(surface).toBeHidden({ timeout: 30_000 }).catch(() => undefined);
-  }
-
-  if (!body && accepted.status === 0) {
-    body = await readPersistedUpload(page, recorder, projectId, fileName);
-  }
+  const body = await accepted.body;
   if (!body) throw new Error("PJ01_UPLOAD_BODY_UNREADABLE: the accepted upload response could not be read");
   const documentId = body.id ?? body.document_id;
   if (!documentId) throw new Error("PJ01_UPLOAD_NO_DOCUMENT_ID: the upload response carried no document id");

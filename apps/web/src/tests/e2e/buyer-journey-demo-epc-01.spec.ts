@@ -281,20 +281,21 @@ test.describe("M-5 recorrido del comprador (Demo-EPC-01)", () => {
     await expect(horizon).toHaveAttribute("aria-selected", "true");
     const scheduled = page.getByRole("list", { name: /Compras previstas en 90 días/ });
     const nothingToBuy = page.getByRole("status").filter({ hasText: /Nada que comprar/ });
-    if ((await scheduled.count()) > 0) {
-      await expect(scheduled.getByRole("listitem").first()).toBeVisible();
-      console.log(`M-5 compras en 90 días: ${await scheduled.getByRole("listitem").count()}`);
-    } else {
-      await expect(
-        nothingToBuy,
-        "con paquetes sembrados y fecha en obra confirmada, el calendario tiene que situarlos o decir por qué no",
-      ).toBeVisible({ timeout: 30_000 });
-      pendingStage(
-        testInfo,
-        "calendario",
-        "el calendario no sitúa ningún paquete en 90 días con los datos sembrados: revisar «comprar antes de»",
-      );
-    }
+    // Obligatorio: con fecha en obra y el recorrido acreditado completo en el sembrado, P-02 y
+    // P-03 tienen que estar en el calendario. P-01 no: su pedido ya está emitido.
+    await expect(
+      scheduled,
+      "el calendario tiene que situar en 90 días los paquetes P-02 y P-03 del sembrado",
+    ).toBeVisible({ timeout: 30_000 });
+    const scheduledText = await scheduled.innerText();
+    expect(scheduledText, "P-02 debe estar en el calendario de 90 días").toContain("P-02");
+    expect(scheduledText, "P-03 debe estar en el calendario de 90 días").toContain("P-03");
+    expect(scheduledText, "P-01 ya tiene el pedido emitido y no debe aparecer").not.toContain("P-01");
+    console.log(`M-5 compras en 90 días: ${await scheduled.getByRole("listitem").count()}`);
+    expect(
+      await nothingToBuy.count(),
+      "con paquetes situados no puede salir el aviso de que no hay nada que comprar",
+    ).toBe(0);
 
     // ── 8. Las alertas ─────────────────────────────────────────────────────────────────
     await openProjectSection(page, projectId, "alerts");
