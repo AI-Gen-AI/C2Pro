@@ -172,6 +172,7 @@ Everything is additive — no pipeline rewrites:
 
 - **`CI Status` failed but all visible jobs are green** — a required lane was *cancelled* (e.g. superseded push race). Re-run the workflow.
 - **Lint/type failures**: `cd apps/api && ruff check .` / `mypy src`; frontend `pnpm typecheck && pnpm lint` in `apps/web`.
+- **A DSN-gated test skipped in a job that has PostgreSQL**: `C2PRO_REQUIRE_DB=1` in a job's env makes any skip whose reason names a `*_DSN` variable fail (`apps/api/tests/_dsn_skip_guard.py`); `C2PRO_REQUIRE_DB=report` only lists those skips in the check summary. `C2PRO_DSN_SKIP_ALLOW=VAR1,VAR2` exempts a variable for one step, with the reason in the workflow. Unset, the test skips as before (local runs).
 - **backend-security / backend-integration infra failures**: reproduce with `python apps/api/scripts/bootstrap_test_infra.py --start-services --require-redis --recreate-db`, then run the pytest command from the job. Postgres runs on **5433** (`docker-compose.test.yml`), Redis on 6379 (service container in CI).
 - **openapi-drift failures**: `make openapi` (or `python apps/api/scripts/generate_openapi.py`) and commit, or add `[openapi]` to the commit message when intentional.
 - **E2E smoke skipped**: `CLERK_SECRET_KEY` / `CLERK_TESTING_TOKEN` not configured for that run context (expected on forks).

@@ -5,6 +5,7 @@ Heavy fixtures are split into separate plugin modules loaded via pytest_plugins:
   - tests._bootstrap          DB helpers, engine/session/db fixtures, markers
   - tests.fixtures.sdk_isolators  autouse SDK-isolation + Prometheus cleanup
   - tests.fixtures.auth       JWT helpers, simple ID fixtures
+  - tests._dsn_skip_guard     fails a DSN-gated skip where the database must exist
 """
 
 from __future__ import annotations
@@ -95,6 +96,8 @@ pytest_plugins = (
     "tests._bootstrap",
     "tests.fixtures.sdk_isolators",
     "tests.fixtures.auth",
+    # A DSN-gated test must not pass in silence where the database must exist.
+    "tests._dsn_skip_guard",
 )
 
 # =============================================================

@@ -347,6 +347,9 @@ jobs:
       REDIS_URL: redis://localhost:6379/0
       RATE_LIMIT_ENABLED: "true"
       RATE_LIMIT_PER_MINUTE: "100"
+      # This job provisions PostgreSQL, so a DSN-gated test that skips here is a
+      # hole, not a convenience: it fails instead (tests/_dsn_skip_guard.py).
+      C2PRO_REQUIRE_DB: "1"
     services:
       redis:
         image: redis:7-alpine
@@ -381,8 +384,14 @@ jobs:
             --cov-fail-under=60 \
             --junit-xml=security-test-results.xml
 
+      # The catalog layer of this file needs a disposable database carrying the
+      # Supabase role model, which the P0-SEC-A gate below builds; here only the
+      # static checks run. The exemption is scoped to this step, and the same
+      # job proves the catalog layer in "P0-SEC-A Supabase containment gate".
       - name: P0-SEC-A static containment checks
         working-directory: apps/api
+        env:
+          C2PRO_DSN_SKIP_ALLOW: P0_SEC_A_TEST_DSN
         run: |
           python -m pytest tests/security/test_p0_sec_a_containment.py \
             --tb=short -q
@@ -559,6 +568,13 @@ jobs:
       DEBUG: "true"
       JWT_SECRET_KEY: test-secret-key-min-32-chars-required-for-testing-purposes-only
       REDIS_URL: redis://localhost:6379/0
+      # `report`, not `1`: the DSN suites of this job run in their own no-skip
+      # steps with their own disposable databases, but the whole-directory step
+      # below runs a long tail of DSN-gated files whose database is not
+      # provisioned there yet. Reporting lists every one of those skips in the
+      # check summary instead of hiding them, without turning this job red for a
+      # gap it does not own yet. Flip to "1" as each one gets its database.
+      C2PRO_REQUIRE_DB: report
     services:
       redis:
         image: redis:7-alpine
@@ -998,6 +1014,10 @@ jobs:
     env:
       ENVIRONMENT: test
       JWT_SECRET_KEY: test-secret-key-min-32-chars-required-for-testing-purposes-only
+      # Every DSN-gated suite in this job already gets its database from the
+      # step that runs it; this makes a missing or renamed variable a failure
+      # instead of a green run full of SKIPPED (tests/_dsn_skip_guard.py).
+      C2PRO_REQUIRE_DB: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
