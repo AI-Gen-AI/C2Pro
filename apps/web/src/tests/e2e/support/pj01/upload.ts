@@ -12,6 +12,25 @@ import { expect, type Page, type Response } from "@playwright/test";
 
 import type { Pj01RunRecorder } from "./run-recorder";
 
+/**
+ * La etiqueta visible de cada tipo de documento (DocumentUploadDropzone). Se declara aquí para
+ * que la prueba hable como la interfaz y no como la API.
+ */
+const VISIBLE_DOCUMENT_TYPE: Record<string, string> = {
+  contract: "Contrato",
+  budget: "Presupuesto",
+  schedule: "Cronograma",
+  drawing: "Plano",
+  specification: "Especificación",
+  technical_spec: "Especificación técnica",
+  other: "Otro",
+};
+
+/** Cuánto se espera la respuesta de la subida antes de darla por perdida y fallar. */
+const UPLOAD_RESPONSE_TIMEOUT_MS = 120_000;
+
+type UploadBody = { id?: string; document_id?: string; task_id?: string | null; document_type?: string };
+
 export interface UploadResult {
   documentId: string;
   taskId: string | null;
@@ -36,16 +55,18 @@ export async function uploadDocumentThroughUi(
   // change it through the visible options only when the default is not the wanted type.
   const typeControl = page.getByLabel(`Tipo de documento de ${fileName}`);
   await expect(typeControl, "the staged file must expose its document type").toBeVisible({ timeout: 15_000 });
-  // A canonical API enum can have a different visible option label.
-  const selectedLabel = documentType === "technical_spec" ? "Technical specification" : documentType;
-  const wanted = new RegExp(`^\\s*${selectedLabel}\\s*$`, "i");
+  // El valor canónico de la API y la etiqueta que ve la persona no coinciden: el desplegable
+  // escribe «Contrato», no «contract». Comparar contra el enum obligaba a abrir el desplegable
+  // en cada subida y a buscar una opción con el nombre del enum, que no existe.
+  const visibleLabel = VISIBLE_DOCUMENT_TYPE[documentType] ?? documentType;
+  const escapedLabel = visibleLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wanted = new RegExp(`^\\s*${escapedLabel}\\s*$`, "i");
   if (!wanted.test(await typeControl.innerText())) {
     await typeControl.click();
     await page.getByRole("option", { name: wanted }).click();
   }
   await expect(typeControl).toHaveText(wanted);
 
-  type UploadBody = { id?: string; document_id?: string; task_id?: string | null; document_type?: string };
   const isUpload = (response: Response): boolean =>
     response.request().method() === "POST" &&
     new RegExp(`/projects/${projectId}/documents/?$`).test(new URL(response.url()).pathname);
@@ -70,10 +91,20 @@ export async function uploadDocumentThroughUi(
     page.on("response", onResponse);
   });
   await page.getByRole("button", { name: /^subir 1 archivo$/i }).click();
+  // Una subida sin respuesta es un fallo, no una tolerancia: el diálogo se queda abierto con
+  // «No se pudo completar la subida» a la vista y el recorrido no puede seguir como si nada.
   const accepted = await Promise.race([
     received,
-    new Promise<never>((_resolve, reject) =>
-      setTimeout(() => reject(new Error(`PJ01_UPLOAD_NO_RESPONSE: no answer to the upload of ${fileName}`)), 120_000),
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () =>
+          reject(
+            new Error(
+              `PJ01_UPLOAD_NO_RESPONSE: ${fileName}: sin respuesta del servidor en ${UPLOAD_RESPONSE_TIMEOUT_MS} ms`,
+            ),
+          ),
+        UPLOAD_RESPONSE_TIMEOUT_MS,
+      ),
     ),
   ]);
   if (!accepted.ok) {
@@ -81,19 +112,18 @@ export async function uploadDocumentThroughUi(
       `PJ01_UPLOAD_REJECTED: HTTP ${accepted.status} for ${fileName} (retry-after=${accepted.retryAfter ?? "none"}, request-id=${accepted.requestId ?? "none"})`,
     );
   }
+  // El diálogo se cierra cuando la subida se acepta. Si sigue abierto, la subida no está aceptada.
+  await expect(
+    surface,
+    "el diálogo de subida tiene que cerrarse cuando el servidor acepta el archivo",
+  ).toBeHidden({ timeout: 60_000 });
+
   const body = await accepted.body;
   if (!body) throw new Error("PJ01_UPLOAD_BODY_UNREADABLE: the accepted upload response could not be read");
   const documentId = body.id ?? body.document_id;
   if (!documentId) throw new Error("PJ01_UPLOAD_NO_DOCUMENT_ID: the upload response carried no document id");
   if (body.document_type !== documentType) {
     throw new Error(`PJ01_UPLOAD_TYPE_MISMATCH: ${fileName}: expected ${documentType}, server returned ${String(body.document_type)}`);
-  }
-
-  try {
-    await expect(surface).toBeHidden({ timeout: 60_000 });
-  } catch {
-    const reason = await surface.innerText().catch(() => "(surface unavailable)");
-    throw new Error(`PJ01_UPLOAD_NOT_ACCEPTED: the upload dialog stayed open:\n${reason}`);
   }
 
   const taskId = body.task_id ?? null;
