@@ -474,7 +474,7 @@ _checkpointer_setup_lock = asyncio.Lock()
 # verify_checkpoint_package_supported), so a package upgrade can never go
 # unnoticed while the old floor marker still resolves.
 _CHECKPOINT_PACKAGE = "langgraph-checkpoint-postgres"
-_CHECKPOINT_SUPPORTED_VERSION = "3.1.2"
+_CHECKPOINT_SUPPORTED_VERSION = "3.1.3"
 
 # The newest of AsyncPostgresSaver's built-in migrations (v9 of v0-v9) adds
 # this column. Its presence is a read-only floor marker for "the checkpoint
